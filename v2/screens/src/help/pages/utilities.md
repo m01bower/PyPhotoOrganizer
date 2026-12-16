@@ -1,10 +1,10 @@
-The Utilities window (**Utilities…**) holds the jobs that look after the archive. Choose one on the left to read what it does, then **Run now** or **Schedule…**. A run in progress can be paused or stopped; its last run and result are shown.
+The Utilities window (**Import › Utilities…**) holds the jobs that look after the archive. Choose one on the left to read what it does, then **Run now** or **Schedule…**. A run in progress can be paused or stopped; its last run and result are shown.
 
 ## Back up the database
 
 The database holds every date, place, album and decision, so back it up. **Back up the database** copies it safely while the app runs, into the `database` folder on your backup disk, with the date and time in its name.
 
-First add a backup disk: in the Settings window, **Archive and disks** › **Add a disk…**, kind **Backup disk**. Then use **Schedule…** to run the backup every night or every week.
+First add a backup disk: **Settings › Archive and disks**, then **Add a disk…**, kind **Backup disk**. Then use **Schedule…** to run the backup every night or every week.
 
 ## The utilities
 

@@ -4,6 +4,6 @@
 - **Stop** ends it after the files in hand. Everything already copied stays, and nothing is deleted from your originals.
 - **Safe to delete the originals** appears once every file has a copy in the archive or in staging. Until then it says **Don't delete the originals yet**.
 
-You can close the window and keep working in Photo Review; the import carries on, and **Import…** shows how far it is.
+You can close the window and keep working in Photo Review; the import carries on, and **Import › Import…** shows how far it is.
 
 See also [Copy or Move: your originals](#copy-or-move).

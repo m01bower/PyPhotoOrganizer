@@ -2,7 +2,7 @@ The archive can keep photos for more than one person, such as you and a partner 
 
 ## Add people
 
-Open **People…** (Settings › People). You are first. **Add person** by name; anyone can be renamed. Nobody is removed, because sources, photos and filters keep pointing at them.
+Open **Settings › People**. You are first. **Add person** by name; anyone can be renamed. Nobody is removed, because sources, photos and filters keep pointing at them.
 
 ## Whose photos
 

@@ -107,6 +107,10 @@ describe("the pages", () => {
     }
   });
 
+  it("names menu places with the five menus (D-41), never the old File, Filter, View or Actions", () => {
+    for (const p of PAGES) expect(p.text, p.id).not.toMatch(/\b(File|Filter|View|Actions) ›/);
+  });
+
   it("the Keyboard shortcuts page is made from the ? window's key list", () => {
     const keys = pageById("keys")!.text;
     for (const [k, what] of KEYS) expect(keys).toContain(`\`${k}\`: ${what}`);
@@ -186,6 +190,20 @@ describe("Help in Photo Review", () => {
     fireEvent.click(within(help).getByRole("button", { name: /Open the Import window/ }));
     expect(screen.queryByRole("dialog", { name: "Help" })).toBeNull();
     expect(screen.getByRole("dialog", { name: "Import" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["actions.needs-review", "Needs review", "Needs review and dates"],
+    ["actions.duplicates", "Duplicates", "Copies, duplicates and similar shots"],
+    ["file.delete-vault", "Delete vault", "Deleting and the delete vault"],
+  ])("F1 in the window %s opens its page", async (command, name, title) => {
+    await start();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: command }));
+    });
+    await screen.findByRole("dialog", { name });
+    key("F1");
+    expect(within(screen.getByRole("dialog", { name: "Help" })).getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
   });
 
   it("Help › Help opens the start page; search opens a page with Enter", async () => {

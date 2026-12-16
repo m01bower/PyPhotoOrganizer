@@ -1,4 +1,4 @@
-The Import window (**Import…**, `Ctrl+I`) has four parts down the left: **New import**, **Importing** while one runs, **Waiting for approval** and **Import history**.
+The Import window (**Import › Import…**, `Ctrl+I`) has four parts down the left: **New import**, **Importing** while one runs, **Waiting for approval** and **Import history**.
 
 ## Start an import
 

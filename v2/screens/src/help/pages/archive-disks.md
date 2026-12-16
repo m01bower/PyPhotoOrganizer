@@ -1,4 +1,4 @@
-**Archive and disks** in the Settings window lists every disk the archive uses: its kind, its name, whether this computer knows where it is, how full it is, its fill limit and its status.
+**Settings › Archive and disks** lists every disk the archive uses: its kind, its name, whether this computer knows where it is, how full it is, its fill limit and its status.
 
 ## Add a disk
 

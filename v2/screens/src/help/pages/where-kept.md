@@ -1,6 +1,6 @@
 ## The archive
 
-Your photos are on the disks listed in the Settings window, under **Archive and disks**, in year, month and day folders. Large companion files sit beside their photo.
+Your photos are on the disks listed in **Settings › Archive and disks**, in year, month and day folders. Large companion files sit beside their photo.
 
 ## The database
 
