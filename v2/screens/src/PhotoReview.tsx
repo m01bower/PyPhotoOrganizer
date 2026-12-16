@@ -33,6 +33,7 @@ import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
+import { useReviewScreens } from "./review/useReviewScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -572,6 +573,8 @@ export function PhotoReview() {
   // C9 Albums: Album editor…, New album…, Add to album… (A) and Save as album… (src/albums).
   const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   const deleteScreens = useDeleteScreens({ onChanged: data.reload });
+  // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
+  const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review") });
 
   const menus: Menus = (menusRef.current = {
     File: [
@@ -599,10 +602,10 @@ export function PhotoReview() {
       { label: "Add to album…", keys: "A", run: albumScreens.addToAlbum },
       ...peopleScreens.actionItems,
       "-",
-      { label: "Needs review", run: () => notBuilt("The Needs review window") },
-      { label: "Duplicates", run: () => notBuilt("Duplicates") },
+      { label: "Needs review", run: reviewScreens.openNeedsReview },
+      { label: "Duplicates", run: reviewScreens.openDuplicates },
       { label: "Similar photos", run: similar.openList },
-      { label: "Duplicate rules…", run: () => notBuilt("Duplicate rules") },
+      { label: "Duplicate rules…", run: reviewScreens.openRules },
       { label: "Location review", run: () => setMapScreen("review") },
       { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => deleteScreens.openDeleteMarked() },
     ],
@@ -882,6 +885,7 @@ export function PhotoReview() {
       {settingsScreens.element}
       {albumScreens.element}
       {deleteScreens.element}
+      {reviewScreens.element}
       <NoticeArea />
     </div>
   );

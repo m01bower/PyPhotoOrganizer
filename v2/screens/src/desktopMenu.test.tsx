@@ -55,11 +55,11 @@ describe("the desktop menu bar", () => {
     expect(screen.getByRole("gridcell", { name: /IMG_1001/ })).toBeInTheDocument();
   });
 
-  it("an unbuilt item says so instead of doing nothing", async () => {
+  it("Actions › Needs review opens the Needs review window", async () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     send("actions.needs-review");
-    expect(await screen.findByText(/The Needs review window is not built in the screens yet/)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Needs review" })).toBeInTheDocument();
   });
 
   it("Filter › Filter window… opens the filter window", async () => {

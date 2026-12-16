@@ -49,9 +49,10 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
-from core.shared.runtime import NotBuilt, contract
+from core.shared import runtime
+from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
-from core.merge import _copies, _impl, _merge, _rules, _steps
+from core.merge import _copies, _impl, _merge, _rules, _steps, _upgrade
 
 MergeKind = Literal["duplicate_group", "similar_group", "sidecar_conflict"]
 """What a merge view is opened on. Its target_id is the group ID for the two group kinds and the
@@ -400,7 +401,8 @@ def start_metadata_upgrades(ctx: RequestContext, candidate_ids: list[int]) -> Jo
     Errors: INVALID_INPUT (empty list).
     """
     _impl.check_candidates(candidate_ids)
-    raise NotBuilt("start_metadata_upgrades: replacing an archived file needs C5 (see the builder report)")
+    _upgrade.register()
+    return runtime.jobs().submit(ctx, _upgrade.JOB_TYPE, {"candidate_ids": list(dict.fromkeys(candidate_ids))})
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------

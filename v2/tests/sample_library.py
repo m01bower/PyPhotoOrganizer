@@ -51,6 +51,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
           "November", "December"]
 SIZE_OF = {8: (80, 60), 28: (120, 80)}   # merge stand-in: photo 8 is 2000 x 1500, photo 28 is 3000 x 2000
 COPY_FILES = {38: (200, 150)}            # staging id -> size: photo 1's Phone copy has a file (set_kept_copy)
+UPGRADE_ROOT, UPGRADE_SIZE = 12, (240, 180)  # merge upgrade candidates: real better copies on the phone root
 
 # Storage roots on this machine: root ID -> folder under root_dir. Roots 2 (Archive disk B),
 # 3 (Video disk) and 13 (Old laptop) have no location here, as in the stand-ins.
@@ -79,8 +80,7 @@ NOT_STORED = [
     "merge: sharpness has no column; photo 8's copyright is a MetadataEvidence row of its kept copy",
     "merge: copies 101 and 104 are not stored (photos 1 and 19 keep their imports copies); 102 and 103 are new "
     "ImportStaging rows of photo 1; 103 can no longer be read because its original was deleted",
-    "merge: upgrade candidates 1 and 2 are NotKept ImportStaging rows of photos 10 and 31 (no incoming files)",
-    "merge: photos 21 and 22 get 3 and 5 stars (merge stand-in) where fakes has none",
+        "merge: photos 21 and 22 get 3 and 5 stars (merge stand-in) where fakes has none",
     "merge: in each duplicate group the second photo takes the first's taken date and position (copies share "
     "one moment and place); photos 8, 25 and 28 take the merge stand-in's original folder; photo 25's extra "
     "tag 'Boats' is not stored",
@@ -561,11 +561,15 @@ class _Loader:
                      file_hash=hashlib.sha256(f"merge copy {c['copy_id']}".encode()).hexdigest(),
                      group_key=self.hash[1], photo_id=1, own_date_score=c["own_date_score"], status="NotKept",
                      status_timestamp=STAMP, step="merged")
+        lib = fakes.library()
         for cid, u in sorted(mg["upgrades"].items()):
+            rel = f"upgrades/{cid}/{u['incoming_file_name']}"     # the better copy, still on the phone (CC-007)
+            made = self.make_file(UPGRADE_ROOT, rel, lib.photos[u["photo_id"]], size=UPGRADE_SIZE)
             self.ins("ImportStaging", session_id="2024-03-02T12:00:00-laptop",
                      source_path=f"{u['incoming_folder']}/{u['incoming_file_name']}",
-                     original_filename=u["incoming_file_name"], media_kind="photo",
-                     file_hash=hashlib.sha256(f"upgrade candidate {cid}".encode()).hexdigest(),
+                     source_root_id=UPGRADE_ROOT, source_relative_path=rel,
+                     original_filename=u["incoming_file_name"], media_kind="photo", file_size=made.stat().st_size,
+                     file_hash=_sha(made),
                      group_key=self.hash[u["photo_id"]], photo_id=u["photo_id"], own_date_score=u["incoming_score"],
                      status="NotKept", status_timestamp=STAMP, step="merged")
 

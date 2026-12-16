@@ -10,6 +10,7 @@ import { call } from "../api/client";
 import { issueSeriousness, issueWords, plainDate, sortIssues } from "../api/filters";
 import type { DateAnswer, DateReview, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
+import { openCopies } from "../review/copies";
 import { openStack } from "../similar/stacks";
 
 const DATE_ISSUES = new Set([
@@ -205,7 +206,7 @@ export function IssuesBox({ detail, onChanged, onNext }: SingleProps) {
           onClick={() =>
             worst === "similar_stack"
               ? openStack(id)
-              : notify("Compare side by side for copies is not built in the screens yet; it comes with Duplicates.", "info")
+              : openCopies(id)
           }
         >
           Compare side by side
