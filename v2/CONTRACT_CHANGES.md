@@ -193,3 +193,24 @@ the engine-only `run_set_review_status`. Owners to build:
 - web layer (C17): items 23 and 26. Screens: item 30, the owner on sources.
 - architect: items 18 and 24's core/shared/edit_maths.py and image_hash.py; item 27's runner_id
   recording and mark_interrupted by runner.
+
+### CC-005 · Rulings from the CC-004 and migration builds (decided 2026-12-16)
+1. Review status: a review decision's own refile keeps the decision's status (Corrected /
+   Approved). "Reorganized" is set only by the migration, for version 1 rows.
+   `review.run_set_review_status` stays engine-only with no caller (CC-004 item 7 dropped).
+2. Archive raises `PhotoIds.thumbnail_version` when it adds a revision (ownership grant).
+3. `run_move_archive_files` refuses a name clash with CONFLICT, as the contract says. A JPEG turned
+   by Apply rotations is re-encoded at quality 100 on a new revision; the original stays in the
+   Prior Revision Archive.
+4. Migration: Google Photos export starts off after a migration, matching D-16 for new databases.
+5. Migration: album copies made by version 1 are recognised by album export when names and sizes
+   match, so the first Refresh doesn't make them again (album export, to build). Dropped v1 tables
+   get their own TableAction `dropped` (migration, to build).
+6. Underwater: `edits.run_set_underwater` gains `params_by_photo` so a fix over several photos is
+   one Undo step (edits, to build).
+7. Album export: the Google sign-in return address is the engine's own `/oauth/google` on its
+   actual port (album export and web layer, to build).
+8. `ratings.set_photo_text` on a waiting photo works once archive has its PhotoFields row (done in
+   the archive group). The contract keeps NOT_FOUND for unknown photos only.
+9. The filter bar gains a `whose` section in `filters.FilterBarShortcuts` (filters, to build).
+- Status: decided; items 5-7 and 9 to build.
