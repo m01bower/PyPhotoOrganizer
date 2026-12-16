@@ -83,3 +83,70 @@ Copy this block to the end of the file:
   /maps/<relative> with range requests, never under /api (api.routes.FILE_FUNCTIONS).
   The web layer keeps importing services only.
 - Status: done
+
+### CC-004 · Wave-2 requests and sharing by person (decided 2026-12-16; to build)
+Asked by: the wave-2 and later-group builders, and the operator (D-39). Each item names the owning
+module. Contracts, stand-ins and the schema change first (one architect pass), then the owners build.
+
+**Sharing by person (D-39)**
+1. Schema: new `People(person_id PK, name UNIQUE NOCASE, is_operator, created_timestamp)`, with row 1
+   being the operator. `SourceDirectories.owner_id` (default 1). Settings (L8) owns People:
+   `list_people`, `add_person`, `update_person`. No logins in version 2.
+2. imports: `set_source_owner(ctx, root_id, person_id)`, and the owner is shown on each source.
+   archive sets `PhotoIds.owner_id` from the source's owner when it files a photo.
+3. archive: `set_photo_owner(ctx, photo_ids, person_id) -> BatchResult`, audited, for photos already in
+   the archive.
+4. filters: a new rule kind `owner` (is / is not, several people), so "her photos 2020 on" can be an
+   album now and shared in version 3.
+
+**Archive calls other modules need**
+5. `archive.run_add_revision(ctx, photo_id, root_id, relative_path, reason) -> file_hash` puts a new
+   file in place and moves the old one to the Prior Revision Archive. One call serves check-in (L5),
+   Apply rotations and straighten (C12), and merge's replace-a-file (C4).
+6. `archive.run_move_archive_files(ctx, moves) -> BatchResult` makes pure folder moves without renaming,
+   for storage's undo of Move into standard layout (L7).
+7. After a refile, archive calls the engine-only `review.run_set_review_status(..., 'Reorganized')`.
+8. At its finish step, archive calls `places.run_record_import_places(ctx, session_id)` (camera GPS
+   and place names at import). It also calls `similar.start_find_similar(scope='photos', ...)` when
+   the after-import setting is on and review is off.
+
+**Read shapes**
+9. PhotoSummary gains `has_issue`, `is_edited` and `stack_id` (null when not in a stack).
+   `PhotoDetail.issues` becomes `IssueKind[]`.
+10. filters: a `photo_ids` rule (for albums' check of filter albums), and `find_next_issue(ctx, after_photo_id)`.
+
+**Ownership grants (BUILDERS.md)**
+11. Similar photos (L4) may set `UniquePhotos.perceptual_hash` where it is NULL.
+12. Review (C11) may create UnreliableDates rows for photos that have none.
+13. Export and check-out (L5) owns its own Sidecars rows (exported / checked_in), its export roots and
+    locations, and `DatabaseMetadata.sidecar_formats`. The schema gains `CheckOuts.outcome`,
+    `CheckOuts.returned_checksum`, `CheckOutFields(check_out_id, field, sent, returned, conflict)` and
+    `ExportLog.pixel_hash`.
+14. Album export (L1) keeps its copies in its own FileLocations rows. Its last Refresh and last Rebuild
+    come from finished jobs. Export settings may change on a protected album: albums' `update_album`
+    lets the export fields through.
+15. Merge (C4) writes no DeletedFiles rows itself. It calls `vault.run_send_to_vault` (CC-003).
+
+**Smaller rulings**
+16. TriageActions gains `photo_id` and `file_hash` becomes nullable, so a waiting photo can be
+    favourited or given a red X.
+17. ratings: `set_photo_text(ctx, photo_ids, title, caption)`. Check-in then compares title and
+    caption too.
+18. edits: engine-only `run_set_underwater(ctx, photo_ids, params)` (C16 stops writing PhotoEdits).
+    The drawing maths for Quick Fix, Auto Enhance, red-eye and the underwater fix moves to
+    `core/shared/edit_maths.py`, so thumbnails (C7) match the preview.
+19. merge: `set_kept_copy` works for waiting photos. Rejecting waiting photos settles their similar
+    group. `approve_merge` and `undo_merge` keep the `similar_stack` issue in step.
+20. imports: `safe_to_delete_originals` counts a copy in staging (Spec 7). UtilityKey gains `import`
+    for Run overnight. The filter reason stays a code, and the screens show it in words.
+21. storage: archive and video roots may sit on network shares (Spec 3 allows a server). Only the
+    database file must be local. The location's audit row may hold the path, as history only.
+22. review: the spot-check status is Pending (C5's rule; the sample library follows). Camera-batch
+    groups are camera plus day, per Spec 7.
+23. web layer (C17): `GET /oauth/google` passes `state` and `code` on to
+    `albumexport.set_google_sign_in_code`. `keyring` joins the dependencies.
+24. Accepted as built: albums' Undo history reuses the original action. The red-eye radius is a
+    fraction of the width. Every edit raises the thumbnail version. The colour estimate stands in for
+    depth until an ONNX runtime is approved. Duplicate pHash and sharpness code moves to
+    `core/shared/image_hash.py`.
+- Status: decided; contracts, stand-ins and schema next, then the owners build.
