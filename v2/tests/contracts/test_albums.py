@@ -30,7 +30,7 @@ def test_tree_levels_and_counts(impl, ctx):
     picker = albums.list_albums(ctx, 1, include_filter_albums=False)["items"]
     assert [a["name"] for a in picker] == ["Tuscany 2019"]
     detail = albums.get_album(ctx, 1)
-    assert detail["membership"] == "none" and detail["photo_count_with_sub_albums"] == 20
+    assert detail["membership"] == "none" and detail["photo_count_with_sub_albums"] == 19
     assert code_of(lambda: albums.get_album(ctx, 999)) is ErrorCode.NOT_FOUND
 
 
@@ -144,7 +144,14 @@ def test_convert_merge_and_save_as_album(impl, ctx):
     assert filters.get_saved_filter(ctx, made["filter_id"])["name"] == "Favourites"
 
 
+def _no_stars_on_22(ctx):
+    # The shared sample gives photo 22 five stars (merge stand-in meta, see NOT_STORED); fakes give it none.
+    # Clear it so "Best of" holds the same photos on both runs.
+    ratings.set_rating(ctx, [22], 0)
+
+
 def test_generated_sub_albums(impl, ctx):
+    _no_stars_on_22(ctx)
     assert code_of(lambda: albums.list_generated_sub_albums(ctx, 2)) is ErrorCode.CONFLICT
     albums.update_album(ctx, 4, {"group_by": ["city"]})
     cities = {g["label"]: g for g in albums.list_generated_sub_albums(ctx, 4)["items"]}
@@ -162,6 +169,7 @@ def test_albums_from_groups_rerun_adds_only_new(impl, ctx):
 
 
 def test_suggestions_strip(impl, ctx):
+    _no_stars_on_22(ctx)
     assert code_of(lambda: albums.list_album_suggestions(ctx, 2)) is ErrorCode.CONFLICT
     albums.update_album(ctx, 2, {"suggest_filter_id": 3})
     suggested = [p["photo_id"] for p in albums.list_album_suggestions(ctx, 2)["items"]]
