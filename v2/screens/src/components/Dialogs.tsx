@@ -179,7 +179,8 @@ export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilte
   );
 }
 
-const KEYS: [string, string][] = [
+/** Every Photo Review key, by task: the ? window and Help's Keyboard shortcuts page both show this list. */
+export const KEYS: [string, string][] = [
   ["Arrow keys", "Move between photos"],
   ["Click, Ctrl+click, Shift+click", "Select one, add one, select a range"],
   ["Esc", "Clear the selection, or go back from the large view"],
@@ -197,6 +198,12 @@ const KEYS: [string, string][] = [
   ["Ctrl 0", "Medium thumbnails; fit to screen in the large view"],
   ["Ctrl+A", "Select every loaded photo"],
   ["Ctrl+Z", "Undo the last marks change"],
+  ["Ctrl+I", "Import window"],
+  ["E", "Edit the photo"],
+  ["U", "Underwater fix"],
+  ["C", "Compare side by side"],
+  ["A", "Add to album"],
+  ["M", "Map"],
 ];
 
 export function KeysHelp({ onClose }: { onClose: () => void }) {
