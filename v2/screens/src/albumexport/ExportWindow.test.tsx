@@ -1,0 +1,140 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AlbumExport, AlbumNode, GoogleAccount } from "../api/types";
+import { NoticeArea, NoticeProvider } from "../state/notices";
+import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { ExportWindow, NUMBERED_TEMPLATE, planWords, sinceWords } from "./ExportWindow";
+
+const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
+
+function node(album_id: number, name: string, extra: Partial<AlbumNode> = {}): AlbumNode {
+  return {
+    album_id, name, parent_id: null, membership: "hand_picked", filter_id: null, scope: null, group_by: [], write_tags: true,
+    is_protected: false, is_pinned: false, export_enabled: false, export_shape: "one_folder", target_type: null, owner_id: 1,
+    photo_count: 5, has_children: false, path: [name], ...extra,
+  };
+}
+
+let state: AlbumExport;
+let account: GoogleAccount;
+let engine: FakeEngine;
+
+beforeEach(() => {
+  state = {
+    album_id: 2, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
+    copy_name_template: null, sync_deletions: true, new: 2, changed: 1, gone: 0, exported_count: 4,
+    last_refresh: "2026-12-02T20:14:00Z", last_rebuild: null,
+  };
+  account = { signed_in: false, email: null, expires: null, needs_sign_in_again: false };
+  engine = fakeEngine(3);
+  engine.on("albums/list_albums", (p) =>
+    p.parent_id == null ? page([node(1, "Trips", { has_children: true }), node(4, "Best of")]) : page([node(2, "Kitchen frame", { parent_id: 1, export_enabled: true, target_type: "folder" })]),
+  );
+  engine.on("albumexport/get_album_export", (p) => ({ ...state, album_id: p.album_id as number }));
+  engine.on("albumexport/update_album_export", (p) => {
+    const c = p.changes as Record<string, unknown>;
+    if (c.folder) state = { ...state, target_name: String(c.folder).split("/").pop() ?? null };
+    if (c.target_type === "google_photos") state = { ...state, target_name: "Kitchen frame" };
+    state = { ...state, ...(c as Partial<AlbumExport>) };
+    return state;
+  });
+  engine.on("albumexport/preview_copy_names", (p) => ({
+    sample: [{ photo_id: 1, copy_name: p.mode === "template" ? "0001_IMG_1001.jpg" : "IMG_1001.jpg" }],
+    clashes: 0,
+  }));
+  engine.on("albumexport/preview_refresh_export", () => ({ add: 2, replace: 1, remove: 0 }));
+  engine.on("albumexport/start_refresh_export", () => 11);
+  engine.on("jobs/get_job", () => ({
+    job_id: 11, type: "export_album", state: "succeeded", progress_done: 3, progress_total: null, message: null,
+    result: { added: 2, replaced: 1, removed: 0, failed: [], changed: 3 }, errors: [], created: "", started: "", finished: "",
+  }));
+  engine.on("albumexport/get_google_account", () => account);
+});
+afterEach(() => engine.restore());
+
+function open() {
+  return render(
+    <NoticeProvider>
+      <ExportWindow onClose={vi.fn()} />
+      <NoticeArea />
+    </NoticeProvider>,
+  );
+}
+
+describe("words", () => {
+  it("says what changed since the last Refresh and what a Refresh will do", () => {
+    expect(sinceWords(state)).toBe("2 new, 1 changed");
+    expect(sinceWords({ ...state, new: 0, changed: 0 })).toBe("up to date");
+    expect(planWords({ add: 2, replace: 0, remove: 4 })).toBe("copy 2, remove 4");
+  });
+});
+
+describe("Export to a photo frame", () => {
+  it("opens on the exporting album with its counts, and Refresh previews before it copies", async () => {
+    open();
+    expect(await screen.findByText("2 new, 1 changed")).toBeTruthy();
+    expect(screen.getAllByText(/Frame SD card/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(dialog).getByText(/copy 2, replace 1/)).toBeTruthy();
+    expect(engine.callsTo("albumexport/start_refresh_export")).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/Refresh: 2 copied, 1 replaced, 0 removed/)).toBeTruthy();
+    expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 2 }]);
+  });
+
+  it("saves names and shape at once, and shows the names copies would get", async () => {
+    open();
+    await screen.findByText("2 new, 1 changed");
+    fireEvent.click(screen.getByLabelText(/Numbered in order/));
+    await waitFor(() =>
+      expect(engine.callsTo("albumexport/update_album_export")).toContainEqual({
+        album_id: 2,
+        changes: { copy_name_mode: "template", copy_name_template: NUMBERED_TEMPLATE },
+      }),
+    );
+    expect(await screen.findByText(/0001_IMG_1001.jpg/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Keep the tree/));
+    await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toContainEqual({ album_id: 2, changes: { shape: "tree" } }));
+  });
+
+  it("asks for a typed folder in a browser, and explains an engine refusal", async () => {
+    engine.on("albumexport/get_album_export", (p) => ({ ...state, album_id: p.album_id as number, enabled: false, target_type: null, target_name: null }));
+    engine.on("albumexport/update_album_export", () => {
+      throw new FakeError(400, "INVALID_INPUT", "folder: choose a folder (an absolute place on disk) with the folder picker");
+    });
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: "Folder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where the copies go" });
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "relative" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use this folder" }));
+    expect(await screen.findByText(/absolute place on disk/)).toBeTruthy();
+  });
+
+  it("Google Photos: says when the feature is off, and signs in with the code Google hands back", async () => {
+    engine.on("albumexport/get_google_account", () => {
+      throw new FakeError(409, "NOT_AVAILABLE", "off");
+    });
+    state = { ...state, target_type: "google_photos", target_name: "Kitchen frame" };
+    const view = open();
+    expect(await screen.findByText(/Turn on Google Photos export/)).toBeTruthy();
+    view.unmount();
+
+    engine.on("albumexport/get_google_account", () => account);
+    engine.on("albumexport/create_google_sign_in", () => ({ auth_url: "https://accounts.example.test/auth", state: "s1", expires: "" }));
+    engine.on("albumexport/set_google_sign_in_code", (p) => {
+      expect(p).toEqual({ state: "s1", code: "4/abc" });
+      account = { signed_in: true, email: "me@example.com", expires: null, needs_sign_in_again: false };
+      return account;
+    });
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: /Sign in with Google/ }));
+    expect(await screen.findByLabelText("Code from Google")).toBeTruthy();
+    expect(openWindow).toHaveBeenCalledWith("https://accounts.example.test/auth", "_blank", "noopener");
+    fireEvent.change(screen.getByLabelText("Code from Google"), { target: { value: "4/abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Finish signing in" }));
+    expect(await screen.findByText(/Signed in as me@example.com/)).toBeTruthy();
+    openWindow.mockRestore();
+  });
+});

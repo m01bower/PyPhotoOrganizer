@@ -1,0 +1,32 @@
+/* Export to a photo frame (Spec 7, board AlbumExport). Colours come from theme.css tokens only. */
+
+.ae-window {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: var(--bg);
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 330px;
+  grid-template-rows: 40px minmax(0, 1fr);
+}
+.ae-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); }
+.ae-albums { display: flex; flex-direction: column; overflow: auto; padding: 6px 0; border-right: 1px solid var(--line); }
+.ae-album { display: flex; align-items: center; gap: 6px; background: none; border: none; border-left: 3px solid transparent; padding: 6px 12px; text-align: left; color: var(--text-2); }
+.ae-album:hover { background: var(--surface-3); }
+.ae-album.on { background: var(--surface-3); border-left-color: var(--accent); color: var(--text); }
+.ae-album-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ae-main { overflow: auto; padding: 14px 16px; min-width: 0; }
+.ae-right { overflow: auto; border-left: 1px solid var(--line); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ae-pad { padding: 8px 12px; }
+.ae-h { margin: 0; font-size: 15px; }
+.ae-settings { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.ae-targets { align-self: stretch; }
+.ae-targets button { flex: 1; padding: 6px 10px; }
+.ae-grid { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 12px; align-items: start; }
+.ae-label { color: var(--muted); padding-top: 3px; }
+.ae-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ae-col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ae-small { font-size: 12px; }
+.ae-status { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.ae-fails { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12px; }
+.ae-window .amber { color: var(--amber); }
