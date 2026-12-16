@@ -6,7 +6,7 @@ import pytest
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.filters import service as filters
-from core.filters._saved import SYSTEM_FILTERS
+from core.filters._system import SYSTEM_FILTERS
 from core.shared import runtime
 from tests.modules.filters import library as lib
 from tests.modules.filters.test_engine import build, flt, found, rule
@@ -47,7 +47,7 @@ def test_a_new_database_gets_the_system_filters_once(engine_db, ctx):
     assert len(again) == len(SYSTEM_FILTERS) + 1 and again[-1]["name"] == "aaa mine"
     assert len(changes("saved_filter")) == len(SYSTEM_FILTERS) + 1
     review = filters.list_tree_nodes(ctx, "needs_review")["items"]
-    assert len(review) == len(SYSTEM_FILTERS) and all(n["count"] == 0 for n in review)
+    assert [n["label"] for n in review] == [n for n, _, _ in SYSTEM_FILTERS] and all(n["count"] == 0 for n in review)
 
 
 def test_create_rename_and_names_ignore_case(photos_db, ctx):

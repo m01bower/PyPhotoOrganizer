@@ -1,4 +1,5 @@
-"""Fixtures for the filter engine's own tests: the real filters module on a database built by library.py.
+"""Fixtures for the filter engine's own tests: the real filters module on a database built by library.py,
+or on the shared sample library (tests/sample_library.py).
 
 Modules that are not built yet (albums) are served from their stand-ins.
 """
@@ -8,7 +9,6 @@ import pytest
 
 from core.db import create_database
 from core.shared import fakes, runtime
-from tests.modules.filters import library
 
 
 @pytest.fixture
@@ -22,7 +22,10 @@ def engine_db(tmp_path):
 
 
 @pytest.fixture
-def sample_db(engine_db):
-    """The engine with the shared 48-photo sample library written into its database."""
-    library.sample(engine_db)
-    return engine_db
+def sample_db(tmp_path, sample_library_template):
+    """A running engine on a copy of the shared sample library (real filters, albums from its stand-in)."""
+    from tests import sample_library
+    fakes.reset()
+    runtime.start_engine(sample_library.install(sample_library_template, tmp_path), standins={"albums"})
+    yield runtime.db()
+    runtime.stop_engine()

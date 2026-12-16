@@ -184,6 +184,7 @@ class _Loader:
         self.checkout()
         self.audit()
         self.merge_details()
+        self.holiday_dates()
 
     def storage(self) -> None:
         roots = _standin("storage")._roots
@@ -255,7 +256,8 @@ class _Loader:
     def saved_filters_and_holidays(self) -> None:
         fl = _standin("filters")
         for fid, sf in sorted(fakes.library().saved_filters.items()):
-            query = {**fl.SAMPLE_QUERIES[fid], "group_by": sf.get("group_by", []), "sort": sf.get("sort", [])}
+            # the sample's own filters and the rest of the shipped system filters the stand-in adds (core.filters._system)
+            query = {**fl._query(sf), "group_by": sf.get("group_by", []), "sort": sf.get("sort", [])}
             self.ins("SavedQueries", id=fid, name=sf["name"], description=sf.get("description"),
                      query_json=_j(query), is_system=int(sf["is_system"]), created_date=STAMP)
         for hid, h in sorted(fl._state["holidays"].items()):
@@ -264,9 +266,20 @@ class _Loader:
                      days_before=h["days_before"], days_after=h["days_after"], start_time=h["start_time"],
                      name_template=h["name_template"], default_keywords=_j(h["default_keywords"]),
                      enabled=int(h["enabled"]), month=h["month"], day=h["day"], since_year=h["since_year"])
-        for hid, year in sorted(fl._state["stored_dates"]):
-            start, end = fl._holiday_window(fl._state["holidays"][hid], year)
-            self.ins("HolidayDates", holiday_id=hid, year=year, start_datetime=start, end_datetime=end)
+
+    def holiday_dates(self) -> None:
+        """Every holiday's dates in each year a photo is dated in and the year after (a window such as New Year's
+        starts the year before), as the real module stores them; windows as the stand-in computes them."""
+        fl = _standin("filters")
+        dated = {int(r[0]) for r in self.c.execute("SELECT DISTINCT substr(taken_local, 1, 4) FROM PhotoFields "
+                                                   "WHERE taken_local IS NOT NULL")}
+        years = sorted(dated | {y + 1 for y in dated})
+        for hid, h in sorted(fl._state["holidays"].items()):
+            for year in years:
+                window = fl._holiday_window(h, year)
+                if window:
+                    self.ins("HolidayDates", holiday_id=hid, year=year, start_datetime=window[0],
+                             end_datetime=window[1])
 
     def photos(self) -> None:
         lib = fakes.library()

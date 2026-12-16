@@ -125,6 +125,20 @@ def _reset() -> None:
     _state = _fresh_state()
     for key in ("christmas", "new_year", "easter"):
         _new_holiday_from_library(key)
+    _add_system_filters()
+
+
+def _add_system_filters() -> None:
+    """The sample library's saved filters hold one system filter; add the rest of the shipped list, as the
+    real module seeds it, so both list the same system filters (IDs after the sample's own)."""
+    from core.filters._system import SYSTEM_FILTERS
+    saved = fakes.library().saved_filters
+    names = {sf["name"].lower() for sf in saved.values()}
+    for name, description, f in SYSTEM_FILTERS:
+        if name.lower() not in names:
+            fid = fakes.next_id("filter")
+            saved[fid] = {"filter_id": fid, "name": name, "is_system": True, "query": copy.deepcopy(f),
+                          "description": description, "group_by": [], "sort": []}
 
 
 fakes.on_reset(_reset)
@@ -321,8 +335,39 @@ def _session(p: fakes.FakePhoto) -> str:
     return SESSIONS.get(p.folder, "2025-12-01T00:00:00_other")
 
 
+# The review stand-in's sample has photo 20 Pending (an unset camera clock) though fakes gives it no review
+# status; the shared sample library stores it Pending, so it is in review here too.
+REVIEW_PENDING = {20}
+
+
 def _in_review(p: fakes.FakePhoto) -> bool:
-    return p.review_status == "Pending" or p.stage == "queued"
+    return p.review_status == "Pending" or p.stage == "queued" or p.photo_id in REVIEW_PENDING
+
+
+def _waiting_photos(ctx: RequestContext) -> list[fakes.FakePhoto]:
+    """Photos waiting for approval (C5, through its service): in review, so seen only with include_in_review."""
+    import core.archive.service as archive
+    out: list[fakes.FakePhoto] = []
+    for imp in _all_pages(lambda c: archive.list_waiting_imports(ctx, cursor=c)):
+        for w in _all_pages(lambda c: archive.list_waiting_photos(ctx, imp["session_id"], cursor=c)):
+            s, taken = w["photo"], w["photo"]["taken"] or {}
+            out.append(fakes.FakePhoto(photo_id=s["photo_id"], file_name=s["file_name"], taken=taken.get("value"),
+                                       precision=taken.get("precision"), place=None, latlon=None, camera=None,
+                                       folder="", media_kind=s["media_kind"], rating=s["rating"],
+                                       colour_label=s["colour_label"], favourite=s["favourite"], red_x=s["red_x"],
+                                       date_level=s["date_level"], review_status=s["review_status"],
+                                       stage="queued", file_hash=s["file_hash"]))
+    return out
+
+
+def _all_pages(fetch: Any) -> list[Any]:
+    items, cursor = [], None
+    while True:
+        page = fetch(cursor)
+        items += page["items"]
+        cursor = page["next_cursor"]
+        if not cursor:
+            return items
 
 
 def _haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -355,6 +400,7 @@ class _Eval:
         self.ctx = ctx
         self.albums: dict[tuple[int, bool], set[int]] = {}
         self.any_album: set[int] | None = None
+        self._waiting: list[fakes.FakePhoto] | None = None
 
     def album_ids(self, album_id: int, below: bool) -> set[int]:
         key = (album_id, below)
@@ -482,8 +528,13 @@ class _Eval:
         return self.rule(n, p) != bool(n.get("negate"))
 
     def photos(self, f: Filter) -> list[fakes.FakePhoto]:
-        return [p for p in fakes.library().photos.values()
-                if (f.get("include_in_review") or not _in_review(p)) and self.group(f["root"], p)]  # type: ignore[arg-type]
+        if not f.get("include_in_review"):
+            return [p for p in fakes.library().photos.values()
+                    if not _in_review(p) and self.group(f["root"], p)]  # type: ignore[arg-type]
+        if self._waiting is None:
+            self._waiting = _waiting_photos(self.ctx)
+        return [p for p in [*fakes.library().photos.values(), *self._waiting]
+                if self.group(f["root"], p)]  # type: ignore[arg-type]
 
 
 def _matching(ctx: RequestContext, f: Filter | None) -> list[fakes.FakePhoto]:
@@ -854,7 +905,7 @@ def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None 
     elif tree == "needs_review":
         if parent_ref is not None:
             raise not_found("node", parent_ref)
-        for sf in sorted(fakes.library().saved_filters.values(), key=lambda s: s["name"]):
+        for sf in sorted(fakes.library().saved_filters.values(), key=lambda s: s["filter_id"]):
             if sf["is_system"]:
                 rows.append(_node(f"filter:{sf['filter_id']}", sf["name"], count(f"filter:{sf['filter_id']}"), False))
     elif tree == "archive_folders":

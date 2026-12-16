@@ -32,10 +32,11 @@ def ids(page):
 
 
 def test_photos_in_review_are_left_out_unless_asked(impl, ctx):
+    # 15 photos (33-47) and photo 20 are Pending in review; 8 photos (9101-9106, 9201-9202) wait for approval
     default = filters.list_photos(ctx)
-    assert default["total"] == 33 and 33 not in ids(default)
+    assert default["total"] == 32 and 33 not in ids(default) and 20 not in ids(default)
     everything = filters.list_photos(ctx, flt(group(), include_in_review=True))
-    assert everything["total"] == 48
+    assert everything["total"] == 48 + 8 and {20, 33, 9101, 9106} <= set(ids(everything))
     first = filters.list_photos(ctx, page_size=10)
     second = filters.list_photos(ctx, cursor=first["next_cursor"], page_size=10)
     assert len(first["items"]) == 10 and first["next_cursor"] and not set(ids(first)) & set(ids(second))
@@ -52,7 +53,7 @@ def test_and_binds_tighter_than_or(impl, ctx):
 
 def test_negated_group_and_several_values_match_any(impl, ctx):
     f = flt(group(group(rule("years", years=[2019]), negate=True)))
-    assert filters.list_photos(ctx, f)["total"] == 14
+    assert filters.list_photos(ctx, f)["total"] == 13          # photo 20 (2022) is in review
     f = flt(group(rule("gps_area", area={"shape": "place", "place_level": "city", "place_name": "Venice"},
                        negate=True), rule("years", years=[2019, 2022])))
     assert filters.list_photos(ctx, f)["total"] == 19
@@ -64,7 +65,7 @@ def test_partial_dates_do_not_match_a_narrower_window(impl, ctx):
         return filters.list_photos(ctx, f)["total"]
     assert count("1987-08-10", "1987-08-20") == 0
     assert count("1987-08-01", "1987-08-31") == 6
-    assert count("1987-01-01", None) == 10 + 19 + 14
+    assert count("1987-01-01", None) == 10 + 19 + 14 + 7          # and 7 dated photos waiting for approval
     assert count("2019-06-15", "2019-06-15") == 7
 
 
@@ -84,9 +85,9 @@ def test_grouping_counts_and_missing_group_last(impl, ctx):
     everything = flt(group(), include_in_review=True)
     result = filters.list_photo_groups(ctx, everything, ["year"])
     keys = [g["keys"] for g in result["groups"]["items"]]
-    assert keys == [["1987"], ["2019"], ["2022"], ["none"]] and result["photo_count"] == 48
+    assert keys == [["1987"], ["1998"], ["2019"], ["2022"], ["2024"], ["none"]] and result["photo_count"] == 56
     months = filters.list_photo_groups(ctx, everything, ["year", "month"], newest_first=True)["groups"]["items"]
-    assert months[0]["keys"] == ["2022"] and months[1]["level"] == 2
+    assert months[0]["keys"] == ["2024"] and months[1]["level"] == 2
     assert any(g["label"] == "1987, month not known" for g in months)
     picked = filters.list_group_photo_ids(ctx, everything, ["year"], [["2019"]])
     assert picked["total"] == 19
@@ -110,7 +111,8 @@ def test_get_photo_and_preview(impl, ctx):
 
 def test_saved_filters_system_locked_and_in_use(impl, ctx):
     listed = filters.list_saved_filters(ctx)["items"]
-    assert listed[0]["is_system"] and not any(s["is_system"] for s in listed[1:])
+    system = [s["is_system"] for s in listed]
+    assert system == sorted(system, reverse=True) and system.count(True) == 12    # the shipped system filters first
     for call in (lambda: filters.update_saved_filter(ctx, 1, name="Mine"), lambda: filters.delete_saved_filter(ctx, 1),
                  lambda: filters.delete_saved_filter(ctx, 2)):
         with pytest.raises(ServiceError) as e:
@@ -135,7 +137,7 @@ def test_changing_a_used_filter_previews_then_runs_a_job(impl, ctx):
     venice_2022 = flt(group(rule("gps_area", area={"shape": "place", "place_level": "city", "place_name": "Venice"}),
                             rule("red_x")))
     effects = filters.preview_update_saved_filter(ctx, 2, venice_2022)["items"]
-    assert effects[0]["album_id"] == 3 and effects[0]["leave"] == 12 and effects[0]["after"] == 2
+    assert effects[0]["album_id"] == 3 and effects[0]["leave"] == 11 and effects[0]["after"] == 2
     saved = filters.update_saved_filter(ctx, 2, filter=venice_2022)
     assert saved["job_id"] is not None
     runtime.jobs().wait(saved["job_id"])
@@ -148,9 +150,9 @@ def test_plain_words_search(impl, ctx):
     found = filters.find_photos(ctx, "Italy 2019 sunset")
     assert [c["label"] for c in found["chips"]] == ["Place: Italy", "Taken in 2019", "Tag or caption: sunset"]
     assert found["photos"]["total"] == 0
-    assert filters.find_photos(ctx, "venice")["photos"]["total"] == 14
+    assert filters.find_photos(ctx, "venice")["photos"]["total"] == 13     # 14, less photo 20 in review
     s = filters.find_search_suggestions(ctx, "ven")["items"]
-    assert any(x["label"] == "Place: Venice" and x["count"] == 14 for x in s)
+    assert any(x["label"] == "Place: Venice" and x["count"] == 13 for x in s)
     assert any(x["kind"] == "saved_filter" and x["filter_id"] == 2 for x in s)
     with pytest.raises(ServiceError) as e:
         filters.find_photos(ctx, "  ")
@@ -163,11 +165,11 @@ def test_sidebar_trees_and_node_filters(impl, ctx):
     months = filters.list_tree_nodes(ctx, "archive_folders", years[0]["node_ref"])["items"]
     assert months[0]["label"] == "June" and months[0]["count"] == 19
     italy = filters.list_tree_nodes(ctx, "places")["items"][0]
-    assert italy["label"] == "Italy" and italy["count"] == 33 and italy["has_children"]
+    assert italy["label"] == "Italy" and italy["count"] == 32 and italy["has_children"]
     f = filters.get_node_filter(ctx, italy["node_ref"])
     assert filters.list_photos(ctx, f)["total"] == italy["count"]
     review = filters.list_tree_nodes(ctx, "needs_review")["items"]
-    assert review[0]["count"] == 15
+    assert review[0]["label"] == "Needs a date" and review[0]["count"] == 15 + 2   # and 9105, 9106 waiting
     with pytest.raises(ServiceError) as e:
         filters.list_tree_nodes(ctx, "places", "date:2019")
     assert e.value.code is ErrorCode.INVALID_INPUT
