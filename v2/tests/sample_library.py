@@ -392,6 +392,11 @@ class _Loader:
                 self.ins("AlbumPhotos", album_id=aid, file_hash=self.hash[pid], added_timestamp=STAMP,
                          display_order=pos, relative_album_path=lib.photos[pid].file_name if copied else None,
                          photo_id=pid, copied_version=self.hash[pid] if copied else None)
+                if copied:   # albumexport: the copies an album made are its FileLocations rows
+                    self.ins("FileLocations", file_hash=self.hash[pid], storage_backend=e["target_type"],
+                             location_type=f"album_export:{aid}:{e['target_type']}:{FRAME_ROOT}:",
+                             relative_path=lib.photos[pid].file_name, cloud_bucket=str(FRAME_ROOT),
+                             verified_at=e["last_refresh"])
 
     def imports_files(self) -> None:
         im = _standin("imports")

@@ -18,7 +18,8 @@ Rules every function here follows:
   since it was copied, and removes members that left only when sync
   deletions is on. Rebuild deletes every copy the album made and exports
   again from the current members.
-- Both touch only files the album itself made, as recorded in AlbumPhotos;
+- Both touch only files the album itself made, as recorded in its own
+  FileLocations rows (AlbumPhotos rows are C9's and go when a member leaves);
   anything else in the folder is left alone.
 - Targets: a folder (USB stick, SD card, share), a Meural card layout
   (folders meural1 to meural4), or a Google Photos album the app creates
@@ -46,7 +47,9 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import AlbumId, JobId, Page, PhotoId
-from core.shared.runtime import NotBuilt, contract
+from core.albumexport import _google, _plan, _run, _settings
+from core.shared import features, runtime
+from core.shared.runtime import contract
 
 TargetType = Literal["folder", "meural", "google_photos"]
 CopyNameMode = Literal["archive", "template"]
@@ -119,7 +122,7 @@ def get_album_export(ctx: RequestContext, album_id: AlbumId) -> AlbumExport:
     operator knows when one is worth pressing.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_album_export")
+    return _settings.shape(ctx, album_id)  # type: ignore[return-value]
 
 
 @contract
@@ -136,7 +139,7 @@ def update_album_export(ctx: RequestContext, album_id: AlbumId, changes: AlbumEx
     google_photos_export is off), EXTERNAL_FAILED (the folder cannot be
     reached).
     """
-    raise NotBuilt("update_album_export")
+    return _settings.update(ctx, album_id, changes)  # type: ignore[return-value]
 
 
 @contract
@@ -148,7 +151,7 @@ def preview_copy_names(ctx: RequestContext, album_id: AlbumId, mode: CopyNameMod
     Errors: NOT_FOUND, INVALID_INPUT (template mode with no template, an
     unknown placeholder).
     """
-    raise NotBuilt("preview_copy_names")
+    return _settings.preview_names(ctx, album_id, mode, template)  # type: ignore[return-value]
 
 
 @contract
@@ -157,7 +160,7 @@ def preview_refresh_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan
 
     Errors: NOT_FOUND, CONFLICT (export is off for the album).
     """
-    raise NotBuilt("preview_refresh_export")
+    return _settings.preview(ctx, album_id, rebuild=False)  # type: ignore[return-value]
 
 
 @contract
@@ -173,7 +176,7 @@ def start_refresh_export(ctx: RequestContext, album_id: AlbumId) -> JobId:
     signed in; the export root has no location on this computer),
     NOT_AVAILABLE (Google target while google_photos_export is off).
     """
-    raise NotBuilt("start_refresh_export")
+    return _start(ctx, album_id, rebuild=False)
 
 
 @contract
@@ -182,7 +185,7 @@ def preview_rebuild_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan
 
     Errors: NOT_FOUND, CONFLICT (export is off for the album).
     """
-    raise NotBuilt("preview_rebuild_export")
+    return _settings.preview(ctx, album_id, rebuild=True)  # type: ignore[return-value]
 
 
 @contract
@@ -193,7 +196,7 @@ def start_rebuild_export(ctx: RequestContext, album_id: AlbumId) -> JobId:
     Outcome: a job ("rebuild_album"); files the album did not make are left alone.
     Errors: as start_refresh_export.
     """
-    raise NotBuilt("start_rebuild_export")
+    return _start(ctx, album_id, rebuild=True)
 
 
 @contract
@@ -204,7 +207,7 @@ def start_refresh_all_exports(ctx: RequestContext) -> JobId:
     an album that cannot be refreshed (Google signed out, root missing) is
     listed in failed by album_id and the rest go on. Never scheduled.
     """
-    raise NotBuilt("start_refresh_all_exports")
+    return runtime.jobs().submit(ctx, _run.JOB_REFRESH, {"album_ids": _settings.tree_order(), "rebuild": False})
 
 
 @contract
@@ -214,7 +217,7 @@ def list_exported_albums(ctx: RequestContext, cursor: str | None = None,
 
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_exported_albums")
+    return _settings.list_exported(ctx, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -223,7 +226,8 @@ def get_google_account(ctx: RequestContext) -> GoogleAccount:
 
     Errors: NOT_AVAILABLE (google_photos_export off).
     """
-    raise NotBuilt("get_google_account")
+    _google_on()
+    return _google.account()  # type: ignore[return-value]
 
 
 @contract
@@ -236,7 +240,8 @@ def create_google_sign_in(ctx: RequestContext) -> GoogleSignInLink:
     Errors: NOT_AVAILABLE (google_photos_export off), PRECONDITION_FAILED (no
     system keyring to keep the tokens in).
     """
-    raise NotBuilt("create_google_sign_in")
+    _google_on()
+    return _google.begin_sign_in()  # type: ignore[return-value]
 
 
 @contract
@@ -248,7 +253,9 @@ def set_google_sign_in_code(ctx: RequestContext, state: str, code: str) -> Googl
     or expired state, empty code), EXTERNAL_FAILED (Google refused the code),
     PRECONDITION_FAILED (no system keyring).
     """
-    raise NotBuilt("set_google_sign_in_code")
+    _google_on()
+    _google.finish_sign_in(state, code)
+    return _google.account()  # type: ignore[return-value]
 
 
 @contract
@@ -260,4 +267,18 @@ def delete_google_sign_in(ctx: RequestContext) -> GoogleAccount:
     not an error.
     Errors: NOT_AVAILABLE (google_photos_export off).
     """
-    raise NotBuilt("delete_google_sign_in")
+    _google_on()
+    _google.sign_out()
+    return _google.account()  # type: ignore[return-value]
+
+
+def _google_on() -> None:
+    features.require_feature(runtime.db(), "google_photos_export")
+
+
+def _start(ctx: RequestContext, album_id: AlbumId, rebuild: bool) -> JobId:
+    s = _plan.settings(ctx, album_id)
+    _run.check_ready(s)
+    _run.check_not_running(album_id)
+    return runtime.jobs().submit(ctx, _run.JOB_REBUILD if rebuild else _run.JOB_REFRESH,
+                                 {"album_ids": [album_id], "rebuild": rebuild})

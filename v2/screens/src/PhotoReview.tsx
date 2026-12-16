@@ -26,6 +26,8 @@ import { useTheme } from "./theme/useTheme";
 import type { MapScreen } from "./map/MapWindow";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
+// L1 Album export: Albums › Export to a photo frame…
+const ExportWindow = lazy(() => import("./albumexport/ExportWindow").then((m) => ({ default: m.ExportWindow })));
 
 interface View {
   title: string;
@@ -81,6 +83,7 @@ export function PhotoReview() {
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [mapScreen, setMapScreen] = useState<MapScreen | null>(null);
+  const [exportOpen, setExportOpen] = useState(false); // L1 Album export
   const [sideToken, setSideToken] = useState(0);
   const [showDetails, setShowDetails] = useState(true);
   const [showSidebar, setShowSidebar] = useState(true);
@@ -376,7 +379,7 @@ export function PhotoReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover, .map-overlay")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover, .map-overlay, .ae-window")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const ids = targetIds(st.selection);
       const many = st.selection.ids.size > 1;
@@ -515,7 +518,7 @@ export function PhotoReview() {
     Albums: [
       { label: "Album editor…", run: () => notBuilt("The album editor") },
       { label: "New album…", run: () => notBuilt("New album") },
-      { label: "Export to a photo frame…", run: () => notBuilt("Export to a photo frame") },
+      { label: "Export to a photo frame…", run: () => setExportOpen(true) },
     ],
     Help: [
       { label: "Help", keys: "F1", run: () => notBuilt("Help") },
@@ -763,6 +766,11 @@ export function PhotoReview() {
             onOpenPhotos={(ids, start) => setLarge({ ids, start: ids[start] })}
             onClose={() => setMapScreen(null)}
           />
+        </Suspense>
+      )}
+      {exportOpen && (
+        <Suspense fallback={<div className="ae-window" />}>
+          <ExportWindow onClose={() => setExportOpen(false)} />
         </Suspense>
       )}
       <NoticeArea />

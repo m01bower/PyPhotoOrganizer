@@ -8,6 +8,14 @@ from core.contracts.errors import ErrorCode, ServiceError
 from core.jobs import service as jobs
 from core.settings import service as settings
 from core.shared import runtime
+from tests.modules.albumexport.fakes import keyring_and_google
+
+
+@pytest.fixture(autouse=True)
+def _no_outside_services(keyring_and_google):
+    """Real runs keep secrets in an in-memory keyring and talk to a fake Google Photos, never the real ones."""
+    return keyring_and_google
+
 
 # Album 2 (Tuscany 2019, hand-picked, photos 1-6) starts exported to a folder with copies of photos 1-4.
 # Album 4 (Best of) starts with export off.
