@@ -230,3 +230,20 @@ never match a date range.
   phone are owned by her from the start (PhotoIds.owner_id).
 - Filters gain a "whose photos" condition (owner is / is not), so such albums can be built
   in version 2 and shared once logins exist.
+
+## Release numbers (operator, 2026-12-16)
+
+**D-40 · This app is PyPhotoOrganizer 3.0; the server and sharing release is 4.0.**
+The earlier PySide6 app already calls itself "Version 2.1" on its start screen, so the numbering
+moves up one:
+
+| In the specs and the code's history | Released as |
+|---|---|
+| version 1 (the PySide6 app, "Version 2.1" on its splash) | the earlier app, 2.x |
+| version 2 (this rebuild, the `v2/` folder, branch `version-2`) | **3.0** |
+| version 3 (home server, logins, sharing, MCP) | **4.0** |
+| version 3.5 or 4 (edits from phone or web) | 4.5 or 5 |
+
+The folder `v2/` and the branch `version-2` keep their names (internal only). The spec documents
+are not edited; read their "version 2" as 3.0 and "version 3" as 4.0. Text people see says
+3.0 / 4.0; code comments and docs may keep the spec's names until touched.

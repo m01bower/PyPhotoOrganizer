@@ -153,7 +153,7 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
     source: 'screen' for the desktop app on this computer, 'web' in server mode.
     screens_dir: the built screens (index.html and its files), served at '/'.
     """
-    app = FastAPI(title="PyPhotoOrganizer engine", version="2", docs_url=f"{API_PREFIX}/docs",
+    app = FastAPI(title="PyPhotoOrganizer engine", version="3.0", docs_url=f"{API_PREFIX}/docs",
                   openapi_url=f"{API_PREFIX}/openapi.json", redoc_url=None)
     app.state.guard = guard
     app.state.routes = published_functions()

@@ -1,7 +1,7 @@
 {
   "name": "pyphotoorganizer-desktop",
   "productName": "PyPhotoOrganizer",
-  "version": "2.0.0-alpha.1",
+  "version": "3.0.0-alpha.1",
   "description": "PyPhotoOrganizer version 2 desktop wrapper (C18): starts the engine and shows the screens in one window.",
   "main": "src/main.js",
   "private": true,
