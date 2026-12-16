@@ -11,13 +11,21 @@
  * Arguments (or environment): --db (PYPHOTO_DB), --python (PYPHOTO_PYTHON), --engine-dir
  * (PYPHOTO_ENGINE_DIR), --engine-exe (PYPHOTO_ENGINE_EXE, a frozen engine), --exiftool-dir
  * (PYPHOTO_EXIFTOOL_DIR), --screens (PYPHOTO_SCREENS), --standins (PYPHOTO_DESKTOP_STANDINS),
- * --smoke-test (open hidden, check the page loaded, quit; exit code 0 when it worked).
+ * --smoke-test (open hidden, check the page loaded, quit; exit code 0 when it worked),
+ * --log-dir (PYPHOTO_LOG_DIR; default the app's logs folder, app.getPath('logs')).
+ *
+ * Log: every main-process message, every engine output line, window and helper-process
+ * crashes, uncaught errors and the engine's exit go to main.log (src/log.js, about 5 MB x 3).
+ * Crash dumps (minidumps, never uploaded) go to app.getPath('crashDumps'). Help > Show log
+ * folder opens the folder.
  */
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, crashReporter, dialog, ipcMain, protocol, session, shell } = require('electron');
 const fs = require('fs');
+const path = require('path');
 const engineLauncher = require('./engine');
+const { createLog } = require('./log');
 const security = require('./security');
 const { buildMenuTemplate } = require('./menu');
 
@@ -30,6 +38,33 @@ let engineOrigin = null;
 let mainWindow = null;
 let quitting = false;
 let exitCode = 0;
+
+// The log first, so everything after it is kept, then crash dumps for crashes no log can catch.
+const printLine = console.log.bind(console); // the terminal only (development engine output)
+const logDir = engineLauncher.argValue(argv, '--log-dir') || process.env.PYPHOTO_LOG_DIR || appLogsPath();
+const log = createLog(logDir);
+log.captureConsole(console);
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {}); // no terminal (EPIPE)
+crashReporter.start({ uploadToServer: false });
+log.write('info', `PyPhotoOrganizer ${app.getVersion()} starting (Electron ${process.versions.electron}, ` +
+  `${process.platform} ${process.arch}, ${app.isPackaged ? 'packaged' : 'development'}, pid ${process.pid})`);
+process.on('uncaughtException', (error) => {
+  log.write('error', 'uncaught exception:', error && error.stack ? error.stack : error);
+  if (!smokeTest && app.isReady()) dialog.showErrorBox('PyPhotoOrganizer hit an error', String(error && error.message));
+});
+process.on('unhandledRejection', (reason) => {
+  log.write('error', 'unhandled rejection:', reason && reason.stack ? reason.stack : reason);
+});
+app.on('child-process-gone', (_event, details) => {
+  log.write(details.reason === 'clean-exit' ? 'info' : 'error', 'helper process gone:', details);
+});
+app.on('render-process-gone', (_event, _contents, details) => {
+  log.write('error', 'window process gone:', details);
+});
+
+function appLogsPath() {
+  try { return app.getPath('logs'); } catch { return path.join(app.getPath('userData'), 'logs'); }
+}
 
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([
@@ -90,6 +125,8 @@ async function start() {
   const standins = engineLauncher.argValue(argv, '--standins') || process.env.PYPHOTO_DESKTOP_STANDINS;
   const exiftool = engineLauncher.checkExiftool(found.exiftoolDir);
   if (exiftool.message) console.warn(exiftool.message);
+  log.write('info', `engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}; ` +
+    `database: ${dbPath}${firstRun ? ' (new)' : ''}; exiftool: ${exiftool.use ? exiftool.version : 'system'}`);
   if (smokeTest) {
     console.log(`SMOKE engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}`);
     console.log(`SMOKE exiftool: ${exiftool.use ? `bundled ${exiftool.version}` : 'system'}`);
@@ -113,15 +150,23 @@ async function start() {
     },
     quit: () => app.quit(),
     isDev,
+    showLogFolder: () => shell.openPath(logDir).then((problem) => {
+      if (problem) dialog.showErrorBox('Show log folder', `${logDir}\n\n${problem}`);
+    }),
   })));
 
   engine = await engineLauncher.startEngine({
     python: found.python, exe: found.kind === 'frozen' ? found.exe : undefined, engineDir: found.engineDir,
     dbPath, createDb: true, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
-    onLog: (line) => { if (isDev) console.log(`[engine] ${line}`); },
+    onLog: (line) => {
+      log.write('engine', line);
+      if (isDev) printLine(`[engine] ${line}`);
+    },
   });
   engineOrigin = engine.ready.origin;
+  log.write('info', `engine ready at ${engineOrigin} (pid ${engine.child.pid})`);
   engine.exited.then(({ code, signal }) => {
+    log.write(quitting && code === 0 ? 'info' : 'error', `engine exited: code ${code}, signal ${signal}`);
     if (!quitting) fatal('The engine stopped unexpectedly', new Error(`exit ${code === null ? signal : code}`));
   });
 
@@ -156,8 +201,10 @@ async function start() {
   });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
-    fatal('The window stopped unexpectedly', new Error(details.reason));
+    fatal('The window stopped unexpectedly', new Error(`${details.reason} (exit ${details.exitCode})`));
   });
+  mainWindow.on('unresponsive', () => log.write('warn', 'the window stopped responding'));
+  mainWindow.on('responsive', () => log.write('info', 'the window responds again'));
 
   if (screensDir) {
     await mainWindow.loadURL(engine.ready.launchUrl); // sets the key cookie, then goes to '/'
@@ -263,6 +310,7 @@ app.on('window-all-closed', () => app.quit());
 
 /** Stop the engine this app started before the app goes; nothing else is touched. */
 app.on('before-quit', (event) => {
+  if (!quitting) log.write('info', `quitting (exit code ${exitCode})`);
   quitting = true;
   if (!engine) {
     if (exitCode) { event.preventDefault(); app.exit(exitCode); }

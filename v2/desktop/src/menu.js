@@ -2,7 +2,8 @@
  * The native menu bar skeleton (C18), as in Spec 7, Menu bar (approved 15 December 2026).
  *
  * What: a menu template whose items send a command name to the page (the screens act on it);
- * the wrapper itself only does Quit, and Reload and Toggle Developer Tools in development.
+ * the wrapper itself only does Quit, Help > Show log folder, and Reload and Toggle Developer Tools
+ * in development.
  * Why: the screens own every action and key; the native menu only names them and passes them on.
  * Outcome: buildMenuTemplate() for Menu.buildFromTemplate; MENU lists every command.
  *
@@ -59,9 +60,9 @@ const MENU = Object.freeze([
 
 /**
  * The template. send(command) passes a command to the page; quit() ends the app;
- * isDev adds Reload and Toggle Developer Tools.
+ * showLogFolder() opens the app's log folder (Help); isDev adds Reload and Toggle Developer Tools.
  */
-function buildMenuTemplate({ send, quit, isDev = false, platform = process.platform }) {
+function buildMenuTemplate({ send, quit, showLogFolder = () => {}, isDev = false, platform = process.platform }) {
   const template = MENU.map(([label, items]) => ({
     label: platform === 'darwin' ? label : `&${label}`,
     submenu: items.map(([itemLabel, command, accelerator, registered = true]) => ({
@@ -71,6 +72,9 @@ function buildMenuTemplate({ send, quit, isDev = false, platform = process.platf
       click: () => send(command),
     })),
   }));
+  const help = template.find((m) => m.label.replace('&', '') === 'Help');
+  help.submenu.push({ type: 'separator' },
+    { label: 'Show log folder', id: 'app.show-log-folder', click: () => showLogFolder() });
   const quitItem = { label: 'Quit', id: 'app.quit', accelerator: 'CmdOrCtrl+Q', click: () => quit() };
   if (platform === 'darwin') {
     template.unshift({ label: 'PyPhotoOrganizer', submenu: [quitItem] });

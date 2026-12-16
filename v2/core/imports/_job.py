@@ -35,6 +35,7 @@ from core.imports import _query, _read, _scan, _settings, _sources, _workers
 from core.imports.service import ImportRequest
 import core.merge.service as merge
 from core.shared import audit_route, exiftool, runtime, storage
+from core.shared import sidecars as sidecar_files
 from core.shared.jobs import JobHandle
 
 STEPS: tuple[tuple[str, Any, str], ...] = (
@@ -237,10 +238,18 @@ def _files_to_read(session_id: str, root: Path, limit: int) -> list[_read.FileTo
     if not rows:
         return []
     ids = [r["id"] for r in rows]
-    sidecars: dict[int, list[tuple[int, str, Path, bytes]]] = {}
-    for s in db.query(f"SELECT id, staging_id, kind, source_path, content FROM Sidecars WHERE staging_id IN "
+    sidecars: dict[int, list[tuple[int, str, Path, bytes | None]]] = {}
+    # only a .picasa.ini is parsed from its bytes; ExifTool reads every other sidecar from its file (CC-006)
+    for s in db.query(f"SELECT id, staging_id, kind, source_path, root_id, relative_path, sha256, "
+                      f"CASE WHEN kind = 'picasa_ini' THEN content END AS content FROM Sidecars WHERE staging_id IN "
                       f"({','.join('?' * len(ids))}) ORDER BY id", ids):
-        sidecars.setdefault(s["staging_id"], []).append((s["id"], s["kind"], Path(s["source_path"]), s["content"]))
+        content = s["content"]
+        if content is None and s["kind"] == "picasa_ini":
+            try:
+                content = sidecar_files.read_bytes(db, s)
+            except ServiceError:
+                content = b""
+        sidecars.setdefault(s["staging_id"], []).append((s["id"], s["kind"], Path(s["source_path"]), content))
     out = []
     for r in rows:
         path = _source_file(r)

@@ -91,3 +91,36 @@ def test_owner_must_be_a_person(db):
     with pytest.raises(sqlite3.IntegrityError):
         db.write(lambda c: c.execute("INSERT INTO PhotoIds (first_hash, owner_id, created_timestamp) "
                                      "VALUES ('h', 7, 'x')"))
+
+
+def test_a_version_1_database_is_upgraded_for_large_sidecars(tmp_path):
+    """CC-006: Sidecars.content becomes nullable with root_id and relative_path; rows are kept."""
+    path = tmp_path / "old.db"
+    create_database(path).close()
+    con = sqlite3.connect(path)
+    con.executescript("""
+        PRAGMA foreign_keys = OFF;
+        CREATE TABLE Sidecars_v1 (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, staging_id INTEGER,
+            photo_id INTEGER, source_path TEXT NOT NULL, kind TEXT NOT NULL, link_strength TEXT NOT NULL,
+            is_stale INTEGER NOT NULL DEFAULT 0, version_kind TEXT NOT NULL DEFAULT 'original',
+            content BLOB NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, read_timestamp TEXT NOT NULL);
+        DROP TABLE Sidecars;
+        ALTER TABLE Sidecars_v1 RENAME TO Sidecars;
+        INSERT INTO Sidecars (source_path, kind, link_strength, content, sha256, size, read_timestamp)
+            VALUES ('a.xmp', 'xmp', 'none', x'01', 'h', 1, 't');
+        PRAGMA user_version = 1;
+        UPDATE DatabaseMetadata SET schema_version = 1;
+    """)
+    con.close()
+    db = open_database(path)
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 2
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 2
+    cols = _columns(db, "Sidecars")
+    assert cols["content"]["notnull"] == 0 and {"root_id", "relative_path"} <= set(cols)
+    assert tuple(db.query_one("SELECT source_path, content FROM Sidecars")) == ("a.xmp", b"\x01")
+    assert {r[1] for r in db.query("PRAGMA index_list(Sidecars)")} >= {"idx_sidecars_photo", "idx_sidecars_staging"}
+    assert db.query("PRAGMA foreign_key_check") == []
+    with pytest.raises(sqlite3.IntegrityError):          # no bytes and no file is refused
+        db.write(lambda c: c.execute("INSERT INTO Sidecars (source_path, kind, link_strength, sha256, size, "
+                                     "read_timestamp) VALUES ('b', 'myb', 'none', 'h', 9, 't')"))
+    db.close()

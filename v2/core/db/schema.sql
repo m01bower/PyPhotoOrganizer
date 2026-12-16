@@ -404,6 +404,10 @@ CREATE INDEX idx_staging_queued ON ImportStaging(status) WHERE status = 'Queued'
 
 -- Sidecars: new [D-17]. Every sidecar stored byte for byte with its pairing
 -- strength, including each version written on export or read on check-in.
+-- [CC-006] Up to core.shared.sidecars.INLINE_LIMIT bytes the bytes are in content; a larger
+-- sidecar is a file (content NULL) at root_id + relative_path: at its source until it is
+-- filed, then beside its photo in the archive (or the import staging area), and it moves
+-- with the photo. sha256 and size describe the bytes either way.
 CREATE TABLE Sidecars (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT REFERENCES ImportSession(session_id),
@@ -415,10 +419,13 @@ CREATE TABLE Sidecars (
     link_strength TEXT NOT NULL CHECK (link_strength IN ('locked', 'probable', 'weak', 'none')),
     is_stale INTEGER NOT NULL DEFAULT 0 CHECK (is_stale IN (0, 1)),
     version_kind TEXT NOT NULL DEFAULT 'original' CHECK (version_kind IN ('original', 'exported', 'checked_in')),
-    content BLOB NOT NULL,
+    content BLOB,                          -- NULL when the sidecar is kept as a file [CC-006]
     sha256 TEXT NOT NULL,
     size INTEGER NOT NULL,
-    read_timestamp TEXT NOT NULL
+    read_timestamp TEXT NOT NULL,
+    root_id INTEGER REFERENCES StorageRoots(id),   -- where a sidecar kept as a file is [CC-006]
+    relative_path TEXT,
+    CHECK (content IS NOT NULL OR (root_id IS NOT NULL AND relative_path IS NOT NULL))
 );
 CREATE INDEX idx_sidecars_photo ON Sidecars(photo_id);
 CREATE INDEX idx_sidecars_staging ON Sidecars(staging_id);

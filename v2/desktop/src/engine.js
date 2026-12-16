@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { lineSplitter } = require('./log');
 
 const DESKTOP_DIR = path.resolve(__dirname, '..');
 // Python cannot read inside app.asar; the packaged app unpacks python/ next to it (asarUnpack).
@@ -193,6 +194,9 @@ function startEngine(opts) {
   if (exiftoolDir) env.PATH = [exiftoolDir, env.PATH].filter(Boolean).join(path.delimiter);
   const child = spawn(command, args, { cwd: exe ? path.dirname(exe) : engineDir, env,
                                        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  // Closing stdin of an engine that already died raises EPIPE on the stream; unhandled, that
+  // would be an uncaught exception in the Electron main process.
+  child.stdin.on('error', () => {});
 
   const exited = new Promise((resolve) => {
     child.once('exit', (code, signal) => resolve({ code, signal }));
@@ -227,7 +231,6 @@ function startEngine(opts) {
 
   return new Promise((resolve, reject) => {
     let settled = false;
-    let buffered = '';
     const fail = (err) => {
       if (settled) return;
       settled = true;
@@ -239,32 +242,31 @@ function startEngine(opts) {
     const timer = setTimeout(() => fail(new Error(`the engine did not start within ${timeoutMs / 1000} s`)),
                              timeoutMs);
 
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      buffered += chunk;
-      let nl;
-      while ((nl = buffered.indexOf('\n')) >= 0) {
-        const line = buffered.slice(0, nl);
-        buffered = buffered.slice(nl + 1);
-        if (settled) { remember(line); continue; }
-        let ready;
-        try {
-          ready = parseReadyLine(line);
-        } catch (e) {
-          fail(e);
-          return;
-        }
-        if (ready) {
-          settled = true;
-          clearTimeout(timer);
-          resolve({ ready, child, stop, exited });
-        } else {
-          remember(line);
-        }
+    // Output is split into lines with a bounded buffer: a long job's output never piles up here.
+    const out = lineSplitter((line) => {
+      if (settled) { remember(line); return; }
+      let ready;
+      try {
+        ready = parseReadyLine(line);
+      } catch (e) {
+        fail(e);
+        return;
+      }
+      if (ready) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ready, child, stop, exited });
+      } else {
+        remember(line);
       }
     });
+    const err = lineSplitter((line) => { if (line) remember(line); });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.stdout.on('end', () => out.end());
     child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => chunk.split('\n').filter(Boolean).forEach(remember));
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.stderr.on('end', () => err.end());
     child.once('error', (e) => fail(new Error(`cannot run ${command}: ${e.message}`)));
     child.once('exit', (code, signal) => fail(new Error(
       `the engine stopped before it was ready (exit ${code === null ? signal : code})` +

@@ -27,10 +27,11 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+"""Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
+open_database brings an older version 2 database up to date (_UPGRADES)."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
-"""Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version."""
 
 BATCH_SIZE = 100
 BUSY_WAIT_MS = 5000
@@ -207,7 +208,7 @@ def open_database(path: str | os.PathLike[str]) -> Database:
 
     Refuses a network share, a missing file (NOT_FOUND) and a database made by
     today's app or by another schema version (PRECONDITION_FAILED: run the
-    migration tool).
+    migration tool). An earlier version 2 schema is upgraded in place first.
     """
     p = Path(path)
     if _looks_like_network_share(p):
@@ -217,9 +218,65 @@ def open_database(path: str | os.PathLike[str]) -> Database:
         raise ServiceError(ErrorCode.NOT_FOUND, "no database at that place", {"kind": "database"})
     db = Database(p)
     version = db.query_one("PRAGMA user_version")[0]
+    while version in _UPGRADES:
+        _UPGRADES[version](db.connection())
+        before, version = version, db.query_one("PRAGMA user_version")[0]
+        if version == before:
+            break                        # not a version 2 database after all: refused below
     if version != SCHEMA_VERSION:
         db.close()
         raise ServiceError(ErrorCode.PRECONDITION_FAILED,
                            "this database is not a version 2 database; run the migration tool first",
                            {"found_version": version, "expected_version": SCHEMA_VERSION})
     return db
+
+
+# -- upgrades of earlier version 2 databases ------------------------------------------------
+
+
+def _schema_part(table: str) -> tuple[str, list[str]]:
+    """A table's CREATE TABLE statement and its CREATE INDEX statements, as schema.sql has them."""
+    sql = _schema_sql()
+    start = sql.index(f"CREATE TABLE {table} (")
+    create = sql[start:sql.index("\n);", start) + 3]
+    indexes = [line for line in sql.splitlines() if line.startswith("CREATE INDEX") and f" ON {table}(" in line]
+    return create, indexes
+
+
+def _rebuild_table(conn: sqlite3.Connection, table: str, to_version: int) -> None:
+    """Rebuild a table to its schema.sql form, keeping every row (SQLite's documented way to change
+    a column's NOT NULL), and set the schema version, in one transaction."""
+    create, indexes = _schema_part(table)
+    old = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    cols = ", ".join(old)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(create.replace(f"CREATE TABLE {table} (", f"CREATE TABLE {table}_new (", 1))
+            conn.execute(f"INSERT INTO {table}_new ({cols}) SELECT {cols} FROM {table}")
+            conn.execute(f"DROP TABLE {table}")
+            conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+            for index in indexes:
+                conn.execute(index)
+            if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise ServiceError(ErrorCode.PRECONDITION_FAILED, "the database upgrade found broken links")
+            conn.execute(f"PRAGMA user_version = {to_version}")
+            conn.execute("UPDATE DatabaseMetadata SET schema_version = ? WHERE id = 1", (to_version,))
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _upgrade_1_to_2(conn: sqlite3.Connection) -> None:
+    """CC-006: Sidecars.content may be NULL; a large sidecar is a file at root_id + relative_path.
+    Existing rows keep their bytes in content."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'Sidecars'").fetchone() is None:
+        return
+    _rebuild_table(conn, "Sidecars", 2)
+
+
+_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2}

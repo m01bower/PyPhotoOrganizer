@@ -17,7 +17,6 @@ checked in: it fails with EXTERNAL_FAILED, and a folder of such files is an impo
 """
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -28,7 +27,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.contracts.shapes import BatchResult
 from core.db.connection import Database, utc_now
-from core.shared import audit_route, exiftool, features, runtime
+from core.shared import audit_route, exiftool, features, runtime, sidecars, storage
 from core.shared.jobs import JobHandle
 
 JOB_TYPE = "check_in"
@@ -68,10 +67,6 @@ def _row(db: Database, cid: int) -> sqlite3.Row:
     return row
 
 
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def _sidecars_out(out: dict[str, Any] | None, image: Path) -> list[dict[str, Any]]:
     """The sidecars that went out with the copy; without a record, an .xmp beside it."""
     if out is not None:
@@ -92,14 +87,14 @@ def _check_in(ctx: RequestContext, db: Database, cid: int) -> None:
         sides = []
         for s in _sidecars_out(out, image):
             path = image.parent / s["name"]
-            sides.append((s, path, path.read_bytes() if path.is_file() else None))
+            sides.append((s, path, sidecars.measure(path) if path.is_file() else None))
     except OSError as e:
         raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, f"the copy cannot be read: {e.strerror or e}") from e
-    same_sidecars = all(data is not None and _sha(data) == s["sha256"] for s, _, data in sides)
+    same_sidecars = all(m is not None and m[1] == s["sha256"] for s, _, m in sides)
     if returned_sha == co["checksum_out"] and same_sidecars:
         _finish(ctx, db, co, "Returned unchanged", {"outcome": "unchanged", "changes": []}, [])
         return
-    xmps = [path for s, path, data in sides if s["kind"] == "xmp" and data is not None]
+    xmps = [path for s, path, m in sides if s["kind"] == "xmp" and m is not None]
     try:
         tags = exiftool.read_tags([image, *xmps])
     except ServiceError as e:
@@ -129,7 +124,7 @@ def _check_in(ctx: RequestContext, db: Database, cid: int) -> None:
             status = "Accepted"
         except c.ItemFailed:
             status = "In review"          # what could not go in waits for the operator
-    returned = [(s, data) for s, _, data in sides if data is not None and _sha(data) != s.get("sha256")]
+    returned = [(s, m) for s, _, m in sides if m is not None and m[1] != s.get("sha256")]
     _finish(ctx, db, co, status, {"outcome": outcome, "changes": changes, "pixels_changed": pixels_changed,
                                   "returned_checksum": returned_sha}, returned)
 
@@ -197,15 +192,19 @@ def _ok(fn: Any, *args: Any, **kwargs: Any) -> None:
 
 
 def _finish(ctx: RequestContext, db: Database, co: sqlite3.Row, status: str, result: dict[str, Any],
-            returned: list[tuple[dict[str, Any], bytes]]) -> None:
+            returned: list[tuple[dict[str, Any], tuple[bytes | None, str, int]]]) -> None:
     now = utc_now()
 
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE CheckOuts SET status = ?, checked_in_timestamp = ? WHERE id = ?", (status, now, co["id"]))
-        for s, data in returned:
+        folder = co["relative_path"].rpartition("/")[0]
+        for s, (data, sha, size) in returned:     # a large one is recorded where it came back (CC-006)
+            place = (None, None) if data is not None else (co["root_id"], storage.join_relative(folder, s["name"])
+                                                           if folder else s["name"])
             conn.execute("INSERT INTO Sidecars (photo_id, source_path, kind, link_strength, version_kind, content, "
-                         "sha256, size, read_timestamp) VALUES (?, ?, ?, 'locked', 'checked_in', ?, ?, ?, ?)",
-                         (co["photo_id"], s["name"], s["kind"], data, _sha(data), len(data), now))
+                         "sha256, size, read_timestamp, root_id, relative_path) "
+                         "VALUES (?, ?, ?, 'locked', 'checked_in', ?, ?, ?, ?, ?, ?)",
+                         (co["photo_id"], s["name"], s["kind"], data, sha, size, now, *place))
         audit_route.record_change(ctx, conn, "photo", co["photo_id"], "check_in", None,
                                   {"check_out_id": co["id"], "status": status, **result})
 

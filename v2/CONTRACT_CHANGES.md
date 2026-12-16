@@ -214,3 +214,27 @@ the engine-only `run_set_review_status`. Owners to build:
    the archive group). The contract keeps NOT_FOUND for unknown photos only.
 9. The filter bar gains a `whose` section in `filters.FilterBarShortcuts` (filters, to build).
 - Status: decided; items 5-7 and 9 to build.
+
+### CC-006 · Large sidecars kept as files, not database bytes
+- Asked by: the architect, 2026-12-16, after the first real import (1,270 photos with 841 `.myb`
+  sidecars of 1-73 MB, 6.4 GB in all, put the database at 6.8 GB mid-import)
+- Change:
+  - Schema version 2. `Sidecars.content` may be NULL; new columns `root_id` (StorageRoots) and
+    `relative_path`, with a CHECK that a row has bytes or a place. `open_database` upgrades a
+    version 1 database in place (Sidecars rebuilt, every row kept with its bytes).
+  - `core/shared/sidecars.py`: `INLINE_LIMIT` (64 KB), `measure`, `path_of`, `read_bytes`.
+    A sidecar up to the limit keeps its bytes in content; a larger one of any kind is recorded
+    by place, SHA-256 and size, and is never read into memory whole.
+  - Imports (C1): the scan records a large sidecar at its source root and relative path
+    (unpaired ones too). The read step loads bytes only for `.picasa.ini`.
+  - Archive (C5): filing copies a kept file's large sidecars beside its archive file (or in the
+    import staging area while it waits) as `<photo's archive stem><own extension>`, read back
+    and checked; approval, refiling, Rename archive files and `run_move_archive_files` move them
+    with the photo. Archive may update `Sidecars.root_id` and `relative_path` of original rows.
+  - Checkout (L5): export copies a large sidecar from its file; exported and checked-in
+    versions over the limit are recorded at their place in the export folder.
+- Why: the database must stay small and fast whatever companion files a folder holds.
+- Who is affected: imports, archive, checkout; any reader of `Sidecars.content`.
+- Left for later: the delete vault does not move a photo's large sidecars with it (they stay in
+  the archive folder); copies that were not kept keep pointing at their source.
+- Status: done

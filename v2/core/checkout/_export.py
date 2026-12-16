@@ -15,7 +15,6 @@ copy already there (perhaps checked out and edited) is never overwritten.
 """
 from __future__ import annotations
 
-import hashlib
 import math
 import os
 import shutil
@@ -32,7 +31,7 @@ from core.checkout import _fields
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import Database, utc_now
-from core.shared import audit_route, exiftool, runtime, storage
+from core.shared import audit_route, exiftool, runtime, sidecars as sidecars_kept, storage
 from core.shared.jobs import JobHandle
 
 JOB_TYPE = "export_photos"
@@ -53,9 +52,10 @@ _MIRRORED = {2, 4, 5, 7}
 class _Sidecar:
     kind: str
     stored_name: str                    # the name it was imported with
-    content: bytes | None               # None: a companion .xmp made here
+    content: bytes | None               # None: a companion .xmp made here, or a stored file (source)
     action: str
     name: str = ""                      # the name it gets in the export folder
+    source: Path | None = None          # a large sidecar kept as a file (CC-006): copied from here
 
 
 @dataclass
@@ -76,13 +76,20 @@ class _Plan:
 
 def _stored_sidecars(db: Database, pid: int) -> list[sqlite3.Row]:
     """One stored sidecar per kind: locked before probable, newest first."""
-    rows = db.query("SELECT kind, source_path, content FROM Sidecars WHERE photo_id = ? AND version_kind = 'original' "
+    rows = db.query("SELECT kind, source_path, content, root_id, relative_path, sha256 FROM Sidecars WHERE photo_id = ? AND version_kind = 'original' "
                     "AND link_strength IN ('locked', 'probable') "
                     "ORDER BY CASE link_strength WHEN 'locked' THEN 0 ELSE 1 END, id DESC", (pid,))
     seen: dict[str, sqlite3.Row] = {}
     for r in rows:
         seen.setdefault(r["kind"], r)
     return list(seen.values())
+
+
+def _stored_file(db: Database, row: sqlite3.Row) -> Path:
+    try:
+        return sidecars_kept.path_of(db, row)
+    except ServiceError as e:
+        raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, e.message) from e
 
 
 def _base(path: str) -> str:
@@ -132,11 +139,13 @@ def plan(db: Database, pid: int, mode: str, formats: list[str]) -> _Plan:
                                        _base(s["source_path"])))
             continue
         action = "updated" if mode == "enriched" and s["kind"] == "xmp" else "copied_unchanged"
-        sc = _Sidecar(s["kind"], name, bytes(s["content"]), action, name)
+        stored = s["content"] is not None
+        sc = _Sidecar(s["kind"], name, bytes(s["content"]) if stored else None, action, name,
+                      None if stored else _stored_file(db, s))
         p.sidecars.append(sc)
         if s["kind"] == "xmp":
             xmp = sc
-        if b"mylio" in sc.content.lower() and mode == "enriched":   # type: ignore[union-attr]
+        if sc.content is not None and b"mylio" in sc.content.lower() and mode == "enriched":
             p.warnings.append("Mylio may rewrite this sidecar on its next sync; correct it through Mylio if so")
     if mode == "enriched":
         if xmp is not None:
@@ -289,7 +298,10 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
         for s in sidecars:
             path = folder / s.name
             written.append(path)
-            path.write_bytes(s.content if s.content is not None else _EMPTY_XMP.encode("utf-8"))
+            if s.source is not None:
+                shutil.copyfile(s.source, path)
+            else:
+                path.write_bytes(s.content if s.content is not None else _EMPTY_XMP.encode("utf-8"))
             if s.kind == "xmp":
                 xmp_path = path
         if pl.knowledge is not None:
@@ -302,7 +314,7 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
         pixels = c.pixel_hash(image)
         read = exiftool.read_tags([image] + ([xmp_path] if xmp_path else []))
         fields = _fields.read(read)
-        finals = [(s, (folder / s.name).read_bytes()) for s in sidecars]
+        finals = [(s, sidecars_kept.measure(folder / s.name)) for s in sidecars]
     except (OSError, ServiceError) as e:
         for path in written:
             path.unlink(missing_ok=True)
@@ -317,10 +329,12 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
             "export_mode, sidecar_format, sidecar_document_id, exported_checksum) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (now, job_id, pid, pl.file_hash, p["root_id"], pl.image_name, p["mode"], knowledge_format,
              document_id if pl.knowledge else None, checksum)).lastrowid
-        for s, content in finals:
+        for s, (content, sha, size) in finals:       # a large one is recorded where it was written (CC-006)
             conn.execute("INSERT INTO Sidecars (photo_id, source_path, kind, link_strength, version_kind, content, "
-                         "sha256, size, read_timestamp) VALUES (?, ?, ?, 'locked', 'exported', ?, ?, ?, ?)",
-                         (pid, s.name, s.kind, content, _sha(content), len(content), now))
+                         "sha256, size, read_timestamp, root_id, relative_path) "
+                         "VALUES (?, ?, ?, 'locked', 'exported', ?, ?, ?, ?, ?, ?)",
+                         (pid, s.name, s.kind, content, sha, size, now,
+                          *((None, None) if content is not None else (p["root_id"], s.name))))
         if not p["check_out"]:
             return
         cid = int(conn.execute(
@@ -330,11 +344,7 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
         audit_route.record_change(ctx, conn, "photo", pid, "check_out", None, {
             "check_out_id": cid, "destination": c.root_name(db, p["root_id"]), "fields": fields, "pixels": pixels,
             "document_id": document_id if pl.knowledge else None,
-            "sidecars": [{"name": s.name, "kind": s.kind, "sha256": _sha(content)} for s, content in finals]})
+            "sidecars": [{"name": s.name, "kind": s.kind, "sha256": m[1]} for s, m in finals]})
 
     db.write(save)
     return len(written)
-
-
-def _sha(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()

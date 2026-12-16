@@ -66,7 +66,7 @@ class FileToRead:
     os_created: str | None
     os_modified: str | None
     size: int | None
-    sidecars: list[tuple[int, str, Path, bytes]]    # (sidecar_id, kind, path, content)
+    sidecars: list[tuple[int, str, Path, bytes | None]]    # (sidecar_id, kind, path, content: picasa only)
 
 
 @dataclass
@@ -265,7 +265,7 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
         r.clues += tag_clues(file_lines)
         for sidecar_id, kind, path, content in f.sidecars:
             if kind == "picasa_ini":
-                lines, clues = _picasa(content, f.path.name)
+                lines, clues = _picasa(content or b"", f.path.name)
                 r.evidence += [Evidence("sidecar", g, n, v, sidecar_id=sidecar_id, sidecar_path=str(path))
                                for g, n, v in lines]
                 r.clues += [(t, v, "sidecar") for t, v in clues]

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from core.contracts.errors import ErrorCode, ServiceError
+from core.db import SCHEMA_VERSION
 from core.jobs import service as jobs
 from core.migration import _chains, _rows, _run
 from core.migration import service as migration
@@ -190,7 +191,7 @@ def test_settings_keep_todays_behaviour(engine, ctx, old):
     assert set(json.loads(m["enabled_features"])) == set(features.ALL_FEATURES) - {"review_before_archive"}
     assert (m["auto_approve_level"], m["new_album_export_default"], m["album_copies_mode"]) == (5, 1, "snapshot")
     assert (m["filename_template"], m["enable_file_rename"]) == ("{original_name}", 0)   # D-20: never renamed
-    assert (m["database_name"], m["schema_version"], m["videos_on_own_disks"]) == ("Family photos", 1, 1)
+    assert (m["database_name"], m["schema_version"], m["videos_on_own_disks"]) == ("Family photos", SCHEMA_VERSION, 1)
     assert q("SELECT target_type, field FROM ChangeLog") == [{"target_type": "job", "field": "migration"}]
 
 

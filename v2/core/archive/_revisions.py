@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import core.filewriter.service as filewriter
 import core.images.service as images
-from core.archive import _naming, _store
+from core.archive import _naming, _sidecars, _store
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import BatchResult, Failure
@@ -213,13 +213,19 @@ def move_files(ctx: RequestContext, moves: Any) -> BatchResult:
                 raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the archive file is missing")
             new.parent.mkdir(parents=True, exist_ok=True)
             os.rename(old, new)
+            try:
+                moved = _sidecars.follow(db, cur["photo_id"], cur["root_id"], old_rel, new_rel)
+            except BaseException:
+                os.rename(new, old)
+                raise
         except (ServiceError, OSError) as exc:
             code = exc.code if isinstance(exc, ServiceError) else ErrorCode.EXTERNAL_FAILED
             failed.append(_fail(pid, code, getattr(exc, "message", None) or str(exc)))
             continue
 
-        def record(conn: Any, cur: Any = cur, new_rel: str = new_rel) -> None:
+        def record(conn: Any, cur: Any = cur, new_rel: str = new_rel, moved: Any = moved) -> None:
             conn.execute("UPDATE UniquePhotos SET relative_path = ? WHERE file_hash = ?", (new_rel, cur["file_hash"]))
+            _sidecars.record(conn, moved)
             conn.execute("UPDATE UnreliableDates SET relative_archive_path = ? WHERE file_hash = ?",
                          (new_rel, cur["file_hash"]))
             conn.execute("INSERT INTO FileRenameHistory (file_hash, original_filename, renamed_filename, "
@@ -230,6 +236,7 @@ def move_files(ctx: RequestContext, moves: Any) -> BatchResult:
         try:
             db.write(record)
         except BaseException:
+            _sidecars.undo(db, moved)
             os.rename(new, old)
             raise
         changed += 1
