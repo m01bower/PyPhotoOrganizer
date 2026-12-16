@@ -247,3 +247,16 @@ moves up one:
 The folder `v2/` and the branch `version-2` keep their names (internal only). The spec documents
 are not edited; read their "version 2" as 3.0 and "version 3" as 4.0. Text people see says
 3.0 / 4.0; code comments and docs may keep the spec's names until touched.
+
+**D-41 · One menu bar, five menus (operator, 2026-12-16, after the first real run).**
+The packaged app showed two menu bars (the window's own and the page's). Only the page's menu bar
+stays, on every system; the window's own menu is removed (a Mac keeps its minimal app menu with
+Quit). The top level follows the earlier app's simplicity: **Import, Review, Albums, Settings, Help**.
+- Import: Import…, Waiting for approval, Import history, Utilities…, Migrate from 2.x…
+- Review: Needs review, Duplicates, Similar photos, Location review, Filter window…, Saved filters…,
+  Edit, Underwater fix, Compare side by side, Map, Delete marked photos…, Delete vault
+- Albums: Album editor…, New album…, Add to album…, Save as album…, Export to a photo frame…
+- Settings: opens the Settings window at each of its pages
+- Help: Help, Keyboard shortcuts, Copy or Move: your originals, Show log folder
+View choices (grouping, order, thumbnail size, sidebar, details, theme) move to buttons above the
+grid. This replaces Spec 7's Menu bar table; keys are unchanged.
