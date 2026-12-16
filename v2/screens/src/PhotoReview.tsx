@@ -34,6 +34,7 @@ import { useSettingsScreens } from "./settings/useSettingsScreens";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
+import { useHelp } from "./help/useHelp";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -457,7 +458,6 @@ export function PhotoReview() {
       else if (e.key === "d" || e.key === "D") void marks.toggleRedX(ids);
       else if (e.key === "n" || e.key === "N") void nextIssue();
       else if (e.key === "?") setDialog("keys");
-      else if (e.key === "F1") notBuilt("Help");
       else if (e.key === "e" || e.key === "E") editScreens.openEdit();
       else if (e.key === "u" || e.key === "U") editScreens.openUnderwater();
       else if (e.key === "c" || e.key === "C") similar.compare();
@@ -575,6 +575,8 @@ export function PhotoReview() {
   const deleteScreens = useDeleteScreens({ onChanged: data.reload });
   // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
   const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review") });
+  // Help: F1 in any window, Help › Help, Copy or Move: your originals, Show log folder (src/help).
+  const help = useHelp();
 
   const menus: Menus = (menusRef.current = {
     File: [
@@ -615,9 +617,10 @@ export function PhotoReview() {
       { label: "Export to a photo frame…", run: () => setExportOpen(true) },
     ],
     Help: [
-      { label: "Help", keys: "F1", run: () => notBuilt("Help") },
+      { label: "Help", keys: "F1", run: () => help.open() },
       { label: "Keyboard shortcuts", keys: "?", run: () => setDialog("keys") },
-      { label: "Copy or Move: your originals", run: () => notBuilt("Help") },
+      { label: "Copy or Move: your originals", run: () => help.open("copy-or-move") },
+      help.logFolderItem,
     ],
   });
 
@@ -886,6 +889,7 @@ export function PhotoReview() {
       {albumScreens.element}
       {deleteScreens.element}
       {reviewScreens.element}
+      {help.element}
       <NoticeArea />
     </div>
   );

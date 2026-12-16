@@ -163,11 +163,12 @@ describe("Photo Review", () => {
     expect(await screen.findByText(/the photo is checked out/)).toBeInTheDocument();
   });
 
-  it("menu items whose screen is not built say so when clicked", async () => {
+  it("Help › Copy or Move opens its Help page (every menu item is built now)", async () => {
     await start();
     fireEvent.click(screen.getByRole("button", { name: "Help" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Copy or Move/ }));
-    expect(await screen.findByText(/Help is not built/i)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Help/ })).toBeInTheDocument();
+    expect(screen.queryByText(/is not built/i)).toBeNull();
   });
 
   it("the Issues box offers the suggested date and uses it", async () => {

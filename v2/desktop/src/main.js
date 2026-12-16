@@ -144,15 +144,17 @@ async function start() {
     });
   });
   ipcMain.handle('pyphoto:pick-folder', pickFolder);
+  ipcMain.handle('pyphoto:show-log-folder', (event) => {
+    if (security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return showLogFolder();
+    return undefined;
+  });
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({
     send: (command) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('pyphoto:menu', command);
     },
     quit: () => app.quit(),
     isDev,
-    showLogFolder: () => shell.openPath(logDir).then((problem) => {
-      if (problem) dialog.showErrorBox('Show log folder', `${logDir}\n\n${problem}`);
-    }),
+    showLogFolder,
   })));
 
   engine = await engineLauncher.startEngine({
@@ -283,6 +285,13 @@ function findExiftoolServers() {
     try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { return []; }
   }).filter((args) => args.slice(0, 2).some((a) => /(^|\/)exiftool$/.test(a)) && args.includes('-stay_open'))
     .map((args) => args.join(' '));
+}
+
+/** Help › Show log folder: open the log folder in the file manager, or say why it cannot. */
+function showLogFolder() {
+  return shell.openPath(logDir).then((problem) => {
+    if (problem) dialog.showErrorBox('Show log folder', `${logDir}\n\n${problem}`);
+  });
 }
 
 async function pickFolder(event, options) {

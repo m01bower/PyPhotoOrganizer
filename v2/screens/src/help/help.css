@@ -1,0 +1,27 @@
+/* The Help window (Spec 7, Help). */
+.hp-window { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.hp-head { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.hp-body { flex: 1; display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 0; }
+.hp-nav { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-right: 1px solid var(--line); background: var(--surface); overflow: auto; }
+.hp-nav ul { list-style: none; margin: 0; padding: 0; }
+.hp-topics ul { padding-left: 18px; }
+.hp-topic, .hp-page-link, .hp-result { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--text); cursor: pointer; padding: 5px 6px; border-radius: 6px; font: inherit; }
+.hp-topic { font-weight: 600; }
+.hp-page-link { color: var(--text-2); }
+.hp-topic:hover, .hp-page-link:hover, .hp-result:hover { background: var(--surface-2); }
+.hp-page-link.on { color: var(--accent); }
+.hp-caret { display: inline-block; width: 12px; color: var(--muted); }
+.hp-snippet { display: block; margin-top: 2px; }
+.hp-page { overflow: auto; min-height: 0; }
+.hp-article { max-width: 760px; padding: 24px 48px 48px; line-height: 1.55; }
+.hp-article h1 { font-size: 22px; margin: 6px 0 14px; }
+.hp-article h3 { font-size: 16px; margin: 22px 0 6px; }
+.hp-article p, .hp-article li { margin: 6px 0; }
+.hp-article .link { padding: 0; }
+.hp-note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 6px 6px 0; }
+.hp-open { margin-top: 18px; }
+.hp-see { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.hp-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
+.hp-card { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 230px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.hp-card:hover { background: var(--surface-2); }
+.hp-box { border: 1px solid var(--line-strong); border-radius: 8px; padding: 12px 16px; }

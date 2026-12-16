@@ -4,8 +4,8 @@
  *
  * What: fails (exit 1) if the wrapper's locked-down settings change: the webPreferences in
  * src/security.js, every BrowserWindow using them, the navigation and new-window guards, the
- * permission refusals, the preload exposing only the folder picker, and the Electron fuses in
- * the electron-builder config.
+ * permission refusals, the preload exposing only the folder picker and Show log folder (each
+ * handler checking its caller), and the Electron fuses in the electron-builder config.
  * Why: these settings are what keep a local web page from becoming a way into the computer;
  * loosening one must be a deliberate change to this check, never an accident.
  * Outcome: run by `npm run check:security`, `npm test` and before every `npm run dist`.
@@ -107,19 +107,29 @@ function checkSecurity() {
     ["action: 'deny'", 'new windows denied'],
     ['setPermissionRequestHandler', 'permission refusal'],
     ['webRequest.onBeforeRequest', 'request filter (no remote content)'],
-    ['senderFrame.url', 'folder picker checks the caller'],
+    ["ipcMain.handle('pyphoto:pick-folder', pickFolder)", 'folder picker handler'],
+    ["ipcMain.handle('pyphoto:show-log-folder', (event) => {\n    if (security.isAllowedUrl(event.senderFrame.url, engineOrigin))", 'Show log folder checks the caller'],
     ['security.placeholderFile(request.url)', 'app scheme serving only the placeholder files'],
   ];
   for (const [needle, what] of mustHave) if (!main.includes(needle)) problems.push(`src/main.js lost its ${what} (${needle})`);
 
-  // 4. The preload exposes the folder picker and nothing else.
+  if (!/async function pickFolder\(event, options\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\)/.test(main)) {
+    problems.push('src/main.js folder picker no longer checks the caller (senderFrame.url)');
+  }
+
+  // 4. The preload exposes the folder picker and Show log folder, and nothing else.
   const preload = read('src/preload.js');
   const exposed = preload.match(/exposeInMainWorld\(/g) || [];
   if (exposed.length !== 1 || !/exposeInMainWorld\('pyphotoDesktop'/.test(preload)) {
     problems.push('src/preload.js must expose exactly one bridge, pyphotoDesktop');
   }
   const bridgeFns = (preload.match(/^\s{2}(\w+)\s*:/gm) || []).map((s) => s.trim().replace(/\s*:$/, ''));
-  if (bridgeFns.join(',') !== 'pickFolder') problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder only`);
+  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder') {
+    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder only`);
+  }
+  if (!/showLogFolder: \(\) => ipcRenderer\.invoke\('pyphoto:show-log-folder'\)/.test(preload)) {
+    problems.push('src/preload.js showLogFolder must pass nothing from the page');
+  }
   if (/ipcRenderer\.(send|sendSync)\(/.test(preload)) problems.push('src/preload.js sends raw IPC');
 
   // 5. The packaged app's fuses.
