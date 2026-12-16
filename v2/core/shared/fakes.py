@@ -83,7 +83,7 @@ def _build() -> FakeLibrary:
     for i in range(10):   # New Hampshire, scans with weak dates
         add(file_name=f"scan_{i:03d}.tif", taken="1987-08" if i < 6 else "1987", precision="month" if i < 6 else "year",
             place=("United States", "New Hampshire", "Conway") if i < 4 else None, latlon=None, camera=None,
-            folder="E:/Scans/Lake house 87", date_level=2 if i < 6 else 3, date_score=72 if i < 6 else 45,
+            folder="E:/Scans/Lake house 1987", date_level=2 if i < 6 else 3, date_score=72 if i < 6 else 45,
             review_status="Pending", tags={"Family"})
     for i in range(5):    # no date at all
         add(file_name=f"IMG_{4100 + i}.jpg", taken=None, precision=None, place=None, latlon=None, camera=None,

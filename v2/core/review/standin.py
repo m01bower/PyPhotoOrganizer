@@ -41,7 +41,7 @@ ALLOWED_PARTS = {"year": {"years"}, "month": {"years", "months"}, "day": {"years
                  "time": set(SHIFT_PARTS)}
 PARTIAL_CONFIRMED_SCORE = 89   # D-29: confirmed, but below Level 1
 
-RELIABILITY = {"D:/Cards/2019 Tuscany": 0.97, "Phone/DCIM/100APPLE": 0.875, "E:/Scans/Lake house 87": 0.75,
+RELIABILITY = {"D:/Cards/2019 Tuscany": 0.97, "Phone/DCIM/100APPLE": 0.875, "E:/Scans/Lake house 1987": 0.75,
                "F:/Old laptop/Pictures": 0.5}
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")

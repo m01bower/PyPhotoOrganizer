@@ -35,7 +35,7 @@ STANDARD: ScoreWeights = {
 }
 
 FOLDER_RELIABILITY = {
-    "D:/Cards/2019 Tuscany": (30, 31), "Phone/DCIM/100APPLE": (13, 14), "E:/Scans/Lake house 87": (5, 6),
+    "D:/Cards/2019 Tuscany": (30, 31), "Phone/DCIM/100APPLE": (13, 14), "E:/Scans/Lake house 1987": (5, 6),
     "F:/Old laptop/Pictures": (0, 0),
 }
 

@@ -57,7 +57,7 @@ def test_weights_validation(impl, ctx):
 
 def test_preview_counts_moves_without_saving(impl, ctx):
     w = dates.get_score_weights(ctx)
-    lower = {**w, "level_2_min": 40}     # the year-only scans (score 45) would move from Level 3 to 2
+    lower = {**w, "level_2_min": 32, "level_3_min": 20}   # the year-only scans (score 35 real, 45 stand-in) move 3 to 2
     p = dates.preview_score_weights(ctx, lower)
     assert p["photos_rescored"] > 0
     assert any(m["from_level"] == 3 and m["to_level"] == 2 and m["count"] > 0 for m in p["moves"])

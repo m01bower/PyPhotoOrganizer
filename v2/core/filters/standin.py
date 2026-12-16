@@ -42,7 +42,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 SESSIONS = {   # original folder -> import session, for the sample library
     "D:/Cards/2019 Tuscany": "2019-06-20T18:00:00_card",
     "Phone/DCIM/100APPLE": "2022-05-10T08:00:00_phone",
-    "E:/Scans/Lake house 87": "2024-01-05T10:00:00_scans",
+    "E:/Scans/Lake house 1987": "2024-01-05T10:00:00_scans",
     "F:/Old laptop/Pictures": "2025-11-30T20:00:00_laptop",
 }
 

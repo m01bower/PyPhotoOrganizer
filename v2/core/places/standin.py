@@ -65,7 +65,7 @@ def _build() -> dict[str, Any]:
             "based_on": [36], "country": "United States", "region": "New Hampshire", "city": "Conway",
             "status": "suggested"},
         3: {"photo_id": 39, "latitude": None, "longitude": None, "precision": "area", "method": "place_name",
-            "reliability": "area_only", "reason": "Folder name 'Lake house 87' and keyword Conway",
+            "reliability": "area_only", "reason": "Folder name 'Lake house 1987' and keyword Conway",
             "based_on": [], "country": "United States", "region": "New Hampshire", "city": "Conway",
             "status": "suggested"},
     }

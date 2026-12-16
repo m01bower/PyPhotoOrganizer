@@ -176,8 +176,8 @@ def test_folder_groups_ask_in_plain_words_and_page(lib, ctx):
     assert len(first["items"]) == 1 and first["next_cursor"] and first["total"] == 3
     rest = review.list_review_groups(ctx, cursor=first["next_cursor"], page_size=5)
     headings = [first["items"][0]["heading"]] + [g["heading"] for g in rest["items"]]
-    assert sorted(headings) == ["100APPLE", "Lake house 87", "Pictures"] and not rest["next_cursor"]
-    lake = next(g for g in [first["items"][0], *rest["items"]] if g["heading"] == "Lake house 87")
+    assert sorted(headings) == ["100APPLE", "Lake house 1987", "Pictures"] and not rest["next_cursor"]
+    lake = next(g for g in [first["items"][0], *rest["items"]] if g["heading"] == "Lake house 1987")
     assert lake["question"] == "Is August 1987 right?" and lake["folder_reliability"] == 0.75
 
 

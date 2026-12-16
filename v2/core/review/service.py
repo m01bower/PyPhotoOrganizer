@@ -107,7 +107,7 @@ class ReviewGroup(TypedDict):
     """Photos held together by one clue, settled by one decision."""
     group_id: str                           # opaque; pass to list_review_photos
     group_by: GroupBy
-    heading: str                            # what holds the group together: "Lake house 87", "iPhone 13, 2 May 2022"
+    heading: str                            # what holds the group together: "Lake house 1987", "iPhone 13, 2 May 2022"
     photo_count: int
     suggested: TakenDate | None             # the date most of the group would get
     question: str                           # "Is August 1987 right?"
@@ -182,7 +182,7 @@ class TimeShiftPreview(TypedDict):
 class RelatedGroup(TypedDict):
     """Photos that clearly belong with a photo just corrected, offered for the same fix."""
     kind: Literal["same_original_folder", "same_camera_same_day"]
-    heading: str                            # "4 other undated photos from Lake house 87"
+    heading: str                            # "4 other undated photos from Lake house 1987"
     photo_ids: list[PhotoId]                # at most 1,000
     date: DateAnswer | None                 # the same date (same_original_folder)
     shift: TimeShift | None                 # the same shift (same_camera_same_day)
