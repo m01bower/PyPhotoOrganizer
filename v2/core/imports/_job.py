@@ -35,6 +35,7 @@ from core.imports import _query, _read, _scan, _settings, _sources, _workers
 from core.imports.service import ImportRequest
 import core.merge.service as merge
 from core.shared import audit_route, exiftool, runtime, storage
+from core.shared import workers as step_pool
 from core.shared import sidecars as sidecar_files
 from core.shared.jobs import JobHandle
 
@@ -43,6 +44,10 @@ STEPS: tuple[tuple[str, Any, str], ...] = (
     ("score", dates, "run_score_step"), ("choose", merge, "run_choose_step"), ("merge", merge, "run_merge_step"),
     ("file", archive, "run_file_step"), ("finish", archive, "run_finish_step"))
 STAGES = ("scan", "read", *(s[0] for s in STEPS))
+STEP_ORDER = ("found", "read", "filtered", "hashed", "grouped", "scored", "chosen", "merged", "filed")
+STAGE_STEP = {"filter": "filtered", "hash": "hashed", "group": "grouped", "score": "scored", "choose": "chosen",
+              "merge": "merged", "file": "filed"}
+"""The ImportStaging.step a file has once a stage is done with it (finish moves no file on)."""
 STAGE_LABELS = {"scan": "Looking for files", "read": "Reading metadata", "filter": "Filtering",
                 "hash": "Finding copies", "group": "Grouping copies", "score": "Judging dates",
                 "choose": "Choosing copies", "merge": "Merging metadata", "file": "Filing", "finish": "Finishing"}
@@ -140,8 +145,11 @@ class _Run:
             if self.job.should_stop():
                 return False
             self.checkpoint(stage=stage)
-            done = (self.scan(session_id, params) if stage == "scan" else
-                    self.read(session_id, params) if stage == "read" else self.step(session_id, stage))
+            if stage in ("scan", "read"):
+                done = self.scan(session_id, params) if stage == "scan" else self.read(session_id, params)
+            else:
+                with step_pool.pool(self.workers(session_id, params)):    # the steps' per-file work (C2 to C7)
+                    done = self.step(session_id, stage)
             if not done:
                 return False
         _query.set_session_status(session_id, "finished")
@@ -158,9 +166,15 @@ class _Run:
         _scan.write_plan(session_id, _query.session_root(session_id), root, _scan.walk(root, opts))
         return True
 
+    @staticmethod
+    def workers(session_id: str, params: dict[str, Any]) -> int:
+        """Worker threads for this session's import speed and source drive."""
+        root = _sources.location(_query.session_root(session_id)) or Path("/")
+        return _workers.worker_count(params.get("speed", "normal"), root)
+
     def read(self, session_id: str, params: dict[str, Any]) -> bool:
         root = _sources.location(_query.session_root(session_id)) or Path("/")
-        workers = _workers.worker_count(params.get("speed", "normal"), root)
+        workers = self.workers(session_id, params)
         label = f"{_query.session_name(session_id)}: {STAGE_LABELS['read']}"
         db = runtime.db()
         total = db.query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged' "
@@ -194,7 +208,7 @@ class _Run:
     def step(self, session_id: str, stage: str) -> bool:
         _, module, name = next(s for s in STEPS if s[0] == stage)
         label = f"{_query.session_name(session_id)}: {STAGE_LABELS[stage]}"
-        done_so_far = 0
+        done_so_far = _files_past(session_id, stage)     # files this stage finished before a pause or restart
         while True:
             fn = getattr(module, name)
             progress: StepProgress = (fn(self.job.ctx, session_id) if stage == "finish"
@@ -214,6 +228,16 @@ class _Run:
         totals = {sid: _query.totals(sid) for sid in session_ids}
         changed = sum(t["added"] + t["waiting"] for t in totals.values())
         return {"changed": changed, "failed": self.failed, "session_ids": session_ids, "totals": totals}
+
+
+def _files_past(session_id: str, stage: str) -> int:
+    """Files of the session a stage has already moved on (0 for the finish stage)."""
+    if stage not in STAGE_STEP:
+        return 0
+    past = STEP_ORDER[STEP_ORDER.index(STAGE_STEP[stage]):]
+    return runtime.db().query_one(
+        f"SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND step IN ({','.join('?' * len(past))})",
+        (session_id, *past))[0]
 
 
 def _close_exiftool(pool: ThreadPoolExecutor, workers: int) -> None:

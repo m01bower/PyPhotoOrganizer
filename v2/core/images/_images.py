@@ -26,7 +26,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import BatchResult, Failure, JobId, PhotoId
 from core.db.connection import Database
 from core.images import _cache, _render
-from core.shared import audit_route, runtime, storage
+from core.shared import audit_route, runtime, storage, workers
 from core.shared.jobs import JobHandle
 
 if TYPE_CHECKING:  # service.py imports this module
@@ -176,8 +176,9 @@ def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAd
                                    "thumbnail_version": photo.version, "sizes": list(_render.THUMB_SIZES)})
 
 
-def _make(ctx: RequestContext, db: Database, photo_id: int, *, rebuild: bool) -> int:
-    """Make the photo's missing thumbnail sizes (all of them when rebuilding). Returns how many were made."""
+def _plan(ctx: RequestContext, db: Database, photo_id: int, *, rebuild: bool) -> tuple[Photo, list[str]]:
+    """The photo at its current thumbnail version and the sizes to draw: the missing ones, or all of them
+    when rebuilding (its cached images are dropped first)."""
     photo = find_photo(db, photo_id)
     if rebuild:
         cached = _cache.lookup(db, photo.file_hash, photo.version)
@@ -188,11 +189,19 @@ def _make(ctx: RequestContext, db: Database, photo_id: int, *, rebuild: bool) ->
         photo, cached = _bring_up_to_date(ctx, db, photo, _cache.lookup(db, photo.file_hash, photo.version))
         missing = [s for s in _render.THUMB_SIZES
                    if _pixels(s) not in cached or not (_cache.folder() / cached[_pixels(s)]["thumbnail_path"]).exists()]
-    if not missing:
-        return 0
-    for size, r in _draw(db, photo, missing).items():
+    return photo, missing
+
+
+def _keep(db: Database, photo: Photo, drawn: dict[str, _render.Rendered]) -> int:
+    for size, r in drawn.items():
         _cache.store(db, photo.file_hash, photo.version, _pixels(size), _render.extension(size), r.data, photo.state)
-    return len(missing)
+    return len(drawn)
+
+
+def _make(ctx: RequestContext, db: Database, photo_id: int, *, rebuild: bool) -> int:
+    """Make the photo's missing thumbnail sizes (all of them when rebuilding). Returns how many were made."""
+    photo, missing = _plan(ctx, db, photo_id, rebuild=rebuild)
+    return _keep(db, photo, _draw(db, photo, missing)) if missing else 0
 
 
 def _failure(photo_id: Any, exc: ServiceError) -> Failure:
@@ -203,12 +212,29 @@ def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchR
     if not isinstance(photo_ids, list):
         raise invalid("photo_ids", "must be a list of photo IDs")
     db = runtime.db()
-    changed, failed = 0, []
+    plans: list[tuple[int, Photo | None, list[str], ServiceError | None]] = []
     for pid in dict.fromkeys(photo_ids):
         try:
-            changed += 1 if _make(ctx, db, pid, rebuild=False) else 0
+            plans.append((pid, *_plan(ctx, db, pid, rebuild=False), None))
         except ServiceError as exc:
-            failed.append(_failure(pid, exc))
+            plans.append((pid, None, [], exc))
+
+    def draw(plan: tuple[int, Photo | None, list[str], ServiceError | None]) -> Any:
+        _, photo, missing, _ = plan
+        if photo is None or not missing:
+            return {}
+        try:
+            return _draw(db, photo, missing)
+        except ServiceError as exc:
+            return exc
+    # decoding and shrinking run side by side on the import's workers; the cache rows are written in turn
+    changed, failed = 0, []
+    for (pid, photo, _, problem), drawn in zip(plans, workers.map(draw, plans)):
+        problem = problem or (drawn if isinstance(drawn, ServiceError) else None)
+        if problem is not None:
+            failed.append(_failure(pid, problem))
+        elif photo is not None and drawn:
+            changed += 1 if _keep(db, photo, drawn) else 0
     _cache.evict(db)
     return {"changed": changed, "failed": failed}
 

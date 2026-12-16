@@ -15,6 +15,7 @@ Ownership: archive updates Sidecars.root_id and relative_path of original rows (
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 from core.archive import _naming, _store
@@ -40,10 +41,19 @@ def _stem(rel: str) -> str:
 def place(db: Database, staging_id: int, root_id: int, photo_rel: str) -> list[Change]:
     """Copy the large sidecars of one imported file beside its photo's new archive file. Copies
     made before a failure are removed again (EXTERNAL_FAILED)."""
+    return name_copies(db, copy_beside(db, staging_id, root_id, photo_rel.rpartition("/")[0]), root_id, photo_rel)
+
+
+Copied = tuple[Any, Path]
+"""(Sidecars row, its checked temporary copy in the photo's folder)."""
+
+
+def copy_beside(db: Database, staging_id: int, root_id: int, folder: str) -> list[Copied]:
+    """The first half of place(), safe to run for many files at once: copy and check each large sidecar
+    into the photo's folder under a temporary name. Nothing is left behind on a failure."""
     rows = db.query("SELECT id, source_path, root_id, relative_path, sha256 FROM Sidecars WHERE staging_id = ? "
                     "AND version_kind = 'original' AND content IS NULL ORDER BY id", (staging_id,))
-    folder = photo_rel.rpartition("/")[0]
-    done: list[Change] = []
+    done: list[Copied] = []
     try:
         for r in rows:
             if r["root_id"] == root_id and r["relative_path"].rpartition("/")[0] == folder:
@@ -52,10 +62,29 @@ def place(db: Database, staging_id: int, root_id: int, photo_rel: str) -> list[C
             if not source.is_file():
                 raise ServiceError(ErrorCode.EXTERNAL_FAILED, "a sidecar of the file could not be found",
                                    {"sidecar": r["source_path"]})
-            rel = _store.copy_verified(db, source, root_id, folder, _stem(photo_rel), _ext(r["source_path"]),
-                                       r["sha256"])
+            done.append((r, _store.copy_to_part(db, source, root_id, folder, r["sha256"])))
+    except BaseException:
+        drop_copies(done)
+        raise
+    return done
+
+
+def drop_copies(copied: list[Copied]) -> None:
+    for _, tmp in copied:
+        tmp.unlink(missing_ok=True)
+
+
+def name_copies(db: Database, copied: list[Copied], root_id: int, photo_rel: str) -> list[Change]:
+    """The second half of place(), one photo at a time: name each copy after the photo. On a failure the
+    named ones are removed and the rest dropped (EXTERNAL_FAILED)."""
+    folder = photo_rel.rpartition("/")[0]
+    done: list[Change] = []
+    try:
+        for r, tmp in copied:
+            rel = _store.claim_name(db, tmp, root_id, folder, _stem(photo_rel), _ext(r["source_path"]))
             done.append((r["id"], r["root_id"], r["relative_path"], root_id, rel))
     except BaseException:
+        drop_copies(copied[len(done):])
         discard(db, done)
         raise
     return done
