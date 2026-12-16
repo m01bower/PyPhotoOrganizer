@@ -9,6 +9,14 @@ from core.settings import service as settings
 from core.shared import runtime
 from core.underwater import service as underwater
 
+@pytest.fixture(autouse=True)
+def _local_model(tmp_path, monkeypatch):
+    """The real code never downloads in tests: the depth model comes from a small local file."""
+    fake = tmp_path / "fake-model.onnx"
+    fake.write_bytes(b"not a real model" * 64)
+    monkeypatch.setenv("PYPHOTO_DEPTH_MODEL_URL", fake.as_uri())
+
+
 # Photos 19-32 are recognised as underwater: one dive 19-25, another 26-32 the next day.
 # Photo 22 is marked Check this one; photo 48 is a video; photo 1 was taken above water.
 

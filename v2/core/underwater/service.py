@@ -39,7 +39,20 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
+
+
+def _impl():  # type: ignore[no-untyped-def]
+    """The real code (imported on first use: it imports the shapes below)."""
+    from core.underwater import _fix
+    return _fix
+
+
+def _model():  # type: ignore[no-untyped-def]
+    """The depth model on this machine (real code)."""
+    from core.underwater import _model as model
+    return model
+
 
 WaterType = Literal["blue_ocean", "green_lake"]
 
@@ -128,7 +141,8 @@ def get_underwater_model(ctx: RequestContext) -> UnderwaterModel:
     Why: the model is an optional download, so the installer stays small.
     Errors: NOT_AVAILABLE (underwater_fix off).
     """
-    raise NotBuilt("get_underwater_model")
+    _impl().need_feature()
+    return _model().get_model()  # type: ignore[no-any-return]
 
 
 @contract
@@ -139,7 +153,8 @@ def start_underwater_model_download(ctx: RequestContext) -> JobId:
     Errors: NOT_AVAILABLE, CONFLICT (already downloaded, or a download is running);
     the job fails with EXTERNAL_FAILED when the download fails.
     """
-    raise NotBuilt("start_underwater_model_download")
+    _impl().need_feature()
+    return _model().start_download(ctx)  # type: ignore[no-any-return]
 
 
 @contract
@@ -150,7 +165,8 @@ def get_dive(ctx: RequestContext, photo_id: PhotoId) -> Dive:
     water are left out. A photo not recognised as underwater is a dive of its own.
     Errors: NOT_FOUND, NOT_AVAILABLE.
     """
-    raise NotBuilt("get_dive")
+    _impl().need_feature()
+    return _impl().get_dive(photo_id)  # type: ignore[no-any-return]
 
 
 @contract
@@ -159,7 +175,8 @@ def get_dive_gap(ctx: RequestContext) -> int:
 
     Errors: NOT_AVAILABLE.
     """
-    raise NotBuilt("get_dive_gap")
+    _impl().need_feature()
+    return _impl().get_dive_gap()  # type: ignore[no-any-return]
 
 
 @contract
@@ -168,7 +185,8 @@ def set_dive_gap(ctx: RequestContext, minutes: int) -> int:
 
     Errors: INVALID_INPUT (not a whole number from 5 to 720), NOT_AVAILABLE.
     """
-    raise NotBuilt("set_dive_gap")
+    _impl().need_feature()
+    return _impl().set_dive_gap(ctx, minutes)  # type: ignore[no-any-return]
 
 
 @contract
@@ -177,7 +195,8 @@ def get_underwater_fix(ctx: RequestContext, photo_id: PhotoId) -> UnderwaterFix:
 
     Errors: NOT_FOUND, NOT_AVAILABLE.
     """
-    raise NotBuilt("get_underwater_fix")
+    _impl().need_feature()
+    return _impl().get_fix(photo_id)  # type: ignore[no-any-return]
 
 
 @contract
@@ -194,7 +213,8 @@ def add_underwater_fix(ctx: RequestContext, photo_ids: list[PhotoId]) -> Underwa
     PRECONDITION_FAILED (the depth model is not downloaded); per photo
     NOT_FOUND, or INVALID_INPUT for a video, in failed.
     """
-    raise NotBuilt("add_underwater_fix")
+    _impl().need_feature()
+    return _impl().add_fix(ctx, photo_ids)  # type: ignore[no-any-return]
 
 
 @contract
@@ -210,7 +230,8 @@ def set_underwater_touchups(ctx: RequestContext, photo_ids: list[PhotoId],
     of range), NOT_AVAILABLE; per photo NOT_FOUND, or CONFLICT when the fix is
     not on the photo, in failed.
     """
-    raise NotBuilt("set_underwater_touchups")
+    _impl().need_feature()
+    return _impl().set_touchups(ctx, photo_ids, touchups)  # type: ignore[no-any-return]
 
 
 @contract
@@ -224,7 +245,8 @@ def set_underwater_touchups_for_dive(ctx: RequestContext, photo_id: PhotoId) -> 
     One Undo step.
     Errors: NOT_FOUND, NOT_AVAILABLE, CONFLICT (the fix is not on this photo).
     """
-    raise NotBuilt("set_underwater_touchups_for_dive")
+    _impl().need_feature()
+    return _impl().set_touchups_for_dive(ctx, photo_id)  # type: ignore[no-any-return]
 
 
 @contract
@@ -236,7 +258,8 @@ def restore_underwater_touchups(ctx: RequestContext, photo_ids: list[PhotoId]) -
     Errors: INVALID_INPUT (empty list), NOT_AVAILABLE; per photo NOT_FOUND, or
     CONFLICT when the fix is not on the photo, in failed.
     """
-    raise NotBuilt("restore_underwater_touchups")
+    _impl().need_feature()
+    return _impl().restore_touchups(ctx, photo_ids)  # type: ignore[no-any-return]
 
 
 @contract
@@ -248,7 +271,8 @@ def remove_underwater_fix(ctx: RequestContext, photo_ids: list[PhotoId]) -> Batc
     are not counted. One Undo step.
     Errors: INVALID_INPUT (empty list), NOT_AVAILABLE; per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("remove_underwater_fix")
+    _impl().need_feature()
+    return _impl().remove_fix(ctx, photo_ids)  # type: ignore[no-any-return]
 
 
 @contract
@@ -259,7 +283,8 @@ def get_depth_map(ctx: RequestContext, photo_id: PhotoId, size: ImageSize = "scr
     medium or large), PRECONDITION_FAILED (the depth model is not downloaded,
     or this photo's depth map has not been worked out yet: add the fix first).
     """
-    raise NotBuilt("get_depth_map")
+    _impl().need_feature()
+    return _impl().get_depth_map(photo_id, size)  # type: ignore[no-any-return]
 
 
 @contract
@@ -270,7 +295,8 @@ def list_underwater_checks(ctx: RequestContext, cursor: str | None = None,
     Why: when the estimate is doubtful, such as mostly open water, the operator looks.
     Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE.
     """
-    raise NotBuilt("list_underwater_checks")
+    _impl().need_feature()
+    return _impl().list_checks(cursor, page_size)  # type: ignore[no-any-return]
 
 
 @contract
@@ -280,4 +306,5 @@ def approve_underwater_checks(ctx: RequestContext, photo_ids: list[PhotoId]) -> 
     Outcome: the photos leave the list; photos without the mark are not counted.
     Errors: INVALID_INPUT (empty list), NOT_AVAILABLE; per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("approve_underwater_checks")
+    _impl().need_feature()
+    return _impl().approve_checks(ctx, photo_ids)  # type: ignore[no-any-return]
