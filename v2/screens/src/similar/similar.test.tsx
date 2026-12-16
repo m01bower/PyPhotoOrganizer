@@ -1,0 +1,217 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MergeView } from "../api/types";
+import { PhotoCell } from "../components/PhotoCell";
+import { NoticeArea, NoticeProvider } from "../state/notices";
+import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
+import { CompareWindow } from "./CompareWindow";
+import { FindSimilarUtility } from "./FindSimilarUtility";
+import { SimilarWindow } from "./SimilarWindow";
+import { OPEN_STACK_EVENT, loadStacks, stackStore } from "./stacks";
+import { finishWords, letters, outcome } from "./words";
+
+const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
+
+function view(extra: Partial<MergeView> = {}): MergeView {
+  const cols = [1, 2, 3].map((id, i) => ({
+    source: `photo:${id}`,
+    letter: "ABC"[i],
+    photo: photo(id),
+    width: 4000,
+    height: 3000,
+    file_bytes: 2_800_000,
+    sharpness: id === 2 ? 90 : 40,
+    original_folder: "Laptop/Photos/Italy 2019",
+  }));
+  return {
+    kind: "similar_group",
+    target_id: 10,
+    columns: cols,
+    suggestion: "photo:2",
+    kept_photo_ids: [],
+    to_vault: [],
+    rows: [
+      { field: "taken", label: "Date taken", values: cols.map((c) => ({ source: c.source, value: "14 June 2019" })), differs: false },
+      { field: "caption", label: "Caption", values: cols.map((c, i) => ({ source: c.source, value: i === 2 ? "Last night" : null })), differs: true },
+    ],
+    filled_in: [],
+    still_blank: [],
+    differences: [],
+    came_from: { kept_folder: "Laptop/Photos/Italy 2019", added_folders: [] },
+    other_details: { filled_in: 0, staying: 10, blank_everywhere: 1, not_copied: 4, kept_on_record: 1, fields: [] },
+    poorer_picture: null,
+    choices_needed: 0,
+    can_finish: true,
+    ...extra,
+  };
+}
+
+function key(k: string) {
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  });
+}
+
+let engine: FakeEngine;
+beforeEach(() => {
+  engine = fakeEngine(3);
+});
+afterEach(() => {
+  engine.restore();
+  stackStore.set([]);
+});
+
+describe("compare words", () => {
+  it("says what finishing does, or what is still needed", () => {
+    expect(letters(["A", "B", "C"])).toBe("A, B and C");
+    expect(finishWords(null, [], [])).toBe("Choose a photo to keep");
+    expect(finishWords(view(), ["B"], ["A", "C"])).toBe("Keep B, move A and C to Trash");
+    expect(finishWords(view({ choices_needed: 1 }), ["B"], ["A"])).toBe("Choose 1 detail above to finish");
+    expect(finishWords(view(), ["A", "B", "C"], [])).toBe("Keep all 3");
+    const col = view().columns[0];
+    expect(outcome(col, {}, 0)).toBeNull();
+    expect(outcome(col, {}, 1)).toBe("trash"); // not kept once another one is
+    expect(outcome(col, { 1: "keep" }, 1)).toBe("keep");
+  });
+});
+
+describe("compare side by side", () => {
+  function open(onFinished = vi.fn()) {
+    render(
+      <NoticeProvider>
+        <CompareWindow targetId={10} onClose={() => undefined} onFinished={onFinished} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    return onFinished;
+  }
+
+  it("shows every photo with its details, marks the sharpest and keeps only it after Finish", async () => {
+    engine.on("merge/get_merge_view", () => view());
+    engine.on("merge/preview_merge", (p) => view({ kept_photo_ids: p.kept_photo_ids as number[], to_vault: [1, 3] }));
+    engine.on("merge/approve_merge", () => ({ merge_id: 7, kept_photo_ids: [2], sent_to_vault: [1, 3], fields_filled: 1, folders_added: 0 }));
+    const done = open();
+    await screen.findByText("3 photos that are almost the same");
+    expect(screen.getByText("Sharpest")).toBeTruthy();
+    expect(screen.getAllByText("Blank")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a photo to keep" })); // never greyed out: explains
+    expect(await screen.findByText(/Choose at least one photo to keep/)).toBeTruthy();
+    expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Keep only B, the sharpest" }));
+    await screen.findByText("You are keeping B");
+    expect(engine.callsTo("merge/preview_merge").at(-1)).toMatchObject({ kept_photo_ids: [2] });
+    expect(screen.getAllByText("Going to Trash")).toHaveLength(2);
+    fireEvent.click(await screen.findByRole("button", { name: "Keep B, move A and C to Trash" }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith(true));
+    expect(engine.callsTo("merge/approve_merge")[0]).toMatchObject({ kind: "similar_group", target_id: 10, kept_photo_ids: [2], link_as_edit: false });
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("uses K, D, O and Enter, and waits for a detail to be chosen", async () => {
+    engine.on("merge/get_merge_view", () => view());
+    engine.on("merge/preview_merge", (p) => {
+      const chosen = (p.choices as Record<string, string>).caption ?? null;
+      return view({
+        kept_photo_ids: p.kept_photo_ids as number[],
+        differences: [{ field: "caption", label: "Caption", options: [{ source: "photo:1", value: "Sea" }, { source: "photo:3", value: "Lagoon" }], chosen }],
+        choices_needed: chosen ? 0 : 1,
+        can_finish: !!chosen,
+      });
+    });
+    engine.on("merge/approve_merge", () => ({ merge_id: 8, kept_photo_ids: [1, 3], sent_to_vault: [2], fields_filled: 0, folders_added: 0 }));
+    open();
+    await screen.findByText("3 photos that are almost the same");
+    key("k"); // A, the focused column
+    key("ArrowRight");
+    key("ArrowRight");
+    key("k"); // C
+    await screen.findByText("You are keeping A and C");
+    expect(await screen.findByRole("button", { name: "Choose 1 detail above to finish" })).toBeTruthy();
+    key("Enter");
+    expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "C: Lagoon" }));
+    await screen.findByRole("button", { name: "Keep A and C, move B to Trash" });
+    expect(screen.getByText(/Keep both linked/)).toBeTruthy();
+    key("Enter");
+    await waitFor(() => expect(engine.callsTo("merge/approve_merge")).toHaveLength(1));
+    expect(engine.callsTo("merge/approve_merge")[0]).toMatchObject({ kept_photo_ids: [1, 3], choices: { caption: "photo:3" } });
+    key("o"); // keep only C
+    await screen.findByText("You are keeping C");
+  });
+});
+
+describe("stacks in the grid", () => {
+  it("shows the stack badge only on stacked photos and opens compare from it", async () => {
+    engine.on("filters/list_photos", () => page([photo(2)]));
+    await act(() => loadStacks());
+    const seen = vi.fn();
+    window.addEventListener(OPEN_STACK_EVENT, (e) => seen((e as CustomEvent<number>).detail), { once: true });
+    render(
+      <>
+        <PhotoCell photo={photo(1)} photoId={1} size="medium" selected={false} focused={false} />
+        <PhotoCell photo={photo(2)} photoId={2} size="medium" selected={false} focused={false} />
+      </>,
+    );
+    const badges = screen.getAllByRole("button", { name: "Similar photos: compare side by side" });
+    expect(badges).toHaveLength(1);
+    fireEvent.click(badges[0]);
+    expect(seen).toHaveBeenCalledWith(2);
+    expect(engine.callsTo("filters/list_photos")[0].filter).toMatchObject({ root: { items: [{ node: { kind: "issue", issues: ["similar_stack"] } }] } });
+  });
+
+  it("lists the stacks oldest first and finds look-alikes across the library", async () => {
+    engine.on("similar/list_similar_groups", () => page([{ group_id: 10, pick_photo_id: 2, status: "open", count: 3, first_taken: "2019-06-14T10:00:00" }]));
+    engine.on("similar/get_similar_group", () => ({
+      group_id: 10,
+      pick_photo_id: 2,
+      status: "open",
+      count: 3,
+      first_taken: "2019-06-14T10:00:00",
+      members: [2, 1, 3].map((id, i) => ({ photo: photo(id), closeness_bits: i * 3, decision: null })),
+    }));
+    engine.on("similar/find_similar", (p) => page(p.scope === "whole_library" ? [{ photo: photo(3, { taken: null }), closeness_bits: 4 }] : []));
+    const compare = vi.fn();
+    render(
+      <NoticeProvider>
+        <SimilarWindow photoId={1} onCompare={compare} onOpenLarge={() => undefined} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /3 photos/ }));
+    expect(await screen.findByText(/Sharpest/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
+    expect(compare).toHaveBeenCalledWith(10);
+    fireEvent.click(screen.getByRole("button", { name: "Look-alikes" }));
+    expect(await screen.findByText(/Almost identical/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Shots taken around the same time" }));
+    expect(await screen.findByText(/Nothing looks like this photo/)).toBeTruthy();
+  });
+});
+
+describe("Find similar photos utility", () => {
+  it("runs over a date range, follows the job and saves the settings", async () => {
+    engine.on("similar/get_similar_settings", () => ({ on_import: true, time_window_seconds: 10, threshold_bits: 10 }));
+    engine.on("similar/update_similar_settings", (p) => ({ on_import: true, time_window_seconds: 10, threshold_bits: 10, ...(p.changes as object) }));
+    engine.on("similar/start_find_similar", () => 5);
+    engine.on("jobs/get_job", () => ({ job_id: 5, type: "find_similar", state: "succeeded", progress_done: 3, progress_total: 3, message: null, result: { hashes_made: 4, groups_found: 2 }, errors: [], created: "", started: null, finished: null }));
+    render(
+      <NoticeProvider>
+        <FindSimilarUtility selectedIds={[]} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    await screen.findByText("Find similar photos after import");
+    fireEvent.click(screen.getByLabelText(/The 0 selected photos/));
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText(/Select some photos in Photo Review first/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2019-06-01" } });
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2019-06-30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText(/4 fingerprints made, 2 stacks found or grown/)).toBeTruthy();
+    expect(engine.callsTo("similar/start_find_similar")[0]).toMatchObject({ scope: "date_range", date_from: "2019-06-01", date_to: "2019-06-30", photo_ids: null });
+    const bits = screen.getByLabelText("Most bits that may differ");
+    fireEvent.change(bits, { target: { value: "6" } });
+    fireEvent.blur(bits);
+    await waitFor(() => expect(engine.callsTo("similar/update_similar_settings")[0]).toEqual({ changes: { threshold_bits: 6 } }));
+  });
+});

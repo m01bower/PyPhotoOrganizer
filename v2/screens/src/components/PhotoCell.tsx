@@ -6,6 +6,7 @@
 import { memo, type MouseEvent } from "react";
 import { photoImage } from "../api/client";
 import type { ImageSize, PhotoSummary } from "../api/types";
+import { StackBadge } from "../similar/StackBadge";
 
 export const COLOUR_HEX: Record<string, string> = {
   Red: "#e5534b",
@@ -73,6 +74,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
           <div className="corner tr">{photo.favourite && <span className="badge heart" title="Favourite">♥</span>}</div>
           <div className="corner bl">{photo.rating > 0 && <span className="badge">★ {photo.rating}</span>}</div>
           <div className="corner br">
+            <StackBadge photoId={photoId} />
             {photo.colour_label && (
               <span className="swatch" title={photo.colour_label} style={{ background: COLOUR_HEX[photo.colour_label] }} />
             )}
