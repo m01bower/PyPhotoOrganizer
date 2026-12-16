@@ -53,7 +53,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, MediaKind, Page, PersonId, PhotoId, RootId, SessionId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 FileId = int
 """One file found by an import (an ImportStaging row)."""
@@ -374,7 +374,8 @@ def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) 
     owner (archive.set_photo_owner changes those).
     Errors: NOT_FOUND (no such source, or no such person).
     """
-    raise NotBuilt("imports.set_source_owner")
+    from core.imports import _sources
+    return _sources.set_owner(ctx, root_id, person_id)
 
 
 @contract
@@ -389,7 +390,8 @@ def start_watched_folders(ctx: RequestContext) -> JobId:
     in the job result. Its result is a BatchResult plus session_ids.
     Errors: CONFLICT (an import is already running).
     """
-    raise NotBuilt("imports.start_watched_folders")
+    from core.imports import _job
+    return _job.start_watched(ctx)
 
 
 # -- settings (Settings, Import page) -----------------------------------------

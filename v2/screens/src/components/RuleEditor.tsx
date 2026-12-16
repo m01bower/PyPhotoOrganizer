@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api/client";
 import { COLOURS, ISSUE_WORDS, RULE_WORDS } from "../api/filters";
 import type { ColourLabel, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
+import { usePeople } from "../people/people";
 
 interface Props {
   kind: RuleKind;
@@ -168,6 +169,8 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
       return <SessionEditor rule={rule} set={set} />;
     case "holidays":
       return <HolidayEditor rule={rule} set={set} />;
+    case "owner":
+      return <OwnerEditor rule={rule} set={set} />;
     case "date_score": {
       const g = rule.number_ranges?.[0] ?? { min: null, max: null };
       return (
@@ -446,5 +449,21 @@ function HolidayEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<Filte
       onToggle={(h) => set({ holiday_ids: toggle(rule.holiday_ids, h) })}
       words={(h) => holidays.find((x) => x.holiday_id === h)?.name ?? String(h)}
     />
+  );
+}
+
+/** Whose photos (CC-004, D-39): one or more people; "is not" leaves their photos out. */
+function OwnerEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
+  const { people } = usePeople();
+  return (
+    <div>
+      <Pills
+        options={people.map((p) => p.person_id)}
+        chosen={rule.person_ids ?? []}
+        onToggle={(id) => set({ person_ids: toggle(rule.person_ids, id) })}
+        words={(id) => people.find((p) => p.person_id === id)?.name ?? `Person ${id}`}
+      />
+      {people.length < 2 && <div className="muted small">Add the people whose photos you keep in Settings › People.</div>}
+    </div>
   );
 }

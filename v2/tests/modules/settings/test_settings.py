@@ -87,3 +87,29 @@ def test_organization_template(db, ctx, template, ok):
         with pytest.raises(ServiceError) as e:
             settings.update_archive_settings(ctx, {"organization_template": template})
         assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+# --- People (CC-004) ---------------------------------------------------------------------------
+
+def test_people_changes_are_audited_once(db, ctx):
+    anna = settings.add_person(ctx, " Anna ")
+    settings.update_person(ctx, anna["person_id"], "Anna")            # the same name: nothing recorded
+    settings.update_person(ctx, anna["person_id"], "Anna B")
+    settings.update_person(ctx, 1, "Michael")
+    rows = [(r["target_type"], r["target_id"], r["field"], r["old_value"], r["new_value"])
+            for r in db.query("SELECT * FROM ChangeLog ORDER BY id")]
+    pid = str(anna["person_id"])
+    assert rows == [("person", pid, "name", None, '"Anna"'), ("person", pid, "name", '"Anna"', '"Anna B"'),
+                    ("person", "1", "name", '"Me"', '"Michael"')]
+    people = settings.list_people(ctx)
+    assert [(p["name"], p["is_operator"]) for p in people] == [("Michael", True), ("Anna B", False)]
+
+
+def test_a_name_differing_only_in_case_is_taken(db, ctx):
+    settings.add_person(ctx, "Anna")
+    with pytest.raises(ServiceError) as e:
+        settings.add_person(ctx, "ANNA")
+    assert e.value.code is ErrorCode.CONFLICT and e.value.details["person_id"] == 2
+    with pytest.raises(ServiceError) as e:
+        settings.update_person(ctx, 2, "   ")
+    assert e.value.code is ErrorCode.INVALID_INPUT

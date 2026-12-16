@@ -8,3 +8,4 @@ from core.shared.jobs import JobRunner
 def register(runner: JobRunner) -> None:
     from core.imports import _job
     runner.register("import", _job.handle, resumable=True)
+    runner.register("auto_import", _job.handle_watched, resumable=True)

@@ -144,8 +144,10 @@ def _shape(row: sqlite3.Row) -> ImportSession:
     sid = row["session_id"]
     t = totals(sid)
     state = _state(row, t["waiting"])
-    staged = runtime.db().query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged'",
-                                    (sid,))[0]
+    # Files with no checked copy yet: still being imported, or waiting with no copy in staging (CC-004 item 20).
+    uncopied = runtime.db().query_one(
+        "SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND (status = 'Staged' "
+        "OR (status = 'Queued' AND staging_root_id IS NULL))", (sid,))[0]
     root_id = _root_of(row)
     album = runtime.db().query_one("SELECT album_id FROM SourceDirectories WHERE root_id = ?", (root_id,))
     recent = [r[0] for r in runtime.db().query(
@@ -157,8 +159,8 @@ def _shape(row: sqlite3.Row) -> ImportSession:
             "finished": row["end_timestamp"], "state": state,  # type: ignore[typeddict-item]
             "originals": row["originals_mode"] or "copy", "review_before_archive": bool(row["review_before_archive"]),
             "speed": row["import_speed"] or "normal", "skip_videos": bool(row["skip_videos"]), "totals": t,
-            "safe_to_delete_originals": (row["originals_mode"] != "move" and state == "finished"
-                                         and t["failed"] == 0 and staged == 0),
+            "safe_to_delete_originals": (row["originals_mode"] != "move" and t["failed"] == 0 and uncopied == 0
+                                         and state in ("finished", "waiting_for_approval")),
             "originals_deleted": row["originals_deleted"], "album_id": album[0] if album else None,
             "recent_photo_ids": recent}
 

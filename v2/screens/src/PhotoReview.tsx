@@ -28,6 +28,7 @@ import type { MapScreen } from "./map/MapWindow";
 import { useSimilar } from "./similar/useSimilar";
 import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
+import { usePeopleScreens } from "./people/usePeopleScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -499,6 +500,8 @@ export function PhotoReview() {
   const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"));
   // L9 Migration: File › Migrate from version 1… (src/migration).
   const migrationScreen = useMigrationScreen();
+  // CC-004 People: File › People… (Settings › People) and Actions › Set owner… (src/people).
+  const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
 
   const menus: Menus = {
     File: [
@@ -511,6 +514,7 @@ export function PhotoReview() {
       { label: "Delete vault", run: () => notBuilt("The delete vault") },
       "-",
       { label: "Settings…", keys: "Ctrl+,", run: () => setDialog("appearance") },
+      ...peopleScreens.settingsItems,
     ],
     Filter: [
       { label: "Filter window…", keys: "Ctrl+F", run: () => setFilterWindow(true) },
@@ -523,6 +527,7 @@ export function PhotoReview() {
       { label: "Compare side by side", keys: "C", run: similar.compare },
       { label: "Underwater fix", keys: "U", run: () => notBuilt("Underwater fix") },
       { label: "Add to album…", keys: "A", run: () => notBuilt("Add to album") },
+      ...peopleScreens.actionItems,
       "-",
       { label: "Needs review", run: () => notBuilt("The Needs review window") },
       { label: "Duplicates", run: () => notBuilt("Duplicates") },
@@ -793,6 +798,7 @@ export function PhotoReview() {
       {similar.element}
       {utilitiesScreens.element}
       {migrationScreen.element}
+      {peopleScreens.element}
       <NoticeArea />
     </div>
   );
