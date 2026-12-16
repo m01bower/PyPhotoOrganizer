@@ -51,11 +51,11 @@ SIZE_OF = {8: (80, 60), 28: (120, 80)}   # merge stand-in: photo 8 is 2000 x 150
 # Storage roots on this machine: root ID -> folder under root_dir. Roots 2 (Archive disk B),
 # 3 (Video disk) and 13 (Old laptop) have no location here, as in the stand-ins.
 LOCATIONS = {1: "archive-a", 4: "prior", 5: "vault", 11: "sources/canon-card", 12: "sources/phone",
-             14: "lightroom-out", 15: "frame-sd-card"}
+             14: "lightroom-out", 15: "frame-sd-card", 16: "backup"}
 SOURCE_KIND = {11: "card", 12: "phone", 13: "folder"}
 SOURCE_PREFIX = {11: "D:/Cards/2019 Tuscany", 12: "Phone"}
 """Where each source root sat when it was imported: staging paths below it are relative to the root (CC-002)."""
-EXPORT_ROOT, FRAME_ROOT = 14, 15
+EXPORT_ROOT, FRAME_ROOT, BACKUP_ROOT = 14, 15, 16
 
 # SimilarGroups IDs (D-18: same-picture duplicates and similar photos share the table).
 # 1-4 and 10 are the merge stand-in's own IDs; the others are given here.
@@ -195,6 +195,7 @@ class _Loader:
             self.ins("StorageRoots", id=rid, kind="source", name=src["name"], created_timestamp=STAMP)
         self.ins("StorageRoots", id=EXPORT_ROOT, kind="export", name="Lightroom out", created_timestamp=STAMP)
         self.ins("StorageRoots", id=FRAME_ROOT, kind="album", name="Frame SD card", created_timestamp=STAMP)
+        self.ins("StorageRoots", id=BACKUP_ROOT, kind="backup", name="Backup disk", created_timestamp=STAMP)
         for rid in LOCATIONS:
             self.folder(rid).mkdir(parents=True, exist_ok=True)
         _locate(self.c, self.root)

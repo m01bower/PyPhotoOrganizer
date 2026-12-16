@@ -65,3 +65,13 @@ Copy this block to the end of the file:
     - C12 calls `images.run_make_thumbnails` after an edit, to raise the version.
     - Only the phone size is WebP.
 - Status: done
+
+### CC-003 · Sending photos to the delete vault
+- Asked by: vault, ratings and merge, 2026-12-16
+- Change:
+  - Engine-only `vault.run_send_to_vault(ctx, photo_ids, reason)`, returning BatchResult.
+    The reason is one of deleted, red_x, rejected, duplicate or other.
+  - Ratings' Delete marked photos and archive's reject send photos to the vault through it.
+  - Merge's direct DeletedFiles writes are to switch to it.
+  - The sample library gains a backup root (16), where audit exports go (Q-45).
+- Status: done (the merge switch is pending)

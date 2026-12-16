@@ -158,3 +158,24 @@ def start_purge_vault(ctx: RequestContext) -> JobId:
 def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobId:
     _check_ids(photo_ids)
     return _submit(ctx, list(dict.fromkeys(photo_ids)))
+
+
+def run_send_to_vault(ctx: RequestContext, photo_ids: list[PhotoId], reason: str) -> BatchResult:
+    """Stand-in: moves sample photos from the library into the vault list."""
+    if not photo_ids:
+        raise invalid("photo_ids", "at least one photo is needed")
+    changed, failed = 0, []
+    with fakes.lock():
+        lib = fakes.library()
+        for pid in dict.fromkeys(photo_ids):
+            if pid in lib.vault:
+                continue
+            p = lib.photos.pop(pid, None)
+            if p is None:
+                failed.append(Failure(id=pid, code=str(ErrorCode.NOT_FOUND), reason="photo not found"))
+                continue
+            p.stage = "in_vault"
+            lib.vault[pid] = p
+            changed += 1
+    return {"changed": changed, "failed": failed}
+

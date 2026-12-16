@@ -116,3 +116,22 @@ def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) ->
     purge is already running).
     """
     return _purge.start_selected(ctx, photo_ids)
+
+
+VaultReason = Literal["deleted", "red_x", "rejected", "duplicate", "other"]
+
+
+# --- Engine-only (CC-003) ----------------------------------------------------
+
+
+@contract
+def run_send_to_vault(ctx: RequestContext, photo_ids: list[PhotoId], reason: VaultReason) -> BatchResult:
+    """Move archived photos into the delete vault (DeletedFiles; files moved, never erased; record and
+    history kept; restorable until purged). Called by ratings (Delete marked photos), merge and archive.
+
+    Engine-only (CC-003). A photo already in the vault is neither changed nor failed. Errors: INVALID_INPUT
+    (empty list, unknown reason), PRECONDITION_FAILED (no delete vault storage); per photo NOT_FOUND (not in
+    the archive) or EXTERNAL_FAILED (the move failed) in failed.
+    """
+    return _vault.send(ctx, photo_ids, reason)
+
