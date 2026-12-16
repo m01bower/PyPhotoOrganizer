@@ -51,6 +51,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
 from core.shared.runtime import NotBuilt, contract
 from core.contracts.shapes import StepProgress  # CC-001
+from core.merge import _copies, _impl, _merge, _rules, _steps
 
 MergeKind = Literal["duplicate_group", "similar_group", "sidecar_conflict"]
 """What a merge view is opened on. Its target_id is the group ID for the two group kinds and the
@@ -242,7 +243,7 @@ def list_duplicate_groups(ctx: RequestContext, list_kind: DuplicateListKind | No
     Outcome: each group with the kept copy, the copies going to Trash and what would be filled in.
     Errors: INVALID_INPUT (unknown list kind, bad cursor or page size).
     """
-    raise NotBuilt("list_duplicate_groups")
+    return _impl.list_duplicate_groups(list_kind, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -254,7 +255,7 @@ def get_merge_view(ctx: RequestContext, kind: MergeKind, target_id: int,
     Errors: NOT_FOUND, INVALID_INPUT (a kept photo not in the group), CONFLICT (the group is already
     settled), NOT_AVAILABLE (similar_group with similar_photos off).
     """
-    raise NotBuilt("get_merge_view")
+    return _impl.merge_view(kind, target_id, kept_photo_ids, None)  # type: ignore[return-value]
 
 
 @contract
@@ -266,7 +267,7 @@ def preview_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_pho
     Errors: as get_merge_view, plus INVALID_INPUT (empty kept list, a choice for a field that is not
     a difference or a source that is not one of its options).
     """
-    raise NotBuilt("preview_merge")
+    return _impl.preview_merge(kind, target_id, kept_photo_ids, choices)  # type: ignore[return-value]
 
 
 @contract
@@ -284,7 +285,7 @@ def approve_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_pho
     photos), PRECONDITION_FAILED (a difference not chosen), CONFLICT (already settled, or the group
     changed since it was shown), NOT_AVAILABLE (similar_group with similar_photos off).
     """
-    raise NotBuilt("approve_merge")
+    return _merge.approve(ctx, kind, target_id, kept_photo_ids, choices, link_as_edit)  # type: ignore[return-value]
 
 
 @contract
@@ -295,7 +296,7 @@ def undo_merge(ctx: RequestContext, merge_id: int) -> BatchResult:
     Outcome: "changed" counts the photos restored or brought back.
     Errors: NOT_FOUND, CONFLICT (already undone, or a photo has been purged from the vault).
     """
-    raise NotBuilt("undo_merge")
+    return _merge.undo(ctx, merge_id)  # type: ignore[return-value]
 
 
 @contract
@@ -307,7 +308,7 @@ def preview_settle_duplicates(ctx: RequestContext, group_ids: list[int]) -> Sett
     INVALID_INPUT (a similar group), CONFLICT (needs the operator, or already settled).
     Errors: INVALID_INPUT (empty list, more than 10,000 groups).
     """
-    raise NotBuilt("preview_settle_duplicates")
+    return _merge.preview_settle(group_ids)  # type: ignore[return-value]
 
 
 @contract
@@ -319,13 +320,13 @@ def start_settle_duplicates(ctx: RequestContext, group_ids: list[int]) -> JobId:
     totals; the whole run is one Undo (undo_merge). Failures as preview_settle_duplicates.
     Errors: INVALID_INPUT (empty list, more than 10,000 groups).
     """
-    raise NotBuilt("start_settle_duplicates")
+    return _impl.start_settle_duplicates(ctx, group_ids)
 
 
 @contract
 def get_duplicate_rules(ctx: RequestContext) -> DuplicateRules:
     """The duplicate rules in use (the standard rules until changed)."""
-    raise NotBuilt("get_duplicate_rules")
+    return _rules.get()  # type: ignore[return-value]
 
 
 @contract
@@ -335,14 +336,14 @@ def set_duplicate_rules(ctx: RequestContext, rules: DuplicateRules) -> Duplicate
     Errors: INVALID_INPUT (a missing or unknown key or value, a tie order that is not the four
     rules once each, a preferred folder that is not an original folder).
     """
-    raise NotBuilt("set_duplicate_rules")
+    return _impl.save_rules(ctx, _rules.check(rules))  # type: ignore[return-value]
 
 
 @contract
 def restore_standard_duplicate_rules(ctx: RequestContext) -> DuplicateRulesSaved:
     """Back to the standard rules: Normal, best quality > camera's date > most details > preferred
     folder, ask about stars and captions, similar photos within 10 seconds."""
-    raise NotBuilt("restore_standard_duplicate_rules")
+    return _impl.save_rules(ctx, _rules.STANDARD)  # type: ignore[return-value]
 
 
 @contract
@@ -352,7 +353,7 @@ def list_metadata_resolutions(ctx: RequestContext, photo_id: PhotoId, cursor: st
 
     Errors: NOT_FOUND (also for photos in the vault: their record stays), INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_metadata_resolutions")
+    return _copies.list_resolutions(photo_id, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -362,7 +363,7 @@ def list_copies(ctx: RequestContext, photo_id: PhotoId) -> list[CopyChoice]:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("list_copies")
+    return _copies.list_copies(photo_id)  # type: ignore[return-value]
 
 
 @contract
@@ -375,7 +376,7 @@ def set_kept_copy(ctx: RequestContext, photo_id: PhotoId, copy_id: int) -> list[
     Errors: NOT_FOUND (photo, or a copy not of this photo), CONFLICT (the copy's original file can
     no longer be read).
     """
-    raise NotBuilt("set_kept_copy")
+    return _copies.set_kept_copy(ctx, photo_id, copy_id)  # type: ignore[return-value]
 
 
 @contract
@@ -385,7 +386,7 @@ def list_upgrade_candidates(ctx: RequestContext, cursor: str | None = None,
 
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_upgrade_candidates")
+    return _copies.list_upgrade_candidates(cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -398,7 +399,8 @@ def start_metadata_upgrades(ctx: RequestContext, candidate_ids: list[int]) -> Jo
     in its failed list.
     Errors: INVALID_INPUT (empty list).
     """
-    raise NotBuilt("start_metadata_upgrades")
+    _impl.check_candidates(candidate_ids)
+    raise NotBuilt("start_metadata_upgrades: replacing an archived file needs C5 (see the builder report)")
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -415,7 +417,7 @@ def run_choose_step(ctx: RequestContext, session_id: SessionId, limit: int = 100
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_choose_step")
+    return _steps.run_choose_step(ctx, session_id, limit)
 
 
 @contract
@@ -424,4 +426,4 @@ def run_merge_step(ctx: RequestContext, session_id: SessionId, limit: int = 100)
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_merge_step")
+    return _steps.run_merge_step(ctx, session_id, limit)
