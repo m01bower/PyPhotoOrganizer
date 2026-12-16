@@ -36,7 +36,8 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
+from core.similar import _common, _find, _groups, _search, _settings
 
 GroupStatus = Literal["open", "settled", "kept_all"]
 Decision = Literal["keep", "reject", "linked_edit", "separate"]
@@ -90,11 +91,15 @@ def find_similar(ctx: RequestContext, photo_id: PhotoId,
     library finds the same photo under another date (a WhatsApp copy, a print
     scan, a copy with a wrong date). One function serves both (SD-11).
     Outcome: photos within the threshold, closest first; the photo itself is
-    left out. A photo with no perceptual hash yet gives an empty page.
+    left out. A photo with no perceptual hash yet gives an empty page. The time
+    window also reaches the photos already stacked with it (a burst links shot
+    by shot, so a stack can be longer than one window). Photos in the delete
+    vault are left out.
     Errors: NOT_FOUND (unknown photo), INVALID_INPUT (unknown scope, bad cursor
     or page size), NOT_AVAILABLE (similar_photos off).
     """
-    raise NotBuilt("find_similar")
+    _common.on()
+    return _search.find(photo_id, scope, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -113,7 +118,8 @@ def start_find_similar(ctx: RequestContext, scope: Literal["archive", "date_rang
     to, photos without photo_ids, more than 10,000 IDs, dates or IDs given for
     another scope), NOT_AVAILABLE (similar_photos off).
     """
-    raise NotBuilt("start_find_similar")
+    _common.on()
+    return _find.start(ctx, scope, date_from, date_to, photo_ids)
 
 
 @contract
@@ -123,7 +129,8 @@ def list_similar_groups(ctx: RequestContext, status: GroupStatus | None = None, 
 
     Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE (similar_photos off).
     """
-    raise NotBuilt("list_similar_groups")
+    _common.on()
+    return _groups.list_groups(status, photo_id, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -134,7 +141,8 @@ def get_similar_group(ctx: RequestContext, group_id: int) -> SimilarGroupDetail:
     saved through the merge (C4).
     Errors: NOT_FOUND, NOT_AVAILABLE (similar_photos off).
     """
-    raise NotBuilt("get_similar_group")
+    _common.on()
+    return _groups.get_group(group_id)  # type: ignore[return-value]
 
 
 @contract
@@ -143,7 +151,8 @@ def get_similar_settings(ctx: RequestContext) -> SimilarSettings:
 
     Errors: NOT_AVAILABLE (similar_photos off).
     """
-    raise NotBuilt("get_similar_settings")
+    _common.on()
+    return _settings.get()
 
 
 @contract
@@ -156,4 +165,5 @@ def update_similar_settings(ctx: RequestContext, changes: SimilarSettingsChange)
     60 seconds, a threshold outside 0..64, on_import not a bool),
     NOT_AVAILABLE (similar_photos off).
     """
-    raise NotBuilt("update_similar_settings")
+    _common.on()
+    return _settings.update(ctx, changes)

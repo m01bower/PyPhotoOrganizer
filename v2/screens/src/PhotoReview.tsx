@@ -24,6 +24,7 @@ import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
 import { useTheme } from "./theme/useTheme";
 import type { MapScreen } from "./map/MapWindow";
+import { useSimilar } from "./similar/useSimilar";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 
@@ -103,6 +104,8 @@ export function PhotoReview() {
     [data],
   );
   const marks = useMarks(useCallback(() => data.reload(), [data]));
+  // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
+  const similar = useSimilar({ focusId: selection.focus, onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
 
   // --- tabs -------------------------------------------------------------------------------
   const viewFromTab = useCallback(async (t: ViewerTab): Promise<View> => {
@@ -410,7 +413,7 @@ export function PhotoReview() {
       else if (e.key === "F1") notBuilt("Help");
       else if (e.key === "e" || e.key === "E") notBuilt("The edit view");
       else if (e.key === "u" || e.key === "U") notBuilt("Underwater fix");
-      else if (e.key === "c" || e.key === "C") notBuilt("Compare side by side");
+      else if (e.key === "c" || e.key === "C") similar.compare();
       else if (e.key === "a" || e.key === "A") notBuilt("Add to album");
       else if (e.key === "m" || e.key === "M") setMapScreen("map");
       else if (e.key === "Enter" && many && (st.staged.rating !== undefined || st.staged.colour !== undefined)) void applyStaged();
@@ -419,7 +422,7 @@ export function PhotoReview() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged]);
+  }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged, similar.compare]);
 
   // The desktop menu bar sends its commands as pyphoto:menu events (v2/desktop preload).
   useEffect(() => {
@@ -502,12 +505,13 @@ export function PhotoReview() {
     View: viewMenu,
     Actions: [
       { label: "Edit", keys: "E", run: () => notBuilt("The edit view") },
-      { label: "Compare side by side", keys: "C", run: () => notBuilt("Compare side by side") },
+      { label: "Compare side by side", keys: "C", run: similar.compare },
       { label: "Underwater fix", keys: "U", run: () => notBuilt("Underwater fix") },
       { label: "Add to album…", keys: "A", run: () => notBuilt("Add to album") },
       "-",
       { label: "Needs review", run: () => notBuilt("The Needs review window") },
       { label: "Duplicates", run: () => notBuilt("Duplicates") },
+      { label: "Similar photos", run: similar.openList },
       { label: "Duplicate rules…", run: () => notBuilt("Duplicate rules") },
       { label: "Location review", run: () => setMapScreen("review") },
       { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => notBuilt("Delete marked photos") },
@@ -765,6 +769,7 @@ export function PhotoReview() {
           />
         </Suspense>
       )}
+      {similar.element}
       <NoticeArea />
     </div>
   );
