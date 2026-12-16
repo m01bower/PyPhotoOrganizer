@@ -1,0 +1,679 @@
+# PyPhotoOrganizer Spec 7 - Screen design
+
+15 December 2026 · design review with Claude Code, approved by the operator on 15 December 2026
+
+## About this document
+
+This document records the version 2 screens as they were designed and approved on the design canvas. It sits beside the other specs:
+
+- **Spec 3** holds the rules: what the app does and why.
+- **Spec 6** was the brief handed to the designer.
+- **Spec 7** (this document) shows what each screen looks like and how it behaves, including keys, wording and the choices made during design.
+
+Where Spec 6 and Spec 7 differ, Spec 7 wins, because it is the later and reviewed version. Where Spec 7 and Spec 3 differ on a rule, Spec 3 has been updated to match, and this document says so.
+
+**The canvas.** Every screen is a working mock-up on the Claude Design canvas: https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P. Open any board in Play mode to click through it. The menu bar on every Photo Review board links to the other screens, so the whole product can be walked from Photo Review. Each board starts fresh when it opens, so a choice made on one board is not carried to the next.
+
+**What the mock-ups are not.** Photos, names, places and counts are invented samples. Buttons that would change files only show what would happen. The maps are still pictures made from public map data; the real app uses live offline maps (see Map and location review).
+
+**Superseded pages.** The canvas also keeps the earlier explorations so the reasoning can be traced: Whole window (A, B, C), Filter bar (1–4), Filter window (5–10) and Building a filter (11, 12). They are not part of the design. The chosen result is on the page "Filter: chosen design" and in the Photo Review boards.
+
+## Rules for every screen
+
+### Layout
+
+- **What you have chosen goes on the right.** The choices are on the left or in the middle; the panel showing what is selected, filtered, kept or about to happen is on the right. Examples: Your filter in the filter window, the details panel in Photo Review, Ready to import in the Import window, the matching photos in the album editor, the photo panel on the map. A list on the left that only picks which item to open (Saved filters, Utilities, Location review) is not a selection and stays on the left.
+- **Boxed, folding sections.** The sidebar, the details panel and the filter window use the same style: each section is a box with a shaded heading; clicking the heading folds or unfolds it. A folded section can show a one-line summary in its heading.
+- **Dark by default.** Dark grey surfaces with one blue accent. Amber means "needs a look", red means "will be deleted" or "is not", green means "done" or "safe".
+- **Theme: Match the system (the default), Dark or Light.** Dark is the app's own look and the one the design is drawn in. Match the system follows the computer's light or dark setting and switches when it does. Light is a full, tuned theme for every screen (see Light mode). The choice is in Settings › Appearance.
+- **One look everywhere.** Photo Review, the large view, the Import window, the Utilities window and every dialog use the same type, spacing, controls and keys.
+
+### Behaviour
+
+- **Nothing changes files until you confirm.** A change is shown with its effect first, such as "5 photos join (4 to 9)" or "2 new, 1 changed". Changes to several photos wait for Apply; album changes wait for Write.
+- **Undo everywhere.** Every action that changes photos, albums or files offers Undo, and Ctrl+Z works.
+- **Counts before choosing.** Where a choice changes which photos are included, each option shows its photo count before it is picked.
+- **Space or double-click opens the large view** from every list of photos, wherever the photo is shown: the grid, Needs review, compare, import approval, albums. Space or Esc goes back to where you were.
+- **× at the top right of every window** closes it and returns to Photo Review.
+- **Plain words.** Buttons say exactly what they will do, such as "Use 15 June 2019, 10:08" or "Import 272 photos".
+
+### Menu bar
+
+Photo Review has a menu bar. Every screen in this document can be reached from it.
+
+| Menu | Items |
+|---|---|
+| File | Import… (Ctrl+I), Waiting for approval, Import history, Utilities…, Delete vault, Settings… (Ctrl+,) |
+| Filter | Filter window… (Ctrl+F), Saved filters…, Save as album… |
+| View | Photo grid, Group by place then day, Large photo (Space), Map (M), Light mode, Tablet layout, Phone layout (the last three only on the design canvas) |
+| Actions | Edit (E), Compare side by side (C), Underwater fix (U), Add to album… (A), Needs review, Duplicates, Duplicate rules…, Location review, Delete marked photos… (Ctrl+Del) |
+| Albums | Album editor…, New album…, Export to a photo frame… |
+| Help | Help (F1), Keyboard shortcuts (?), Copy or Move: your originals |
+
+Keys settled on 15 December 2026: F always means Favourite and the filter window opens with Ctrl+F. D always means "throw away": Red X in the grid, Reject in import approval, Trash in compare.
+
+### Keys
+
+| Key | What it does |
+|---|---|
+| Arrow keys | Move between photos |
+| Click, Ctrl+click, Shift+click | Select one, add one, select a range |
+| Esc | Clear the selection, or go back from the large view |
+| Space, double-click | Open or close the large view |
+| 1–5, 0 | Set stars, clear stars |
+| F | Favourite on or off |
+| Ctrl+F | Filter window |
+| Ctrl+, | Settings |
+| F1, ? | Help for the window you are in; ? shows every key |
+| D | Red X on or off |
+| E | Edit view |
+| U | Underwater fix |
+| I | Show or hide details in the large view |
+| N, Enter | Next photo with an issue; accept the suggested fix |
+| Ctrl + and Ctrl − | Thumbnail size in the grid (three sizes); zoom in the large view |
+| Ctrl 0 | Medium thumbnails; fit to screen in the large view |
+| Ctrl+Z, Ctrl+S | Undo; write album changes |
+| Ctrl+Enter | Start the import |
+| A, D, C | In import approval: approve, reject, correct date |
+| K, D, O, Enter | In compare: keep, send to Trash, keep only this one, finish |
+| L | In Needs review: leave this group for later |
+
+## Photo Review
+
+The main window. Sidebar on the left, filter bar and grid in the middle, details on the right.
+
+![Photo Review, one photo selected](screens/PhotoReview.jpg)
+
+### Sidebar
+
+Boxed, folding sections in this order: Pinned, Library, Needs review, Archive folders, Original folders, Albums, Saved filters, Tags, Ratings and colours, Map, Trash and duplicates. Each node shows its photo count. The sections used most start open and the rest start folded, so everything fits without scrolling. The boxes replace the earlier Library, Albums and Review tabs.
+
+### Filter bar
+
+The bar above the grid holds **shortcuts**: one-click filters chosen by the operator.
+
+- **The default five:** Date, Marks, Favourite, Original folder, Issues, in that order.
+- **Marks** opens one small panel with Rating, Colour label, Favourite and Red X.
+- **Issues** is the date-quality issue list (no date, dates disagree, likely duplicate and so on). The name "Issues" is used everywhere, on the bar and in the window.
+- Clicking a shortcut sets that filter right there, in a small drop-down. Each filter in use shows its value on the bar, with × to remove it.
+- **Filter** opens the full filter window.
+- **Choosing what is on the bar:** every line and every section heading in the filter window has a pin at its right end, with "Show on bar" when pointed at. A pinned section becomes one shortcut that opens that whole section; a pinned line becomes a shortcut for that filter. The **+** after the last shortcut opens a checklist of every section and filter, so the bar can be changed without opening the window. Shortcuts can be dragged into any order; a blue line shows where one will land. **Back to the default five** appears in the checklist once anything has changed. If the shortcuts do not fit on one line, the bar wraps to a second line.
+- Pinning changes only what is on the bar, never which photos are shown.
+
+![The filter bar with the default five](screens/FilterFinal.jpg)
+
+![The Marks shortcut open](screens/FilterFinalMarks.jpg)
+
+![Choosing what is on the bar](screens/FilterFinalAdd.jpg)
+
+### Filter window
+
+![The filter window](screens/FilterFinalWindow.jpg)
+
+- **Left:** every filter, in boxed sections: When, Where, What, Marks, Date quality. Common choices sit on each line; clicking a line opens its controls under it.
+- **Right:** **Your filter**, the filter built so far, with a plain-English sentence at the bottom, such as "Taken in June 2019, not tagged Family, and (4 stars or more, or Favourite)".
+- **Dates:** Between, On, After or Before, then the start and end. **Or another date range** adds another range.
+- **Is / is not:** a switch at the top of every filter. Anything set to "is not" shows in red, so what is being left out is easy to see.
+- **And / or:** the word between two rules can be clicked to switch between "and" and "or".
+- **Groups:** **Add a group** makes a bracketed set of rules, for mixed logic such as *June 2019 and not Family, and (4 stars or more, or Favourite)*. There is no limit on groups.
+- The photo count updates as choices change. **Show photos** closes the window and applies the filter. **Save** saves it as a saved filter.
+
+Change to Spec 3: filters used to combine only with "and". They now combine with "and" by default, and the operator can choose "or" and make groups. Spec 3 (How filters combine) and Spec 2 are updated to match, and a saved filter is stored as a tree of rules and groups.
+
+### Grid
+
+![Several photos selected](screens/PhotoReviewMany.jpg)
+
+- **Sizes:** small, medium (the default) and large, by the three size buttons, Ctrl + and Ctrl −, or right-click in the grid.
+- **Marks on photos:** a rating shows as one star and a number (★4); favourite, colour label, edited, stack and review level are small corner badges. A photo with a problem other than its date shows an orange warning sign. Marks can be hidden from the View menu.
+- **The red X crosses the whole photo,** everywhere it is shown. It fades when pointed at, so the picture can still be checked.
+- **Groups:** a shaded heading per group. Click it to fold the group; tick its box to select the whole group.
+- **Group by** (View menu), in the same sections as the filters: When (day, month, year, holiday), Where (location, original folder, camera, import session), What (album, tag), Marks (rating, colour label), Date quality (date level, issues, duplicate group, camera batch, time cluster). **Then by** adds a second level shown as smaller headings, such as Location, then Day. Two levels at most. Order: oldest or newest first.
+- **Right-click on a photo:** stars, colour labels, Favourite, Red X, Correct date, Add to album, Tag, Rotate, Delete, Open large. With several photos selected it acts on all of them.
+
+![Grouped by location, then day](screens/PhotoReviewGroups.jpg)
+
+### Details panel
+
+Boxed, folding sections that follow the selected photo:
+
+| Section | What it holds | Starts |
+|---|---|---|
+| Issues | Shown only when the photo has an issue, above everything else | Open |
+| Preview | The photo, with zoom and a button to open it in its own window | Always shown |
+| Dates | The date, its score, where it came from, Accept date, Correct date | Open (folded while there is a date issue, since the Issues box covers it) |
+| Marks | Stars, colour labels, Favourite, Red X | Open |
+| Quick edits | Quick Fix, Red-eye, Straighten, Rotate, Edit | Open |
+| Location, Tags, Albums | Current values, with links to add | Open |
+| Copies, File and camera | A short summary in the heading; "Also found in" after a merge | Folded |
+
+**Several photos selected:** the panel switches to a short version for the selection. Stars and colour labels wait for **Apply to N photos**; Favourite and Red X happen at once. The **selection bar** at the bottom appears only when two or more photos are selected.
+
+### Issues box
+
+When a photo has a problem, an Issues box comes first in the details panel and says what is wrong in plain words.
+
+![A photo with two issues](screens/PhotoReviewIssue.jpg)
+
+| Issue | What the box asks |
+|---|---|
+| Dates disagree | Which date is right? Each date with its source; a bad one is flagged, such as "Clock never set" |
+| No date of its own | Is one of these clues right? Or another date (day, month or year), or No date |
+| Date needs a quick look | Is this right? |
+| Photo and its notes file (.xmp) disagree | Which details are right? |
+| Places disagree | Which place is right? |
+| Before 1900 | Is this year right? |
+| Nothing says when it was taken | Enter a day, a month or a year, or No date |
+| Looks like a duplicate | Keep the larger, or keep both? |
+| Several almost the same | See all of them (A, B, C), keep all, keep only one, or compare side by side |
+
+- The worst issue comes first; the box is red, orange or yellow by seriousness, with any other issues listed below.
+- When the app has a good suggestion it is already picked, and the button says exactly what it will do.
+- After a fix: a green confirmation with Undo, then a button to the next photo with an issue (N). Enter accepts.
+- "Keep only this one" says how many other photos go to Trash.
+- With several photos selected, the box counts each kind of issue and can apply all the suggested dates at once.
+- Photos dated only to a month or year get their own heading, such as "July 1988, day not known". A photo dated only "June 2019" does not match a "14 to 21 June 2019" filter, because its day is not known.
+
+![Old scans, with month, year or no date](screens/PhotoReviewScans.jpg)
+
+## Large photo view
+
+![Large photo view](screens/LargePhoto.jpg)
+
+| To do this | Use |
+|---|---|
+| Open | Space, double-click, or right-click and Open large |
+| Go back | Esc or Space |
+| Next or previous | Arrow keys, the side arrows, or the strip of small photos at the bottom |
+| Zoom | Ctrl + and Ctrl −; Ctrl 0 fits the screen; double-click jumps to 100%; drag to move |
+| Mark | 1–5, F, D |
+| Details | I |
+
+- The thin bar at the top holds Back to photos, the photo's name, zoom and Details. The photo strip is at the bottom.
+- The marks are on the photo itself, in the same corners as in the grid, and can be clicked there. Unset marks appear when pointing at the photo.
+- An issue shows as a coloured button at the top; clicking it opens the same Issues box.
+- With several photos selected, the view steps only through those photos; marks apply to the photo shown, and the selection is still there on return.
+
+![Large view, details open, with issues](screens/LargePhotoIssue.jpg)
+
+## Compare copies and similar photos
+
+![Three photos almost the same](screens/PhotoReviewSimilar.jpg)
+
+![Side by side](screens/ComparePhotos.jpg)
+
+- Every copy or similar photo is shown side by side, one column each. **Zoom is locked:** zooming or dragging one moves them all.
+- Details sit under each photo; differences are highlighted and blanks say "Blank".
+- Keys: K keeps, D sends to Trash, O keeps only that one, Enter finishes.
+- **Before anything changes** the "You are keeping" panel on the right shows what will happen to the kept photo:
+  - missing details are listed with where they will come from;
+  - a detail that differs between copies must be chosen, and the finish button stays locked ("Choose 1 detail above to finish") until it is;
+  - a kept photo that is smaller or less sharp gets a warning and the better one is offered;
+  - **Came from** lists every folder; the kept photo keeps its own and the others are added as "Also found in";
+  - **N other details checked** summarises every other field, with Show all.
+- Stars and captions that differ are set to **Ask me** in the duplicate rules (the standard). Tags and albums from all copies are added together. Photos taken seconds apart keep their own date and time.
+- Nothing changes until Finish, and one Undo reverses it. The field-by-field merge rules are in Spec 3 (Metadata merge).
+
+![One kept, blanks filled in](screens/CompareKeep.jpg)
+
+![Two copies that disagree](screens/CompareCopies.jpg)
+
+## Needs review
+
+One decision settles a whole group, not photo by photo. Photos are grouped by a shared clue, such as a folder or a camera with the wrong clock.
+
+![One decision for a whole folder](screens/ReviewFolders.jpg)
+
+- **A folder of scans:** "Is 1987 right?" for every photo in it at once.
+- **Camera clock wrong:** moves every photo by the same amount, with the old date crossed out and the new one below.
+- **No date anywhere:** type a day, a month or a year, or say there is no date.
+- Untick a photo and it stays in the list for its own decision.
+- Keys: up and down change group, Enter accepts, L leaves it for later.
+- Sidebar lists: the date levels, before 1900, Problems, Places disagree, Notes files disagree, Duplicates, Similar photos, spot-check and location review.
+
+![Camera clock wrong](screens/ReviewProblems.jpg)
+
+![No date anywhere](screens/ReviewNoIdea.jpg)
+
+### Settling duplicates together
+
+![Settle the duplicates together](screens/ReviewDuplicates.jpg)
+
+- **Nothing to choose:** one button settles every group where nothing differs. Each group shows the copy kept, the copies going to Trash and what is filled in. Any group can be unticked first, and one Undo brings everything back.
+- **Need you:** groups where something really differs (stars, date) open one at a time in compare.
+- Similar photos are never settled in bulk; only the operator picks the best shot.
+- Nothing is settled at import or by itself; the operator presses the button.
+
+### Duplicate rules
+
+The **Rules** button on the Duplicates and Similar photos lists opens the rules. Counts change as a rule changes.
+
+![Duplicate rules](screens/DuplicateRules.jpg)
+
+| Rule | Standard | Can be changed |
+|---|---|---|
+| Same file, or exactly the same picture | Always a duplicate | No |
+| What else counts as the same picture | Normal: smaller copies and copies re-saved at lower quality | Exact, Normal or Loose |
+| Which copy is kept | Largest | No |
+| If sizes are equal | Best file quality, then camera's date, most details, preferred folder | The order |
+| Stars or captions differ | Ask me | Keep highest stars, longest caption |
+| Dates or places differ | Ask me | No |
+| Similar photos | Taken within 10 seconds | 2 seconds, 10 seconds, 1 minute |
+
+Loose also finds small crops and colour changes, but those are always decided by the operator. The thresholds for each setting are to be tuned on real libraries.
+
+## Edit view
+
+Press E on any photo. The original is never changed; every change is listed with its own remove button, and Revert to original undoes everything.
+
+![Edit, everything in one panel](screens/EditView.jpg)
+
+- One side panel: Quick Fix, turn, straighten with Auto Straighten, crop, red-eye, brightness, contrast, saturation, and Underwater fix.
+- **Crop:** drag the corners or pick a shape (aspect presets).
+- **Original and edited side by side,** or a before-and-after toggle.
+- No refresh button: the picture updates as a slider moves.
+
+![Crop](screens/EditCrop.jpg)
+
+![Original and edited, side by side](screens/EditBeforeAfter.jpg)
+
+### Underwater fix (core build, module C16)
+
+![A dive selected](screens/UnderwaterStart.jpg)
+
+![The whole dive](screens/UnderwaterDive.jpg)
+
+![Touching up one photo](screens/UnderwaterPhoto.jpg)
+
+![Depth map](screens/UnderwaterDepth.jpg)
+
+- Select the photos and press U, or Underwater fix. **Whole dive** fixes and shows every photo of the dive at once, each measured on its own; click one to touch it up. **This photo** gives all the sliders for one photo.
+- Controls: **Water type** (blue ocean or green lake; the wrong one looks purple), **Depth** (how much colour far things get back), **Strength**, **Warmth** and **Tint**, plus brightness, contrast and saturation.
+- **Apply these touch-ups to the rest of the dive** copies those settings, not crop or turn. **Reset this photo** goes back to what the app worked out.
+- Photos touched up by hand keep their own settings when the whole dive changes.
+- **Check this one** marks photos where the distance is a guess, such as mostly open water.
+- **Show depth map** shows the app's distance estimate.
+- **One dive** is underwater photos with no gap longer than 45 minutes; this can be changed, or the photos selected by hand.
+- The depth model is downloaded, with a progress bar, the first time the fix is used; the depth map of a photo is worked out once, with a progress bar.
+
+**Prototype finding (15 December 2026).** On the operator's 18 test photos (one dive, re-saved by an app, no camera data) the best method was: remove each colour channel's black offset, rebuild red from green, white-balance partly on the brightest unclipped pixels with the gain capped at three times, then a light local contrast boost. Grey-world balance and channel matching failed (violet cast, banding). Photos whose red channel is almost flat can only be rebuilt, not recovered, so camera originals are needed for the final tuning.
+
+## Import window
+
+Replaces today's seven tabs with four views down the left: Start an import, Running, Waiting for approval, Import history. Settings, logs and archive maintenance move to the Utilities window.
+
+![Start an import](screens/ImportStart.jpg)
+
+### Start an import
+
+- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Review first** tick box.
+- **What to skip,** in one box that folds away: folder names, the smallest file size, sub-folders, and **Skip videos** (unticked by default). A fixed line says files that are not photos or videos are always skipped and listed in Import history. RAW files are in that line until RAW support arrives.
+- **Originals: Copy or Move.** Copy is the default.
+  - Copy: originals stay where they are; the operator deletes them when ready.
+  - Move: each original is deleted only after its copy in the archive has been read back and matches, and nothing is deleted until the whole import has finished. Anything that failed stays where it was. Locked cards and read-only folders are only copied.
+  - Today's app moves first and checks afterwards, so a failed check loses the original. Version 2 never does that.
+- **Speed:** Background, Normal (default) or Full, all at low priority; **Run overnight instead…** schedules it, and a scheduled import uses the whole machine.
+- **Ready to import** on the right: what goes straight into the archive, what waits for approval, what is already there, and the new album. It updates as ticks change.
+- One button: **Import 272 photos**, or Ctrl+Enter.
+
+### Running
+
+![Import running](screens/ImportRunning.jpg)
+
+- A progress bar, the steps in plain words (including Find similar shots for sources with Review first), eight totals (added, waiting, already in the archive, copies in this import, similar shots, looks like one in the archive and so on) and the photos just copied.
+- Pause, and Stop, which asks first. A note says not to delete the originals until every file has a copy (with Copy).
+
+### Waiting for approval
+
+Shown when Review first is on. Tabs at the top switch between imports waiting.
+
+![Waiting for approval, by date](screens/ImportApprove.jpg)
+
+- **By date:** photos grouped by the date folder they will go into, with their date level and the reason. A approves, D rejects, C corrects the date; a corrected photo moves to its new date at once. **Approve all Good** does them in one go but leaves out photos that have similar shots until one is picked. Ctrl+Z undoes.
+- **Similar shots:** a burst shown in one row with the sharpest marked as a suggestion only, never chosen for the operator. **Keep only the sharpest**, **Keep all**, **Side by side**. Rejected photos get the red X and go to the delete vault. A re-sent smaller copy shows beside the archived photo, with **Don't import it** and **Import it as well**.
+- **Copies:** files found twice in the import show which copy is kept and why, with **Keep this one instead**; files already in the archive are listed and not imported again.
+
+![Similar shots](screens/ImportSimilar.jpg)
+
+![Copies](screens/ImportCopies.jpg)
+
+### Import history
+
+![Import history](screens/ImportHistory.jpg)
+
+Past imports, each with a green "Safe to delete the originals" line when every file has a checked copy. Totals link to the photos. The file list can be searched and filtered (including Copies), with **Try again** on failed files and **Import anyway** on skipped ones.
+
+## Album tree editor
+
+Tree on the left, the album's settings in the middle, its photos on the right. Every change is a draft until **Write**.
+
+![A filter album](screens/AlbumTree.jpg)
+
+- **Filter album:** a saved filter and where it looks. Each "where it looks" choice shows its photo count before it is picked, and there is no default. A new filter album shows "Choose where … looks" instead of Write until it is chosen.
+- **Changes waiting:** each draft change with its effect ("5 photos join (4 to 9)"), Discard and Write. A move shows its knock-on effects, such as another album going from 4 photos to 1.
+- **Hand-picked album with suggestions:** a suggestions strip from its suggestion filter, plus a Find photos to add tab.
+- **Grouped filter album:** generated sub-albums in italics, each with Make a separate album from this.
+- **Export to a photo frame:** target, names, shape, "2 new, 1 changed since the last Refresh", Refresh and Rebuild.
+- Rules enforced: a protected album cannot be deleted or moved out of; nothing hand-picked goes inside a filter album; an album cannot go inside itself.
+- Keys: Ctrl+Z undoes, Ctrl+S writes, arrows move through the tree. Albums can be dragged, or moved with Move to.
+
+Choices made during design (approved):
+
+- Top-level filter albums offer only "The whole archive", because "within the parent" means nothing at the top.
+- "Within the parent" means the parent's photos including its own sub-albums.
+- Refresh and Rebuild act at once instead of waiting for Write, since they copy files and do not change the tree.
+- An album that only holds other albums has a stack icon; the word "folder" stays for folders on disk.
+
+![Changes waiting](screens/AlbumChanges.jpg)
+
+![New album, filter not finished](screens/AlbumNew.jpg)
+
+![Hand-picked album with suggestions](screens/AlbumHandPicked.jpg)
+
+![Filter album grouped into sub-albums](screens/AlbumGrouped.jpg)
+
+![Export to a photo frame](screens/AlbumExport.jpg)
+
+## Saved filters and Add to album
+
+![Saved filters](screens/FilterList.jpg)
+
+- **Saved filters window:** a list with system filters first and locked, then the operator's own, with New, Edit, Copy, Rename, Delete and Used in.
+- **System filters cannot be edited,** only copied.
+- **Changing a filter** shows, before saving, what happens to every album that uses it, such as "4 join (4 to 8)".
+- **A filter that albums use cannot be deleted;** the window lists those albums so they can be changed first.
+- **Add to album** (from a Photo Review selection, key A): a picker of albums. Filter albums are left out, because a filter decides what they hold. Picking an album that only holds other albums offers to make a new album inside it.
+- **Save as album** (from the filter bar) will not finish until where its filter looks has been chosen, as in the album editor.
+
+![A system filter, locked](screens/FilterSystem.jpg)
+
+![Changing a filter](screens/FilterEdit.jpg)
+
+![Deleting a filter that albums use](screens/FilterDelete.jpg)
+
+![Add to album](screens/AddToAlbum.jpg)
+
+![Save as album](screens/SaveAsAlbum.jpg)
+
+## Delete marked photos
+
+![A last look](screens/DeleteMarked.jpg)
+
+- Every photo with the red X in a grid for a last look, with the count and total size. Any photo can be unmarked there.
+- **Delete is one click, with Undo,** because the delete vault can bring photos back. The photos move to the delete vault.
+- **The delete vault:** restore selected photos (back to their date folders, with their albums and tags), or erase them. **Empty the vault** asks twice, as today. Erasing removes the files but keeps their records, marked purged, so history and import logs still make sense.
+
+![Two unmarked before deleting](screens/DeleteKept.jpg)
+
+![The delete vault](screens/DeleteVault.jpg)
+
+## Utilities window
+
+![A utility with a preview](screens/UtilRename.jpg)
+
+- A list down the left in four groups; the selected utility on the right with its description, settings, a preview where it has one, **Run now**, **Schedule**, and its last run and result. A utility that found problems has a warning mark in the list.
+- **Import:** Watched folders, Import logs.
+- **Archive maintenance:** Check the archive, Find similar photos, Rename archive files, Apply rotations, Rebuild thumbnails, Purge audit history.
+- **Dates and places:** Write changes to files, Location suggestions.
+- **Export and backup:** Back up the database, Refresh all exports.
+- **Running:** progress, what has been found so far, Pause and Stop. The window can be closed; Photo Review shows the job at the bottom while it runs.
+- **Schedules:** every night, every Sunday or the first of the month at 02:00. Scheduled utilities use the whole computer and run even when Photo Review is closed.
+
+![Last run found problems, scheduled weekly](screens/UtilCheck.jpg)
+
+![A utility running](screens/UtilRunning.jpg)
+
+## Map and location review
+
+![Map, bubbles by place](screens/MapItaly.jpg)
+
+- Opens from the sidebar Map node, the View menu or M. A real map with photos grouped into numbered bubbles that split as the map zooms in. Clicking a bubble opens its photos in the panel on the right.
+- A year bar along the bottom shows where photos were taken over time and narrows the map to one year.
+- **Use visible area as filter** turns the map area into the location part of the filter.
+- The panel says how many photos have no position and points to Location review.
+- Bubbles are blue with a white edge; the selected bubble has an amber ring.
+
+![Zoomed in, a bubble opened](screens/MapTuscany.jpg)
+
+**Location review:** suggestion groups on the left, the map in the centre with solid pins for known positions and hollow pins for suggestions, a phone track as a dashed line where one was used, thumbnails at the bottom with Has GPS or Estimated, and Accept, Move, Set place…, Reject and Skip. Nothing is placed without the operator, and every accepted position records how it was found.
+
+![Location review](screens/MapLocations.jpg)
+
+### Map data
+
+The mock-up shows three fixed pictures (Europe, Italy, Tuscany) made from Natural Earth and Copernicus elevation data. The real map is live: drag, smooth zoom from the whole world to street level, with every road and village. It uses MapLibre with OpenStreetMap data in Protomaps files read directly from disk, with no map server, account or fee (Spec 3, Map files).
+
+- **Built in:** the whole world down to town level, so photos anywhere show at once, offline.
+- **Detail where your photos are:** street-level maps are downloaded automatically, once, for the areas where the operator's photos were taken (a few hundred MB to a few GB per region).
+- **When online:** anywhere else can load detail live. This can be switched off.
+- **Map storage** in Settings lists the downloaded areas with their size, with Remove and Add an area. (Not drawn yet.)
+- A full street-level map of the whole world is about 100 GB, which is why it is not installed by default.
+
+## Settings
+
+![Settings, Appearance](screens/SettingsAppearance.jpg)
+
+One Settings window (File › Settings…, Ctrl+,) with its pages down the left: General, Appearance, Archive and disks, Import, Map storage, Features, Keys, Accounts, Backup, Advanced. Changes are saved as they are made; there is no OK button.
+
+- **Appearance:** Theme (Match the system, Dark, Light) with a small picture of each; the window repaints the moment one is chosen. Match the system says what the computer is set to now. Accent colour (four, each tuned for dark and for light). **Behind photos:** always dark grey (recommended) or follow the theme. Marks on photos on or off. Text size Normal or Large.
+- **Features:** one switch per optional feature: Review before archive, Date-based file names, Similar photos, Map and places, Underwater fix (with a note that it downloads a 100 MB depth model the first time), Write changes into files, Google Photos export (needs a Google account under Accounts). People shows "Coming later". Turning a feature off hides it everywhere and stops its background work; nothing is deleted, and turning it on brings it all back.
+- **Map storage:** what the map uses on disk and where; Download detail for places in my photos (on); Load detail online for other places (on); a list of areas with status, size and Remove (the built-in world map is always kept); a region downloading shows its progress; **Add an area…** for a place to be visited or imported later.
+- The other pages (General, Archive and disks, Import, Keys, Accounts, Backup, Advanced) hold the settings already described in Spec 3; they are not drawn.
+
+![Settings, Features](screens/SettingsFeatures.jpg)
+
+![Settings, Map storage](screens/SettingsMap.jpg)
+
+## Help
+
+![Help, start page](screens/HelpHome.jpg)
+
+- **One Help window** (Help › Help, or F1). Search at the top left, topics below it (Getting started, Importing, Finding photos, Dates and Needs review, Copies and similar photos, Albums and exports, Editing, Map and places, Utilities, Keys), the page on the right.
+- **F1 or the ? in any window opens the page about that window.**
+- **Pages link into the app:** each ends with a button such as "Open the Import window", and lists related pages.
+- **Search** matches page titles and text and shows where each result sits.
+- Help is part of the app: it works offline, and the same pages are in the web and phone apps.
+- **Keyboard shortcuts** (press ?) lists every key by task. Every key can be changed in Settings › Keys.
+
+![A Help page](screens/HelpArticle.jpg)
+
+![Keyboard shortcuts](screens/HelpKeys.jpg)
+
+## Tablet and phone
+
+The tablet and the phone use the same web app as a browser, served by the same engine (Stack decisions SD-01 to SD-05). Layouts follow the screen size; the rules, words and marks are the same as on the desktop.
+
+### Tablet: the full product, search first
+
+A tablet runs the whole of Photo Review, laid out for touch, with search as the main way in.
+
+![Tablet, search](screens/TabletSearch.jpg)
+
+- **A rail on the left:** Search, Photos, Albums, Map, Review, Import, More. Search comes first.
+- **Search reads what you type.** Words are matched to places, dates, tags, captions, albums, cameras and original folders; each match becomes a chip ("Place: Italy", "Taken in 2019", "Tag or caption: sunset") that can be removed or tapped to change. More filters opens the same filter window as the desktop. Save as filter works as on the desktop.
+- **Photos:** the sidebar sections, the filter bar shortcuts as large chips, the grid and the details panel, as on the desktop. Every touch target is at least 40 px.
+- **Touch:** tap to open, press and hold to start selecting, pinch to change the grid size or zoom a photo, swipe for the next photo, pull down to close, swipe up for details. Things that appear on hover on the desktop are always shown.
+- **Large photo:** the photo fills the screen with a bar of large buttons: Favourite, stars, Tag, Album, Edit, Share, Map, Red X.
+- Editing, Needs review, albums and the map all work. Imports and utilities run on the server; the tablet starts them and shows their progress. With a keyboard attached, the desktop keys work.
+
+![Tablet, Photo Review](screens/TabletBrowse.jpg)
+
+![Tablet, large photo](screens/TabletLarge.jpg)
+
+### Phone: look, search, tag and send in
+
+A phone is for looking, searching, marking and sending photos in, not for editing or the heavy work.
+
+- **Four tabs:** Photos, Search, Albums, Send in.
+- **Photos:** by day and place, three across, with a search field at the top.
+- **Search:** suggestions as you type (places, albums, tags, saved filters, each with its count), then the matching photos.
+- **One photo:** swipe through; Favourite, stars, Tag, Album, Map; swipe up for details. Editing and deleting stay on the computer.
+- **Send in:** new photos since the last send, sent as originals to the archive at home, with progress and Pause. Send automatically when charging and on Wi-Fi; Only on Wi-Fi; **Free up space on the phone** (off by default) deletes a photo from the phone only after the archive has checked its copy, the same rule as Move. Review first and duplicate checks happen at home, as for any import.
+
+![Phone](screens/PhonePhotos.jpg){width=2.6in} ![Phone search](screens/PhoneSearch.jpg){width=2.6in}
+
+![Phone, one photo](screens/PhoneLarge.jpg){width=2.6in} ![Phone, send in](screens/PhoneSendIn.jpg){width=2.6in}
+
+## Light mode
+
+Light is a full theme, not a filter over the dark one. Every surface, line, text colour and accent has its own light value, chosen so text reads as clearly as it does in dark. The rules:
+
+- **Dark is the default look; Match the system is the default setting,** so the app is dark whenever the computer is dark. Dark, Light and Match the system are in Settings › Appearance.
+- **Surfaces:** near-white window, white panels, light grey grid background, thin grey lines.
+- **Accent:** a deeper version of the same colour (blue #2B7A96 in place of #8FBFD1), so buttons and links stay readable on white.
+- **Warnings** keep their meaning: amber, red and green are darkened for white backgrounds.
+- **Photos never change.** Badges on photos keep a dark backing so they read on any picture; the red X is the same.
+- **Behind photos stays dark grey** in the large view, compare and the edit view unless the operator chooses "Follow the theme", so colours are judged the same way in either theme.
+- **Maps** use the same map in both themes.
+
+![Photo Review, light](screens/PhotoReviewLight.jpg)
+
+![A photo with issues, light](screens/PhotoReviewIssueLight.jpg)
+
+![Grouped by place, then day, light](screens/PhotoReviewGroupsLight.jpg)
+
+![Filter window, light](screens/FilterFinalWindowLight.jpg)
+
+![Settling duplicates, light](screens/ReviewDuplicatesLight.jpg)
+
+![Import, light](screens/ImportStartLight.jpg)
+
+![Waiting for approval, light](screens/ImportApproveLight.jpg)
+
+![Album tree editor, light](screens/AlbumTreeLight.jpg)
+
+![Saved filters, light](screens/FilterListLight.jpg)
+
+![Delete marked photos, light](screens/DeleteMarkedLight.jpg)
+
+![Utilities, light](screens/UtilRenameLight.jpg)
+
+![Map, light](screens/MapItalyLight.jpg)
+
+## Choices made during design
+
+These were open in the specs and were decided during design. The operator approved 1 to 21 on 15 December 2026; 22 to 27 were added the same day at the operator's request (theme by system or choice, the tablet as the full product).
+
+1. Filters combine with "and" by default, with "or" and groups available (Spec 3 updated).
+2. Filter bar shortcuts: the default five, pins, +, drag, Back to the default five.
+3. "Issues" is the name everywhere for the date-quality issue list.
+4. Keys 1–5 set stars, 0 clears; thumbnail size moves to Ctrl + and Ctrl −.
+5. The selection bar shows only with two or more photos selected.
+6. The red X crosses the whole photo.
+7. Photos with nothing to group by go last, under "No tags", "No location", "Not rated".
+8. Photos dated only to a month or year do not match a narrower date filter.
+9. Tags and albums from all copies are added together when copies are merged; photos taken seconds apart keep their own time.
+10. Stars and captions that differ between copies: Ask me.
+11. Top-level filter albums look in the whole archive only; "within the parent" includes the parent's sub-albums.
+12. Refresh and Rebuild of exports act at once.
+13. Editing a saved filter shows its effect on every album first; a filter in use cannot be deleted; system filters can only be copied.
+14. Add to album leaves out filter albums.
+15. Save as album needs where it looks to be chosen.
+16. Delete marked is one click with Undo; emptying the vault asks twice and keeps the records.
+17. Scheduled utilities use the whole computer and run with Photo Review closed.
+18. Import has Copy or Move, Copy the default, with Move deleting only after a verified copy and a finished import (Spec 3 updated).
+19. Everything selected or chosen is shown on the right.
+20. Photo Review has a menu bar (contents above).
+21. The map: world to town level built in, street-level detail downloaded for the areas with photos, live detail when online, and Map storage in Settings.
+22. Theme: Match the system is the default setting, Dark is the app's look, and Light is a full tuned theme. Behind photos stays dark grey unless the operator chooses otherwise.
+23. The tablet runs the full product, laid out for touch, with search first; the phone looks, searches, marks and sends photos in.
+24. Search on the tablet and phone reads plain words into filter chips.
+25. Help is built into the app, works offline, and F1 opens the page for the current window.
+26. F always means Favourite and Ctrl+F opens the filter window; D always means "throw away".
+27. Settings are saved as they are changed, with no OK button.
+
+## Not designed yet
+
+- **People** (later version).
+- The Settings pages General, Archive and disks, Import, Keys, Accounts, Backup and Advanced: their settings are in Spec 3; they will use the same layout as the three drawn pages.
+
+## Open items
+
+- **Duplicate thresholds:** how close two pictures must be for Exact, Normal and Loose, to be tested on real libraries.
+- **Underwater fix:** final tuning needs camera originals (ideally with RAW and a dive-computer log).
+- **Video playback** (SD-16): check HEVC on Linux and AVI/WMV before committing.
+- **License:** waiting on the original author's written OK.
+
+## Board list
+
+| Canvas page | Board | Play link |
+|---|---|---|
+| Photo Review: current design | Photo Review: one photo selected | [PhotoReview](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReview) |
+| Photo Review: current design | Photo Review: several photos selected | [PhotoReviewMany](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewMany) |
+| Photo Review: current design | Photo Review: group by location, then day | [PhotoReviewGroups](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewGroups) |
+| Photo Review: current design | Photo Review: photo with issues | [PhotoReviewIssue](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewIssue) |
+| Photo Review: current design | Photo Review: old scans, with month, year or no date | [PhotoReviewScans](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewScans) |
+| Large photo view | Large photo view | [LargePhoto](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-LargePhoto) |
+| Large photo view | Large photo view: details open, with issues | [LargePhotoIssue](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-LargePhotoIssue) |
+| Compare copies and similar photos | 1: Issue found, see all 3 | [PhotoReviewSimilar](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewSimilar) |
+| Compare copies and similar photos | 2: Compare side by side | [ComparePhotos](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ComparePhotos) |
+| Compare copies and similar photos | 3: One kept, blanks filled in | [CompareKeep](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-CompareKeep) |
+| Compare copies and similar photos | 4: Two copies that disagree | [CompareCopies](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-CompareCopies) |
+| Needs review | 1: One decision for a whole folder | [ReviewFolders](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ReviewFolders) |
+| Needs review | 2: Camera clock wrong, move all together | [ReviewProblems](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ReviewProblems) |
+| Needs review | 3: Settle the duplicates together | [ReviewDuplicates](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ReviewDuplicates) |
+| Needs review | 4: No date anywhere | [ReviewNoIdea](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ReviewNoIdea) |
+| Needs review | 5: Duplicate rules you can change | [DuplicateRules](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-DuplicateRules) |
+| Edit view | 1: Edit, everything in one panel | [EditView](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-EditView) |
+| Edit view | 2: Crop | [EditCrop](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-EditCrop) |
+| Edit view | 3: Original and edited, side by side | [EditBeforeAfter](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-EditBeforeAfter) |
+| Edit view | 4: A dive selected, press Underwater fix | [UnderwaterStart](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UnderwaterStart) |
+| Edit view | 5: Underwater fix on the whole dive | [UnderwaterDive](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UnderwaterDive) |
+| Edit view | 6: Underwater fix, touching up one photo | [UnderwaterPhoto](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UnderwaterPhoto) |
+| Edit view | 7: Depth map, to see why a photo came out wrong | [UnderwaterDepth](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UnderwaterDepth) |
+| Import window | 1: Start an import | [ImportStart](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportStart) |
+| Import window | 2: Import running | [ImportRunning](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportRunning) |
+| Import window | 3: Waiting for approval, review before archive on | [ImportApprove](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportApprove) |
+| Import window | 4: Import history | [ImportHistory](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportHistory) |
+| Import window | 5: Waiting for approval, similar shots | [ImportSimilar](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportSimilar) |
+| Import window | 6: Waiting for approval, copies | [ImportCopies](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportCopies) |
+| Album tree editor | 1: Album tree, a filter album | [AlbumTree](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumTree) |
+| Album tree editor | 2: Changes waiting to be written | [AlbumChanges](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumChanges) |
+| Album tree editor | 3: New album, filter not finished | [AlbumNew](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumNew) |
+| Album tree editor | 4: Hand-picked album with suggestions | [AlbumHandPicked](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumHandPicked) |
+| Album tree editor | 5: Filter album grouped into sub-albums | [AlbumGrouped](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumGrouped) |
+| Album tree editor | 6: Export to a photo frame | [AlbumExport](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumExport) |
+| Saved filters and Add to album | 1: Saved filters, one used by an album | [FilterList](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterList) |
+| Saved filters and Add to album | 2: A system filter, locked | [FilterSystem](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterSystem) |
+| Saved filters and Add to album | 3: Changing a filter, with what it does to albums | [FilterEdit](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterEdit) |
+| Saved filters and Add to album | 4: Deleting a filter that albums use | [FilterDelete](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterDelete) |
+| Saved filters and Add to album | 5: Add to album, from a Photo Review selection | [AddToAlbum](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AddToAlbum) |
+| Saved filters and Add to album | 6: Save as album, from the filter bar | [SaveAsAlbum](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-SaveAsAlbum) |
+| Delete marked photos | 1: Delete marked photos, a last look | [DeleteMarked](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-DeleteMarked) |
+| Delete marked photos | 2: Two photos unmarked before deleting | [DeleteKept](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-DeleteKept) |
+| Delete marked photos | 3: The delete vault, restore or erase | [DeleteVault](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-DeleteVault) |
+| Utilities window | 1: Utilities, a utility with a preview | [UtilRename](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UtilRename) |
+| Utilities window | 2: Last run found problems, scheduled weekly | [UtilCheck](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UtilCheck) |
+| Utilities window | 3: A utility running | [UtilRunning](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UtilRunning) |
+| Map and location review | 1: Map, bubbles by place | [MapItaly](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-MapItaly) |
+| Map and location review | 2: Zoomed in, a bubble opened | [MapTuscany](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-MapTuscany) |
+| Map and location review | 3: Location review, positions from a phone track | [MapLocations](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-MapLocations) |
+| Settings | 1: Settings, Appearance (theme switches live) | [SettingsAppearance](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-SettingsAppearance) |
+| Settings | 2: Settings, Features | [SettingsFeatures](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-SettingsFeatures) |
+| Settings | 3: Settings, Map storage | [SettingsMap](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-SettingsMap) |
+| Help | 1: Help, start page and search | [HelpHome](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-HelpHome) |
+| Help | 2: Help, a page with a link into the app | [HelpArticle](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-HelpArticle) |
+| Help | 3: Keyboard shortcuts (press ?) | [HelpKeys](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-HelpKeys) |
+| Tablet | 1: Tablet, search reads what you type | [TabletSearch](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-TabletSearch) |
+| Tablet | 2: Tablet, the full Photo Review | [TabletBrowse](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-TabletBrowse) |
+| Tablet | 3: Tablet, large photo | [TabletLarge](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-TabletLarge) |
+| Phone | 1: Phone, photos | [PhonePhotos](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhonePhotos) |
+| Phone | 2: Phone, search | [PhoneSearch](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhoneSearch) |
+| Phone | 3: Phone, one photo | [PhoneLarge](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhoneLarge) |
+| Phone | 4: Phone, send photos in | [PhoneSendIn](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhoneSendIn) |
+| Light mode | Photo Review, light | [PhotoReviewLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewLight) |
+| Light mode | Album tree editor, light | [AlbumTreeLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-AlbumTreeLight) |
+| Light mode | Import, light | [ImportStartLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportStartLight) |
+| Light mode | Photo Review, a photo with issues, light | [PhotoReviewIssueLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewIssueLight) |
+| Light mode | Grouped by place, then day, light | [PhotoReviewGroupsLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-PhotoReviewGroupsLight) |
+| Light mode | Filter window, light | [FilterFinalWindowLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterFinalWindowLight) |
+| Light mode | Settle the duplicates, light | [ReviewDuplicatesLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ReviewDuplicatesLight) |
+| Light mode | Waiting for approval, light | [ImportApproveLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportApproveLight) |
+| Light mode | Saved filters, light | [FilterListLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterListLight) |
+| Light mode | Delete marked photos, light | [DeleteMarkedLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-DeleteMarkedLight) |
+| Light mode | Utilities, light | [UtilRenameLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UtilRenameLight) |
+| Light mode | Map, light | [MapItalyLight](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-MapItalyLight) |
+| Filter: chosen design | Filter bar: your five shortcuts | [FilterFinal](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterFinal) |
+| Filter: chosen design | Marks shortcut open | [FilterFinalMarks](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterFinalMarks) |
+| Filter: chosen design | Filter window open | [FilterFinalWindow](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterFinalWindow) |
+| Filter: chosen design | Choosing what is on the bar | [FilterFinalAdd](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-FilterFinalAdd) |
