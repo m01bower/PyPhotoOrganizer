@@ -47,7 +47,9 @@ def test_run_now_returns_a_job_that_finishes(impl, ctx):
     assert runtime.jobs().wait(job_id) == "succeeded"
     assert jobs.get_job(ctx, job_id)["type"] == "write_to_files"
     u = utilities.get_utility(ctx, "write_to_files")
-    assert u["last_job_id"] == job_id and u["last_state"] == "succeeded" and u["found_problems"] is False
+    assert u["last_job_id"] == job_id and u["last_state"] == "succeeded"
+    # the warning mark follows the run's failures (the sample library's photo 6 is read-only)
+    assert u["found_problems"] is bool(jobs.get_job(ctx, job_id)["errors"])
 
 
 def test_run_now_hands_over_to_the_owner(impl, ctx):

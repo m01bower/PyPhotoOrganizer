@@ -1,0 +1,32 @@
+# PyPhotoOrganizer scheduler: runs scheduled utilities (Utilities window > Schedule) even when
+# Photo Review is closed (Spec 3, Scheduled jobs). One job at a time; one scheduler per database
+# (a second one, such as the app's own, sees the lock and stays idle).
+#
+# Install as a systemd user service (not installed by the build; do it by hand):
+#   1. Copy this file to ~/.config/systemd/user/pyphoto-scheduler.service
+#   2. Edit the two paths in ExecStart and WorkingDirectory: the repository's v2 folder, its
+#      .venv Python, and the version 2 database file.
+#   3. systemctl --user daemon-reload
+#      systemctl --user enable --now pyphoto-scheduler.service
+#   4. To run while nobody is logged in: loginctl enable-linger "$USER"
+# Check it: systemctl --user status pyphoto-scheduler; journalctl --user -u pyphoto-scheduler
+# Remove it: systemctl --user disable --now pyphoto-scheduler.service, then delete the file.
+
+[Unit]
+Description=PyPhotoOrganizer scheduled utilities
+After=local-fs.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/PyPhotoOrganizer/v2
+ExecStart=%h/PyPhotoOrganizer/.venv/bin/python -m core.utilities.scheduler --db %h/Pictures/PyPhoto/photos.db
+Restart=on-failure
+RestartSec=60
+# Stopping waits for the running job this long; a job cut off is resumed at the next start
+# when it can resume.
+TimeoutStopSec=60
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

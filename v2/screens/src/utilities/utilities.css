@@ -1,0 +1,41 @@
+/* Utilities window (Spec 7): a full window over Photo Review, the list on the left, the utility on the right. */
+.ut-window { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.ut-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.ut-body { flex: 1; display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 0; }
+.ut-list { border-right: 1px solid var(--line); background: var(--surface); overflow: auto; padding: 10px 0; }
+.ut-pad { padding: 10px 14px; }
+.ut-group { margin-bottom: 8px; }
+.ut-group-name { text-transform: uppercase; font-size: 11px; color: var(--muted); padding: 6px 14px; letter-spacing: 0.03em; }
+.ut-item { display: flex; width: 100%; align-items: center; gap: 8px; padding: 6px 14px; background: none; border: none; border-left: 3px solid transparent; color: var(--text); text-align: left; cursor: pointer; }
+.ut-item:hover { background: var(--surface-2); }
+.ut-item.on { background: var(--accent-soft); border-left-color: var(--accent); }
+.ut-mark { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 11px; }
+.ut-mark.running { color: var(--accent); }
+.ut-warn { color: var(--orange); }
+.ut-main { overflow: auto; padding: 18px 22px; }
+.ut-pane { display: flex; flex-direction: column; gap: 14px; max-width: 1100px; }
+.ut-title { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.ut-title h2 { margin: 0 0 4px; font-size: 18px; }
+.ut-title p { margin: 0; max-width: 640px; }
+.ut-field { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px; align-items: start; }
+.ut-label { color: var(--text-2); }
+.ut-choices { display: flex; flex-direction: column; gap: 6px; }
+.ut-preview p { margin: 0 0 6px; }
+.ut-sample { width: 100%; border-collapse: collapse; }
+.ut-sample td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.ut-running { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ut-bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.ut-bar > div { height: 100%; background: var(--accent); }
+.ut-problems { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.ut-facts { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 10px; margin: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+.ut-facts dt { color: var(--text-2); }
+.ut-facts dd { margin: 0; }
+.ut-result.fine { color: var(--green); }
+.ut-result.warn { color: var(--orange); }
+.ut-table { width: 100%; border-collapse: collapse; }
+.ut-table th { text-align: left; color: var(--text-2); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.ut-table td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.ut-view { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.ut-form { display: flex; flex-direction: column; gap: 10px; }
+.modal.ut-schedule-dialog { width: min(640px, 94vw); }

@@ -57,6 +57,9 @@ Rules every function here follows:
 - Changes to schedules go through the audit route; saving a schedule
   unchanged records nothing.
 
+Real code: _catalogue.py (the registry: add a utility there), _utilities.py, _schedules.py,
+scheduler.py (the service and its heartbeat).
+
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
 """
@@ -66,7 +69,8 @@ from typing import Any, Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Feature, JobId, JobState, Page
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
+from core.utilities import _schedules, _utilities
 
 UtilityGroup = Literal["Import", "Archive maintenance", "Dates and places", "Export and backup"]
 UtilityKey = Literal["watched_folders", "import_logs", "check_archive", "find_similar", "rename_archive_files",
@@ -139,7 +143,7 @@ def list_utilities(ctx: RequestContext, group: UtilityGroup | None = None, curso
     Outcome: utilities whose feature is switched off are left out.
     Errors: INVALID_INPUT (unknown group, bad cursor or page size).
     """
-    raise NotBuilt("list_utilities")
+    return _utilities.list_utilities(ctx, group, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -148,7 +152,7 @@ def get_utility(ctx: RequestContext, utility: UtilityKey) -> Utility:
 
     Errors: NOT_FOUND (unknown utility), NOT_AVAILABLE (its feature is off).
     """
-    raise NotBuilt("get_utility")
+    return _utilities.shape(ctx, _utilities.entry(utility))  # type: ignore[return-value]
 
 
 @contract
@@ -164,7 +168,7 @@ def start_utility(ctx: RequestContext, utility: UtilityKey, options: dict[str, A
     NOT_AVAILABLE (its feature is off), and any error of the owner's start_
     function (for example PRECONDITION_FAILED).
     """
-    raise NotBuilt("start_utility")
+    return _utilities.start_utility(ctx, utility, options)
 
 
 @contract
@@ -175,7 +179,7 @@ def list_schedules(ctx: RequestContext, utility: UtilityKey | None = None, curso
     Outcome: each schedule with its next run, last run and result.
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_schedules")
+    return _schedules.list_schedules(ctx, utility, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -184,7 +188,7 @@ def get_schedule(ctx: RequestContext, schedule_id: int) -> Schedule:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_schedule")
+    return _schedules.get_schedule(ctx, schedule_id)  # type: ignore[return-value]
 
 
 @contract
@@ -198,7 +202,7 @@ def create_schedule(ctx: RequestContext, spec: ScheduleSpec) -> Schedule:
     1..28, Import logs), CONFLICT (Refresh all exports and Purge audit
     history are never scheduled), NOT_AVAILABLE (its feature is off).
     """
-    raise NotBuilt("create_schedule")
+    return _schedules.create_schedule(ctx, spec)  # type: ignore[return-value]
 
 
 @contract
@@ -208,7 +212,7 @@ def update_schedule(ctx: RequestContext, schedule_id: int, changes: ScheduleChan
     Outcome: the schedule with its next run worked out again.
     Errors: NOT_FOUND, INVALID_INPUT (as create_schedule, or an unknown key).
     """
-    raise NotBuilt("update_schedule")
+    return _schedules.update_schedule(ctx, schedule_id, changes)  # type: ignore[return-value]
 
 
 @contract
@@ -217,7 +221,7 @@ def delete_schedule(ctx: RequestContext, schedule_id: int) -> None:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("delete_schedule")
+    _schedules.delete_schedule(ctx, schedule_id)
 
 
 @contract
@@ -228,4 +232,5 @@ def get_scheduler_status(ctx: RequestContext) -> SchedulerStatus:
     with how much work is waiting and Run now.
     Outcome: the service's state and the waiting work by utility.
     """
-    raise NotBuilt("get_scheduler_status")
+    from core.utilities import scheduler
+    return scheduler.status(ctx)  # type: ignore[return-value]
