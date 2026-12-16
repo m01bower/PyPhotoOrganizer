@@ -9,7 +9,7 @@ import sqlite3
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Failure, SessionId, StepProgress
-from core.copies._common import INACTIVE_SQL, fail_file, require_session, source_file
+from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, fail_file, require_session, source_file
 from core.copies._hashing import Fingerprints, fingerprint
 from core.db.connection import Database
 from core.shared import features
@@ -20,7 +20,7 @@ _WAITING = f"session_id = ? AND step = 'filtered' AND status NOT IN {INACTIVE_SQ
 def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) -> StepProgress:
     require_session(db, session_id)
     want_perceptual = features.is_on(db, "similar_photos")
-    rows = db.query(f"SELECT id, source_path, media_kind FROM ImportStaging WHERE {_WAITING} ORDER BY id LIMIT ?",
+    rows = db.query(f"SELECT id, {SOURCE_COLUMNS}, media_kind FROM ImportStaging WHERE {_WAITING} ORDER BY id LIMIT ?",
                     (session_id, limit))
     results: list[tuple[int, Fingerprints | OSError]] = []
     for r in rows:

@@ -414,11 +414,12 @@ class _Loader:
             for sc in im._sidecars(pid):
                 self._sidecar(sc["sidecar_id"], pid, im._kept_file(pid), sc["kind"], sc["file_name"],
                               sc["link_strength"], sc["size"], sc["read"])
+            kept = im._kept_file(pid)          # None for photo 37, archived before any sample import
+            folder = kept["original_folder"] if kept else lib.photos[pid].folder
             for line in im._evidence(pid):
-                f = im._kept_file(pid)
                 self.ins("MetadataEvidence", id=line["evidence_id"], session_id=line["session_id"],
                          staging_id=line["file_id"], photo_id=pid,
-                         source_path=f"{f['original_folder']}/{line['file_name']}", file_hash=self.hash[pid],
+                         source_path=f"{folder}/{line['file_name']}", file_hash=self.hash[pid],
                          origin=line["origin"], sidecar_id=line["sidecar_id"], tag_group=line["tag_group"],
                          tag_name=line["tag_name"], value=line["value"], binary_length=line["binary_length"],
                          binary_sha256=line["binary_sha256"], read_timestamp=line["read"])
