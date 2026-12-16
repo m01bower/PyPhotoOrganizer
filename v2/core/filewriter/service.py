@@ -156,3 +156,20 @@ def list_write_errors(ctx: RequestContext, job_id: JobId, cursor: str | None = N
     cursor or page size).
     """
     raise NotBuilt("list_write_errors")
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_
+# functions. Import steps work on one session in batches of `limit` files:
+# they take files whose ImportStaging.step is the step before theirs, and set
+# it to their own, so a step can be called again after a restart and simply
+# continues. The import job (C1) calls each step until remaining is 0.
+
+
+@contract
+def run_queue_writes(ctx: RequestContext, photo_ids: list[PhotoId], fields: list[str]) -> BatchResult:
+    """Queue fields to be written into the photos' files (PendingFileWrites); when the change is small (up to the immediate-write limit, videos excluded) the write job starts at once. Fields: date, tags, rating, colour_label, favourite, original_folder, photo_id, edits, place, title, caption, orientation.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_queue_writes")

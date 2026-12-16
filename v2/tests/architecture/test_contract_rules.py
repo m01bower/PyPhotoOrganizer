@@ -27,7 +27,9 @@ MODULES = sorted(p.name for p in CORE.iterdir() if (p / "service.py").exists())
 VERBS = ("get_", "list_", "find_", "set_", "add_", "remove_", "create_", "update_", "delete_", "toggle_",
          "start_", "preview_",
          # added in phase 1, see docs/PHASE1_DECISIONS.md D-28
-         "undo_", "approve_", "reject_", "cancel_", "pause_", "resume_", "restore_", "check_")
+         "undo_", "approve_", "reject_", "cancel_", "pause_", "resume_", "restore_", "check_",
+         # engine-only functions, never published by C17 (CC-001)
+         "run_")
 
 
 def _service(module: str):

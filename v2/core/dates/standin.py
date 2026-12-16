@@ -15,6 +15,7 @@ from core.contracts.shapes import Failure, JobId, Page, PhotoId, SessionId
 from core.dates.service import (ClockShiftBatch, DateEvidence, DateEvidenceRow, LevelAccuracy, ScoreProfile,
                                 ScoreWeights, ScoreWeightsSaved, WeightsPreview)
 from core.shared import fakes, runtime
+from core.contracts.shapes import StepProgress  # CC-001
 
 RULES_VERSION = 1
 SESSION_ID = "2026-11-30_001"
@@ -275,3 +276,10 @@ def get_review_accuracy(ctx: RequestContext) -> list[LevelAccuracy]:
     sample = {1: (38, 37), 2: (120, 104), 3: (210, 121), 4: (17, 6), 5: (0, 0)}
     return [{"level": lv, "decided": d, "accepted_unchanged": a, "rate": round(a / d, 3) if d else None}
             for lv, (d, a) in sample.items()]
+
+
+# --- Engine-only functions (CC-001): stand-ins do nothing and report nothing left. ---
+
+
+def run_score_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]

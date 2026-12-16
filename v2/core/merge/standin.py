@@ -24,6 +24,7 @@ from core.merge.service import (CopyChoice, DuplicateGroupSummary, DuplicateList
                                 DuplicateRulesSaved, MergeKind, MergeResult, MergeView, MetadataResolution,
                                 SettlePreview, UpgradeCandidate)
 from core.shared import fakes, features, runtime
+from core.contracts.shapes import StepProgress  # CC-001
 
 MAX_IDS = 10_000
 STEPS = ("exact", "normal", "loose")
@@ -628,3 +629,14 @@ def start_metadata_upgrades(ctx: RequestContext, candidate_ids: list[int]) -> Jo
         raise invalid("candidate_ids", "choose at least one candidate")
     runtime.jobs().register("metadata_upgrade", _upgrade_handler)
     return runtime.jobs().submit(ctx, "metadata_upgrade", {"candidate_ids": list(dict.fromkeys(candidate_ids))})
+
+
+# --- Engine-only functions (CC-001): stand-ins do nothing and report nothing left. ---
+
+
+def run_choose_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_merge_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]

@@ -370,8 +370,12 @@ CREATE TABLE ImportStaging (
     original_deleted INTEGER NOT NULL DEFAULT 0 CHECK (original_deleted IN (0, 1)),
     status TEXT NOT NULL CHECK (status IN ('Unpaired', 'Skipped', 'Filtered', 'Staged', 'NotKept',
                                             'Queued', 'Approved', 'Archived', 'Rejected')),
-    status_timestamp TEXT NOT NULL
+    status_timestamp TEXT NOT NULL,
+    step TEXT NOT NULL DEFAULT 'found' CHECK (step IN ('found', 'read', 'filtered', 'hashed', 'grouped', 'scored',
+                                                        'chosen', 'merged', 'filed', 'failed')),  -- last import step done [CC-001]
+    problem TEXT                           -- why a step failed for this file [CC-001]
 );
+CREATE INDEX idx_staging_session_step ON ImportStaging(session_id, step);
 CREATE INDEX idx_staging_session_status ON ImportStaging(session_id, status);
 CREATE INDEX idx_staging_group ON ImportStaging(group_key);
 CREATE INDEX idx_staging_hash ON ImportStaging(file_hash);

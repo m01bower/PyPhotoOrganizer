@@ -180,3 +180,11 @@ class JobStatus(TypedDict):
 class FeatureState(TypedDict):
     feature: Feature
     on: bool
+
+
+class StepProgress(TypedDict):
+    """One call of an import step (CC-001): files moved on to the next step, files still
+    waiting for this step, and files that failed it (their step becomes 'failed')."""
+    done: int
+    remaining: int
+    failed: list[Failure]

@@ -17,6 +17,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import JobId, Page, PhotoId, SessionId
 from core.shared import fakes, runtime
+from core.contracts.shapes import StepProgress  # CC-001
 
 PLACEHOLDERS = ["year", "month", "day", "hour", "minute", "second", "original_name"]
 DEFAULT_TEMPLATE = "{year}-{month}-{day}-{hour}{minute}{second}"
@@ -246,3 +247,18 @@ def start_rename_archive_files(ctx: RequestContext) -> JobId:
                            {"job_id": active[0]["job_id"]})
     runtime.jobs().register("rename_archive_files", _rename, resumable=True)
     return runtime.jobs().submit(ctx, "rename_archive_files", {})
+
+
+# --- Engine-only functions (CC-001): stand-ins do nothing and report nothing left. ---
+
+
+def run_file_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    return {"changed": 0, "failed": []}  # type: ignore[return-value]

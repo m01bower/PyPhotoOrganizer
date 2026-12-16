@@ -45,6 +45,7 @@ from typing import TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, PhotoSummary, SessionId
 from core.shared.runtime import NotBuilt, contract
+from core.contracts.shapes import StepProgress  # CC-001
 
 
 class WaitingImport(TypedDict):
@@ -175,3 +176,38 @@ def start_rename_archive_files(ctx: RequestContext) -> JobId:
     Errors: CONFLICT (a rename run is already going).
     """
     raise NotBuilt("start_rename_archive_files")
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_
+# functions. Import steps work on one session in batches of `limit` files:
+# they take files whose ImportStaging.step is the step before theirs, and set
+# it to their own, so a step can be called again after a restart and simply
+# continues. The import job (C1) calls each step until remaining is 0.
+
+
+@contract
+def run_file_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Steps 8 and 10: file each 'merged' kept copy: review off, into its date folder (UniquePhotos, PhotoFields, PhotoFolders, UnreliableDates when it needs a look; Archived); review on, into staging (Queued). Copy or Move: originals are never touched here. Sets step 'filed'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_file_step")
+
+
+@contract
+def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
+    """End of import: the folder-tree album (through C9), Move's deletion of originals (only those whose archive copy was read back and matched, and only after every file is done), session totals and its one audit entry.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_finish_step")
+
+
+@contract
+def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    """Move archived photos whose approved date changed to their new date folder, renamed if Date-based file names is on (C11 calls this after a date decision).
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_refile_photos")

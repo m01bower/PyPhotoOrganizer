@@ -19,6 +19,7 @@ from core.copies.service import (CopyGroup, CopyMember, PhotoFilterChanges, Phot
 import core.imports.service as imports
 from core.imports.service import FileId
 from core.shared import fakes, features, runtime
+from core.contracts.shapes import StepProgress  # CC-001
 
 LAPTOP = "2024-03-02T12:00:00-laptop"   # the sample import made with review on
 
@@ -191,3 +192,18 @@ def start_import_anyway(ctx: RequestContext, session_id: SessionId, file_ids: li
     if not file_ids:
         raise invalid("file_ids", "at least one file is needed")
     return imports.start_retry_import_files(ctx, session_id, file_ids, which="filtered")
+
+
+# --- Engine-only functions (CC-001): stand-ins do nothing and report nothing left. ---
+
+
+def run_filter_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_hash_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_group_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]

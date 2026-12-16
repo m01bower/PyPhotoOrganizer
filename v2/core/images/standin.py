@@ -21,6 +21,7 @@ MAX_IDS = 10_000
 _state: dict[str, int] = {}
 
 from PIL import Image  # Pillow is in the version 2 venv
+from core.contracts.shapes import BatchResult  # CC-001
 
 
 def _reset() -> None:
@@ -113,3 +114,10 @@ def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCa
 
 
 assert set(THUMB_SIZES) | set(IMAGE_SIZES) == set(get_args(ImageSize))
+
+
+# --- Engine-only functions (CC-001): stand-ins do nothing and report nothing left. ---
+
+
+def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    return {"changed": 0, "failed": []}  # type: ignore[return-value]

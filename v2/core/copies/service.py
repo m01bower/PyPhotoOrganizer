@@ -43,6 +43,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, SessionId
 from core.imports.service import FileId, FileStatus
 from core.shared.runtime import NotBuilt, contract
+from core.contracts.shapes import StepProgress  # CC-001
 
 KeepReason = Literal["best_own_date", "most_metadata", "only_copy", "operator"]
 
@@ -191,3 +192,38 @@ def start_import_anyway(ctx: RequestContext, session_id: SessionId, file_ids: li
     (the session's import is still running).
     """
     raise NotBuilt("start_import_anyway")
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_
+# functions. Import steps work on one session in batches of `limit` files:
+# they take files whose ImportStaging.step is the step before theirs, and set
+# it to their own, so a step can be called again after a restart and simply
+# continues. The import job (C1) calls each step until remaining is 0.
+
+
+@contract
+def run_filter_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 3: check files from 'read' against the photo filter (Filtered status for icons and thumbnails; videos pass), setting step 'filtered'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_filter_step")
+
+
+@contract
+def run_hash_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 4a: SHA-256 and content hash (and the perceptual hash when Similar photos is on) from one read of each 'filtered' file, setting step 'hashed'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_hash_step")
+
+
+@contract
+def run_group_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 4b: once no file of the session is before 'hashed', form copy groups across the session and the archive, give each group its photo_id (D-01; a copy of an archived photo takes its ID), group similar shots when review is on, setting step 'grouped'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_group_step")

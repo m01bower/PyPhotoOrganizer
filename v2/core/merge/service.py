@@ -50,6 +50,7 @@ from typing import Literal, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
 from core.shared.runtime import NotBuilt, contract
+from core.contracts.shapes import StepProgress  # CC-001
 
 MergeKind = Literal["duplicate_group", "similar_group", "sidecar_conflict"]
 """What a merge view is opened on. Its target_id is the group ID for the two group kinds and the
@@ -398,3 +399,29 @@ def start_metadata_upgrades(ctx: RequestContext, candidate_ids: list[int]) -> Jo
     Errors: INVALID_INPUT (empty list).
     """
     raise NotBuilt("start_metadata_upgrades")
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_
+# functions. Import steps work on one session in batches of `limit` files:
+# they take files whose ImportStaging.step is the step before theirs, and set
+# it to their own, so a step can be called again after a restart and simply
+# continues. The import job (C1) calls each step until remaining is 0.
+
+
+@contract
+def run_choose_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 6: choose the kept copy of each 'scored' group (is_kept, keep_reason; the rest NotKept), setting step 'chosen'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_choose_step")
+
+
+@contract
+def run_merge_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 7: merge metadata from the group's other copies and sidecars into the kept copy (MetadataResolutions; real differences flagged), setting step 'merged'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_merge_step")

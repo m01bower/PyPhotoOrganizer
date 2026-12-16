@@ -40,6 +40,7 @@ from typing import Literal, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import DateFound, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
 from core.shared.runtime import NotBuilt, contract
+from core.contracts.shapes import StepProgress  # CC-001
 
 
 class TimeShift(TypedDict, total=False):
@@ -269,3 +270,20 @@ def get_review_accuracy(ctx: RequestContext) -> list[LevelAccuracy]:
     Outcome: five entries, Level 1 first.
     """
     raise NotBuilt("get_review_accuracy")
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_
+# functions. Import steps work on one session in batches of `limit` files:
+# they take files whose ImportStaging.step is the step before theirs, and set
+# it to their own, so a step can be called again after a restart and simply
+# continues. The import job (C1) calls each step until remaining is 0.
+
+
+@contract
+def run_score_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 5: score every date found for each 'grouped' group (DateEvidence rows, suggested date, precision, score, level, conflicts; folder reliability updated), setting step 'scored'.
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_score_step")

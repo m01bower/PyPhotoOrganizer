@@ -35,6 +35,7 @@ from typing import Literal, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import ImageSize, JobId, PhotoId
 from core.shared.runtime import NotBuilt, contract
+from core.contracts.shapes import BatchResult  # CC-001
 
 
 class ImageData(TypedDict):
@@ -132,3 +133,20 @@ def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCa
     Errors: INVALID_INPUT (outside 100..1,000,000).
     """
     raise NotBuilt("set_thumbnail_cache_limit")
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_
+# functions. Import steps work on one session in batches of `limit` files:
+# they take files whose ImportStaging.step is the step before theirs, and set
+# it to their own, so a step can be called again after a restart and simply
+# continues. The import job (C1) calls each step until remaining is 0.
+
+
+@contract
+def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    """Make the thumbnail sizes of newly filed or changed photos now, so the grid shows them at once (C5 calls this after filing; C12 after an edit).
+
+    Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
+    """
+    raise NotBuilt("run_make_thumbnails")

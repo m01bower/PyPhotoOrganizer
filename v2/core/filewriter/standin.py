@@ -172,3 +172,10 @@ def list_write_errors(ctx: RequestContext, job_id: JobId, cursor: str | None = N
     rows = [{"photo_id": f["id"], "file_name": lib.photos[f["id"]].file_name if f["id"] in lib.photos else "",
              "code": f["code"], "reason": f["reason"]} for f in (job["result"] or {}).get("failed", [])]
     return _page(rows, cursor, page_size)
+
+
+# --- Engine-only functions (CC-001): stand-ins do nothing and report nothing left. ---
+
+
+def run_queue_writes(ctx: RequestContext, photo_ids: list[PhotoId], fields: list[str]) -> BatchResult:
+    return {"changed": 0, "failed": []}  # type: ignore[return-value]
