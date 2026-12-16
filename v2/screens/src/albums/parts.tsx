@@ -1,0 +1,153 @@
+/**
+ * Pieces the album screens share: "Where its filter looks" with a photo count on every choice
+ * (there is no default), "Put it in" (where in the tree), the saved filter picker and a switch.
+ */
+import { useEffect, useState, type ReactNode } from "react";
+import { call } from "../api/client";
+import type { Filter, SavedFilterInfo, Scope } from "../api/types";
+import { scopeCounts, scopeOptions } from "./tree";
+
+export function ScopeChoice({ filter, parent, top, value, onChange, name = "scope" }: {
+  /** The filter whose photos are counted; null while no filter is chosen. */
+  filter: Filter | null;
+  /** The parent album, or null at the top level; id null when it is not written yet. */
+  parent: { id: number | null; name: string } | null;
+  top: { id: number | null; name: string } | null;
+  value: Scope | null;
+  onChange: (s: Scope) => void;
+  name?: string;
+}) {
+  const [counts, setCounts] = useState<Partial<Record<Scope, number>> | null>(null);
+  const parentId = parent?.id ?? null;
+  const topId = top?.id ?? null;
+  useEffect(() => {
+    let live = true;
+    setCounts(null);
+    if (!filter) return;
+    scopeCounts(filter, parentId, topId)
+      .then((c) => live && setCounts(c))
+      .catch(() => live && setCounts({}));
+    return () => {
+      live = false;
+    };
+  }, [filter, parentId, topId]);
+
+  const options = scopeOptions(parent?.name ?? null, top?.name ?? null);
+  return (
+    <div className="al-section">
+      <div className="al-head">
+        <strong>Where its filter looks</strong>
+        {!value && <span className="al-amber">Choose one</span>}
+      </div>
+      <div role="radiogroup" aria-label="Where its filter looks">
+        {options.map((o) => (
+          <label key={o.scope} className="al-scope">
+            <input type="radio" name={name} checked={value === o.scope} onChange={() => onChange(o.scope)} />
+            <span className="al-scope-text">
+              <span>{o.title}</span>
+              <span className="muted small">{o.note}</span>
+            </span>
+            <span className="count" aria-label={`${o.title} count`}>
+              {!filter ? "" : counts === null ? "…" : counts[o.scope] === undefined ? "after Write" : counts[o.scope]!.toLocaleString()}
+            </span>
+          </label>
+        ))}
+      </div>
+      {parent === null && <p className="muted small">An album at the top level can only look in the whole archive.</p>}
+    </div>
+  );
+}
+
+export interface ParentOption {
+  id: number | null;
+  path: string;
+}
+
+/** Put it in: Top level, then every album (chips). */
+export function ParentChips({ options, value, onChange }: { options: ParentOption[]; value: number | null; onChange: (id: number | null) => void }) {
+  return (
+    <div className="al-section">
+      <div className="al-head">
+        <strong>Put it in</strong>
+      </div>
+      <div className="al-chips" role="radiogroup" aria-label="Put it in">
+        {options.map((o) => (
+          <button key={o.id ?? "top"} role="radio" aria-checked={value === o.id} className={`al-chip${value === o.id ? " on" : ""}`} onClick={() => onChange(o.id)}>
+            {o.path}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+let savedCache: Promise<SavedFilterInfo[]> | null = null;
+export function loadSavedFilters(fresh = false): Promise<SavedFilterInfo[]> {
+  if (fresh || !savedCache) {
+    savedCache = call("filters/list_saved_filters", { page_size: 1000 }).then((p) => p.items);
+    savedCache.catch(() => (savedCache = null));
+  }
+  return savedCache;
+}
+
+export function SavedFilterPicker({ value, onChange }: { value: number | null; onChange: (id: number) => void }) {
+  const [list, setList] = useState<SavedFilterInfo[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadSavedFilters(true)
+      .then((l) => live && setList(l))
+      .catch(() => live && setList([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <div className="al-section">
+      <div className="al-head">
+        <strong>Saved filter</strong>
+        {value === null && <span className="al-amber">Choose one</span>}
+      </div>
+      <select className="input wide" aria-label="Saved filter" value={value ?? ""} onChange={(e) => e.target.value && onChange(Number(e.target.value))}>
+        <option value="">{list === null ? "Loading…" : list.length ? "Choose a saved filter" : "No saved filters yet"}</option>
+        {(list ?? []).map((f) => (
+          <option key={f.filter_id} value={f.filter_id}>
+            {f.name}
+            {f.used_in_count ? ` (used in ${f.used_in_count} album${f.used_in_count === 1 ? "" : "s"})` : ""}
+          </option>
+        ))}
+      </select>
+      <p className="muted small">Saved filters are made and changed in Filter › Saved filters….</p>
+    </div>
+  );
+}
+
+/** The saved filter's rules, for counting where it looks. */
+export function useSavedFilter(filterId: number | null): Filter | null {
+  const [filter, setFilter] = useState<Filter | null>(null);
+  useEffect(() => {
+    let live = true;
+    setFilter(null);
+    if (filterId === null) return;
+    call("filters/get_saved_filter", { filter_id: filterId })
+      .then((f) => live && setFilter(f.filter))
+      .catch(() => live && setFilter(null));
+    return () => {
+      live = false;
+    };
+  }, [filterId]);
+  return filter;
+}
+
+export function Switch({ on, label, note, onToggle }: { on: boolean; label: ReactNode; note?: ReactNode; onToggle: () => void }) {
+  return (
+    <div className="al-switch-row">
+      <button role="switch" aria-checked={on} aria-label={typeof label === "string" ? label : undefined} className={`al-switch${on ? " on" : ""}`} onClick={onToggle}>
+        <span className="al-knob" />
+      </button>
+      <span className="al-switch-text">
+        <span>{label}</span>
+        {note && <span className="muted small">{note}</span>}
+      </span>
+    </div>
+  );
+}

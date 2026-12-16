@@ -30,6 +30,7 @@ import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
+import { useAlbumScreens } from "./albums/useAlbumScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -454,7 +455,7 @@ export function PhotoReview() {
       else if (e.key === "e" || e.key === "E") notBuilt("The edit view");
       else if (e.key === "u" || e.key === "U") notBuilt("Underwater fix");
       else if (e.key === "c" || e.key === "C") similar.compare();
-      else if (e.key === "a" || e.key === "A") notBuilt("Add to album");
+      else if (e.key === "a" || e.key === "A") albumScreens.addToAlbum();
       else if (e.key === "m" || e.key === "M") setMapScreen("map");
       else if (e.key === "Enter" && many && (st.staged.rating !== undefined || st.staged.colour !== undefined)) void applyStaged();
       else handled = false;
@@ -563,6 +564,8 @@ export function PhotoReview() {
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
   // The Settings window: File › Settings…, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme);
+  // C9 Albums: Album editor…, New album…, Add to album… (A) and Save as album… (src/albums).
+  const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
 
   const menus: Menus = (menusRef.current = {
     File: [
@@ -580,14 +583,14 @@ export function PhotoReview() {
     Filter: [
       { label: "Filter window…", keys: "Ctrl+F", run: () => setFilterWindow(true) },
       { label: "Saved filters…", run: () => setDialog("saved") },
-      { label: "Save as album…", run: () => notBuilt("Save as album") },
+      { label: "Save as album…", run: albumScreens.saveAsAlbum },
     ],
     View: viewMenu,
     Actions: [
       { label: "Edit", keys: "E", run: () => notBuilt("The edit view") },
       { label: "Compare side by side", keys: "C", run: similar.compare },
       { label: "Underwater fix", keys: "U", run: () => notBuilt("Underwater fix") },
-      { label: "Add to album…", keys: "A", run: () => notBuilt("Add to album") },
+      { label: "Add to album…", keys: "A", run: albumScreens.addToAlbum },
       ...peopleScreens.actionItems,
       "-",
       { label: "Needs review", run: () => notBuilt("The Needs review window") },
@@ -598,8 +601,8 @@ export function PhotoReview() {
       { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => notBuilt("Delete marked photos") },
     ],
     Albums: [
-      { label: "Album editor…", run: () => notBuilt("The album editor") },
-      { label: "New album…", run: () => notBuilt("New album") },
+      { label: "Album editor…", run: albumScreens.editor },
+      { label: "New album…", run: albumScreens.newAlbum },
       { label: "Export to a photo frame…", run: () => setExportOpen(true) },
     ],
     Help: [
@@ -868,6 +871,7 @@ export function PhotoReview() {
       {migrationScreen.element}
       {peopleScreens.element}
       {settingsScreens.element}
+      {albumScreens.element}
       <NoticeArea />
     </div>
   );
