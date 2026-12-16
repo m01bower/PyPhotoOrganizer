@@ -97,6 +97,11 @@ v2 carve-out from the rule in the repository's CLAUDE.md, approved by the operat
   that loader. Until it merges, a real run that fails only because the sample photos
   are not in the database is expected. Say so in your report, and cover your rules
   with your own tests under `tests/modules/<module>/`.
+- The sample library (`tests/sample_library.py`) is loaded into every real run. It holds
+  real files: photo 6's file is read-only (a write to it must fail), and test videos are
+  minimal MP4/MOV files that ExifTool can read and write but nothing can play. Its
+  `NOT_STORED` list names stand-in data the schema cannot hold.
+- Every test's thumbnail cache and machine ID live in its temp folder (`tests/conftest.py`).
 - Run tests with `../.venv/bin/python -m pytest -q -p no:cacheprovider` from `v2/` (the repository's own virtual environment)
   from your worktree's `v2/` folder.
 

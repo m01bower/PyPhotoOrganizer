@@ -37,6 +37,9 @@ from core.shared import fakes
 from core.shared.storage import machine_id
 from tests.photo_factory import make_photo, make_video
 
+READ_ONLY_FILES = {6}
+"""Archive files that cannot be written, as the filewriter stand-in's READ_ONLY (a write fails)."""
+
 STAMP = "2026-12-01T12:00:00Z"          # created/added time of rows that have no time of their own
 SIZE = (160, 120)                        # the sample files are 1/25 of the stand-ins' 4000 x 3000
 CAMERAS = {"Canon EOS 80D": ("Canon", "EOS 80D"), "iPhone 13": ("Apple", "iPhone 13"),
@@ -150,9 +153,12 @@ class _Loader:
         if p.media_kind == "video":
             return make_video(path)
         taken = p.taken.replace("T", " ") if p.taken and p.precision == "time" else None
-        return make_photo(path, taken=taken, camera=CAMERAS.get(p.camera or ""), size=size, gps=p.latlon,
+        made = make_photo(path, taken=taken, camera=CAMERAS.get(p.camera or ""), size=size, gps=p.latlon,
                           seed=f"photo-{p.photo_id}", tags=sorted(p.tags) if tags and p.tags else None,
                           rating=rating or None)
+        if p.photo_id in READ_ONLY_FILES:
+            made.chmod(0o444)
+        return made
 
     # -- the library -----------------------------------------------------------------------
     def run(self) -> None:

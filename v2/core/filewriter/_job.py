@@ -165,6 +165,8 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
         target = path.with_suffix(".xmp") if sidecar else path
         if not path.exists():
             raise _FileFailed(ErrorCode.NOT_FOUND, "the archive file is missing")
+        if not os.access(target if target.exists() else path, os.W_OK):
+            raise _FileFailed(ErrorCode.EXTERNAL_FAILED, "the file is read-only")   # the operator locked it
         if sidecar and not target.exists():
             target.write_text(_EMPTY_XMP, encoding="utf-8")
         exiftool.write_tags(target, _fields.build(db, pid, sorted(set(kinds)),
