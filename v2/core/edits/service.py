@@ -53,7 +53,7 @@ from typing import Any, Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 EditKind = Literal["quick_fix", "auto_enhance", "red_eye", "straighten", "crop", "brightness", "contrast",
                    "saturation", "underwater"]
@@ -121,7 +121,8 @@ def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
     Why: the edit view lists every change by name, each with its own remove button.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_edits")
+    from core.edits import _edits
+    return _edits.get_edits(ctx, photo_id)
 
 
 @contract
@@ -135,7 +136,8 @@ def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> Ba
     the 'underwater' kind (use core.underwater), settings missing or out of
     range); per photo NOT_FOUND, or INVALID_INPUT for a video, in failed.
     """
-    raise NotBuilt("add_edit")
+    from core.edits import _edits
+    return _edits.add_edit(ctx, photo_ids, edit)
 
 
 @contract
@@ -150,7 +152,8 @@ def update_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int, params: di
     INVALID_INPUT (settings wrong for the kind), CONFLICT (an 'underwater'
     instruction: use core.underwater).
     """
-    raise NotBuilt("update_edit")
+    from core.edits import _edits
+    return _edits.update_edit(ctx, photo_id, edit_id, params)
 
 
 @contract
@@ -160,7 +163,8 @@ def remove_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int) -> EditLis
     Outcome: the instruction no longer applies (one Undo step). Returns the photo's list.
     Errors: NOT_FOUND (photo, or an instruction not active on this photo).
     """
-    raise NotBuilt("remove_edit")
+    from core.edits import _edits
+    return _edits.remove_edit(ctx, photo_id, edit_id)
 
 
 @contract
@@ -172,7 +176,8 @@ def undo_edit(ctx: RequestContext, photo_id: PhotoId) -> BatchResult:
     "changed" counts the photos put back. The step can be redone with restore_edit.
     Errors: NOT_FOUND, CONFLICT (nothing to undo on this photo).
     """
-    raise NotBuilt("undo_edit")
+    from core.edits import _edits
+    return _edits.undo_edit(ctx, photo_id)
 
 
 @contract
@@ -183,7 +188,8 @@ def restore_edit(ctx: RequestContext, photo_id: PhotoId) -> BatchResult:
     Errors: NOT_FOUND, CONFLICT (nothing to redo: none undone, or a newer
     change was made after the Undo).
     """
-    raise NotBuilt("restore_edit")
+    from core.edits import _edits
+    return _edits.restore_edit(ctx, photo_id)
 
 
 @contract
@@ -194,7 +200,8 @@ def delete_edits(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     edits and no turns are not counted. The whole call is one Undo step.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("delete_edits")
+    from core.edits import _edits
+    return _edits.delete_edits(ctx, photo_ids)
 
 
 @contract
@@ -210,7 +217,8 @@ def preview_edit(ctx: RequestContext, photo_id: PhotoId, edits: list[NewEdit],
     range, size other than screen, medium or large), EXTERNAL_FAILED (the
     original file cannot be read).
     """
-    raise NotBuilt("preview_edit")
+    from core.edits import _look
+    return _look.preview_edit(ctx, photo_id, edits, size)
 
 
 @contract
@@ -223,7 +231,8 @@ def find_red_eyes(ctx: RequestContext, photo_id: PhotoId, cursor: str | None = N
     Nothing is saved: the screen adds a red_eye instruction with the positions kept.
     Errors: NOT_FOUND, INVALID_INPUT (a video).
     """
-    raise NotBuilt("find_red_eyes")
+    from core.edits import _look
+    return _look.find_red_eyes(ctx, photo_id, cursor, page_size)
 
 
 @contract
@@ -234,7 +243,8 @@ def get_straighten_angle(ctx: RequestContext, photo_id: PhotoId) -> StraightenAn
     a straighten instruction with it).
     Errors: NOT_FOUND, INVALID_INPUT (a video).
     """
-    raise NotBuilt("get_straighten_angle")
+    from core.edits import _look
+    return _look.get_straighten_angle(ctx, photo_id)
 
 
 @contract
@@ -249,7 +259,8 @@ def update_orientation(ctx: RequestContext, photo_ids: list[PhotoId], quarter_tu
     Errors: INVALID_INPUT (quarter_turns not 1, 2 or 3, empty list, more than
     10,000 IDs); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("update_orientation")
+    from core.edits import _edits
+    return _edits.update_orientation(ctx, photo_ids, quarter_turns)
 
 
 @contract
@@ -262,7 +273,8 @@ def preview_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
     Outcome: counts for the photos given, or the whole archive when photo_ids is None.
     Errors: INVALID_INPUT (no kind, an unknown kind, an empty list).
     """
-    raise NotBuilt("preview_apply_rotations")
+    from core.edits import _rotations
+    return _rotations.preview_apply_rotations(ctx, kinds, photo_ids)
 
 
 @contract
@@ -279,4 +291,5 @@ def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
     could not be written in failed.
     Errors: INVALID_INPUT (no kind, an unknown kind, an empty list).
     """
-    raise NotBuilt("start_apply_rotations")
+    from core.edits import _rotations
+    return _rotations.start_apply_rotations(ctx, kinds, photo_ids)
