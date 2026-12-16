@@ -1,0 +1,109 @@
+"""The tags albums write (PhotoTags rows with origin album, C9's own rows).
+
+What: each album that writes tags (every hand-picked album; a filter album with
+Write as tags on) gives each of its photos one hierarchical tag: its path under
+the Albums branch ("Albums|Italy|Rome"), or its custom tag target; a grouped
+filter album adds the generated sub-album levels ("Albums|Spain 2025|Nerja|July").
+Why: membership travels with the files (Spec 3, Albums and tags).
+Outcome: sync() makes the album's rows match what it should write, marking
+removed rows (kept until the write job has written the removal) and adding new
+ones; the photos changed are returned for the write job (C6).
+
+Plain keywords: the write job writes every level of every tag path as a plain
+keyword (C6 _keywords), so "Italy" and "Rome" reach the file from the one path
+row, and a keyword stays while any other tag path still has that level. The
+album keeps exactly one row per photo and path.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from core.albums import _members as mem
+from core.albums import _store as st
+from core.contracts.context import RequestContext
+from core.db.connection import utc_now
+from core.shared.audit_route import record_change
+
+ALBUM_ROOT = "Albums"
+
+
+def writes_tags(a: dict[str, Any]) -> bool:
+    return a["membership"] == "hand_picked" or (a["membership"] == "filter" and bool(a["write_tags"]))
+
+
+def base_path(a: dict[str, Any]) -> str:
+    if a["tag_mode"] == "custom" and a.get("tag_path"):
+        return a["tag_path"]
+    return "|".join([ALBUM_ROOT, *st.path(a["id"])])
+
+
+def _label(text: str) -> str:
+    return text.replace("|", "/").strip() or "?"
+
+
+def desired(ctx: RequestContext, a: dict[str, Any], only: set[int] | None = None,
+            ids: list[int] | None = None) -> dict[int, set[str]]:
+    """Photo -> the tag paths the album should have on it (limited to `only` when given).
+    ids: the album's members when the caller has already worked them out."""
+    if not writes_tags(a):
+        return {}
+    base = base_path(a)
+    levels = st.group_by(a) if a["membership"] == "filter" else []
+    if not levels:
+        photos = ids if ids is not None else mem.members(ctx, a)
+        return {p: {base} for p in photos if only is None or p in only}
+    f = mem.in_album_filter(a["id"])
+    groups = mem.all_groups(ctx, f, levels)
+    labels = {tuple(g["keys"]): g["label"] for g in groups}
+    out: dict[int, set[str]] = {}
+    for g in groups:
+        keys = g["keys"]
+        if not (g["level"] == len(levels) or keys[-1] == "none"):
+            continue
+        parts = [base] + [_label(labels.get(tuple(keys[:n]), keys[n - 1])) for n in range(1, len(keys) + 1)
+                          if keys[n - 1] != "none"]
+        for p in mem.group_photo_ids(ctx, f, levels, keys):
+            if only is None or p in only:
+                out.setdefault(p, set()).add("|".join(parts))
+    return out
+
+
+def tagged(album_id: int, only: set[int] | None = None) -> set[int]:
+    """Photos holding a tag this album wrote."""
+    rows = st.q("SELECT DISTINCT photo_id FROM PhotoTags WHERE origin = 'album' AND album_id = ? "
+                "AND removed_timestamp IS NULL", (album_id,))
+    return {r[0] for r in rows if only is None or r[0] in only}
+
+
+def sync(ctx: RequestContext, album_id: int, want: dict[int, set[str]], only: set[int] | None = None) -> set[int]:
+    """Make the album's tag rows match want (for the photos in `only`, or all). Returns the photos changed."""
+    conn = st.conn()
+    now = utc_now()
+    rows = st.q("SELECT id, photo_id, tag_path FROM PhotoTags WHERE origin = 'album' AND album_id = ? "
+                "AND removed_timestamp IS NULL", (album_id,))
+    have: dict[int, dict[str, int]] = {}
+    for r in rows:
+        if only is None or r["photo_id"] in only:
+            have.setdefault(r["photo_id"], {})[r["tag_path"]] = r["id"]
+    removed, added = set(), set()
+    for pid, paths in have.items():
+        for tag_path, row_id in paths.items():
+            if tag_path not in want.get(pid, set()):
+                conn.execute("UPDATE PhotoTags SET removed_timestamp = ?, written_to_file = 0 WHERE id = ?",
+                             (now, row_id))
+                removed.add(pid)
+    for pid, paths in want.items():
+        for tag_path in sorted(paths - set(have.get(pid, {}))):
+            exists = conn.execute("SELECT 1 FROM PhotoTags WHERE photo_id = ? AND tag_path = ? "
+                                  "AND removed_timestamp IS NULL", (pid, tag_path)).fetchone()
+            if exists is None:          # the operator's own tag of that path already says it
+                conn.execute("INSERT INTO PhotoTags (photo_id, tag, tag_path, origin, album_id, added_timestamp) "
+                             "VALUES (?, ?, ?, 'album', ?, ?)", (pid, tag_path.split("|")[-1], tag_path, album_id, now))
+                added.add(pid)
+    record_change(ctx, conn, "album", album_id, "tags", {"removed_from": sorted(removed)} if removed else None,
+                  {"added_to": sorted(added)} if added else None)
+    return removed | added
+
+
+def remove_all(ctx: RequestContext, album_id: int) -> set[int]:
+    return sync(ctx, album_id, {})

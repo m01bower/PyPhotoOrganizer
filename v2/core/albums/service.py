@@ -57,11 +57,12 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypedDict
 
+from core.albums import _drafts, _make, _ops, _preview, _read, _refresh, _undo
 from core.contracts.context import RequestContext
 from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PhotoId, PhotoSummary,
                                    RootId, SessionId)
 from core.filters.service import Filter, GroupLevel, SortKey
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 Membership = Literal["hand_picked", "filter", "none"]
 Scope = Literal["parent", "album", "archive"]
@@ -283,21 +284,21 @@ def list_albums(ctx: RequestContext, parent_id: AlbumId | None = None, include_f
     out because a filter decides what they hold).
     Errors: NOT_FOUND (unknown parent).
     """
-    raise NotBuilt("list_albums")
+    return _read.list_albums(ctx, parent_id, include_filter_albums, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
 def list_pinned_albums(ctx: RequestContext, cursor: str | None = None,
                        page_size: int | None = None) -> Page[AlbumNode]:
     """The Pinned section, also shown first on the phone, by name."""
-    raise NotBuilt("list_pinned_albums")
+    return _read.list_pinned(ctx, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
 def list_recent_albums(ctx: RequestContext, cursor: str | None = None,
                        page_size: int | None = None) -> Page[AlbumNode]:
     """Hand-picked albums photos were most recently added to, newest first (the top of the Add to album window)."""
-    raise NotBuilt("list_recent_albums")
+    return _read.list_recent(ctx, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -307,7 +308,7 @@ def find_albums(ctx: RequestContext, text: str, include_filter_albums: bool = Tr
 
     Errors: INVALID_INPUT (empty text).
     """
-    raise NotBuilt("find_albums")
+    return _read.find(ctx, text, include_filter_albums, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -316,7 +317,7 @@ def get_album(ctx: RequestContext, album_id: AlbumId) -> AlbumDetail:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_album")
+    return _read.detail(ctx, album_id)  # type: ignore[return-value]
 
 
 @contract
@@ -330,7 +331,7 @@ def list_album_photos(ctx: RequestContext, album_id: AlbumId, include_sub_albums
     rule (date taken by default). Each photo once.
     Errors: NOT_FOUND, INVALID_INPUT (more than 3 sort keys, bad cursor).
     """
-    raise NotBuilt("list_album_photos")
+    return _read.photos(ctx, album_id, include_sub_albums, sort, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -344,7 +345,7 @@ def list_generated_sub_albums(ctx: RequestContext, album_id: AlbumId, keys: list
     Errors: NOT_FOUND, CONFLICT (not a filter album, or it has no grouping),
     INVALID_INPUT (more keys than grouping levels).
     """
-    raise NotBuilt("list_generated_sub_albums")
+    return _read.generated(ctx, album_id, keys, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -355,7 +356,7 @@ def list_photo_albums(ctx: RequestContext, photo_id: PhotoId) -> list[PhotoAlbum
     album, which filter matched and where it searched; C11 uses albums as a date clue.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("list_photo_albums")
+    return _read.photo_albums(ctx, photo_id)  # type: ignore[return-value]
 
 
 @contract
@@ -366,7 +367,7 @@ def list_album_suggestions(ctx: RequestContext, album_id: AlbumId, cursor: str |
     Outcome: candidates only; nothing is ever added on its own.
     Errors: NOT_FOUND, CONFLICT (not hand-picked, or no suggestion filter).
     """
-    raise NotBuilt("list_album_suggestions")
+    return _read.suggestions(ctx, album_id, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -376,7 +377,7 @@ def list_album_history(ctx: RequestContext, album_id: AlbumId, cursor: str | Non
 
     Errors: NOT_FOUND (no album with that ID ever existed).
     """
-    raise NotBuilt("list_album_history")
+    return _read.history(ctx, album_id, cursor, page_size)  # type: ignore[return-value]
 
 
 # --- Creating and changing albums ------------------------------------------------------------
@@ -395,7 +396,7 @@ def create_album(ctx: RequestContext, album: NewAlbum) -> AlbumDetail:
     filter), CONFLICT (name taken by another album; hand-picked or none inside
     a filter album; the filter refers to the album through in_album).
     """
-    raise NotBuilt("create_album")
+    return get_album(ctx, _ops.run(ctx, lambda op: _ops.create(op, album)))
 
 
 @contract
@@ -408,7 +409,7 @@ def create_album_from_filter(ctx: RequestContext, name: str, filter: Filter, par
     create_album; a bad filter), CONFLICT (a saved filter or sibling album has
     the name), NOT_FOUND (parent).
     """
-    raise NotBuilt("create_album_from_filter")
+    return get_album(ctx, _make.from_filter(ctx, name, filter, parent_id, scope, group_by))
 
 
 @contract
@@ -421,7 +422,7 @@ def create_album_from_generated(ctx: RequestContext, album_id: AlbumId, keys: li
     scope. name None uses "<album>, <group label>".
     Errors: NOT_FOUND (album or group), CONFLICT (not a grouped filter album; name taken).
     """
-    raise NotBuilt("create_album_from_generated")
+    return get_album(ctx, _make.from_generated(ctx, album_id, keys, name))
 
 
 @contract
@@ -436,7 +437,7 @@ def create_albums_from_groups(ctx: RequestContext, filter: Filter | None, group_
     Errors: INVALID_INPUT (no groups, a bad filter), NOT_FOUND (parent, or a
     group the filter does not have), CONFLICT (the parent is a filter album).
     """
-    raise NotBuilt("create_albums_from_groups")
+    return _make.from_groups(ctx, filter, group_by, groups, parent_id)  # type: ignore[return-value]
 
 
 @contract
@@ -445,7 +446,7 @@ def preview_albums_from_tag(ctx: RequestContext, tag_path: str, mirror_branch: b
 
     Errors: NOT_FOUND (no such tag), NOT_AVAILABLE (tags off).
     """
-    raise NotBuilt("preview_albums_from_tag")
+    return _make.preview_from_tag(tag_path, mirror_branch)  # type: ignore[return-value]
 
 
 @contract
@@ -460,7 +461,7 @@ def create_albums_from_tag(ctx: RequestContext, tag_path: str, membership: Liter
     Errors: NOT_FOUND (tag or parent), CONFLICT (hand-picked under a filter
     album, or a name taken elsewhere), NOT_AVAILABLE (tags off).
     """
-    raise NotBuilt("create_albums_from_tag")
+    return _make.from_tag(ctx, tag_path, membership, parent_id, mirror_branch)  # type: ignore[return-value]
 
 
 @contract
@@ -475,7 +476,7 @@ def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, origina
     Errors: NOT_FOUND (session, or no photo came from that folder), CONFLICT
     (name taken by another top-level album).
     """
-    raise NotBuilt("create_folder_tree_album")
+    return get_album(ctx, _make.folder_tree(ctx, session_id, original_folder, name))
 
 
 @contract
@@ -491,7 +492,8 @@ def update_album(ctx: RequestContext, album_id: AlbumId, changes: AlbumChange) -
     filter album with no keys; Meural or Google Photos target without target_ref),
     CONFLICT (protected; name taken; self-reference through in_album).
     """
-    raise NotBuilt("update_album")
+    _ops.run(ctx, lambda op: _ops.update(op, album_id, changes))
+    return get_album(ctx, album_id)
 
 
 @contract
@@ -507,7 +509,8 @@ def set_album_parent(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumId 
     among the new siblings; a filter album with scope parent or album moved to
     the top level).
     """
-    raise NotBuilt("set_album_parent")
+    _ops.run(ctx, lambda op: _ops.move(op, album_id, parent_id, position))
+    return get_album(ctx, album_id)
 
 
 @contract
@@ -516,7 +519,7 @@ def preview_album_move(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumI
 
     Errors: NOT_FOUND, CONFLICT (a move set_album_parent would refuse).
     """
-    raise NotBuilt("preview_album_move")
+    return _preview.move(ctx, album_id, parent_id)  # type: ignore[return-value]
 
 
 @contract
@@ -532,7 +535,8 @@ def set_album_membership(ctx: RequestContext, album_id: AlbumId, membership: Mem
     none inside a filter album; to filter while it holds hand-picked or none
     sub-albums; self-reference through in_album).
     """
-    raise NotBuilt("set_album_membership")
+    _ops.run(ctx, lambda op: _ops.convert(op, album_id, membership, filter_id, scope))
+    return get_album(ctx, album_id)
 
 
 @contract
@@ -541,7 +545,8 @@ def set_album_protected(ctx: RequestContext, album_id: AlbumId, protected: bool)
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("set_album_protected")
+    _ops.run(ctx, lambda op: _ops.protect(op, album_id, protected))
+    return get_album(ctx, album_id)
 
 
 @contract
@@ -550,7 +555,8 @@ def set_album_pinned(ctx: RequestContext, album_id: AlbumId, pinned: bool) -> Al
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("set_album_pinned")
+    _ops.run(ctx, lambda op: _ops.pin(op, album_id, pinned))
+    return get_album(ctx, album_id)
 
 
 @contract
@@ -559,7 +565,7 @@ def preview_delete_album(ctx: RequestContext, album_id: AlbumId) -> AlbumDeleteP
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("preview_delete_album")
+    return _preview.delete(ctx, album_id)  # type: ignore[return-value]
 
 
 @contract
@@ -573,7 +579,8 @@ def delete_album(ctx: RequestContext, album_id: AlbumId) -> AlbumDeleteResult:
     Errors: NOT_FOUND, CONFLICT (the album, an album above it or an album below
     it is protected).
     """
-    raise NotBuilt("delete_album")
+    deleted, losing = _ops.run(ctx, lambda op: _ops.delete(op, album_id))
+    return {"albums_deleted": deleted, "photos_losing_tags": losing}
 
 
 @contract
@@ -582,7 +589,7 @@ def preview_album_merge(ctx: RequestContext, album_id: AlbumId, into_album_id: A
 
     Errors: NOT_FOUND, CONFLICT (as delete_album_by_merging).
     """
-    raise NotBuilt("preview_album_merge")
+    return {"photos_added": len(_ops.check_merge(ctx, album_id, into_album_id)[2]), "album_deleted": album_id}
 
 
 @contract
@@ -594,7 +601,8 @@ def delete_album_by_merging(ctx: RequestContext, album_id: AlbumId, into_album_i
     hand-picked; the merged album is protected; the target is inside the merged
     album; a sub-album name is taken in the target).
     """
-    raise NotBuilt("delete_album_by_merging")
+    added = _ops.run(ctx, lambda op: _ops.merge(op, album_id, into_album_id))
+    return {"photos_added": added, "album_deleted": album_id}
 
 
 @contract
@@ -608,7 +616,7 @@ def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
     Errors: CONFLICT (nothing to undo, or a later change makes it impossible,
     such as another album now having the name).
     """
-    raise NotBuilt("undo_album_change")
+    return _undo.undo(ctx)  # type: ignore[return-value]
 
 
 # --- Photos in hand-picked albums ------------------------------------------------------------
@@ -622,7 +630,7 @@ def add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId
     Errors: NOT_FOUND (album), CONFLICT (a filter or none album), INVALID_INPUT
     (empty list, more than 10,000 IDs); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("add_to_album")
+    return _ops.run(ctx, lambda op: _ops.add(op, album_id, photo_ids))
 
 
 @contract
@@ -633,7 +641,7 @@ def remove_from_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[Ph
     Errors: NOT_FOUND (album), CONFLICT (a filter or none album; protected),
     INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("remove_from_album")
+    return _ops.run(ctx, lambda op: _ops.remove(op, album_id, photo_ids))
 
 
 @contract
@@ -644,7 +652,7 @@ def set_album_order(ctx: RequestContext, album_id: AlbumId, photo_ids: list[Phot
     Errors: NOT_FOUND (album), CONFLICT (not hand-picked; protected),
     INVALID_INPUT (empty list); per photo NOT_FOUND in failed for photos not in the album.
     """
-    raise NotBuilt("set_album_order")
+    return _ops.run(ctx, lambda op: _ops.order(op, album_id, photo_ids))
 
 
 # --- Filter albums ---------------------------------------------------------------------------
@@ -655,7 +663,7 @@ def preview_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> Refr
 
     Errors: NOT_FOUND, CONFLICT (not a filter album).
     """
-    raise NotBuilt("preview_refresh_filter_album")
+    return _refresh.preview(ctx, album_id)  # type: ignore[return-value]
 
 
 @contract
@@ -666,7 +674,8 @@ def start_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> JobId:
     and the album's last_refresh is set. Write-as-tags albums queue tag changes.
     Errors: NOT_FOUND, CONFLICT (not a filter album).
     """
-    raise NotBuilt("start_refresh_filter_album")
+    _refresh.filter_album(album_id)
+    return _refresh.submit(ctx, [album_id])
 
 
 @contract
@@ -677,7 +686,7 @@ def start_update_filter_albums(ctx: RequestContext, filter_id: FilterId) -> JobI
     joined, left}.
     Errors: NOT_FOUND (saved filter).
     """
-    raise NotBuilt("start_update_filter_albums")
+    return _refresh.start_for_filter(ctx, filter_id)
 
 
 @contract
@@ -689,7 +698,7 @@ def check_filter_albums_for_photos(ctx: RequestContext, photo_ids: list[PhotoId]
     Outcome: Write-as-tags albums add or remove their tags; cached counts are updated.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
-    raise NotBuilt("check_filter_albums_for_photos")
+    return _refresh.check_photos(ctx, photo_ids)  # type: ignore[return-value]
 
 
 # --- Album tree editor drafts ----------------------------------------------------------------
@@ -697,14 +706,14 @@ def check_filter_albums_for_photos(ctx: RequestContext, photo_ids: list[PhotoId]
 @contract
 def create_album_draft(ctx: RequestContext) -> AlbumDraft:
     """Start a draft for the album tree editor. Every change is a draft until Write."""
-    raise NotBuilt("create_album_draft")
+    return _drafts.create(ctx)  # type: ignore[return-value]
 
 
 @contract
 def list_album_drafts(ctx: RequestContext, cursor: str | None = None,
                       page_size: int | None = None) -> Page[AlbumDraft]:
     """Drafts not yet written or discarded, newest first, so the editor can reopen one after a restart."""
-    raise NotBuilt("list_album_drafts")
+    return _drafts.list_drafts(cursor, page_size)  # type: ignore[no-any-return]
 
 
 @contract
@@ -713,7 +722,7 @@ def get_album_draft(ctx: RequestContext, draft_id: str) -> AlbumDraft:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_album_draft")
+    return _drafts.get(draft_id)  # type: ignore[return-value]
 
 
 @contract
@@ -724,7 +733,7 @@ def add_album_draft_change(ctx: RequestContext, draft_id: str, change: NewDraftC
     "new:<n>" made earlier in the draft), INVALID_INPUT (unknown change type, a
     payload missing what its type needs, more than 1,000 changes).
     """
-    raise NotBuilt("add_album_draft_change")
+    return _drafts.add_change(draft_id, change)  # type: ignore[return-value]
 
 
 @contract
@@ -734,7 +743,7 @@ def remove_album_draft_change(ctx: RequestContext, draft_id: str, seq: int) -> A
     Errors: NOT_FOUND (draft or seq), CONFLICT (a later change in the draft uses
     the album this change creates).
     """
-    raise NotBuilt("remove_album_draft_change")
+    return _drafts.remove_change(draft_id, seq)  # type: ignore[return-value]
 
 
 @contract
@@ -744,7 +753,7 @@ def preview_album_draft(ctx: RequestContext, draft_id: str, album_ref: str | Non
 
     Errors: NOT_FOUND (draft, or album_ref).
     """
-    raise NotBuilt("preview_album_draft")
+    return _drafts.preview(ctx, draft_id, album_ref)  # type: ignore[return-value]
 
 
 @contract
@@ -756,7 +765,7 @@ def update_albums_from_draft(ctx: RequestContext, draft_id: str) -> DraftWriteRe
     details["problem"] say which; the draft is kept), INVALID_INPUT (a filter
     album still needs where it looks: "Choose where its filter looks").
     """
-    raise NotBuilt("update_albums_from_draft")
+    return _drafts.write(ctx, draft_id)  # type: ignore[return-value]
 
 
 @contract
@@ -765,4 +774,4 @@ def delete_album_draft(ctx: RequestContext, draft_id: str) -> None:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("delete_album_draft")
+    _drafts.delete(draft_id)
