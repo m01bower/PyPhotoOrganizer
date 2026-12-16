@@ -15,11 +15,14 @@ Rules:
 - Only current revisions in the archive folders are considered: not files
   waiting in _Import, not photos in the delete vault (as the archive's refile).
 - UniquePhotos belongs to the archive: this module only reads it.
-- Undoing a run needs an archive call that moves a photo back to a given
-  folder; it does not exist yet (requested from the architect).
+- Undoing a run reads that run's moves back from ChangeLog and hands each
+  photo's first folder to archive.run_move_archive_files (a pure folder move:
+  a file the run renamed keeps its new name). The undo is a job of the same
+  type with params {"undo_of": job_id}; a run is undone once.
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +32,6 @@ from core.contracts.errors import ErrorCode, ServiceError
 from core.contracts.shapes import JobId
 from core.shared import runtime, storage
 from core.shared.jobs import ACTIVE_STATES, JobHandle
-from core.shared.runtime import NotBuilt
 
 if TYPE_CHECKING:
     from core.storage.service import LayoutPreview
@@ -120,7 +122,7 @@ def _move_job(handle: JobHandle) -> dict[str, Any]:
 
 
 def register(runner: Any) -> None:
-    runner.register(JOB_TYPE, _move_job, resumable=True)
+    runner.register(JOB_TYPE, lambda h: _undo_job(h) if h.params.get("undo_of") else _move_job(h), resumable=True)
 
 
 def start(ctx: RequestContext) -> JobId:
@@ -130,8 +132,42 @@ def start(ctx: RequestContext) -> JobId:
     return runtime.jobs().submit(ctx, JOB_TYPE, {})
 
 
+def _moves_of(job_id: int) -> list[dict[str, Any]]:
+    """Each photo the run moved, with the folder it was in before the run (its first move's old path)."""
+    first: dict[int, str] = {}
+    for r in runtime.db().query("SELECT target_id, old_value FROM ChangeLog WHERE job_id = ? AND target_type = 'photo' "
+                                "AND field = 'relative_path' AND undoes_change_id IS NULL ORDER BY id", (job_id,)):
+        first.setdefault(int(r["target_id"]), json.loads(r["old_value"]))
+    return [{"photo_id": pid, "folder": rel.rpartition("/")[0]} for pid, rel in first.items()]
+
+
+def _undo_job(handle: JobHandle) -> dict[str, Any]:
+    moves = _moves_of(handle.params["undo_of"])
+    cp = handle.checkpoint or {"next": 0, "changed": 0, "failed": []}
+    while cp["next"] < len(moves):
+        if handle.should_stop():
+            break
+        result = archive.run_move_archive_files(handle.ctx, moves[cp["next"]:cp["next"] + BATCH])
+        cp["changed"] += result["changed"]
+        cp["failed"] += result["failed"]
+        cp["next"] += BATCH
+        handle.save_checkpoint(cp)
+        handle.progress(min(cp["next"], len(moves)), len(moves))
+    return {"changed": cp["changed"], "failed": cp["failed"]}
+
+
 def undo(ctx: RequestContext, job_id: JobId) -> JobId:
     job = runtime.jobs().get_job(ctx, job_id)              # NOT_FOUND
     if job["type"] != JOB_TYPE or job["state"] != "succeeded":
         raise ServiceError(ErrorCode.CONFLICT, "only a finished layout move can be undone", {"job_id": job_id})
-    raise NotBuilt("undo_move_into_standard_layout (needs an archive call that moves a photo to a given folder)")
+    if runtime.db().query_one("SELECT 1 FROM Jobs WHERE type = ? AND json_extract(params, '$.undo_of') = ? "
+                              "AND state NOT IN ('failed', 'cancelled')", (JOB_TYPE, job_id)) is not None:
+        raise ServiceError(ErrorCode.CONFLICT, "that layout move has already been undone", {"job_id": job_id})
+    ids = [m["photo_id"] for m in _moves_of(job_id)]
+    if ids:
+        marks = ",".join("?" * len(ids))
+        _check_located({r[0] for r in runtime.db().query(
+            f"SELECT DISTINCT root_id FROM UniquePhotos WHERE photo_id IN ({marks}) AND root_id IS NOT NULL", ids)})
+    _check_not_running(ctx)
+    register(runtime.jobs())
+    return runtime.jobs().submit(ctx, JOB_TYPE, {"undo_of": job_id})   # the same job type, run backwards

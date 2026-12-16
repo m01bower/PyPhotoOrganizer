@@ -10,9 +10,10 @@ Outcome: approve, settle and the import step all change photos the same way.
 
 Ownership note: the kept photo's details live in tables other modules own (PhotoFields,
 PhotoFolders, PhotoLinks: C5; PhotoMarks, PhotoTags, TriageActions: C10; AlbumMembers,
-AlbumPhotos: C9; PhotoGPS: L3; DeletedFiles: vault). None of them offers a call that sets these
-for a merge, so the writers below set them directly, each in one place; see the builder's
-request to the architect to swap each writer for an owner's engine-only call.
+AlbumPhotos: C9; PhotoGPS: L3). None of them offers a call that sets these for a merge, so the
+writers below set them directly, each in one place; see the builder's request to the architect to
+swap each writer for an owner's engine-only call. The delete vault is reached only through its own
+calls (vault.run_send_to_vault and restore_deleted_photos, CC-004 item 15).
 """
 from __future__ import annotations
 
@@ -224,48 +225,43 @@ class FileMoves:
         self.done.clear()
 
 
-def vault_root(conn: sqlite3.Connection) -> int:
-    row = conn.execute("SELECT id FROM StorageRoots WHERE kind = 'delete_vault' AND status = 'active' "
-                       "ORDER BY position, id LIMIT 1").fetchone()
-    if row is None:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no delete vault has been set up")
-    return int(row[0])
+def _refused(result: dict[str, Any], pid: int) -> None:
+    """Raise the first per-photo failure of a vault call, so the whole merge is rolled back."""
+    if result["failed"]:
+        f = result["failed"][0]
+        raise ServiceError(ErrorCode(f["code"]), f.get("reason") or "the delete vault refused the photo",
+                           {"photo_id": pid})
 
 
 def send_to_vault(ctx: RequestContext, conn: sqlite3.Connection, moves: FileMoves, pid: int) -> None:
-    """Move a photo's archive file into the delete vault; its records all stay (reason 'duplicate')."""
+    """Send a photo's archive file to the delete vault through vault.run_send_to_vault (reason 'duplicate',
+    CC-004 item 15); its records all stay. The call joins this transaction; its file move is noted so a
+    failed merge puts the file back."""
+    import core.vault.service as vault
     from core.shared import runtime
     db = runtime.db()
     cur = _details.current_revision(conn, pid)
     if cur is None:
         raise ServiceError(ErrorCode.CONFLICT, "a photo waiting for approval is rejected on the approval screen",
                            {"photo_id": pid})
-    vid = vault_root(conn)
-    rel = cur["relative_path"]
-    target = storage.resolve(db, vid, rel)
-    n = 0
-    while target.exists():
-        n += 1
-        stem, dot, ext = rel.rpartition(".")
-        target = storage.resolve(db, vid, f"{stem}-{n}.{ext}" if dot else f"{rel}-{n}")
-    moves.move(storage.resolve(db, cur["root_id"], rel), target)
-    vault_rel = target.relative_to(storage.root_location(db, vid)).as_posix()
-    deleted_id = conn.execute(
-        "INSERT INTO DeletedFiles (file_hash, deletion_timestamp, deletion_reason, file_size, creation_date, "
-        "relative_archive_path, relative_vault_path, photo_id, archive_root_id, vault_root_id) "
-        "VALUES (?, ?, 'duplicate', ?, ?, ?, ?, ?, ?, ?)",
-        (cur["file_hash"], utc_now(), cur["file_size"], cur["create_datetime"], rel, vault_rel, pid, cur["root_id"],
-         vid)).lastrowid
-    audit_route.record_change(ctx, conn, "photo", pid, "vault", None, {"deleted_id": deleted_id})
+    result = vault.run_send_to_vault(ctx, [pid], "duplicate")
+    _refused(result, pid)
+    if result["changed"]:
+        d = conn.execute("SELECT * FROM DeletedFiles WHERE photo_id = ? AND COALESCE(is_restored, 0) = 0 "
+                         "ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+        moves.done.append((storage.resolve(db, cur["root_id"], cur["relative_path"]),
+                           storage.resolve(db, d["vault_root_id"], d["relative_vault_path"])))
 
 
-def _bring_back(conn: sqlite3.Connection, moves: FileMoves, deleted_id: int) -> None:
+def _bring_back(ctx: RequestContext, conn: sqlite3.Connection, moves: FileMoves, pid: int, deleted_id: int) -> None:
+    """Restore a photo the merge sent to the vault, through vault.restore_deleted_photos (which records it)."""
+    import core.vault.service as vault
     from core.shared import runtime
     db = runtime.db()
     d = conn.execute("SELECT * FROM DeletedFiles WHERE id = ?", (deleted_id,)).fetchone()
-    moves.move(storage.resolve(db, d["vault_root_id"], d["relative_vault_path"]),
-               storage.resolve(db, d["archive_root_id"], d["relative_archive_path"]))
-    conn.execute("UPDATE DeletedFiles SET is_restored = 1, restore_timestamp = ? WHERE id = ?", (utc_now(), deleted_id))
+    _refused(vault.restore_deleted_photos(ctx, [pid]), pid)
+    moves.done.append((storage.resolve(db, d["vault_root_id"], d["relative_vault_path"]),
+                       storage.resolve(db, d["archive_root_id"], d["relative_archive_path"])))
 
 
 # -- the merge record and its undo ---------------------------------------------------------
@@ -309,8 +305,9 @@ def undo(ctx: RequestContext, conn: sqlite3.Connection, moves: FileMoves, merge_
         new = json.loads(r["new_value"]) if r["new_value"] is not None else None
         pid = int(r["target_id"])
         if r["field"] == "vault":
-            _bring_back(conn, moves, new["deleted_id"])
+            _bring_back(ctx, conn, moves, pid, new["deleted_id"])
             photos.add(pid)
+            continue                       # the vault recorded the restore itself
         elif r["field"] in WRITERS:
             WRITERS[r["field"]](conn, pid, new, old)
             if r["field"] not in ("metadata_resolutions", "group"):

@@ -231,3 +231,19 @@ def test_undo_checks_the_job(db, ctx):
         "INSERT INTO Jobs (type, state, params, priority, user_id, source, request_id, created_timestamp) "
         "VALUES ('test', 'succeeded', '{}', 'low', ?, 'test', 'r', ?)", (ctx.user_id, utc_now())).lastrowid)
     assert _code(storage.undo_move_into_standard_layout, ctx, other) is ErrorCode.CONFLICT
+
+
+def test_undo_puts_each_file_back_in_its_folder(old_archive, ctx, db):
+    rid, disk, ids = old_archive
+    before = {r["photo_id"]: r["relative_path"] for r in db.query("SELECT photo_id, relative_path FROM UniquePhotos")}
+    job_id = storage.start_move_into_standard_layout(ctx)
+    assert runtime.jobs().wait(job_id) == "succeeded"
+    undo = storage.undo_move_into_standard_layout(ctx, job_id)
+    assert runtime.jobs().wait(undo) == "succeeded"
+    assert jobs.get_job(ctx, undo)["result"] == {"changed": 3, "failed": []}
+    after = {r["photo_id"]: r["relative_path"] for r in db.query("SELECT photo_id, relative_path FROM UniquePhotos")}
+    assert {p: r for p, r in after.items() if p != ids["clash"]} == {p: r for p, r in before.items() if p != ids["clash"]}
+    assert after[ids["clash"]] == "2019/06-June/14b/IMG_1-1.jpg"          # a pure folder move keeps the new name
+    assert all((disk / r).is_file() for r in after.values())
+    assert len(db.query("SELECT 1 FROM ChangeLog WHERE field = 'relative_path' AND job_id = ?", (undo,))) == 3
+    assert _code(storage.undo_move_into_standard_layout, ctx, job_id) is ErrorCode.CONFLICT

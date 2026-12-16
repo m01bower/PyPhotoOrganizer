@@ -73,9 +73,11 @@ def set_kept_copy(ctx: RequestContext, photo_id: int, copy_id: int) -> list[dict
     db = runtime.db()
     old = db.query_one("SELECT * FROM ImportStaging WHERE photo_id = ? AND is_kept = 1 ORDER BY id DESC LIMIT 1",
                        (photo_id,))
-    if _details.current_revision(db.connection(), photo_id) is not None or (old is not None and old["status"] != "Staged"):
-        # The kept copy is already filed: swapping its file needs C5 (see the report's request to the architect).
-        raise NotBuilt("set_kept_copy for a photo already filed")
+    if _details.current_revision(db.connection(), photo_id) is not None:
+        return _replace_archived_file(ctx, photo_id, old, copy_id)
+    if old is not None and old["status"] != "Staged":
+        # The kept copy waits for approval in staging (CC-004 item 19, not built here).
+        raise NotBuilt("set_kept_copy for a photo waiting for approval")
 
     def write(conn) -> None:  # type: ignore[no-untyped-def]
         now = utc_now()
@@ -91,6 +93,33 @@ def set_kept_copy(ctx: RequestContext, photo_id: int, copy_id: int) -> list[dict
                                  "ORDER BY id", (row["session_id"], photo_id)).fetchall()
             _steps.merge_group(ctx, conn, group)
 
+    db.write(write)
+    return list_copies(photo_id)
+
+
+def _replace_archived_file(ctx: RequestContext, photo_id: int, old: Any, copy_id: int) -> list[dict[str, Any]]:
+    """The chosen copy becomes the archived photo's file through the archive writer (reason replace_copy);
+    the old file goes to the Prior Revision Archive. Only the keep columns change here."""
+    import core.archive.service as archive
+    db = runtime.db()
+    chosen = db.query_one("SELECT source_root_id, source_relative_path FROM ImportStaging WHERE id = ?", (copy_id,))
+    if chosen["source_root_id"] is None or not chosen["source_relative_path"]:
+        raise ServiceError(ErrorCode.CONFLICT, "the copy's original file can no longer be read", {"copy_id": copy_id})
+    try:
+        archive.run_add_revision(ctx, photo_id, chosen["source_root_id"], chosen["source_relative_path"],
+                                 "replace_copy")
+    except ServiceError as exc:
+        if exc.code is not ErrorCode.NOT_FOUND:
+            raise
+        raise ServiceError(ErrorCode.CONFLICT, "the copy's original file can no longer be read",
+                           {"copy_id": copy_id}) from exc
+
+    def write(conn) -> None:  # type: ignore[no-untyped-def]
+        if old is not None:
+            conn.execute("UPDATE ImportStaging SET is_kept = 0, keep_reason = NULL, status = 'NotKept', "
+                         "status_timestamp = ? WHERE id = ?", (utc_now(), old["id"]))
+        conn.execute("UPDATE ImportStaging SET is_kept = 1, keep_reason = 'operator' WHERE id = ?", (copy_id,))
+        audit_route.record_change(ctx, conn, "photo", photo_id, "kept_copy", old["id"] if old else None, copy_id)
     db.write(write)
     return list_copies(photo_id)
 
