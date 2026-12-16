@@ -216,3 +216,17 @@ not in the database.
 - **Q-45 settled.** The change-history export goes to the backup storage.
 - **Saved filter names** are unique ignoring case. The database enforces it.
 - **D-19 settled.** The favourites-copy setting is dropped; an exported album does the job.
+
+## Sharing by person (operator, 2026-12-16)
+
+The operator wants family members to see parts of the archive once version 3 adds logins:
+a partner sees her own photos, or the whole archive, or a date range such as 2020 to today
+from anyone's photos; a former spouse sees only a date range such as 1980 to 2020. This fits
+Spec 3's planned album sharing: each case is a shared filter album, and photos with no date
+never match a date range.
+
+**D-39 · Version 2 prepares for it with two additions (CC-004):**
+- Each import source records whose photos it holds, so photos imported from a partner's
+  phone are owned by her from the start (PhotoIds.owner_id).
+- Filters gain a "whose photos" condition (owner is / is not), so such albums can be built
+  in version 2 and shared once logins exist.

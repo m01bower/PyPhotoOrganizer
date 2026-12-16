@@ -77,7 +77,7 @@ def _file_one(row: Any, session: Any, review: bool, s: dict[str, Any]) -> str:
             _set_filed(conn, row["id"], "Archived")
         db.write(already)
         return "Archived"
-    source = Path(row["source_path"])
+    source = _source(db, row)
     if not source.is_file():
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the original file could not be found")
     value = row["suggested_date"]
@@ -174,17 +174,26 @@ def _top_folder(folders: list[str]) -> str | None:
     return top if top.strip("/") else None
 
 
+def _source(db: Any, row: Any) -> Path:
+    """Where the original is on this machine: its source root and relative path (CC-002); the
+    history path only for rows imported before those columns existed."""
+    if row["source_root_id"] is not None and row["source_relative_path"]:
+        return storage.resolve(db, row["source_root_id"], row["source_relative_path"])
+    return Path(row["source_path"])
+
+
 def _delete_originals(session_id: str) -> tuple[int, list[Failure]]:
     db = runtime.db()
     deleted, failed = 0, []
-    rows = db.query("SELECT s.id, s.source_path, s.file_size, u.root_id, u.relative_path FROM ImportStaging s "
+    rows = db.query("SELECT s.id, s.source_path, s.source_root_id, s.source_relative_path, s.file_size, u.root_id, "
+                    "u.relative_path FROM ImportStaging s "
                     "JOIN UniquePhotos u ON u.file_hash = s.file_hash WHERE s.session_id = ? AND s.status = 'Archived' "
                     "AND s.move_verified = 1 AND s.original_deleted = 0", (session_id,))
     for r in rows:
         try:
             if not storage.resolve(db, r["root_id"], r["relative_path"]).is_file():
                 raise ServiceError(ErrorCode.CONFLICT, "the archive copy is missing; the original is kept")
-            source = Path(r["source_path"])
+            source = _source(db, r)
             if source.is_file():
                 if r["file_size"] is not None and source.stat().st_size != r["file_size"]:
                     raise ServiceError(ErrorCode.CONFLICT, "the original changed since import; it is kept")

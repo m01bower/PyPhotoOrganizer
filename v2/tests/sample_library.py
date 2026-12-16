@@ -246,12 +246,14 @@ class _Loader:
             folder = "/".join(folder.split("/")[1:])     # drop the drive or device name
         return f"{folder}/{name}" if folder else name
 
-    def _source_file(self, root_id: int, rel: str, f: dict) -> None:
+    def _source_file(self, root_id: int, rel: str, f: dict) -> int:
+        """Make the file and return its real size (Move checks it before deleting an original)."""
         path = self.folder(root_id) / rel
         if f["status"] == "Filtered":                   # an icon: small, square, no camera
             make_photo(path, taken=None, camera=None, size=(32, 32), seed=f"source-{rel}")
         else:
             make_photo(path, taken="2022-05-03 11:00:00", camera=("Apple", "iPhone 13"), size=SIZE, seed=f"source-{rel}")
+        return path.stat().st_size
 
     def saved_filters_and_holidays(self) -> None:
         fl = _standin("filters")
@@ -393,12 +395,13 @@ class _Loader:
             gone = int(f["session_id"] in moved and f["status"] == "Archived")
             root_id = im._state["sessions"][f["session_id"]]["source_root_id"]
             rel = self._source_relative(root_id, f["original_folder"], f["file_name"])
+            size = f["file_size"]
             if root_id in LOCATIONS and not gone and (f["status"] == "Filtered" or f["problem"]):
-                self._source_file(root_id, rel, f)      # still on the card: Try again and Import anyway read it
+                size = self._source_file(root_id, rel, f)   # still on the card: Try again and Import anyway read it
             self.ins("ImportStaging", id=fid, session_id=f["session_id"],
                      source_path=f"{f['original_folder']}/{f['file_name']}", original_filename=f["file_name"],
                      source_root_id=root_id, source_relative_path=rel,
-                     media_kind=f["media_kind"], file_size=f["file_size"], file_hash=file_hash,
+                     media_kind=f["media_kind"], file_size=size, file_hash=file_hash,
                      group_key=self.hash[pid] if pid else None, photo_id=pid, is_kept=int(f["is_kept"]),
                      keep_reason=f["keep_reason"], own_date_score=f["own_date_score"],
                      date_score=lib.photos[pid].date_score if f["is_kept"] else None,

@@ -12,7 +12,7 @@ from core.jobs import service as jobs
 from core.shared import audit_route, fakes, runtime, storage
 
 SESSION = "2019-06-20_101500"
-BACKUP = 40
+BACKUP = 16          # the sample library's backup root (tests/sample_library.py BACKUP_ROOT)
 
 
 @pytest.fixture
@@ -27,13 +27,11 @@ def db(tmp_path, sample_library_template):
 
 @pytest.fixture
 def backup(db, tmp_path):
-    folder = tmp_path / "backup"
-    folder.mkdir()
-    db.write(lambda c: (
-        c.execute("INSERT INTO StorageRoots (id, kind, name, created_timestamp) VALUES (?, 'backup', 'Backup', ?)",
-                  (BACKUP, "2026-01-01T00:00:00Z")),
-        c.execute("INSERT INTO RootLocations (root_id, machine_id, path) VALUES (?, ?, ?)",
-                  (BACKUP, storage.machine_id(), str(folder)))))
+    """The sample library's backup root (Q-45), located on this machine; its folder."""
+    row = db.query_one("SELECT id FROM StorageRoots WHERE kind = 'backup' ORDER BY id LIMIT 1")
+    assert row is not None and row[0] == BACKUP
+    folder = storage.root_location(db, BACKUP)
+    folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
@@ -116,6 +114,7 @@ def test_export_writes_every_entry_to_the_backup_root(db, ctx, backup):
 
 
 def test_export_needs_a_located_backup_root(db, ctx):
+    db.write(lambda c: c.execute("DELETE FROM RootLocations WHERE root_id = ?", (BACKUP,)))   # not located here
     assert _code(audit.start_export_audit, ctx, "2022-01-01") is ErrorCode.PRECONDITION_FAILED
 
 
