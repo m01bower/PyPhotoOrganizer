@@ -128,6 +128,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       title={`Export ${plural(photoIds.length, "photo")}`}
       className="export-dialog"
       onClose={onClose}
+      back
       foot={
         <>
           <span className="muted small">{busy ?? "The archive files are only read; nothing in the archive changes."}</span>

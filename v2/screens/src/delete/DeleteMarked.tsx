@@ -205,7 +205,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
   );
 
   return (
-    <Modal title="Delete marked photos" onClose={onClose} className="dl-window" foot={foot}>
+    <Modal title="Delete marked photos" onClose={onClose} className="dl-window" foot={foot} back>
       <p className="dl-sub muted">A last look before they go to the delete vault.</p>
       {!photos ? (
         <div className="muted">Loading the photos with the red X…</div>

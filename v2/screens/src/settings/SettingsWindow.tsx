@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import type { ThemeChoice } from "../theme/useTheme";
 import { ArchiveDisks } from "./ArchiveDisks";
 import "./settings.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 export type SettingsPage =
   | "general" | "appearance" | "disks" | "import" | "map" | "features" | "keys" | "accounts" | "backup" | "advanced";
@@ -48,6 +49,7 @@ export function SettingsWindow({ page, onPage, theme, onClose }: Props) {
   return (
     <div className="st-window" role="dialog" aria-label="Settings">
       <header className="st-head">
+        <BackToPhotos onBack={onClose} escHint />
         <strong>⚙ Settings</strong>
         <span className="spacer" />
         <button className="btn ghost" aria-label="Close Settings" onClick={onClose}>

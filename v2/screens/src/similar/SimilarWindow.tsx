@@ -12,6 +12,7 @@ import type { GroupStatus, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from
 import { useNotices } from "../state/notices";
 import { closenessWords } from "./words";
 import "./similar.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 const STATUS_WORDS: Record<GroupStatus, string> = { open: "To look at", kept_all: "Kept all", settled: "Settled" };
 
@@ -42,6 +43,7 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarg
     <div className="modal-back similar-back" role="dialog" aria-label="Similar photos">
       <div className="modal similar-window">
         <div className="modal-head">
+          <BackToPhotos onBack={onClose} escHint />
           <strong>Similar photos</strong>
           <div className="seg">
             <button className={tab === "stacks" ? "on" : ""} onClick={() => setTab("stacks")}>

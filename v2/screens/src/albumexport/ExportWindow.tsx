@@ -15,6 +15,7 @@ import { Modal } from "../components/Dialogs";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 import "./albumexport.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 export const NUMBERED_TEMPLATE = "{order:04d}_{original_name}";
 const TARGET_WORDS = { folder: "Folder", meural: "Meural card", google_photos: "Google Photos album" } as const;
@@ -165,6 +166,7 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
   return (
     <div className="ae-window" role="dialog" aria-label="Export to a photo frame">
       <div className="ae-top">
+        <BackToPhotos onBack={onClose} label={albumId === undefined ? "Back to photos" : "Back to albums"} esc />
         <strong>Export to a photo frame</strong>
         <span className="muted">Copies change only when you press Refresh or Rebuild.</span>
         <span className="spacer" />

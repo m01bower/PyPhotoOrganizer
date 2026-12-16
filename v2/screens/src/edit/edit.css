@@ -1,5 +1,5 @@
 /* The Edit view and the Underwater fix (Spec 7). Layers: compare 48 < edit 49 < large view 50 < dialogs 60.
-   Behind photos stays dark grey in both themes (--photo-backdrop). */
+   Behind photos follows the theme (--photo-backdrop, D-42), so text over it uses theme tokens. */
 
 .ed-view {
   position: fixed;
@@ -20,13 +20,13 @@
 .ed-frame.clicking { cursor: crosshair; }
 .ed-side { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; align-items: center; }
 .ed-side figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
-.ed-side figcaption { color: #b4b7bd; font-size: 12px; }
-.ed-message { color: #e4e5e8; max-width: 480px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.ed-side figcaption { color: var(--text-2); font-size: 12px; }
+.ed-message { color: var(--text); max-width: 480px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .ed-message.error { color: var(--red); }
 .ed-message p { margin: 0; }
 .ed-drawing { position: absolute; left: 8px; bottom: 8px; background: rgba(0, 0, 0, 0.6); color: #e4e5e8; padding: 2px 8px; border-radius: 3px; font-size: 12px; }
 .ed-drawing.error { color: #e8665a; }
-.ed-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 34px; height: 60px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--radius); background: rgba(255, 255, 255, 0.06); color: #e4e5e8; font-size: 22px; z-index: 1; }
+.ed-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 34px; height: 60px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 22px; z-index: 1; }
 .ed-arrow.left { left: 10px; }
 .ed-arrow.right { right: 10px; }
 .ed-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-left: 1px solid var(--line); overflow: auto; background: var(--surface); }
@@ -60,7 +60,7 @@
 .ed-thumb { flex: 0 0 auto; width: 84px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .ed-thumb.on { border-color: var(--accent); }
 .ed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ed-progress { width: 320px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.ed-progress { width: 320px; height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
 .ed-progress span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 .ed-warn { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; border: 1px solid var(--amber); border-radius: var(--radius); background: var(--amber-soft); color: var(--amber); padding: 6px 8px; font-weight: 600; }
 .ed-back { align-self: flex-start; }
@@ -69,8 +69,8 @@
 
 /* the whole dive */
 .uw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; width: 100%; align-self: flex-start; }
-.uw-tile { display: flex; flex-direction: column; gap: 4px; padding: 0; background: none; border: none; text-align: left; color: #e4e5e8; }
-.uw-tile img, .uw-tile > .ed-hint:first-child { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 3px; display: block; }
+.uw-tile { display: flex; flex-direction: column; gap: 4px; padding: 0; background: none; border: none; text-align: left; color: var(--text); }
+.uw-tile img, .uw-tile > .ed-hint:first-child { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border: 1px solid var(--line-strong); border-radius: 3px; display: block; }
 .uw-tile:hover img { border-color: var(--accent); }
 .uw-tile-line { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; }
 .uw-check { color: var(--amber); }

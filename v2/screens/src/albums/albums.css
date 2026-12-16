@@ -7,6 +7,7 @@
   z-index: 42;
   background: var(--bg);
   color: var(--text);
+  font-size: 13.5px;
   display: grid;
   grid-template-columns: 300px minmax(360px, 440px) minmax(0, 1fr);
   grid-template-rows: 40px minmax(0, 1fr) auto;
@@ -15,9 +16,9 @@
 .al-tree-pane { display: flex; flex-direction: column; overflow: auto; border-right: 1px solid var(--line); background: var(--surface); }
 .al-tools { display: flex; align-items: center; gap: 6px; padding: 8px; }
 .al-pad { padding: 8px 12px; }
-.al-label { font-size: 11px; text-transform: uppercase; color: var(--muted); padding: 6px 10px 2px; }
+.al-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); padding: 6px 10px 2px; }
 .al-pinned { padding-bottom: 4px; }
-.al-pinned-row { display: block; width: 100%; text-align: left; background: none; border: none; padding: 3px 12px; color: var(--text-2); }
+.al-pinned-row { display: block; width: 100%; text-align: left; background: none; border: none; padding: 3px 12px; color: var(--text); }
 .al-tree { list-style: none; margin: 0; padding: 0; flex: 1; }
 .al-row { display: flex; align-items: center; border-left: 3px solid transparent; }
 .al-row:hover { background: var(--surface-3); }
@@ -26,7 +27,7 @@
 .al-row.drop:hover { outline: 1px dashed var(--accent); }
 .al-chev { width: 18px; background: none; border: none; color: var(--muted); padding: 0; }
 .al-row-label { flex: 1; display: flex; align-items: center; gap: 6px; background: none; border: none; padding: 5px 8px 5px 2px; text-align: left; color: var(--text); min-width: 0; }
-.al-icon { color: var(--muted); width: 14px; text-align: center; }
+.al-icon { color: var(--text-2); width: 14px; text-align: center; }
 .al-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex-shrink: 0; }
 .al-dot.new { background: var(--green); }
@@ -38,17 +39,11 @@
 .al-title { font-size: 15px; font-weight: 600; }
 .al-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .al-kind { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px; color: var(--text); }
-.al-kind.on { border-color: var(--accent); background: var(--accent-soft); }
+.al-kind.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .al-scope { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .al-scope-text { display: flex; flex-direction: column; flex: 1; }
 .al-pair { flex-direction: row; gap: 16px; }
 .al-pair > * { flex: 1; }
-.al-switch-row { display: flex; gap: 10px; align-items: flex-start; }
-.al-switch-text { display: flex; flex-direction: column; gap: 2px; }
-.al-switch { position: relative; width: 32px; height: 18px; flex-shrink: 0; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface-3); padding: 0; margin-top: 1px; }
-.al-switch .al-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-2); transition: left 0.12s; }
-.al-switch.on { background: var(--accent-soft); border-color: var(--accent); }
-.al-switch.on .al-knob { left: 16px; background: var(--accent); }
 .al-danger { color: var(--red); border-color: var(--red); align-self: flex-start; }
 
 .al-photos { overflow: auto; }
@@ -67,12 +62,19 @@
 /* Dialogs: New album, Add to album, Save as album */
 .al-dialog .al-section { padding: 10px 0; }
 .al-field { display: flex; align-items: center; gap: 10px; }
-.al-field > span { width: 110px; color: var(--text-2); }
+.al-field > span { width: 110px; color: var(--text); }
 .al-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.al-chip { background: none; border: 1px solid var(--line-strong); border-radius: 12px; padding: 2px 10px; color: var(--text-2); }
-.al-chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.al-chip { background: none; border: 1px solid var(--line-strong); border-radius: 12px; padding: 2px 10px; color: var(--text); }
+.al-chip.on { border-color: var(--accent); color: var(--accent-text); background: var(--accent); font-weight: 600; }
 .al-picks { list-style: none; margin: 4px 0; padding: 0; max-height: 46vh; overflow: auto; }
 .al-pick { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; padding: 5px 10px; text-align: left; color: var(--text); }
 .al-pick:hover { background: var(--surface-3); }
 .al-pick.on { background: var(--surface-3); border-left-color: var(--accent); }
 .al-pick-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Readable everywhere in the album screens (operator, 2026-12-16): names and choices in full text
+   colour, notes no smaller than 12px. */
+.al-window .small, .al-dialog .small { font-size: 12px; }
+.al-scope-text > span:first-child, .al-kind strong, .al-name { color: var(--text); }
+.al-fb-from { display: inline-flex; align-items: center; gap: 6px; }
+.al-fb-from > span { color: var(--text-2); }

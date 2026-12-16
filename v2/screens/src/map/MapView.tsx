@@ -13,6 +13,7 @@ import { call, callAll, photoImage } from "../api/client";
 import type { MapBounds, MapBubble, MapSummary, PhotoSummary } from "../api/types";
 import { useNotices } from "../state/notices";
 import { MapCanvas, viewBounds, viewZoom } from "./MapCanvas";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 const SETTLE_MS = 200;
 const MAX_BUBBLES = 2000;
@@ -152,6 +153,7 @@ export function MapView({
   return (
     <div className="map-window" role="dialog" aria-label="Map">
       <header className="map-head">
+        <BackToPhotos onBack={onClose} esc />
         <strong>Map</strong>
         <span className="muted">{summary ? `${summary.photos_in_view} photos in view` : "Loading…"}</span>
         <span className="spacer" />
