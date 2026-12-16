@@ -1,0 +1,89 @@
+"""L8 rules beyond the contract tests: every change audited once, mirrored columns, template checks."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import ErrorCode, ServiceError
+from core.db import create_database
+from core.settings import service as settings
+from core.shared import fakes, runtime
+
+
+@pytest.fixture
+def ctx() -> RequestContext:
+    return RequestContext.new("test")
+
+
+@pytest.fixture
+def db(tmp_path):
+    fakes.reset()
+    database = create_database(tmp_path / "settings.db")
+    runtime.start_engine(database, standins=set())
+    yield database
+    runtime.stop_engine()
+
+
+def _log(db: Any) -> list[tuple[str, str, Any, Any]]:
+    return [(r["target_type"], r["field"], json.loads(r["old_value"]), json.loads(r["new_value"]))
+            for r in db.query("SELECT * FROM ChangeLog ORDER BY id")]
+
+
+def _meta(db: Any, column: str) -> Any:
+    return db.query_one(f"SELECT {column} FROM DatabaseMetadata WHERE id = 1")[0]
+
+
+def test_feature_switch_is_audited_with_its_mirror(db, ctx):
+    settings.set_feature(ctx, "review_before_archive", True)
+    settings.set_feature(ctx, "review_before_archive", True)          # already on: nothing recorded
+    assert _log(db) == [("setting", "feature:review_before_archive", False, True),
+                        ("setting", "auto_approve_level", 5, 0)]
+    assert _meta(db, "auto_approve_level") == 0
+
+
+def test_date_names_mirrors_enable_file_rename(db, ctx):
+    settings.set_feature(ctx, "date_names", False)
+    assert _meta(db, "enable_file_rename") == 0
+    settings.set_feature(ctx, "date_names", True)
+    assert _meta(db, "enable_file_rename") == 1
+
+
+def test_switches_keep_the_page_order(db, ctx):
+    settings.set_feature(ctx, "google_photos_export", True)
+    stored = json.loads(_meta(db, "enabled_features"))
+    order = [f["feature"] for f in settings.get_features(ctx)]
+    assert stored == [f for f in order if f in stored] and "google_photos_export" in stored
+    with pytest.raises(ServiceError) as e:
+        settings.set_feature(ctx, "tags", "yes")  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_archive_settings_audited_per_changed_key(db, ctx):
+    settings.update_archive_settings(ctx, {"rotate_pixels": True, "neighbour_window_minutes": 120,
+                                           "album_copies_mode": "snapshot"})
+    assert _log(db) == [("setting", "rotate_pixels", False, True),
+                        ("setting", "album_copies_mode", "live", "snapshot")]
+    assert _meta(db, "rotate_pixels") == 1
+
+
+def test_a_bad_key_changes_nothing(db, ctx):
+    with pytest.raises(ServiceError):
+        settings.update_archive_settings(ctx, {"rotate_pixels": True, "neighbour_distance_m": 1})
+    assert settings.get_archive_settings(ctx)["rotate_pixels"] is False and _log(db) == []
+
+
+@pytest.mark.parametrize("template, ok", [
+    ("{YYYY}/{MM}", True), (" {year}/{month}/{day} ", True), ("/{YYYY}", False), ("C:/{YYYY}", False),
+    ("{YYYY}//{MM}", False), ("{YYYY}\\..\\x", False), ("", False), (12, False),
+])
+def test_organization_template(db, ctx, template, ok):
+    if ok:
+        assert settings.update_archive_settings(ctx, {"organization_template": template})[
+            "organization_template"] == template.strip()
+    else:
+        with pytest.raises(ServiceError) as e:
+            settings.update_archive_settings(ctx, {"organization_template": template})
+        assert e.value.code is ErrorCode.INVALID_INPUT

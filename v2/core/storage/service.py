@@ -40,7 +40,8 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, RootId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
+from core.storage import _layout, _roots
 
 RootKind = Literal["archive", "video", "prior_revision", "delete_vault", "album", "export", "source", "backup"]
 RootStatus = Literal["active", "full", "retired"]
@@ -103,7 +104,7 @@ def list_storage_roots(ctx: RequestContext, kind: RootKind | None = None, cursor
     space, status and whether this computer knows where it is.
     Errors: INVALID_INPUT (unknown kind, bad cursor or page size).
     """
-    raise NotBuilt("list_storage_roots")
+    return _roots.list_roots(kind, cursor, page_size)
 
 
 @contract
@@ -112,7 +113,7 @@ def get_storage_root(ctx: RequestContext, root_id: RootId) -> StorageRoot:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_storage_root")
+    return _roots.get_root(root_id)
 
 
 @contract
@@ -127,7 +128,7 @@ def create_storage_root(ctx: RequestContext, spec: StorageRootSpec) -> StorageRo
     export; a fill limit outside 1..100; position or fill limit on a kind that
     has none), CONFLICT (another root of that kind has the position).
     """
-    raise NotBuilt("create_storage_root")
+    return _roots.create_root(ctx, spec)
 
 
 @contract
@@ -139,7 +140,7 @@ def update_storage_root(ctx: RequestContext, root_id: RootId, changes: StorageRo
     outside 1..100, position on a kind that has none), CONFLICT (position
     taken; retiring the last active archive disk).
     """
-    raise NotBuilt("update_storage_root")
+    return _roots.update_root(ctx, root_id, changes)
 
 
 @contract
@@ -153,7 +154,7 @@ def set_root_location(ctx: RequestContext, root_id: RootId, location: str) -> St
     Errors: NOT_FOUND (no such root), INVALID_INPUT (not an absolute path),
     EXTERNAL_FAILED (the folder does not exist or cannot be read).
     """
-    raise NotBuilt("set_root_location")
+    return _roots.set_location(ctx, root_id, location)
 
 
 @contract
@@ -165,13 +166,13 @@ def list_missing_root_locations(ctx: RequestContext, cursor: str | None = None,
     for each one once.
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_missing_root_locations")
+    return _roots.list_missing(cursor, page_size)
 
 
 @contract
 def get_videos_on_own_disks(ctx: RequestContext) -> bool:
     """Whether videos are stored on their own video disks (off by default)."""
-    raise NotBuilt("get_videos_on_own_disks")
+    return _roots.get_videos_apart()
 
 
 @contract
@@ -184,7 +185,7 @@ def set_videos_on_own_disks(ctx: RequestContext, on: bool) -> bool:
     are, and the app shows photos and videos together either way.
     Errors: PRECONDITION_FAILED (turning on with no active video disk).
     """
-    raise NotBuilt("set_videos_on_own_disks")
+    return _roots.set_videos_apart(ctx, on)
 
 
 @contract
@@ -194,7 +195,7 @@ def preview_move_into_standard_layout(ctx: RequestContext) -> LayoutPreview:
     Why: a migrated archive keeps its old folder tree (month names and so on)
     until the operator chooses to move it into the number-folder layout.
     """
-    raise NotBuilt("preview_move_into_standard_layout")
+    return _layout.preview(ctx)
 
 
 @contract
@@ -207,7 +208,7 @@ def start_move_into_standard_layout(ctx: RequestContext) -> JobId:
     Errors: PRECONDITION_FAILED (a disk holding files to move has no location
     on this machine), CONFLICT (a layout move is already running).
     """
-    raise NotBuilt("start_move_into_standard_layout")
+    return _layout.start(ctx)
 
 
 @contract
@@ -218,4 +219,4 @@ def undo_move_into_standard_layout(ctx: RequestContext, job_id: JobId) -> JobId:
     Errors: NOT_FOUND (no such job), CONFLICT (not a finished layout move, or
     already undone), PRECONDITION_FAILED (a disk has no location here).
     """
-    raise NotBuilt("undo_move_into_standard_layout")
+    return _layout.undo(ctx, job_id)
