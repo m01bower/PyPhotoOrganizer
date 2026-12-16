@@ -38,11 +38,11 @@ columns it creates and says so in its code.
 | Owner | Writes |
 |---|---|
 | imports (C1) | ImportSession, ImportStaging (creating rows; columns up to step 'read'; `problem`), Sidecars, MetadataEvidence, EventClues, SourceDirectories, SourceDirectorySubAlbums, ProcessedFiles, ImportRuns |
-| copies (C2) | ImportStaging hash, group and photo_id columns, step filtered/hashed/grouped, status Filtered; PhotoIds (allocating new IDs); DuplicateMapping; SimilarGroups and SimilarGroupMembers rows of kind similar from an import |
-| dates (C3) | DateEvidence, FolderReliability; ImportStaging date columns, step scored; UniquePhotos date_score, date_level and date_precision on rescore |
+| copies (C2) | MetadataEvidence.file_hash (CC-002); ImportStaging hash, group and photo_id columns, step filtered/hashed/grouped, status Filtered; PhotoIds (allocating new IDs); DuplicateMapping; SimilarGroups and SimilarGroupMembers rows of kind similar from an import |
+| dates (C3) | DateEvidence, FolderReliability; ImportStaging date columns, step scored; UniquePhotos date_score, date_level and date_precision, and UnreliableDates date_score and date_level, on rescore (CC-002) |
 | merge (C4) | ImportStaging is_kept, keep_reason, status NotKept, sidecar_conflict, steps chosen/merged; MetadataResolutions, MetadataUpgradeHistory |
 | archive (C5) | UniquePhotos (new rows, file location, revisions), PhotoFields, PhotoFolders, PhotoLinks; UnreliableDates (new rows); ImportStaging staging and Move columns, statuses Queued/Approved/Archived/Rejected, step filed; FileRenameHistory |
-| filewriter (C6) | PendingFileWrites, MarkWriteJobs |
+| filewriter (C6) | PendingFileWrites, MarkWriteJobs; PhotoTags/PhotoMarks.written_to_file; UniquePhotos tag_write revision rows (CC-002) |
 | images (C7) | ThumbnailCache, PhotoIds.thumbnail_version |
 | filters (C8) | SavedQueries, Holidays, HolidayDates, ViewerTabs |
 | albums (C9) | Albums, AlbumMembers, AlbumPhotos, AlbumHistory, AlbumDrafts, AlbumCandidates, AlbumCandidateMembers; PhotoTags rows with origin album |
@@ -80,6 +80,15 @@ A file that fails a step gets step `failed` and a `problem` text, and the step
 reports it in `failed`. A failure is never fatal for the rest of the import.
 
 `run_` functions are engine-only. C17 never publishes them.
+
+Source files are opened through `ImportStaging.source_root_id` and `source_relative_path` with
+`storage.resolve`; `source_path` is history (CC-002).
+
+## Jobs
+
+Put your job handler registration in `core/<module>/jobs.py` as `def register(runner)`. The
+engine calls it at start, so a job interrupted by a restart resumes even before anyone calls
+your module again (CC-002).
 
 **Source files are read-only.** No step writes, renames or deletes a source file. The
 one exception is Move (`originals_mode = 'move'`): `archive.run_finish_step` deletes an

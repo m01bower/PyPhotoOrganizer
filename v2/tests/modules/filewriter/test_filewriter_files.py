@@ -81,8 +81,7 @@ def _marks(db, pid: int, rating: int, label: str | None = None) -> None:
 
 
 def _read(path: Path) -> dict:
-    """Read tags back with the private XMP section known to ExifTool."""
-    _job._use_private_namespace()
+    """Read tags back (the shared ExifTool always knows the private XMP section)."""
     [tags] = exiftool.read_tags([path])
     return tags
 

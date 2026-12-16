@@ -19,6 +19,8 @@ from typing import Any
 
 from core.contracts.errors import ErrorCode, ServiceError
 
+CONFIG = Path(__file__).with_name("exiftool.config")
+"""The app's ExifTool config: the private XMP section (photo ID, original folder, edits)."""
 _SENTINEL = "{ready}"
 _local = threading.local()
 READ_ARGS = ("-json", "-G1", "-n", "-a", "-u", "-charset", "filename=utf8", "-api", "LargeFileSupport=1")
@@ -33,7 +35,9 @@ class _Process:
         exe = shutil.which("exiftool")
         if exe is None:
             raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
-        self.proc = subprocess.Popen([exe, "-stay_open", "True", "-@", "-", "-common_args", "-charset", "utf8"],
+        # -config must come first: it defines the app's private XMP section (CC-002)
+        self.proc = subprocess.Popen([exe, "-config", str(CONFIG), "-stay_open", "True", "-@", "-", "-common_args",
+                                      "-charset", "utf8"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self._err: list[str] = []
         threading.Thread(target=self._drain_errors, daemon=True).start()

@@ -35,6 +35,17 @@ The design is in `../docs/v2/` (Specs 1 to 7 and the screen design). Spec 5 is t
 7. Replace each `raise NotBuilt(...)` with the real code. The contract tests then run
    against your code as well as the stand-in, and both must pass.
 
+## The web layer (C17)
+
+`python -m api --db <path> [--standins all] [--port 0]`, run from `v2/`, opens the database
+with `core.shared.runtime.open_engine`. It serves every contract function at
+`POST /api/v1/<module>/<function>`, except the engine-only `run_` functions, and prints one
+JSON line when ready: `{"event": "ready", "url", "port", "key", "launch_url"}`.
+
+Besides the codes in `core.contracts.errors`, the web layer answers 500 `INTERNAL_ERROR`
+(a bug; only a request ID is returned) and 501 `NOT_BUILT` (a function whose module is
+still a stand-in-only contract).
+
 ## Running
 
 ```bash

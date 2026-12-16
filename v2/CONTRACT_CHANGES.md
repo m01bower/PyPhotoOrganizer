@@ -40,3 +40,28 @@ Copy this block to the end of the file:
   writes from other modules.
 - Who calls it: C1's import job; C5, C11 and C12.
 - Status: done
+
+### CC-002 · Rulings from the first merges
+- Asked by: C2, C3, C5, C6, C7 and C17, 2026-12-16
+- Change:
+  - ImportStaging gains `source_root_id` and `source_relative_path`. Steps open source
+    files through `storage.resolve`; `source_path` stays as history.
+  - ThumbnailCache gains `machine_id`; rows are per machine.
+  - `core/shared/exiftool.py` always starts ExifTool with the shipped `exiftool.config`
+    (the private XMP section). C6's process-wide EXIFTOOL_HOME workaround is removed.
+  - `runtime.open_engine(path, ...)` opens a database and starts the engine, so C17 never
+    imports `core.db`.
+  - Engine start calls `register(runner)` in every `core/<module>/jobs.py`, and with
+    `resume=True` continues interrupted jobs.
+  - The filewriter `service.py` imports BatchResult.
+  - `pyproject.toml` packages `api` and the config and schema files.
+  - Ownership additions in BUILDERS.md:
+    - C6 sets `written_to_file` in PhotoTags and PhotoMarks, and adds `tag_write`
+      revision rows to UniquePhotos.
+    - C2 writes `MetadataEvidence.file_hash`.
+    - C3 may update `UnreliableDates.date_score` and `date_level` when it rescores.
+  - Confirmed as built:
+    - C5 keeps a photo Pending in UnreliableDates after approval while it still needs a look (D-02).
+    - C12 calls `images.run_make_thumbnails` after an edit, to raise the version.
+    - Only the phone size is WebP.
+- Status: done

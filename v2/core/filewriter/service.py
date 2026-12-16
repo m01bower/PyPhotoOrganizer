@@ -40,7 +40,7 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import FilterId, JobId, JobState, MediaKind, Page, PhotoId
+from core.contracts.shapes import BatchResult, FilterId, JobId, JobState, MediaKind, Page, PhotoId
 from core.contracts.errors import ErrorCode, ServiceError
 from core.filewriter import _job, _pending
 from core.shared import runtime
