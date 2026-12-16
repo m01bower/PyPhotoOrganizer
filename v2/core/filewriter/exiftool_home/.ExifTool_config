@@ -1,0 +1,23 @@
+# The app's private XMP section (Spec 3, Albums "In the file"; Map and places; Edits).
+# ExifTool reads this file from the folder named by EXIFTOOL_HOME; core.filewriter sets it
+# before its write job starts ExifTool.
+%Image::ExifTool::UserDefined = (
+    'Image::ExifTool::XMP::Main' => {
+        pyphoto => { SubDirectory => { TagTable => 'Image::ExifTool::UserDefined::pyphoto' } },
+    },
+);
+%Image::ExifTool::UserDefined::pyphoto = (
+    GROUPS    => { 0 => 'XMP', 1 => 'XMP-pyphoto', 2 => 'Image' },
+    NAMESPACE => { 'pyphoto' => 'http://ns.pyphotoorganizer.app/xmp/1.0/' },
+    WRITABLE  => 'string',
+    PhotoID         => { Writable => 'integer' },
+    OriginalFolder  => { },
+    Favourite       => { Writable => 'boolean' },
+    AlbumIDs        => { List => 'Bag', Writable => 'integer' },
+    AlbumPaths      => { List => 'Bag' },
+    Edits           => { },
+    PositionMethod  => { },
+    PositionBasedOn => { Writable => 'integer' },
+    Written         => { },
+);
+1;
