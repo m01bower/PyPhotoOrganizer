@@ -1,0 +1,251 @@
+"""C1 step 1: walk a source and pair each sidecar with its photo (Spec 3, Step 1).
+
+What: one walk of a source folder sorts every file into media (photo or
+video), sidecar or skipped, and pairs each sidecar with its photo, in order:
+same base name; full name plus ending; Google Takeout's shortened names by
+prefix; .picasa.ini to every photo in its folder; Capture One's settings
+subfolder to the photos above it. Then the scan writes one ImportStaging row
+per file found, and one Sidecars row per pairing, byte for byte.
+Why: sidecars must be matched in place, before anything moves, and every file
+found must be listed in Import history whatever became of it.
+Outcome: walk() is pure (a plan, no database); write_plan() stores it and is
+safe to run again after an interruption (files already recorded are skipped).
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from core.db.connection import BATCH_SIZE, utc_now
+from core.imports import _settings
+from core.shared import runtime
+
+PICASA_NAMES = ("picasa.ini", ".picasa.ini")
+CAPTURE_ONE_FOLDER = "captureone"
+TAKEOUT_SUFFIX = ".supplemental-metadata"
+KINDS = {".xmp": "xmp", ".aae": "aae", ".dop": "dop", ".cos": "cos", ".on1": "on1", ".pp3": "pp3",
+         ".json": "takeout_json", ".picasa.ini": "picasa_ini", ".myb": "myb"}
+
+
+@dataclass
+class Pairing:
+    path: Path
+    kind: str
+    strength: str          # locked, probable, weak
+
+
+@dataclass
+class Found:
+    """One file found by the walk."""
+    path: Path
+    status: str            # Staged (media), Skipped or Unpaired
+    media_kind: str | None
+    sidecars: list[Pairing] = field(default_factory=list)
+    sidecar_kind: str | None = None   # Unpaired only
+
+
+@dataclass(frozen=True)
+class WalkOptions:
+    media_endings: frozenset[str]
+    sidecar_endings: tuple[str, ...]
+    skip_videos: bool
+    include_subfolders: bool
+    skip_folder_names: frozenset[str]
+
+    @staticmethod
+    def make(skip_videos: bool, include_subfolders: bool, skip_folder_names: list[str] | None) -> "WalkOptions":
+        s = _settings.load()
+        names = s.skipped_folder_names if skip_folder_names is None else skip_folder_names
+        return WalkOptions(frozenset(e.lower() for e in s.file_endings),
+                           tuple(sorted((e.lower() for e in s.sidecar_extensions), key=len, reverse=True)),
+                           skip_videos, include_subfolders, frozenset(n.lower() for n in names))
+
+
+def sidecar_ending(name: str, endings: tuple[str, ...]) -> str | None:
+    """The sidecar ending a file name has, or None. Picasa's older Picasa.ini counts as .picasa.ini."""
+    low = name.lower()
+    if low in PICASA_NAMES:
+        return ".picasa.ini" if ".picasa.ini" in endings else None
+    return next((e for e in endings if low.endswith(e) and len(low) > len(e)), None)
+
+
+def kind_of(ending: str) -> str:
+    return KINDS.get(ending, "other")
+
+
+def _classify(name: str, opts: WalkOptions) -> tuple[str, str | None] | None:
+    """('sidecar', ending), ('media', photo/video), ('skipped', kind) or None for a hidden file to ignore."""
+    ending = sidecar_ending(name, opts.sidecar_endings)
+    if ending:
+        return "sidecar", ending
+    if name.startswith("."):
+        return None                       # hidden files count only when they are sidecars
+    suffix = os.path.splitext(name)[1].lower()
+    if suffix in opts.media_endings:
+        kind = "video" if suffix in _settings.VIDEO_ENDINGS else "photo"
+        return ("skipped", "video") if kind == "video" and opts.skip_videos else ("media", kind)
+    return "skipped", None
+
+
+def _pair_by_name(stem: str, media: list[Path]) -> list[Pairing] | None:
+    """Rules 1 and 2: same base name (locked, or weak when several photos share it); full name plus ending."""
+    low = stem.lower()
+    full = [m for m in media if m.name.lower() == low]
+    if full:
+        return [Pairing(full[0], "", "locked")]
+    same = [m for m in media if m.stem.lower() == low]
+    if same:
+        return [Pairing(m, "", "locked" if len(same) == 1 else "weak") for m in same]
+    return None
+
+
+def _pair_takeout(stem: str, media: list[Path]) -> list[Pairing] | None:
+    """Rule 3: Google Takeout names, cut short or with the newer supplemental suffix."""
+    low = stem.lower()
+    cut = low.rfind(".")
+    if cut > 0 and TAKEOUT_SUFFIX.startswith(low[cut:]) and len(low) - cut > 1:
+        core = low[:cut]
+        match = _pair_by_name(core, media)
+        if match:
+            return match
+        low = core
+    # an edited copy "IMG_1(1).JPG" has "IMG_1.JPG(1).json"
+    if low.endswith(")") and "(" in low:
+        base, num = low[:low.rindex("(")], low[low.rindex("("):]
+        stem_part, dot, ext = base.rpartition(".")
+        if dot:
+            named = [m for m in media if m.name.lower() == f"{stem_part}{num}.{ext}"]
+            if named:
+                return [Pairing(named[0], "", "probable")]
+    starts = [m for m in media if m.name.lower().startswith(low)] if low else []
+    if starts:
+        return [Pairing(m, "", "probable" if len(starts) == 1 else "weak") for m in starts]
+    return None
+
+
+def _picasa_sections(path: Path) -> set[str]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    return {line.strip()[1:-1].lower() for line in text.splitlines() if line.strip().startswith("[")
+            and line.strip().endswith("]")}
+
+
+def pair(sidecar: Path, ending: str, folder_media: dict[Path, list[Path]]) -> list[Pairing]:
+    """Every photo the sidecar belongs to, with link strength; empty when it is unpaired."""
+    kind = kind_of(ending)
+    folder = sidecar.parent
+    media = folder_media.get(folder, [])
+    if kind == "picasa_ini":
+        sections = _picasa_sections(sidecar)
+        return [Pairing(m, kind, "locked" if m.name.lower() in sections else "probable") for m in media]
+    stem = sidecar.name[:-len(ending)]
+    found = _pair_by_name(stem, media)
+    if found is None and kind == "takeout_json":
+        found = _pair_takeout(stem, media)
+    if found is None:
+        above = next((p.parent for p in (folder, *folder.parents) if p.name.lower() == CAPTURE_ONE_FOLDER), None)
+        if above is not None:
+            found = _pair_by_name(stem, folder_media.get(above, []))
+    return [Pairing(p.path, kind, p.strength) for p in (found or [])]
+
+
+def walk(root: Path, opts: WalkOptions) -> Iterator[Found]:
+    """Every file under root (folder by folder, names in order), sidecars paired. Held until the walk
+    ends, because a Capture One settings subfolder pairs with photos of a folder above it."""
+    folder_media: dict[Path, list[Path]] = {}
+    found: dict[Path, Found] = {}
+    for folder, dirs, files in os.walk(root, onerror=None):
+        here = Path(folder)
+        dirs[:] = sorted(d for d in dirs if opts.include_subfolders and not d.startswith(".")
+                         and d.lower() not in opts.skip_folder_names)
+        sidecars: list[tuple[Path, str]] = []
+        media: list[Path] = []
+        for name in sorted(files):
+            path = here / name
+            what = _classify(name, opts)
+            if what is None or not path.is_file():
+                continue
+            if what[0] == "sidecar":
+                sidecars.append((path, what[1]))  # type: ignore[arg-type]
+            elif what[0] == "media":
+                found[path] = Found(path, "Staged", what[1])
+                media.append(path)
+            else:
+                found[path] = Found(path, "Skipped", what[1])
+        folder_media[here] = media
+        for path, ending in sidecars:
+            pairings = pair(path, ending, folder_media)
+            for p in pairings:
+                found[p.path].sidecars.append(Pairing(path, p.kind, p.strength))
+            if not pairings:
+                found[path] = Found(path, "Unpaired", None, sidecar_kind=kind_of(ending))
+    return iter(found.values())
+
+
+# -- writing the plan ---------------------------------------------------------
+
+
+def _file_time(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _os_times(st: os.stat_result) -> tuple[str, str]:
+    created = getattr(st, "st_birthtime", None) or (st.st_ctime if os.name == "nt" else min(st.st_ctime, st.st_mtime))
+    return _file_time(created), _file_time(st.st_mtime)
+
+
+def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: str) -> int | None:
+    try:
+        st = f.path.stat()
+    except OSError:
+        return None                       # gone between the walk and now: it was never really found
+    created, modified = _os_times(st)
+    return int(conn.execute(
+        "INSERT INTO ImportStaging (session_id, source_path, original_filename, media_kind, file_size, os_created, "
+        "os_modified, status, status_timestamp) VALUES (?,?,?,?,?,?,?,?,?)",
+        (session_id, str(f.path), f.path.name, f.media_kind, st.st_size, created, modified, f.status, now)).lastrowid)
+
+
+def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, path: Path, kind: str,
+                    strength: str, now: str, cache: dict[Path, bytes]) -> None:
+    if path not in cache:
+        try:
+            cache[path] = path.read_bytes()
+        except OSError:
+            return
+    content = cache[path]
+    conn.execute(
+        "INSERT INTO Sidecars (session_id, staging_id, source_path, kind, link_strength, content, sha256, size, "
+        "read_timestamp) VALUES (?,?,?,?,?,?,?,?,?)",
+        (session_id, staging_id, str(path), kind, strength, content, hashlib.sha256(content).hexdigest(),
+         len(content), now))
+
+
+def write_plan(session_id: str, files: Iterator[Found]) -> int:
+    """Record every file found (ImportStaging) and every pairing (Sidecars) in batches. Files the
+    session already has (a resumed scan) are skipped. Returns how many rows were added."""
+    db = runtime.db()
+    seen = {r[0] for r in db.query("SELECT source_path FROM ImportStaging WHERE session_id = ?", (session_id,))}
+    cache: dict[Path, bytes] = {}
+
+    def write(conn: sqlite3.Connection, batch: list[Found]) -> None:
+        now = utc_now()
+        for f in batch:
+            staging_id = _insert_staging(conn, session_id, f, now)
+            if staging_id is None:
+                continue
+            if f.status == "Unpaired":
+                _insert_sidecar(conn, session_id, staging_id, f.path, f.sidecar_kind or "other", "none", now, cache)
+            for s in f.sidecars:
+                _insert_sidecar(conn, session_id, staging_id, s.path, s.kind, s.strength, now, cache)
+        if len(cache) > 500:
+            cache.clear()
+
+    return db.write_batches((f for f in files if str(f.path) not in seen), write, size=BATCH_SIZE)

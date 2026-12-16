@@ -1,0 +1,311 @@
+"""C1 step 2: read every value of every media file and its sidecars (Spec 3, Step 2).
+
+What: ExifTool reads each batch of files and their paired sidecars; every tag
+with a value is kept verbatim with its group and origin (file, sidecar,
+filename, folder, os) in MetadataEvidence; binary values (thumbnails,
+previews) as length and SHA-256 only. Picasa's .picasa.ini is read from its
+stored bytes. Event clues (folder words, keywords, XMP events, Picasa albums
+and events) go to EventClues. A sidecar that disagrees with its photo on many
+fields is marked stale.
+Why: duplicates are often the same picture with different metadata, so
+everything is read before anything is filtered or hashed, and kept raw.
+Outcome: read_batch() turns files into rows without touching the database
+(it runs on worker threads); write_results() stores them in one transaction
+and moves each file to step 'read' (or 'failed' when the file has gone).
+"""
+from __future__ import annotations
+
+import base64
+import configparser
+import hashlib
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from core.db.connection import utc_now
+from core.shared import exiftool
+
+SKIP_GROUPS = frozenset({"ExifTool", "System"})
+SIDECAR_SKIP_GROUPS = SKIP_GROUPS | {"File"}
+BINARY = re.compile(r"^\(Binary data (\d+) bytes")
+STALE_FIELDS = frozenset({"DateTimeOriginal", "CreateDate", "Rating", "Title", "Description", "Subject", "Make",
+                          "Model", "GPSLatitude", "GPSLongitude", "Label", "Headline"})
+STALE_MIN_DIFFERENCES = 3
+KEYWORD_TAGS = frozenset({"Subject", "Keywords", "HierarchicalSubject", "TagsList", "CatalogSets", "LastKeywordXMP"})
+MONTHS = frozenset({"jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june",
+                    "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november",
+                    "dec", "december"})
+CAMERA_FOLDERS = frozenset({"dcim", "camera", "pictures", "my pictures", "photos", "images", "img", "misc",
+                            "100media", "new folder", "export", "exports", "import", "imports"})
+CAMERA_FOLDER = re.compile(r"^\d{3}[A-Za-z0-9_]{5}$")       # DCIM/100CANON, 101APPLE
+DATE_WORD = re.compile(r"^\d+(st|nd|rd|th)?$", re.I)
+SPLIT_WORDS = re.compile(r"[\s_\-.,;()\[\]]+")
+
+
+@dataclass
+class Evidence:
+    origin: str
+    tag_group: str | None
+    tag_name: str
+    value: str | None
+    binary_length: int | None = None
+    binary_sha256: str | None = None
+    sidecar_id: int | None = None
+    sidecar_path: str | None = None
+
+
+@dataclass
+class FileToRead:
+    staging_id: int
+    path: Path
+    folder_words: list[str]                         # folders from the source root down, as found
+    os_created: str | None
+    os_modified: str | None
+    size: int | None
+    sidecars: list[tuple[int, str, Path, bytes]]    # (sidecar_id, kind, path, content)
+
+
+@dataclass
+class ReadResult:
+    staging_id: int
+    path: Path
+    evidence: list[Evidence] = field(default_factory=list)
+    clues: list[tuple[str, str, str]] = field(default_factory=list)   # (clue_type, value, origin)
+    stale: dict[int, bool] = field(default_factory=dict)
+    read_error: str | None = None
+    problem: str | None = None
+
+
+# -- values ------------------------------------------------------------------------
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _items(value: Any) -> list[Any]:
+    """A tag's values: lists give one line per item; empty values none."""
+    values = value if isinstance(value, list) else [value]
+    return [v for v in values if v is not None and not (isinstance(v, str) and not v.strip())]
+
+
+def _split_key(key: str) -> tuple[str | None, str]:
+    group, _, name = key.rpartition(":")
+    return (group or None), name
+
+
+def _binary_keys(tags: dict[str, Any]) -> list[str]:
+    return [k for k, v in tags.items() if isinstance(v, str) and BINARY.match(v)]
+
+
+def binary_hashes(tags_by_path: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """SHA-256 of every binary tag's bytes in a batch, from one extra ExifTool call with -b for just
+    those tags (read_tags only reports their length)."""
+    wanted = {p: _binary_keys(t) for p, t in tags_by_path.items()}
+    wanted = {p: keys for p, keys in wanted.items() if keys}
+    exe = shutil.which("exiftool")
+    if exe is None or not wanted:
+        return {}
+    keys = sorted({k for ks in wanted.values() for k in ks})
+    try:
+        out = subprocess.run([exe, "-json", "-G1", "-a", "-b", "-charset", "filename=utf8",
+                              *(f"-{k}" for k in keys), *wanted], capture_output=True, timeout=600, check=False).stdout
+        rows = json.loads(out.decode("utf-8", "replace") or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    hashes: dict[str, dict[str, str]] = {}
+    for row in rows:
+        for k, v in row.items():
+            if isinstance(v, str) and v.startswith("base64:"):
+                hashes.setdefault(str(Path(row.get("SourceFile", ""))), {})[k] = \
+                    hashlib.sha256(base64.b64decode(v[7:])).hexdigest()
+    return hashes
+
+
+def tag_evidence(tags: dict[str, Any], path: Path, origin: str, skip: frozenset[str],
+                 sidecar_id: int | None = None, hashes: dict[str, str] | None = None) -> list[Evidence]:
+    """Every tag with a value, verbatim; binary values as length and hash only (the placeholder text
+    stays as the value when the hash could not be read)."""
+    out: list[Evidence] = []
+    side_path = str(path) if sidecar_id else None
+    for key, value in tags.items():
+        if key in ("SourceFile", "Error", "Warning"):
+            continue
+        group, name = _split_key(key)
+        if group in skip:
+            continue
+        m = BINARY.match(value) if isinstance(value, str) else None
+        if m:
+            sha = (hashes or {}).get(key)
+            out.append(Evidence(origin, group, name, None if sha else value, int(m.group(1)), sha, sidecar_id,
+                                side_path))
+            continue
+        out += [Evidence(origin, group, name, _text(item), sidecar_id=sidecar_id, sidecar_path=side_path)
+                for item in _items(value)]
+    return out
+
+
+# -- Picasa ------------------------------------------------------------------------
+
+
+def _picasa(content: bytes, photo_name: str) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:
+    """(evidence lines (group, name, value), clues (type, value)) for one photo from a .picasa.ini."""
+    parser = configparser.RawConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str  # type: ignore[assignment,method-assign]
+    try:
+        parser.read_string(content.decode("utf-8", "replace"))
+    except configparser.Error:
+        return [], []
+    sections = {s.lower(): s for s in parser.sections()}
+    lines: list[tuple[str, str, str]] = []
+    clues: list[tuple[str, str]] = []
+    albums = {s.split(":", 1)[1]: parser.get(s, "name", fallback="") for s in parser.sections()
+              if s.lower().startswith(".album:")}
+    own = sections.get(photo_name.lower())
+    if own:
+        for key, value in parser.items(own):
+            if value.strip():
+                lines.append(("Picasa", key, value.strip()))
+        for word in parser.get(own, "keywords", fallback="").split(","):
+            if word.strip():
+                clues.append(("keyword", word.strip()))
+        for album_id in parser.get(own, "albums", fallback="").split(","):
+            name = albums.get(album_id.strip(), "").strip()
+            if name:
+                lines.append(("Picasa", "Album", name))
+                clues.append(("album", name))
+    folder = sections.get("picasa")
+    if folder:
+        for key, value in parser.items(folder):
+            if value.strip():
+                lines.append(("Picasa-Folder", key, value.strip()))
+                if key.lower() in ("name", "category"):
+                    clues.append(("picasa_event", value.strip()))
+    return lines, clues
+
+
+# -- clues and stale sidecars --------------------------------------------------------
+
+
+def folder_clues(folders: list[str]) -> list[str]:
+    """Words of each folder left after removing date parts; camera folders (DCIM, 100CANON) give none."""
+    out: list[str] = []
+    for name in folders:
+        if name.lower() in CAMERA_FOLDERS or CAMERA_FOLDER.match(name):
+            continue
+        words = [w for w in SPLIT_WORDS.split(name) if w and not DATE_WORD.match(w) and w.lower() not in MONTHS]
+        text = " ".join(words)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def tag_clues(lines: list[Evidence]) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    for e in lines:
+        if e.value is None:
+            continue
+        if e.tag_name in KEYWORD_TAGS:
+            out.append(("keyword", e.value.split("|")[-1].strip(), e.origin))
+        elif e.tag_name == "Event" and (e.tag_group or "").startswith("XMP"):
+            out.append(("xmp_event", e.value.strip(), e.origin))
+    return out
+
+
+def _comparable(lines: list[Evidence]) -> dict[str, str]:
+    values: dict[str, list[str]] = {}
+    for e in lines:
+        if e.tag_name in STALE_FIELDS and e.value is not None:
+            values.setdefault(e.tag_name, []).append(" ".join(e.value.lower().split()))
+    return {k: "|".join(sorted(v)) for k, v in values.items()}
+
+
+def is_stale(file_lines: list[Evidence], sidecar_lines: list[Evidence]) -> bool:
+    """A sidecar that disagrees with its photo on many fields is out of date."""
+    mine, theirs = _comparable(file_lines), _comparable(sidecar_lines)
+    return sum(1 for k in mine.keys() & theirs.keys() if mine[k] != theirs[k]) >= STALE_MIN_DIFFERENCES
+
+
+# -- one batch --------------------------------------------------------------------
+
+
+def read_batch(files: list[FileToRead]) -> list[ReadResult]:
+    """Read a batch with one ExifTool call (runs on a worker thread; no database)."""
+    present = [f for f in files if f.path.is_file()]
+    present_ids = {f.staging_id for f in present}
+    paths: list[Path] = [f.path for f in present]
+    for f in present:
+        paths += [p for _, kind, p, _ in f.sidecars if kind != "picasa_ini" and p.is_file()]
+    tags = {str(p): t for p, t in zip(paths, exiftool.read_tags(paths))}
+    hashes = binary_hashes(tags)
+    results = []
+    for f in files:
+        r = ReadResult(f.staging_id, f.path)
+        results.append(r)
+        if f.staging_id not in present_ids:
+            r.problem = "the file is no longer there (was the card or disk removed?)"
+            continue
+        own = tags.get(str(f.path), {})
+        if "Error" in own:
+            r.read_error = str(own["Error"])
+        file_lines = tag_evidence(own, f.path, "file", SKIP_GROUPS, hashes=hashes.get(str(f.path)))
+        r.evidence += file_lines
+        r.evidence += [Evidence("filename", None, "FileName", f.path.name),
+                       Evidence("folder", None, "Directory", str(f.path.parent))]
+        r.evidence += [Evidence("os", None, name, value) for name, value in
+                       (("FileCreateDate", f.os_created), ("FileModifyDate", f.os_modified),
+                        ("FileSize", None if f.size is None else str(f.size))) if value]
+        r.clues += [("folder_word", w, "folder") for w in folder_clues(f.folder_words)]
+        r.clues += tag_clues(file_lines)
+        for sidecar_id, kind, path, content in f.sidecars:
+            if kind == "picasa_ini":
+                lines, clues = _picasa(content, f.path.name)
+                r.evidence += [Evidence("sidecar", g, n, v, sidecar_id=sidecar_id, sidecar_path=str(path))
+                               for g, n, v in lines]
+                r.clues += [(t, v, "sidecar") for t, v in clues]
+                continue
+            side_tags = tags.get(str(path), {})
+            side_lines = tag_evidence(side_tags, path, "sidecar", SIDECAR_SKIP_GROUPS, sidecar_id,
+                                      hashes.get(str(path)))
+            r.evidence += side_lines
+            r.clues += tag_clues(side_lines)
+            r.stale[sidecar_id] = is_stale(file_lines, side_lines)
+        r.clues = list(dict.fromkeys((t, v, o) for t, v, o in r.clues if v))
+    return results
+
+
+def write_results(conn: sqlite3.Connection, session_id: str, results: list[ReadResult]) -> None:
+    """Store a batch's evidence and clues and move each file on (to 'failed' when it has gone)."""
+    now = utc_now()
+    for r in results:
+        if r.problem:
+            conn.execute("UPDATE ImportStaging SET step = 'failed', problem = ?, status_timestamp = ? WHERE id = ?",
+                         (r.problem, now, r.staging_id))
+            conn.execute("INSERT INTO FileProcessingLog (session_id, source_path, operation, status, "
+                         "process_timestamp, error_message) VALUES (?, ?, 'read', 'failed', ?, ?)",
+                         (session_id, str(r.path), now, r.problem))
+            continue
+        conn.executemany(
+            "INSERT INTO MetadataEvidence (session_id, staging_id, source_path, origin, sidecar_id, sidecar_path, "
+            "tag_group, tag_name, value, binary_length, binary_sha256, read_timestamp) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            [(session_id, r.staging_id, str(r.path), e.origin, e.sidecar_id, e.sidecar_path, e.tag_group,
+              e.tag_name, e.value, e.binary_length, e.binary_sha256, now) for e in r.evidence])
+        conn.executemany(
+            "INSERT INTO EventClues (staging_id, source_path, clue_type, value, origin) VALUES (?,?,?,?,?)",
+            [(r.staging_id, str(r.path), t, v, o) for t, v, o in r.clues])
+        conn.executemany("UPDATE Sidecars SET is_stale = ? WHERE id = ?",
+                         [(int(stale), sid) for sid, stale in r.stale.items() if stale])
+        conn.execute("UPDATE ImportStaging SET step = 'read', read_error = ? WHERE id = ?",
+                     (r.read_error, r.staging_id))
+        if r.read_error:
+            conn.execute("INSERT INTO FileProcessingLog (session_id, source_path, operation, status, "
+                         "process_timestamp, error_message) VALUES (?, ?, 'read', 'read_error', ?, ?)",
+                         (session_id, str(r.path), now, r.read_error))

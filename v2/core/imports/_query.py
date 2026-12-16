@@ -1,0 +1,321 @@
+"""C1 import sessions, their files, and the evidence read at import.
+
+What: the ImportSession rows (one per source of an import) with their state
+and totals, the file list of Import history, and the evidence panel lists
+(MetadataEvidence, Sidecars, EventClues) for a photo or an import.
+Why: Running, Import history and the evidence panel read the same rows the
+import job writes.
+Outcome: a session's state joins its own status with its job's state
+(paused, interrupted) and its waiting photos; totals are counted from its
+ImportStaging rows, so they are right at every moment of the import. A
+photo's evidence is found through the files (ImportStaging.photo_id) that
+became that photo.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import invalid, not_found
+from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
+from core.contracts.shapes import Page
+from core.db.connection import utc_now
+from core.imports.service import (EventClue, EvidenceLine, ImportFile, ImportSession, ImportTotals, SidecarInfo)
+from core.shared import runtime
+
+STATUSES = ("Unpaired", "Skipped", "Filtered", "Staged", "NotKept", "Queued", "Approved", "Archived", "Rejected")
+STATES = ("running", "paused", "waiting_for_approval", "finished", "failed", "cancelled", "interrupted")
+ORIGINS = ("file", "sidecar", "filename", "folder", "os")
+CLUE_TYPES = ("folder_word", "keyword", "xmp_event", "album", "picasa_event")
+FAVOURITE_TAGS = {"star": ("yes", "true", "1"), "Favorited": ("true", "1", "yes"), "Favorite": ("true", "1", "yes"),
+                  "Favourite": ("true", "1", "yes"), "Pick": ("1", "true", "yes")}
+RECENT = 12
+
+# A NotKept copy whose photo has no kept copy in the same import is a copy of an archived photo.
+_KEPT_HERE = ("EXISTS (SELECT 1 FROM ImportStaging k WHERE k.session_id = s.session_id AND k.photo_id = s.photo_id "
+              "AND k.is_kept = 1)")
+
+
+# -- sessions -----------------------------------------------------------------------
+
+
+def create_session(ctx: RequestContext, session_id: str, root_id: int, job_id: int, started: str, *, review: bool,
+                   originals: str, speed: str, skip_videos: bool, notes: dict[str, Any]) -> None:
+    def write(conn: sqlite3.Connection) -> None:
+        name = conn.execute("SELECT name FROM StorageRoots WHERE id = ?", (root_id,)).fetchone()[0]
+        conn.execute(
+            "INSERT INTO ImportSession (session_id, start_timestamp, status, source_directories, operation_mode, "
+            "notes, source_device, review_before_archive, originals_mode, import_speed, skip_videos, job_id) "
+            "VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (session_id, started, json.dumps({"root_id": root_id}), originals, json.dumps(notes), name,
+             int(review), originals, speed, int(skip_videos), job_id))
+        conn.execute("UPDATE SourceDirectories SET last_scanned = ? WHERE root_id = ?", (started, root_id))
+    runtime.db().write(write)
+
+
+def session_row(session_id: str) -> sqlite3.Row:
+    row = runtime.db().query_one("SELECT * FROM ImportSession WHERE session_id = ?", (session_id,))
+    if row is None:
+        raise not_found("import session", session_id)
+    return row
+
+
+def session_root(session_id: str) -> int:
+    return int(json.loads(session_row(session_id)["source_directories"])["root_id"])
+
+
+def session_name(session_id: str) -> str:
+    return str(session_row(session_id)["source_device"])
+
+
+def set_session_status(session_id: str, status: str, *, job_id: int | None = None,
+                       only_from: tuple[str, ...] | None = None) -> None:
+    """Move a session to running, finished, failed or cancelled (C1's own row)."""
+    def write(conn: sqlite3.Connection) -> None:
+        row = conn.execute("SELECT status FROM ImportSession WHERE session_id = ?", (session_id,)).fetchone()
+        if row is None or (only_from is not None and row[0] not in only_from):
+            return
+        found = conn.execute("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ?", (session_id,)).fetchone()[0]
+        ended = None if status == "running" else utc_now()
+        conn.execute("UPDATE ImportSession SET status = ?, job_id = COALESCE(?, job_id), total_files_scanned = ?, "
+                     "end_timestamp = ? WHERE session_id = ?", (status, job_id, found, ended, session_id))
+    runtime.db().write(write)
+
+
+def totals(session_id: str) -> ImportTotals:
+    db = runtime.db()
+    r = db.query_one(
+        f"SELECT COUNT(*) AS found, "
+        f"SUM(status IN ('Approved', 'Archived')) AS added, SUM(status = 'Queued') AS waiting, "
+        f"SUM(status = 'NotKept' AND photo_id IS NOT NULL AND NOT {_KEPT_HERE}) AS already, "
+        f"SUM(status = 'NotKept' AND photo_id IS NOT NULL AND {_KEPT_HERE}) AS copies, "
+        f"SUM(status = 'Filtered') AS filtered, SUM(status = 'Skipped') AS skipped, "
+        f"SUM(status = 'Unpaired') AS unpaired, SUM(problem IS NOT NULL OR step = 'failed') AS failed, "
+        f"SUM(status = 'Rejected') AS rejected FROM ImportStaging s WHERE s.session_id = ?", (session_id,))
+    groups = {g["kind"]: g["n"] for g in db.query(
+        "SELECT kind, COUNT(*) AS n FROM SimilarGroups WHERE session_id = ? GROUP BY kind", (session_id,))}
+    return {"found": r["found"], "added": r["added"] or 0, "waiting": r["waiting"] or 0,
+            "already_in_archive": r["already"] or 0, "copies_in_import": r["copies"] or 0,
+            "similar_shots": groups.get("similar", 0), "looks_like_archived": groups.get("duplicate", 0),
+            "filtered": r["filtered"] or 0, "skipped": r["skipped"] or 0, "unpaired": r["unpaired"] or 0,
+            "failed": r["failed"] or 0, "rejected": r["rejected"] or 0,
+            "favourites_found": _favourites(session_id)}
+
+
+def _favourites(session_id: str) -> int:
+    """Photos with a favourite marking found at import (Picasa star, Takeout favorited, an XMP pick)."""
+    rows = runtime.db().query(
+        f"SELECT DISTINCT COALESCE(s.photo_id, -s.id) AS who, e.tag_name, lower(e.value) AS value "
+        f"FROM MetadataEvidence e JOIN ImportStaging s ON s.id = e.staging_id "
+        f"WHERE e.session_id = ? AND e.tag_name IN ({','.join('?' * len(FAVOURITE_TAGS))})",
+        (session_id, *FAVOURITE_TAGS))
+    return len({r["who"] for r in rows if r["value"] in FAVOURITE_TAGS[r["tag_name"]]})
+
+
+def _state(row: sqlite3.Row, waiting: int) -> str:
+    status = row["status"]
+    if status == "running" and row["job_id"] is not None:
+        job = runtime.db().query_one("SELECT state FROM Jobs WHERE id = ?", (row["job_id"],))
+        job_state = job[0] if job else "running"
+        status = {"paused": "paused", "interrupted": "interrupted", "failed": "failed",
+                  "cancelled": "cancelled"}.get(job_state, "running")
+    if status == "finished" and waiting:
+        return "waiting_for_approval"
+    return status if status in STATES else "finished"
+
+
+def _waiting(session_id: str) -> int:
+    return runtime.db().query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Queued'",
+                                  (session_id,))[0]
+
+
+def _shape(row: sqlite3.Row) -> ImportSession:
+    sid = row["session_id"]
+    t = totals(sid)
+    state = _state(row, t["waiting"])
+    staged = runtime.db().query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged'",
+                                    (sid,))[0]
+    root_id = json.loads(row["source_directories"] or "{}").get("root_id")
+    album = runtime.db().query_one("SELECT album_id FROM SourceDirectories WHERE root_id = ?", (root_id,))
+    recent = [r[0] for r in runtime.db().query(
+        "SELECT photo_id FROM ImportStaging WHERE session_id = ? AND is_kept = 1 AND photo_id IS NOT NULL "
+        "AND status IN ('Queued', 'Approved', 'Archived') ORDER BY status_timestamp DESC, id DESC LIMIT ?",
+        (sid, RECENT))]
+    return {"session_id": sid, "job_id": row["job_id"], "source_root_id": root_id,
+            "source_name": row["source_device"] or "", "started": row["start_timestamp"],
+            "finished": row["end_timestamp"], "state": state,  # type: ignore[typeddict-item]
+            "originals": row["originals_mode"] or "copy", "review_before_archive": bool(row["review_before_archive"]),
+            "speed": row["import_speed"] or "normal", "skip_videos": bool(row["skip_videos"]), "totals": t,
+            "safe_to_delete_originals": (row["originals_mode"] != "move" and state == "finished"
+                                         and t["failed"] == 0 and staged == 0),
+            "originals_deleted": row["originals_deleted"], "album_id": album[0] if album else None,
+            "recent_photo_ids": recent}
+
+
+def get_session(ctx: RequestContext, session_id: str) -> ImportSession:
+    return _shape(session_row(session_id))
+
+
+def list_sessions(ctx: RequestContext, state: str | None, source_root_id: int | None, cursor: str | None,
+                  page_size: int | None) -> Page[ImportSession]:
+    size = check_page_size(page_size)
+    if state is not None and state not in STATES:
+        raise invalid("state", f"unknown state {state}")
+    pos = decode_cursor(cursor)
+    sql, args = "SELECT * FROM ImportSession WHERE 1 = 1", []
+    if source_root_id is not None:
+        sql += " AND json_extract(source_directories, '$.root_id') = ?"
+        args.append(source_root_id)
+    if pos:
+        sql += " AND (start_timestamp, session_id) < (?, ?)"
+        args += [pos["t"], pos["s"]]
+    sql += " ORDER BY start_timestamp DESC, session_id DESC"
+    items: list[ImportSession] = []
+    last: sqlite3.Row | None = None
+    more = False
+    for row in runtime.db().query(sql, args):
+        if state is not None and _state(row, _waiting(row["session_id"])) != state:
+            continue
+        if len(items) == size:
+            more = True
+            break
+        items.append(_shape(row))
+        last = row
+    nxt = encode_cursor({"t": last["start_timestamp"], "s": last["session_id"]}) if more and last else ""
+    return {"items": items, "next_cursor": nxt}
+
+
+# -- files ------------------------------------------------------------------------------
+
+
+def list_files(ctx: RequestContext, session_id: str, status: str | None, text: str | None, failed_only: bool,
+               cursor: str | None, page_size: int | None) -> Page[ImportFile]:
+    session_row(session_id)
+    if status is not None and status not in STATUSES:
+        raise invalid("status", f"unknown status {status}")
+    size = check_page_size(page_size)
+    pos = decode_cursor(cursor)
+    sql = (f"SELECT s.*, NOT {_KEPT_HERE} AS elsewhere, "
+           f"(SELECT l.filter_reason FROM FileProcessingLog l WHERE l.session_id = s.session_id "
+           f"AND l.source_path = s.source_path AND l.filter_reason IS NOT NULL ORDER BY l.id DESC LIMIT 1) "
+           f"AS filter_reason FROM ImportStaging s WHERE s.session_id = ?")
+    args: list[Any] = [session_id]
+    if status is not None:
+        sql += " AND s.status = ?"
+        args.append(status)
+    if failed_only:
+        sql += " AND (s.problem IS NOT NULL OR s.step = 'failed')"
+    t = (text or "").strip().lower()
+    if t:
+        sql += " AND instr(lower(s.source_path), ?) > 0"
+        args.append(t)
+    count = runtime.db().query_one(f"SELECT COUNT(*) FROM ({sql})", args)[0]
+    if pos:
+        sql += " AND s.id > ?"
+        args.append(int(pos["after"]))
+    rows = runtime.db().query(sql + " ORDER BY s.id LIMIT ?", (*args, size + 1))
+    items: list[ImportFile] = [{
+        "file_id": r["id"], "session_id": r["session_id"], "file_name": r["original_filename"],
+        "original_folder": r["source_path"][:-len(r["original_filename"])].rstrip("/\\") or r["source_path"],
+        "media_kind": r["media_kind"] if r["status"] != "Unpaired" else None, "file_size": r["file_size"],
+        "status": r["status"], "status_time": r["status_timestamp"], "photo_id": r["photo_id"],
+        "is_kept": bool(r["is_kept"]), "keep_reason": r["keep_reason"], "own_date_score": r["own_date_score"],
+        "already_in_archive": bool(r["status"] == "NotKept" and r["photo_id"] is not None and r["elsewhere"]),
+        "filter_reason": r["filter_reason"], "problem": r["problem"]} for r in rows[:size]]
+    nxt = encode_cursor({"after": rows[size - 1]["id"]}) if len(rows) > size else ""
+    return {"items": items, "next_cursor": nxt, "total": count}
+
+
+# -- evidence ---------------------------------------------------------------------------
+
+
+def _check_photo(photo_id: int) -> None:
+    if runtime.db().query_one("SELECT 1 FROM PhotoIds WHERE photo_id = ?", (photo_id,)) is None:
+        raise not_found("photo", photo_id)
+
+
+_PHOTO_FILES = "(SELECT id FROM ImportStaging WHERE photo_id = ?)"
+
+
+def list_evidence(ctx: RequestContext, photo_id: int, origin: str | None, sidecar_id: int | None,
+                  text: str | None, cursor: str | None, page_size: int | None) -> Page[EvidenceLine]:
+    _check_photo(photo_id)
+    size = check_page_size(page_size)
+    if origin is not None and origin not in ORIGINS:
+        raise invalid("origin", f"unknown origin {origin}")
+    if sidecar_id is not None and runtime.db().query_one(
+            f"SELECT 1 FROM Sidecars WHERE id = ? AND (photo_id = ? OR staging_id IN {_PHOTO_FILES})",
+            (sidecar_id, photo_id, photo_id)) is None:
+        raise not_found("sidecar", sidecar_id)
+    pos = decode_cursor(cursor)
+    sql = (f"SELECT e.*, s.original_filename FROM MetadataEvidence e LEFT JOIN ImportStaging s ON s.id = e.staging_id "
+           f"WHERE (e.photo_id = ? OR e.staging_id IN {_PHOTO_FILES})")
+    args: list[Any] = [photo_id, photo_id]
+    for column, value in (("e.origin", origin), ("e.sidecar_id", sidecar_id)):
+        if value is not None:
+            sql += f" AND {column} = ?"
+            args.append(value)
+    t = (text or "").strip().lower()
+    if t:
+        sql += " AND (instr(lower(e.tag_name), ?) > 0 OR instr(lower(COALESCE(e.value, '')), ?) > 0)"
+        args += [t, t]
+    if pos:
+        sql += " AND (COALESCE(e.tag_group, ''), e.tag_name, e.id) > (?, ?, ?)"
+        args += [pos["g"], pos["n"], pos["i"]]
+    rows = runtime.db().query(sql + " ORDER BY COALESCE(e.tag_group, ''), e.tag_name, e.id LIMIT ?", (*args, size + 1))
+    items: list[EvidenceLine] = [{
+        "evidence_id": r["id"], "origin": r["origin"], "tag_group": r["tag_group"], "tag_name": r["tag_name"],
+        "value": r["value"], "binary_length": r["binary_length"], "binary_sha256": r["binary_sha256"],
+        "sidecar_id": r["sidecar_id"], "file_id": r["staging_id"],
+        "file_name": r["original_filename"] or r["source_path"].replace("\\", "/").rsplit("/", 1)[-1],
+        "session_id": r["session_id"], "read": r["read_timestamp"]} for r in rows[:size]]
+    last = rows[size - 1] if len(rows) > size else None
+    nxt = encode_cursor({"g": last["tag_group"] or "", "n": last["tag_name"], "i": last["id"]}) if last else ""
+    return {"items": items, "next_cursor": nxt}
+
+
+def list_sidecars(ctx: RequestContext, photo_id: int) -> list[SidecarInfo]:
+    _check_photo(photo_id)
+    rows = runtime.db().query(
+        f"SELECT id, kind, source_path, link_strength, is_stale, version_kind, size, sha256, session_id, "
+        f"read_timestamp FROM Sidecars WHERE photo_id = ? OR staging_id IN {_PHOTO_FILES} ORDER BY id",
+        (photo_id, photo_id))
+    return [{"sidecar_id": r["id"], "kind": r["kind"],
+             "file_name": r["source_path"].replace("\\", "/").rsplit("/", 1)[-1],
+             "link_strength": r["link_strength"], "is_stale": bool(r["is_stale"]), "version_kind": r["version_kind"],
+             "size": r["size"], "sha256": r["sha256"], "session_id": r["session_id"], "read": r["read_timestamp"]}
+            for r in rows]
+
+
+def list_clues(ctx: RequestContext, photo_id: int | None, session_id: str | None, clue_type: str | None,
+               cursor: str | None, page_size: int | None) -> Page[EventClue]:
+    if (photo_id is None) == (session_id is None):
+        raise invalid("photo_id", "give exactly one of photo_id and session_id")
+    if clue_type is not None and clue_type not in CLUE_TYPES:
+        raise invalid("clue_type", f"unknown clue type {clue_type}")
+    size = check_page_size(page_size)
+    pos = decode_cursor(cursor)
+    sql = ("SELECT c.id, c.clue_type, c.value, c.origin, COALESCE(c.photo_id, s.photo_id) AS photo_id, c.staging_id "
+           "FROM EventClues c LEFT JOIN ImportStaging s ON s.id = c.staging_id WHERE ")
+    args: list[Any]
+    if photo_id is not None:
+        _check_photo(photo_id)
+        sql += f"(c.photo_id = ? OR c.staging_id IN {_PHOTO_FILES})"
+        args = [photo_id, photo_id]
+    else:
+        session_row(session_id)  # type: ignore[arg-type]
+        sql += "s.session_id = ?"
+        args = [session_id]
+    if clue_type is not None:
+        sql += " AND c.clue_type = ?"
+        args.append(clue_type)
+    if pos:
+        sql += " AND c.id > ?"
+        args.append(int(pos["after"]))
+    rows = runtime.db().query(sql + " ORDER BY c.id LIMIT ?", (*args, size + 1))
+    items: list[EventClue] = [{"clue_type": r["clue_type"], "value": r["value"], "origin": r["origin"],
+                               "photo_id": r["photo_id"], "file_id": r["staging_id"]} for r in rows[:size]]
+    nxt = encode_cursor({"after": rows[size - 1]["id"]}) if len(rows) > size else ""
+    return {"items": items, "next_cursor": nxt}
