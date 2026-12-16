@@ -12,6 +12,7 @@ import { Appearance, KeysHelp, PhotoMenu, SavedFiltersWindow, TabsBar } from "./
 import { FilterBar } from "./components/FilterBar";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
+import { ImportWindow, type ImportView } from "./import/ImportWindow";
 import { MenuBar, type MenuItem, type Menus } from "./components/MenuBar";
 import { Popover } from "./components/Popover";
 import { GRID_SIZES, PhotoGrid, type GridSize } from "./components/PhotoGrid";
@@ -73,6 +74,7 @@ export function PhotoReview() {
   const [large, setLarge] = useState<{ ids: number[]; start: number } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dialog, setDialog] = useState<null | "saved" | "keys" | "appearance">(null);
+  const [importView, setImportView] = useState<ImportView | null>(null);
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [sideToken, setSideToken] = useState(0);
@@ -365,12 +367,12 @@ export function PhotoReview() {
   );
 
   // --- keys -------------------------------------------------------------------------------
-  const keyState = useRef({ selection, large, filterWindow, dialog, staged });
-  keyState.current = { selection, large, filterWindow, dialog, staged };
+  const keyState = useRef({ selection, large, filterWindow, dialog, staged, importView });
+  keyState.current = { selection, large, filterWindow, dialog, staged, importView };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || isTyping(e.target) || document.querySelector(".popover")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const ids = targetIds(st.selection);
       const many = st.selection.ids.size > 1;
@@ -384,7 +386,7 @@ export function PhotoReview() {
         else if (e.key === "z" || e.key === "Z") void marks.undo();
         else if (e.key === ",") setDialog("appearance");
         else if (e.key === "a" || e.key === "A") setSelection(selectMany(order()));
-        else if (e.key === "i" || e.key === "I") notBuilt("The Import window");
+        else if (e.key === "i" || e.key === "I") setImportView("start");
         else handled = false;
       } else if (e.key === "ArrowRight") setSelection((s) => moveFocus(s, order(), 1, e.shiftKey));
       else if (e.key === "ArrowLeft") setSelection((s) => moveFocus(s, order(), -1, e.shiftKey));
@@ -414,6 +416,17 @@ export function PhotoReview() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged]);
+
+  // The desktop menu bar sends its commands as pyphoto:menu events (v2/desktop preload).
+  useEffect(() => {
+    const views: Record<string, ImportView> = { "file.import": "start", "file.waiting-for-approval": "waiting", "file.import-history": "history" };
+    const onMenu = (e: Event) => {
+      const v = views[(e as CustomEvent<string>).detail];
+      if (v) setImportView(v);
+    };
+    window.addEventListener("pyphoto:menu", onMenu);
+    return () => window.removeEventListener("pyphoto:menu", onMenu);
+  }, []);
 
   // --- menus ------------------------------------------------------------------------------
   const groupItems = (level: 0 | 1): (MenuItem | "-")[] => {
@@ -469,9 +482,9 @@ export function PhotoReview() {
 
   const menus: Menus = {
     File: [
-      { label: "Import…", keys: "Ctrl+I", run: () => notBuilt("The Import window") },
-      { label: "Waiting for approval", run: () => notBuilt("Waiting for approval") },
-      { label: "Import history", run: () => notBuilt("Import history") },
+      { label: "Import…", keys: "Ctrl+I", run: () => setImportView("start") },
+      { label: "Waiting for approval", run: () => setImportView("waiting") },
+      { label: "Import history", run: () => setImportView("history") },
       { label: "Utilities…", run: () => notBuilt("The Utilities window") },
       { label: "Delete vault", run: () => notBuilt("The delete vault") },
       "-",
@@ -704,6 +717,18 @@ export function PhotoReview() {
         />
       )}
       {dialog === "keys" && <KeysHelp onClose={() => setDialog(null)} />}
+      {importView && (
+        <ImportWindow
+          key={importView}
+          initial={importView}
+          onClose={() => setImportView(null)}
+          onShowPhotos={(f, title) => {
+            setView((v) => ({ ...v, title, nodeRef: null, nodeFilter: null, barFilter: f, activeKey: null }));
+            setSelection(EMPTY_SELECTION);
+            setImportView(null);
+          }}
+        />
+      )}
       {dialog === "appearance" && <Appearance choice={theme.choice} onChoose={theme.setChoice} onClose={() => setDialog(null)} />}
       {menu && (
         <PhotoMenu
