@@ -37,29 +37,30 @@ columns it creates and says so in its code.
 
 | Owner | Writes |
 |---|---|
-| imports (C1) | ImportSession, ImportStaging (creating rows; columns up to step 'read'; `problem`), Sidecars, MetadataEvidence, EventClues, SourceDirectories, SourceDirectorySubAlbums, ProcessedFiles, ImportRuns |
+| imports (C1) | ImportSession, ImportStaging (creating rows; columns up to step 'read'; `problem`), Sidecars (rows of version_kind original), MetadataEvidence, EventClues, SourceDirectories (owner_id too, CC-004), SourceDirectorySubAlbums, ProcessedFiles, ImportRuns |
 | copies (C2) | MetadataEvidence.file_hash (CC-002); ImportStaging hash, group and photo_id columns, step filtered/hashed/grouped, status Filtered; PhotoIds (allocating new IDs); DuplicateMapping; SimilarGroups and SimilarGroupMembers rows of kind similar from an import |
 | dates (C3) | DateEvidence, FolderReliability; ImportStaging date columns, step scored; UniquePhotos date_score, date_level and date_precision, and UnreliableDates date_score and date_level, on rescore (CC-002) |
 | merge (C4) | ImportStaging is_kept, keep_reason, status NotKept, sidecar_conflict, steps chosen/merged; MetadataResolutions, MetadataUpgradeHistory |
-| archive (C5) | UniquePhotos (new rows, file location, revisions), PhotoFields, PhotoFolders, PhotoLinks; UnreliableDates (new rows); ImportStaging staging and Move columns, statuses Queued/Approved/Archived/Rejected, step filed; FileRenameHistory |
+| archive (C5) | UniquePhotos (new rows, file location, revisions through run_add_revision), PhotoFields (but title and caption), PhotoFolders, PhotoLinks; PhotoIds.owner_id (at filing and set_photo_owner, CC-004); UnreliableDates (new rows); ImportStaging staging and Move columns, statuses Queued/Approved/Archived/Rejected, step filed; FileRenameHistory |
 | filewriter (C6) | PendingFileWrites, MarkWriteJobs; PhotoTags/PhotoMarks.written_to_file; UniquePhotos tag_write revision rows (CC-002) |
 | images (C7) | ThumbnailCache, PhotoIds.thumbnail_version |
 | filters (C8) | SavedQueries, Holidays, HolidayDates, ViewerTabs |
 | albums (C9) | Albums, AlbumMembers, AlbumPhotos, AlbumHistory, AlbumDrafts, AlbumCandidates, AlbumCandidateMembers; PhotoTags rows with origin album |
-| ratings (C10) | PhotoMarks, TriageActions, PhotoTags rows with origin operator or imported |
-| review (C11) | UnreliableDates (review columns); UniquePhotos taken date and date columns after a decision |
-| edits (C12) | PhotoEdits; PhotoFields.orientation |
+| ratings (C10) | PhotoMarks, TriageActions (by photo_id; file_hash NULL while waiting, CC-004), PhotoTags rows with origin operator or imported; PhotoFields.title and caption (set_photo_text, CC-004) |
+| review (C11) | UnreliableDates (review columns, and new rows for photos that have none, CC-004); UniquePhotos taken date and date columns after a decision |
+| edits (C12) | PhotoEdits (the underwater rows too, through run_set_underwater, CC-004); PhotoFields.orientation |
 | audit (C13) | AuditQueue, AuditRetentionSettings (ChangeLog is written only through core.shared.audit_route) |
-| underwater (C16) | UnderwaterState |
+| underwater (C16) | UnderwaterState (its fix goes into PhotoEdits through edits.run_set_underwater) |
 | vault | DeletedFiles |
 | storage (L7) | StorageRoots, RootLocations |
 | places (L3) | PhotoGPS, SavedPlaces, MapAreas, Tracks, TrackPoints |
-| similar (L4) | SimilarGroups and SimilarGroupMembers (library-wide) |
-| checkout (L5) | ExportLog, CheckOuts |
-| albumexport (L1) | CloudSyncStatus, CloudUploadQueue, FileLocations |
-| utilities (L2) | Schedules |
+| similar (L4) | SimilarGroups and SimilarGroupMembers (library-wide); UniquePhotos.perceptual_hash where it is NULL (CC-004) |
+| checkout (L5) | ExportLog (pixel_hash too), CheckOuts (outcome, returned_checksum), CheckOutFields; its own Sidecars rows (version_kind exported, checked_in); its export roots (StorageRoots kind export) and their RootLocations; DatabaseMetadata.sidecar_formats (CC-004) |
+| albumexport (L1) | CloudSyncStatus, CloudUploadQueue, FileLocations (its own copies' rows, CC-004) |
+| utilities (L2) | Schedules; DatabaseMetadata scheduler_* heartbeat columns (CC-004) |
 | migration (L9) | Writes everything, once, into an empty database |
-| shared (architect) | Jobs (the runner), ChangeLog (the audit route), DatabaseMetadata (each module may update only its own settings columns), PendingOperations, QuickBackups |
+| settings (L8) | People (CC-004; row 1, the operator, is written by core.db.create_database); its own DatabaseMetadata settings |
+| shared (architect) | Jobs (the runner; runner_id, CC-004), ChangeLog (the audit route), DatabaseMetadata (each module may update only its own settings columns; last_backup_* by core.shared.backup), PendingOperations, QuickBackups |
 | Shared, own rows | PhotoIssues (each module adds and clears only its own issue kinds); FileProcessingLog (each import step appends its own rows) |
 
 ## How an import runs (CC-001)

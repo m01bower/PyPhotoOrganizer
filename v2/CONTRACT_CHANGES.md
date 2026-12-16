@@ -149,7 +149,7 @@ module. Contracts, stand-ins and the schema change first (one architect pass), t
     fraction of the width. Every edit raises the thumbnail version. The colour estimate stands in for
     depth until an ONNX runtime is approved. Duplicate pHash and sharpness code moves to
     `core/shared/image_hash.py`.
-- Status: decided; contracts, stand-ins and schema next, then the owners build.
+- Status: decided; see the status after item 30.
 
 **CC-004 additions (Utilities L2 and installer, decided 2026-12-16)**
 25. Start calls for utilities. `imports.start_watched_folders`, `dates.start_check_archive` and the
@@ -165,3 +165,31 @@ module. Contracts, stand-ins and the schema change first (one architect pass), t
 29. Module discovery uses a fixed list in `core/__init__.py` (checked against the folders by an
     architecture test), so the frozen engine need not ship core and api as loose files.
 30. The Import window's "Open Utilities" link opens the Utilities window.
+
+**CC-004 status:** contracts, stand-ins and schema done (People with the operator as row 1,
+SourceDirectories.owner_id, TriageActions.file_hash nullable, CheckOuts.outcome and
+returned_checksum, CheckOutFields, ExportLog.pixel_hash, Jobs.runner_id, the scheduler heartbeat
+columns, ChangeLog target `person`; IssueKind and Person in the shared shapes; `core.MODULES`;
+`core/shared/backup.py`; the PYPHOTO_EXIFTOOL override; `keyring`). `review.set_review_status` is now
+the engine-only `run_set_review_status`. Owners to build:
+- settings (L8): add_person, update_person (list_people is built).
+- imports (C1): set_source_owner, start_watched_folders; item 20 (staging copies in
+  safe_to_delete_originals).
+- archive (C5): set_photo_owner, run_add_revision, run_move_archive_files; the owner at filing;
+  finish step calls places.run_record_import_places and similar.start_find_similar; refile calls
+  review.run_set_review_status.
+- filters (C8): the `owner` and `photo_ids` rule kinds (now NotBuilt in _check), find_next_issue.
+- every module that builds a PhotoSummary (filters, review, archive, albums, places, similar, vault,
+  ratings, edits, underwater, merge, checkout): has_issue, is_edited, stack_id.
+- ratings (C10): set_photo_text; favourite and red X for waiting photos (item 16).
+- edits (C12): run_set_underwater; underwater (C16) then calls it instead of writing PhotoEdits.
+- places (L3): run_record_import_places.
+- dates (C3): start_check_archive.
+- albums (C9): start_refresh_filter_albums; update_album lets export fields through on a protected album.
+- utilities (L2): hand watched_folders, check_archive, refresh_filter_albums and backup_database over
+  to their new start functions (Run overnight's `import` is wired); heartbeat into DatabaseMetadata.
+- merge (C4), review (C11), storage (L7), checkout (L5), similar (L4), albumexport (L1): items 11-15,
+  17 (check-in compares title and caption), 19, 21 and 22 as written.
+- web layer (C17): items 23 and 26. Screens: item 30, the owner on sources.
+- architect: items 18 and 24's core/shared/edit_maths.py and image_hash.py; item 27's runner_id
+  recording and mark_interrupted by runner.
