@@ -1,8 +1,8 @@
 /*
  * Theme tokens (Spec 7, Rules for every screen and Light mode).
  * Dark is the app's own look; Light is a full tuned theme, not a filter over the dark one.
- * Badges on photos keep a dark backing in both themes, and behind photos stays dark grey
- * in the large view (--photo-backdrop).
+ * Badges on photos keep a dark backing in both themes. Behind photos follows the theme (D-42):
+ * dark grey in Dark, a very light grey in Light (--photo-backdrop).
  */
 :root,
 [data-theme="dark"] {
@@ -57,7 +57,7 @@
   --green-soft: rgba(46, 125, 69, 0.1);
   --focus: #2b7a96;
   --shadow: 0 12px 40px rgba(20, 30, 40, 0.18);
-  --photo-backdrop: #1e1f22;
+  --photo-backdrop: #f4f5f7; /* very light grey: matches the light skin (D-42) */
   color-scheme: light;
 }
 
@@ -118,3 +118,14 @@ button { cursor: pointer; }
 .link { background: none; border: none; color: var(--accent); padding: 0; }
 .link:hover { text-decoration: underline; }
 .not { color: var(--red); }
+
+/* D-42: in Light, the large photo view follows the light skin too (light grey behind the photo,
+   light bars, dark text), so a photo never sits in a black frame inside a white app. */
+[data-theme="light"] .large-view { color: var(--text); }
+[data-theme="light"] .large-view .btn { background: var(--surface); border-color: var(--line-strong); color: var(--text); }
+[data-theme="light"] .large-view .btn.on { color: var(--accent); border-color: var(--accent); }
+[data-theme="light"] .large-view .muted,
+[data-theme="light"] .large-view .star { color: var(--muted); }
+[data-theme="light"] .large-view .star.on { color: var(--amber); }
+[data-theme="light"] .large-top,
+[data-theme="light"] .large-bottom { background: var(--surface); border-color: var(--line); }

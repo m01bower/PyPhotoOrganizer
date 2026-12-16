@@ -1,6 +1,6 @@
 /* L4 Similar photos: the compare view, the stacks window, the stack badge and the utility pane.
-   Layers: map 45 < stacks window 47 < compare 48 < large view 50 < dialogs 60. Behind photos stays
-   dark grey in both themes (--photo-backdrop). */
+   Layers: map 45 < stacks window 47 < compare 48 < large view 50 < dialogs 60. Behind photos follows
+   the theme (--photo-backdrop, D-42). */
 
 .stack-badge { cursor: pointer; }
 
