@@ -1,0 +1,616 @@
+/**
+ * Start an import (Spec 7, Import window): the sources with when each was last imported, how many
+ * new photos it has and its Review first tick; What to skip in a box that folds away; and on the
+ * right, Ready to import (imports.preview_import, updated as ticks change), Originals: Copy or Move,
+ * Speed, and the one button "Import 272 photos" (Ctrl+Enter).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiCallError, call, callAll } from "../api/client";
+import type { ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
+import { Modal } from "../components/Dialogs";
+import { Section } from "../components/Section";
+import { useNotices } from "../state/notices";
+import { desktopFolderPicker } from "./engine";
+import { dayWords, plural, sizeWords } from "./words";
+
+const KIND_WORDS: Record<SourceKind, string> = { card: "Camera card", folder: "Folder", phone: "Phone" };
+const KIND_ICON: Record<SourceKind, string> = { card: "▭", folder: "▱", phone: "▯" };
+
+export const SPEED_WORDS: Record<ImportSpeed, { name: string; note: string }> = {
+  background: { name: "Background", note: "Uses about a quarter of the cores. You will hardly notice it." },
+  normal: { name: "Normal", note: "Uses about half the cores. The computer stays comfortable for everyday work." },
+  full: { name: "Full", note: "Uses every core but one. The fastest; other work slows down." },
+};
+
+const ORIGINALS_WORDS: Record<OriginalsMode, { note: string; foot: string }> = {
+  copy: { note: "Originals stay where they are. Delete them yourself when you're ready.", foot: "Originals are copied and left in place." },
+  move: {
+    note:
+      "Each original is deleted only after its copy in the archive has been read back and matches, and nothing is deleted until the whole import has finished. Anything that failed stays where it was. Locked cards and read-only folders are only copied.",
+    foot: "Originals are deleted only after every copy is checked.",
+  },
+};
+
+interface Props {
+  archive: StorageRoot | null;
+  running: JobStatus | null;
+  onStarted: (job: JobStatus) => void;
+  onShowRunning: () => void;
+}
+
+export function StartImport({ archive, running, onStarted, onShowRunning }: Props) {
+  const { notify, fail } = useNotices();
+  const [sources, setSources] = useState<ImportSource[] | null>(null);
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
+  const [review, setReview] = useState<Map<number, boolean>>(new Map());
+  const [reviewFeature, setReviewFeature] = useState<boolean | null>(null);
+  const [folderNames, setFolderNames] = useState<string[]>([]);
+  const [newName, setNewName] = useState("");
+  const [skipVideos, setSkipVideos] = useState(false);
+  const [subfolders, setSubfolders] = useState(true);
+  const [minKb, setMinKb] = useState<string>("");
+  const [originals, setOriginals] = useState<OriginalsMode>("copy");
+  const [speed, setSpeed] = useState<ImportSpeed>("normal");
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [adding, setAdding] = useState<SourceKind | null>(null);
+  const [removing, setRemoving] = useState<ImportSource | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const loadSources = useCallback(async (tickRoot?: number) => {
+    try {
+      const list = await callAll<"imports/list_import_sources", ImportSource>("imports/list_import_sources", { page_size: 200 });
+      setSources(list);
+      setReview((old) => new Map(list.map((s) => [s.root_id, old.get(s.root_id) ?? s.review_first])));
+      setTicked((old) => {
+        if (tickRoot !== undefined) return new Set([...old, tickRoot]);
+        if (old.size) return new Set([...old].filter((id) => list.some((s) => s.root_id === id)));
+        return new Set(list.filter((s) => s.is_reachable && (s.new_photo_count ?? 0) > 0).map((s) => s.root_id));
+      });
+    } catch (e) {
+      setSources([]);
+      fail(e, "Loading the sources");
+    }
+  }, [fail]);
+
+  useEffect(() => {
+    void loadSources();
+    call("imports/get_import_settings", {})
+      .then((s) => {
+        setFolderNames(s.skipped_folder_names);
+        setSpeed(s.import_speed);
+      })
+      .catch((e) => fail(e, "Loading the import settings"));
+    call("copies/get_photo_filter_settings", {})
+      .then((f) => setMinKb(String(Math.round(f.min_file_size / 1024))))
+      .catch(() => setMinKb("50"));
+    call("settings/get_features", {})
+      .then((fs) => setReviewFeature(fs.find((f) => f.feature === "review_before_archive")?.on ?? false))
+      .catch(() => setReviewFeature(null));
+  }, [loadSources, fail]);
+
+  const request: ImportRequest | null = useMemo(() => {
+    if (!sources) return null;
+    const kb = minKb.trim() === "" ? null : Number(minKb);
+    return {
+      sources: sources.filter((s) => ticked.has(s.root_id)).map((s) => ({ root_id: s.root_id, review_first: review.get(s.root_id) ?? s.review_first })),
+      originals,
+      skip_videos: skipVideos,
+      include_subfolders: subfolders,
+      skip_folder_names: folderNames,
+      min_file_size: kb === null || !Number.isFinite(kb) || kb < 0 ? null : Math.round(kb * 1024),
+      speed,
+    };
+  }, [sources, ticked, review, originals, skipVideos, subfolders, folderNames, minKb, speed]);
+
+  // Ready to import: ask again shortly after the ticks stop changing.
+  const ask = useRef(0);
+  useEffect(() => {
+    if (!request) return;
+    if (!request.sources.length) {
+      setPreview(null);
+      setPreviewError(null);
+      return;
+    }
+    const n = ++ask.current;
+    const timer = setTimeout(() => {
+      call("imports/preview_import", { request })
+        .then((p) => {
+          if (n !== ask.current) return;
+          setPreview(p);
+          setPreviewError(null);
+        })
+        .catch((e) => {
+          if (n !== ask.current) return;
+          setPreview(null);
+          setPreviewError(e instanceof ApiCallError ? e.plain : String(e));
+        });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [request]);
+
+  const start = useCallback(async () => {
+    if (!request) return;
+    if (!request.sources.length) {
+      notify("Tick at least one source to import from.", "warn");
+      return;
+    }
+    if (running) {
+      notify("An import is already running. One import runs at a time.", "warn", { label: "Show it", run: onShowRunning });
+      return;
+    }
+    if (starting) return;
+    setStarting(true);
+    try {
+      const jobId = await call("imports/start_import", { request });
+      onStarted(await call("jobs/get_job", { job_id: jobId }));
+    } catch (e) {
+      fail(e, "The import did not start");
+    } finally {
+      setStarting(false);
+    }
+  }, [request, running, starting, notify, fail, onStarted, onShowRunning]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !document.querySelector(".modal-back")) {
+        e.preventDefault();
+        void start();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [start]);
+
+  const tick = (s: ImportSource) => {
+    if (!s.is_reachable && !ticked.has(s.root_id)) {
+      notify(`${s.name} is not connected to this computer. Connect it, then tick it.`, "warn");
+      return;
+    }
+    setTicked((old) => {
+      const next = new Set(old);
+      if (next.has(s.root_id)) next.delete(s.root_id);
+      else next.add(s.root_id);
+      return next;
+    });
+  };
+
+  const tickReview = (s: ImportSource) => {
+    const now = review.get(s.root_id) ?? s.review_first;
+    if (!now && reviewFeature === false) {
+      notify("Review first needs Review before archive, which is off. Turn it on in Settings › Features.", "warn");
+      return;
+    }
+    setReview((old) => new Map(old).set(s.root_id, !now));
+  };
+
+  const saveFolderNames = async (names: string[]) => {
+    const before = folderNames;
+    setFolderNames(names);
+    try {
+      setFolderNames(await call("imports/set_skipped_folder_names", { names }));
+    } catch (e) {
+      setFolderNames(before);
+      fail(e, "Folder names to skip");
+    }
+  };
+
+  const addName = () => {
+    const name = newName.trim();
+    if (!name) {
+      notify("Type a folder name first, such as Thumbnails or thumb*.");
+      return;
+    }
+    if (folderNames.includes(name)) {
+      notify(`${name} is already skipped.`);
+      return;
+    }
+    setNewName("");
+    void saveFolderNames([...folderNames, name]);
+  };
+
+  const addFolder = async (kind: SourceKind) => {
+    const pick = desktopFolderPicker();
+    if (!pick || kind !== "folder") {
+      setAdding(kind);
+      return;
+    }
+    try {
+      const folder = await pick({ title: "Choose a folder to import from" });
+      if (folder) await addSource(folder, null, kind);
+    } catch (e) {
+      fail(e, "Choosing a folder");
+    }
+  };
+
+  const addSource = async (folder: string, name: string | null, kind: SourceKind): Promise<boolean> => {
+    try {
+      const s = await call("imports/add_import_source", { folder, name, kind });
+      notify(`${s.name} added. It is ticked, ready to import.`, "done");
+      await loadSources(s.root_id);
+      return true;
+    } catch (e) {
+      fail(e, "Adding the source");
+      return false;
+    }
+  };
+
+  const remove = async (s: ImportSource) => {
+    setRemoving(null);
+    try {
+      await call("imports/remove_import_source", { root_id: s.root_id });
+      notify(`${s.name} is off the list. Its past imports stay in Import history.`, "done");
+      await loadSources();
+    } catch (e) {
+      fail(e, `Removing ${s.name}`);
+    }
+  };
+
+  const perSource = new Map((preview?.sources ?? []).map((p) => [p.root_id, p]));
+  const card = sources?.find((s) => s.kind === "card" && s.is_reachable && (s.new_photo_count ?? 0) > 0);
+  const tickedCount = request?.sources.length ?? 0;
+  const toImport = preview?.to_import ?? 0;
+  const buttonWords = !tickedCount
+    ? "Import photos"
+    : preview && toImport === 0
+      ? `Check ${plural(tickedCount, "source")} again`
+      : `Import ${plural(toImport, "photo")}`;
+  const albums = (preview?.sources ?? []).filter((p) => p.new_album);
+
+  return (
+    <div className="iw-split">
+      <div className="iw-main">
+        <h2 className="iw-title">New import</h2>
+        <section className="box open">
+          <div className="box-head">
+            <span className="box-toggle">Import from</span>
+            <button className="btn" onClick={() => void addFolder("folder")}>
+              ▱ Add folder…
+            </button>
+            <button className="btn" onClick={() => void addFolder("card")}>
+              ▭ Add camera, card or phone…
+            </button>
+          </div>
+          {card && (
+            <div className="iw-banner">
+              ▭ A camera card is connected: <strong>{card.name}</strong>. It is at the top of the list, ready to import.
+            </div>
+          )}
+          <table className="table iw-sources">
+            <thead>
+              <tr>
+                <th aria-label="Import from it" />
+                <th>Source</th>
+                <th>Last imported</th>
+                <th>New since then</th>
+                <th>Review first</th>
+                <th>Becomes an album</th>
+                <th aria-label="Remove" />
+              </tr>
+            </thead>
+            <tbody>
+              {sources === null && (
+                <tr>
+                  <td colSpan={7} className="muted">
+                    Looking for your sources…
+                  </td>
+                </tr>
+              )}
+              {sources?.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="muted">
+                    No sources yet. Add a folder, or a camera card or phone, to import from.
+                  </td>
+                </tr>
+              )}
+              {[...(sources ?? [])]
+                .sort((a, b) => Number(b === card) - Number(a === card))
+                .map((s) => {
+                  const on = ticked.has(s.root_id);
+                  const rf = review.get(s.root_id) ?? s.review_first;
+                  const pv = perSource.get(s.root_id);
+                  return (
+                    <tr key={s.root_id} className={on ? "" : "dim"}>
+                      <td>
+                        <input type="checkbox" checked={on} aria-label={`Import from ${s.name}`} onChange={() => tick(s)} />
+                      </td>
+                      <td>
+                        <div className="iw-source">
+                          <span aria-hidden="true">{KIND_ICON[s.kind]}</span>
+                          <div>
+                            <strong>{s.name}</strong>
+                            <div className="muted small">{s.is_reachable ? KIND_WORDS[s.kind] : `${KIND_WORDS[s.kind]} · not connected`}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>{dayWords(s.last_imported)}</td>
+                      <td>
+                        {s.new_photo_count === null ? (
+                          <span className="muted">Not connected</span>
+                        ) : s.new_photo_count === 0 ? (
+                          <span className="muted">Nothing new</span>
+                        ) : (
+                          <strong>{plural(s.new_photo_count, "new photo")}</strong>
+                        )}
+                      </td>
+                      <td>
+                        <input type="checkbox" checked={rf} aria-label={`Review first for ${s.name}`} onChange={() => tickReview(s)} />
+                      </td>
+                      <td>{pv?.new_album ? <span>▣ {pv.new_album}</span> : <span className="muted">No album</span>}</td>
+                      <td>
+                        <button className="btn ghost" aria-label={`Remove ${s.name} from the list`} onClick={() => setRemoving(s)}>
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+          <p className="iw-note">
+            Ticked sources are checked for new photos only: anything already in the archive is skipped, and its details are added to the photo already there.{" "}
+            <strong>Review first</strong> holds that source's photos in staging until you approve them, with copies and similar shots grouped so you can pick the
+            best. It starts as set on the Features page.
+          </p>
+        </section>
+
+        <Section
+          id="import.skip"
+          title="What to skip"
+          summary={`${plural(folderNames.length, "folder name")}${minKb ? `, files under ${minKb} KB` : ""}${skipVideos ? ", videos" : ""}`}
+        >
+          <div className="iw-skip">
+            <div>
+              <div className="iw-label">Folders with these names</div>
+              <div className="chips">
+                {folderNames.map((n) => (
+                  <span key={n} className="chip">
+                    {n}
+                    <button className="chip-x" aria-label={`Stop skipping ${n}`} onClick={() => void saveFolderNames(folderNames.filter((x) => x !== n))}>
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <form
+                className="row-gap iw-add-name"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addName();
+                }}
+              >
+                <input
+                  className="input"
+                  aria-label="Folder name to skip"
+                  placeholder="Folder name, or a pattern such as thumb*"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+                <button className="btn" type="submit">
+                  Add
+                </button>
+              </form>
+              <div className="muted small">* stands for any letters, ? for one letter.</div>
+            </div>
+            <div className="col">
+              <div className="iw-label">Files</div>
+              <label className="row-gap">
+                <input type="checkbox" checked={skipVideos} onChange={(e) => setSkipVideos(e.target.checked)} /> Skip videos{" "}
+                <span className="muted">MP4, MOV, AVI and more</span>
+              </label>
+              <label className="row-gap">
+                Skip files smaller than
+                <input className="input num" aria-label="Smallest file size in KB" inputMode="numeric" value={minKb} onChange={(e) => setMinKb(e.target.value.replace(/[^0-9]/g, ""))} />
+                KB
+              </label>
+              <label className="row-gap">
+                <input type="checkbox" checked={subfolders} onChange={(e) => setSubfolders(e.target.checked)} /> Look inside sub-folders
+              </label>
+              <p className="muted small">
+                <strong>Always skipped:</strong> files that aren't photos or videos, such as documents and Thumbs.db, and RAW files until a later version. Each one
+                is listed in Import history.
+              </p>
+            </div>
+          </div>
+        </Section>
+      </div>
+
+      <aside className="iw-right" aria-label="Ready to import">
+        <div className="iw-ready">
+          <div className="muted">Ready to import</div>
+          <div className="iw-big">{preview ? toImport.toLocaleString() : "–"}</div>
+          <div className="muted">
+            {preview ? `new photos from ${plural(tickedCount, "source")}` : tickedCount ? "Counting…" : "Tick a source to see what it holds"}
+          </div>
+          {previewError && <p className="iw-error">{previewError}</p>}
+          {preview && (
+            <ul className="iw-bullets">
+              <li>
+                <span className="dot green" />
+                <div>
+                  <strong>{plural(preview.straight_to_archive, "photo")}</strong> go straight into the archive
+                  <div className="muted small">Any with a doubtful date are flagged in Needs review.</div>
+                </div>
+              </li>
+              <li>
+                <span className="dot orange" />
+                <div>
+                  <strong>{plural(preview.waiting_for_approval, "photo")}</strong> wait for your approval
+                  <div className="muted small">From sources with Review first. Copies and similar shots are grouped for you to pick from; all are copied into staging, so the originals are safe.</div>
+                </div>
+              </li>
+              <li>
+                <span className="dot grey" />
+                <div>
+                  <strong>{plural(preview.already_imported, "photo")}</strong> already in the archive
+                  <div className="muted small">Skipped. Any details they have that the archive lacks are filled in. An estimate until the files are read.</div>
+                </div>
+              </li>
+              {preview.skipped > 0 && (
+                <li>
+                  <span className="dot grey" />
+                  <div>
+                    <strong>{plural(preview.skipped, "file")}</strong> skipped
+                    <div className="muted small">Not photos or videos{skipVideos ? ", or videos" : ""}. Each is listed in Import history.</div>
+                  </div>
+                </li>
+              )}
+            </ul>
+          )}
+          {albums.length > 0 && (
+            <div className="iw-album">
+              <div className="muted">New album{albums.length > 1 ? "s" : ""}</div>
+              {albums.map((a) => (
+                <div key={a.root_id}>
+                  ▣ <strong>{a.new_album}</strong>
+                </div>
+              ))}
+              <div className="muted small">Its folders become an album and searchable tags. On disk, every photo goes into the date folders.</div>
+            </div>
+          )}
+          {archive && (
+            <div className="muted small iw-disk">
+              ⛁ {archive.name}
+              {archive.free_bytes !== null ? `: ${sizeWords(archive.free_bytes)} free` : ""}
+            </div>
+          )}
+        </div>
+        <div className="iw-choice">
+          <div className="iw-label">Originals</div>
+          <div className="seg wide" role="radiogroup" aria-label="Originals">
+            {(["copy", "move"] as const).map((m) => (
+              <button key={m} role="radio" aria-checked={originals === m} className={originals === m ? "on" : ""} onClick={() => setOriginals(m)}>
+                {m === "copy" ? "Copy" : "Move"}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">{ORIGINALS_WORDS[originals].note}</p>
+        </div>
+        <div className="iw-choice">
+          <div className="row-split">
+            <span className="iw-label">Speed</span>
+            <button className="link" onClick={() => notify("Running an import overnight is not offered by the engine yet: start it now, at Background speed if you are working.")}>
+              Run overnight instead…
+            </button>
+          </div>
+          <div className="seg wide" role="radiogroup" aria-label="Speed">
+            {(["background", "normal", "full"] as const).map((s) => (
+              <button key={s} role="radio" aria-checked={speed === s} className={speed === s ? "on" : ""} onClick={() => setSpeed(s)}>
+                {SPEED_WORDS[s].name}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">{SPEED_WORDS[speed].note}</p>
+        </div>
+        <div className="iw-go">
+          <button className="btn primary wide" onClick={() => void start()}>
+            {starting ? "Starting…" : buttonWords} <span className="kbd">Ctrl+Enter</span>
+          </button>
+          <p className="muted small center">{ORIGINALS_WORDS[originals].foot}</p>
+        </div>
+      </aside>
+
+      {adding && <AddSource kind={adding} onClose={() => setAdding(null)} onAdd={addSource} />}
+      {removing && (
+        <Modal
+          title={`Take ${removing.name} off the list?`}
+          onClose={() => setRemoving(null)}
+          foot={
+            <>
+              <span className="spacer" />
+              <button className="btn" onClick={() => setRemoving(null)}>
+                Keep it
+              </button>
+              <button className="btn primary" onClick={() => void remove(removing)}>
+                Take it off the list
+              </button>
+            </>
+          }
+        >
+          <p>Nothing on the disk changes. Its past imports stay in Import history, and you can add it again at any time.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/** Add a source: the desktop's folder picker when there is one, otherwise the folder typed in. */
+function AddSource({ kind: firstKind, onClose, onAdd }: { kind: SourceKind; onClose: () => void; onAdd: (folder: string, name: string | null, kind: SourceKind) => Promise<boolean> }) {
+  const { notify, fail } = useNotices();
+  const [kind, setKind] = useState<SourceKind>(firstKind);
+  const [folder, setFolder] = useState("");
+  const [name, setName] = useState("");
+  const pick = desktopFolderPicker();
+  const kinds: SourceKind[] = firstKind === "folder" ? ["folder", "card", "phone"] : ["card", "phone", "folder"];
+
+  const choose = async () => {
+    if (!pick) {
+      notify("Choosing with a window needs the desktop app. Type the folder's full path instead.");
+      return;
+    }
+    try {
+      const f = await pick({ title: kind === "folder" ? "Choose a folder to import from" : "Choose the card or phone's photo folder" });
+      if (f) setFolder(f);
+    } catch (e) {
+      fail(e, "Choosing a folder");
+    }
+  };
+
+  const add = async () => {
+    if (!folder.trim()) {
+      notify(pick ? "Choose the folder first." : "Type the folder's full path first, such as /media/EOS_DIGITAL/DCIM.", "warn");
+      return;
+    }
+    if (await onAdd(folder.trim(), name.trim() || null, kind)) onClose();
+  };
+
+  return (
+    <Modal
+      title="Add a source"
+      onClose={onClose}
+      foot={
+        <>
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => void add()}>
+            Add {KIND_WORDS[kind].toLowerCase()}
+          </button>
+        </>
+      }
+    >
+      <div className="col iw-form">
+        <div className="seg" role="radiogroup" aria-label="What it is">
+          {kinds.map((k) => (
+            <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
+              {KIND_WORDS[k]}
+            </button>
+          ))}
+        </div>
+        <label className="col">
+          Folder
+          <div className="row-gap">
+            <input
+              className="input wide"
+              aria-label="Folder"
+              placeholder={pick ? "Choose a folder" : "The full path, such as /media/EOS_DIGITAL/DCIM"}
+              value={folder}
+              onChange={(e) => setFolder(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void add();
+              }}
+            />
+            <button className="btn" onClick={() => void choose()}>
+              Choose…
+            </button>
+          </div>
+        </label>
+        <label className="col">
+          Name <span className="muted small">(leave empty to use the folder's name)</span>
+          <input className="input wide" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+      </div>
+    </Modal>
+  );
+}

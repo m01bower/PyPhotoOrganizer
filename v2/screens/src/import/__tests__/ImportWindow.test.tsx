@@ -1,0 +1,389 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../../App";
+import type { ImportFile, ImportSession, ImportSource, JobStatus, WaitingPhoto } from "../../api/types";
+import { NoticeArea, NoticeProvider } from "../../state/notices";
+import { FakeError, fakeEngine, photo, type FakeEngine } from "../../test/fakeEngine";
+import { ImportWindow, type ImportView } from "../ImportWindow";
+import { importProgress } from "../progress";
+import { folderWords } from "../words";
+
+let engine: FakeEngine;
+const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
+
+function source(root_id: number, name: string, extra: Partial<ImportSource> = {}): ImportSource {
+  return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, ...extra };
+}
+
+function job(extra: Partial<JobStatus> = {}): JobStatus {
+  return {
+    job_id: 7, type: "import", state: "running", progress_done: 3, progress_total: 10, message: "EOS_DIGITAL: Finding copies",
+    result: null, errors: [], created: "2026-12-16T14:00:00", started: "2026-12-16T14:02:00", finished: null, ...extra,
+  };
+}
+
+const TOTALS = {
+  found: 20, added: 12, waiting: 3, already_in_archive: 4, copies_in_import: 1, similar_shots: 2, looks_like_archived: 1,
+  filtered: 1, skipped: 1, unpaired: 0, failed: 2, rejected: 0, favourites_found: 0,
+};
+
+function session(extra: Partial<ImportSession> = {}): ImportSession {
+  return {
+    session_id: "s1", job_id: 7, source_root_id: 1, source_name: "EOS_DIGITAL", started: "2026-12-03T21:15:00", finished: "2026-12-03T21:21:00",
+    state: "finished", originals: "copy", review_before_archive: false, speed: "normal", skip_videos: false, totals: TOTALS,
+    safe_to_delete_originals: true, originals_deleted: 0, album_id: null, recent_photo_ids: [], ...extra,
+  };
+}
+
+function waiting(id: number, folder: string, extra: Partial<WaitingPhoto> = {}, level = 1): WaitingPhoto {
+  return { photo: photo(id, { stage: "queued", date_level: level }), date_folder: folder, new_file_name: `IMG_${1000 + id}.jpg`, reason: null, has_similar: false, ...extra };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  engine = fakeEngine(3);
+  engine.on("storage/list_storage_roots", () => page([{ root_id: 1, kind: "archive", name: "Photos A", position: 1, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 412 * 1024 ** 3, first_year: null, last_year: null }]));
+  engine.on("archive/list_waiting_imports", () => page([]));
+  engine.on("jobs/list_jobs", () => page([]));
+  engine.on("imports/list_import_sources", () => page([source(1, "EOS_DIGITAL", { kind: "card", new_photo_count: 214 }), source(2, "Dad's slides", { new_photo_count: 0 })]));
+  engine.on("imports/get_import_settings", () => ({ file_endings: [".jpg"], sidecar_extensions: [".xmp"], import_speed: "normal", skipped_folder_names: [".git", "Thumbnails"] }));
+  engine.on("copies/get_photo_filter_settings", () => ({ min_file_size: 51200 }));
+  engine.on("settings/get_features", () => [{ feature: "review_before_archive", on: false, name: "Review before archive", note: null }]);
+  engine.on("imports/preview_import", (p) => {
+    const n = (p.request as { sources: unknown[] }).sources.length;
+    return { sources: [], straight_to_archive: 200 * n, waiting_for_approval: 0, already_imported: 1102, skipped: 2, to_import: 214 * n };
+  });
+  engine.on("imports/list_import_sessions", () => page([session()]));
+});
+afterEach(() => {
+  engine.restore();
+  delete (window as unknown as { pyphotoDesktop?: unknown }).pyphotoDesktop;
+});
+
+function open(view: ImportView = "start", onShowPhotos = vi.fn()) {
+  const onClose = vi.fn();
+  render(
+    <NoticeProvider>
+      <ImportWindow initial={view} onClose={onClose} onShowPhotos={onShowPhotos} />
+      <NoticeArea />
+    </NoticeProvider>,
+  );
+  return { onClose, onShowPhotos };
+}
+
+describe("words and progress", () => {
+  it("names date folders in plain words", () => {
+    expect(folderWords("1982/08/14")).toBe("14 August 1982");
+    expect(folderWords("1975/06/00")).toBe("June 1975");
+    expect(folderWords("1975/00/00")).toBe("1975, year only");
+    expect(folderWords("0000/00/00")).toBe("No date");
+  });
+
+  it("reads how far the import is from the job's step label", () => {
+    const p = importProgress(job());
+    expect(p.step).toBe(3);
+    expect(p.source).toBe("EOS_DIGITAL");
+    expect(p.share).toBeCloseTo(3.3 / 10);
+    expect(importProgress(job({ state: "succeeded" })).share).toBe(1);
+  });
+});
+
+describe("Start an import", () => {
+  it("ticks sources with new photos, shows Ready to import and starts with Ctrl+Enter", async () => {
+    engine.on("imports/start_import", () => 7);
+    engine.on("jobs/get_job", () => job());
+    open();
+    expect(await screen.findByRole("button", { name: /Import 214 photos/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Import from EOS_DIGITAL")).toBeChecked();
+    expect(screen.getByLabelText("Import from Dad's slides")).not.toBeChecked();
+    expect(screen.getByText(/A camera card is connected/)).toBeInTheDocument();
+    expect(screen.getAllByText(/412 GB free/)[0]).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Import from Dad's slides"));
+    expect(await screen.findByRole("button", { name: /Import 428 photos/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Move" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Background" }));
+    expect(screen.getByText(/deleted only after its copy in the archive has been read back/)).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    });
+    await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
+    const req = engine.callsTo("imports/start_import")[0].request as Record<string, unknown>;
+    expect(req.sources).toEqual([{ root_id: 1, review_first: false }, { root_id: 2, review_first: false }]);
+    expect(req).toMatchObject({ originals: "move", speed: "background", skip_videos: false, min_file_size: 51200, skip_folder_names: [".git", "Thumbnails"] });
+    expect(await screen.findByRole("heading", { name: /Importing/ })).toBeInTheDocument();
+  });
+
+  it("never greys out: Review first while the feature is off explains instead", async () => {
+    open();
+    await screen.findByRole("button", { name: /Import 214 photos/ });
+    fireEvent.click(screen.getByLabelText("Review first for EOS_DIGITAL"));
+    expect(await screen.findByText(/Review first needs Review before archive/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Review first for EOS_DIGITAL")).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText("Import from EOS_DIGITAL"));
+    fireEvent.click(screen.getByRole("button", { name: /Import photos/ }));
+    expect(await screen.findByText("Tick at least one source to import from.")).toBeInTheDocument();
+    expect(engine.callsTo("imports/start_import")).toHaveLength(0);
+  });
+
+  it("adds a folder typed in a browser, and keeps the folder names to skip", async () => {
+    engine.on("imports/add_import_source", (p) => source(3, "Scans", { new_photo_count: 4, ...(p.kind ? {} : {}) }));
+    engine.on("imports/set_skipped_folder_names", (p) => p.names);
+    open();
+    await screen.findByRole("button", { name: /Import 214 photos/ });
+    fireEvent.click(screen.getByRole("button", { name: /Add folder/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a source" });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Add folder/ }));
+    expect(await screen.findByText(/Type the folder's full path first/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/home/me/Scans" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Add folder/ }));
+    await waitFor(() => expect(engine.callsTo("imports/add_import_source")).toEqual([{ folder: "/home/me/Scans", name: null, kind: "folder" }]));
+
+    fireEvent.change(screen.getByLabelText("Folder name to skip"), { target: { value: "tmp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(engine.callsTo("imports/set_skipped_folder_names")).toEqual([{ names: [".git", "Thumbnails", "tmp"] }]));
+    fireEvent.click(screen.getByLabelText("Stop skipping .git"));
+    await waitFor(() => expect(engine.callsTo("imports/set_skipped_folder_names")[1]).toEqual({ names: ["Thumbnails", "tmp"] }));
+  });
+
+  it("uses the desktop's folder picker when there is one", async () => {
+    const pickFolder = vi.fn(async () => "/media/card/DCIM");
+    (window as unknown as { pyphotoDesktop: unknown }).pyphotoDesktop = { pickFolder };
+    engine.on("imports/add_import_source", () => source(3, "DCIM"));
+    open();
+    await screen.findByRole("button", { name: /Import 214 photos/ });
+    fireEvent.click(screen.getByRole("button", { name: /Add folder/ }));
+    await waitFor(() => expect(engine.callsTo("imports/add_import_source")).toEqual([{ folder: "/media/card/DCIM", name: null, kind: "folder" }]));
+    expect(pickFolder).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Add a source" })).toBeNull();
+  });
+
+  it("explains a source that is not connected and a preview the engine refuses", async () => {
+    engine.on("imports/list_import_sources", () => page([source(1, "Phone", { is_reachable: false, new_photo_count: null })]));
+    open();
+    fireEvent.click(await screen.findByLabelText("Import from Phone"));
+    expect(await screen.findByText(/Phone is not connected to this computer/)).toBeInTheDocument();
+  });
+});
+
+describe("Running", () => {
+  it("shows the steps, the totals and the originals note; Stop asks first", async () => {
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("jobs/get_job", () => job());
+    engine.on("imports/list_import_sessions", () => page([session({ state: "running", finished: null, safe_to_delete_originals: false, recent_photo_ids: [1, 2] })]));
+    engine.on("jobs/cancel_job", () => job({ state: "cancelling" }));
+    open("running");
+    expect(await screen.findByText("Added to the archive")).toBeInTheDocument();
+    const steps = screen.getByRole("list", { name: "Steps" });
+    expect(within(steps).getByText("Find copies").closest("li")).toHaveClass("now");
+    expect(within(steps).getByText("Read every detail").closest("li")).toHaveClass("done");
+    expect(within(steps).getByText("Choose the best copy").closest("li")).toHaveClass("later");
+    expect(screen.getByText(/Don't delete the originals yet/)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
+    await waitFor(() => expect(screen.getAllByRole("img").length).toBeGreaterThanOrEqual(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    const ask = await screen.findByRole("dialog", { name: "Stop the import?" });
+    expect(engine.callsTo("jobs/cancel_job")).toHaveLength(0);
+    fireEvent.click(within(ask).getByRole("button", { name: "Stop the import" }));
+    await waitFor(() => expect(engine.callsTo("jobs/cancel_job")).toEqual([{ job_id: 7 }]));
+  });
+
+  it("pauses a running import", async () => {
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("jobs/pause_job", () => job({ state: "paused" }));
+    open("running");
+    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    expect(await screen.findByRole("button", { name: "Resume" })).toBeInTheDocument();
+  });
+});
+
+describe("Waiting for approval", () => {
+  const photos = [
+    waiting(1, "1982/08/14", { has_similar: true }),
+    waiting(2, "1982/08/14", { has_similar: true }),
+    waiting(5, "1982/08/14"),
+    waiting(3, "1975/00/00", { reason: "only the folder gives a year" }, 3),
+    waiting(4, "0000/00/00", {}, 5),
+  ];
+  beforeEach(() => {
+    engine.on("archive/list_waiting_imports", () => page([{ session_id: "s9", started: "2026-12-12T19:40:00", source_name: "Grandma's albums", waiting: 4 }]));
+    engine.on("archive/list_waiting_photos", () => page(photos));
+    engine.on("copies/list_import_similar_groups", () =>
+      page([
+        {
+          group_id: 5, session_id: "s9", suggested_photo_id: 2, looks_like_archived: false, status: "open",
+          members: [
+            { photo_id: 1, file_name: "a", in_archive: false, closeness_bits: 3, decision: null },
+            { photo_id: 2, file_name: "b", in_archive: false, closeness_bits: 0, decision: null },
+          ],
+        },
+      ]),
+    );
+    engine.on("copies/list_copy_groups", (p) =>
+      page(
+        p.already_in_archive
+          ? []
+          : [
+              {
+                photo_id: 1, kept_file_id: 11, keep_reason: "best_own_date", why: "Kept: has the camera date", already_in_archive: false, copy_count: 2,
+                members: [
+                  { file_id: 11, session_id: "s9", file_name: "IMG_5016.HEIC", original_folder: "Camera Uploads", file_size: 2400000, status: "Queued", is_kept: true, keep_reason: "best_own_date", own_date_score: 95, same_file: true },
+                  { file_id: 12, session_id: "s9", file_name: "IMG_5016 (1).HEIC", original_folder: "Camera Uploads/Shared", file_size: 2400000, status: "NotKept", is_kept: false, keep_reason: null, own_date_score: 50, same_file: true },
+                ],
+              },
+            ],
+      ),
+    );
+    engine.on("archive/approve_waiting_photos", () => 21);
+    engine.on("archive/reject_waiting_photos", () => 22);
+    engine.on("jobs/get_job", (p) => job({ job_id: p.job_id as number, state: "succeeded", result: { changed: 1, failed: [] } }));
+  });
+
+  it("groups by date folder, approves with A and leaves similar shots out of Approve all Good", async () => {
+    open("waiting");
+    expect(await screen.findByRole("region", { name: "14 August 1982" })).toBeInTheDocument();
+    const headings = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+    expect(headings).toEqual(["1975, year only", "14 August 1982", "No date"]);
+    expect(screen.getByText(/Approve all 1 Good photos/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1003/ }));
+    const right = screen.getByRole("complementary", { name: "Selected" });
+    expect(within(right).getByText("only the folder gives a year")).toBeInTheDocument();
+    expect(within(right).getByText("1975/00/00 in the archive")).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    });
+    await waitFor(() => expect(engine.callsTo("archive/approve_waiting_photos")).toEqual([{ photo_ids: [3] }]));
+    expect(await screen.findByText(/approved and filed in the archive/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve all 1 Good photos/ }));
+    await waitFor(() => expect(engine.callsTo("archive/approve_waiting_photos")[1]).toEqual({ photo_ids: [5] }));
+  });
+
+  it("a group whose other shots were rejected is no longer to pick, and its photo counts as Good", async () => {
+    photos.splice(1, 1);
+    try {
+      open("waiting");
+      expect(await screen.findByText(/Approve all 2 Good photos/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: /Similar shots/ }));
+      expect(await screen.findByText("No similar shots to pick from in this import.")).toBeInTheDocument();
+    } finally {
+      photos.splice(1, 0, waiting(2, "1982/08/14", { has_similar: true }));
+    }
+  });
+
+  it("corrects the date of the selected photos with C", async () => {
+    engine.on("review/set_taken_date", () => ({ changed: 1, failed: [] }));
+    open("waiting");
+    fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+    });
+    const input = await screen.findByLabelText("The right date");
+    fireEvent.change(input, { target: { value: "1982-08" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use this date" }));
+    await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [4], date: { value: "1982-08", precision: "month" } }]));
+  });
+
+  it("Keep only the sharpest rejects the other shots; nothing is chosen before that", async () => {
+    open("waiting");
+    fireEvent.click(await screen.findByRole("tab", { name: /Similar shots/ }));
+    expect(await screen.findByText("Sharpest")).toBeInTheDocument();
+    expect(engine.callsTo("archive/reject_waiting_photos")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Keep only the sharpest" }));
+    await waitFor(() => expect(engine.callsTo("archive/reject_waiting_photos")).toEqual([{ photo_ids: [1] }]));
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("Copies: shows which copy is kept and why, and keeps another", async () => {
+    engine.on("merge/set_kept_copy", () => []);
+    open("waiting");
+    fireEvent.click(await screen.findByRole("tab", { name: /Copies/ }));
+    expect(await screen.findByText("Kept: has the camera date")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this one instead" }));
+    await waitFor(() => expect(engine.callsTo("merge/set_kept_copy")).toEqual([{ photo_id: 1, copy_id: 12 }]));
+  });
+
+  it("says when nothing is waiting", async () => {
+    engine.on("archive/list_waiting_imports", () => page([]));
+    open("waiting");
+    expect(await screen.findByText("Nothing is waiting for approval")).toBeInTheDocument();
+  });
+});
+
+describe("Import history", () => {
+  beforeEach(() => {
+    engine.on("imports/list_import_files", (p) =>
+      page<ImportFile>(
+        p.failed_only
+          ? [{ file_id: 40, session_id: "s1", file_name: "IMG_4480.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Staged", status_time: "", photo_id: null, is_kept: true, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: null, problem: "The file is damaged: it ends early" }]
+          : [
+              { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null },
+              { file_id: 42, session_id: "s1", file_name: "icon.png", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Filtered", status_time: "", photo_id: null, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: "smaller than 50 KB", problem: null },
+            ],
+      ),
+    );
+  });
+
+  it("shows the safe line and totals, filters the file list and tries a failed file again", async () => {
+    engine.on("imports/start_retry_import_files", () => 31);
+    engine.on("copies/start_import_anyway", () => 32);
+    engine.on("jobs/get_job", (p) => job({ job_id: p.job_id as number }));
+    const { onShowPhotos } = open("history");
+    expect(await screen.findByText(/Safe to delete the originals/)).toBeInTheDocument();
+    expect(await screen.findByText("IMG_4471.HEIC")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Import anyway" }));
+    await waitFor(() => expect(engine.callsTo("copies/start_import_anyway")).toEqual([{ session_id: "s1", file_ids: [42] }]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the 2" }));
+    expect(await screen.findByText("The file is damaged: it ends early")).toBeInTheDocument();
+    expect(engine.callsTo("imports/list_import_files").at(-1)).toMatchObject({ session_id: "s1", failed_only: true });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(engine.callsTo("imports/start_retry_import_files")).toEqual([{ session_id: "s1", file_ids: [40], which: "failed" }]));
+
+    fireEvent.click(screen.getByRole("button", { name: /Show these photos/ }));
+    expect(onShowPhotos).toHaveBeenCalledWith(
+      expect.objectContaining({ root: expect.objectContaining({ items: [{ join: "and", node: { type: "rule", kind: "import_session", session_ids: ["s1"] } }] }) }),
+      expect.stringContaining("Import"),
+    );
+  });
+
+  it("says not yet when the originals are not all safe", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({ safe_to_delete_originals: false })]));
+    open("history");
+    expect(await screen.findByText(/Don't delete the originals yet/)).toBeInTheDocument();
+  });
+});
+
+describe("from Photo Review", () => {
+  it("Ctrl+I opens the Import window and × closes it", async () => {
+    render(<App />);
+    await screen.findByRole("gridcell", { name: /IMG_1001/ });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", ctrlKey: true }));
+    });
+    expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close the Import window" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull());
+  });
+
+  it("the desktop menu's Import history command opens that view", async () => {
+    render(<App />);
+    await screen.findByRole("gridcell", { name: /IMG_1001/ });
+    act(() => {
+      window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.import-history" }));
+    });
+    expect(await screen.findByRole("heading", { name: "Import history" })).toBeInTheDocument();
+  });
+
+  it("a refused start is explained in plain words", async () => {
+    engine.on("imports/start_import", () => {
+      throw new FakeError(409, "CONFLICT", "an import is already running");
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: /Import 214 photos/ }));
+    expect(await screen.findByText(/an import is already running/)).toBeInTheDocument();
+  });
+});

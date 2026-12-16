@@ -1,0 +1,774 @@
+/**
+ * Waiting for approval (Spec 7, Import window): tabs at the top switch between imports waiting;
+ * By date, Similar shots and Copies views; what is selected, with Approve, Correct date and Reject,
+ * on the right. Keys: A approves, D rejects, C corrects the date, Space opens the large view,
+ * Ctrl+Z undoes. Approve all Good leaves out photos with similar shots until one is picked.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { ApiCallError, call, callAll, photoImage } from "../api/client";
+import type { CopyGroup, PhotoSummary, SimilarShotGroup, WaitingImport, WaitingPhoto } from "../api/types";
+import { LargeView } from "../components/LargeView";
+import { RedX } from "../components/PhotoCell";
+import { parseAnswer, takenWords } from "../components/IssuesBox";
+import { photoStore } from "../state/photoStore";
+import { useNotices } from "../state/notices";
+import { useMarks } from "../state/useMarks";
+import { jobFailures, usePhotoSummaries, waitForJob } from "./engine";
+import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
+
+type SubView = "date" | "similar" | "copies";
+
+interface Props {
+  onCountChanged: () => void;
+  onNewImport: () => void;
+}
+
+interface Undo {
+  words: string;
+  run: () => Promise<void>;
+}
+
+export function Waiting({ onCountChanged, onNewImport }: Props) {
+  const { notify, fail } = useNotices();
+  const marks = useMarks();
+  const [imports, setImports] = useState<WaitingImport[] | null>(null);
+  const [tab, setTab] = useState<string | null>(null);
+  const [sub, setSub] = useState<SubView>("date");
+  const [photos, setPhotos] = useState<WaitingPhoto[]>([]);
+  const [similar, setSimilar] = useState<SimilarShotGroup[] | string>([]);
+  const [copies, setCopies] = useState<CopyGroup[]>([]);
+  const [archived, setArchived] = useState<CopyGroup[]>([]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [focus, setFocus] = useState<number | null>(null);
+  const [done, setDone] = useState({ approved: 0, rejected: 0 });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState(false);
+  const [large, setLarge] = useState<{ ids: number[]; start: number } | null>(null);
+  const lastUndo = useRef<Undo | null>(null);
+
+  const loadImports = useCallback(async () => {
+    try {
+      const list = await callAll<"archive/list_waiting_imports", WaitingImport>("archive/list_waiting_imports", { page_size: 100 });
+      setImports(list);
+      setTab((t) => (t && list.some((w) => w.session_id === t) ? t : (list[0]?.session_id ?? null)));
+    } catch (e) {
+      setImports([]);
+      fail(e, "Loading the imports waiting");
+    }
+  }, [fail]);
+
+  const loadTab = useCallback(async (sid: string) => {
+    try {
+      const list = await callAll<"archive/list_waiting_photos", WaitingPhoto>("archive/list_waiting_photos", { session_id: sid, page_size: 500 }, 20000);
+      photoStore.put(list.map((w) => w.photo));
+      setPhotos(list);
+    } catch (e) {
+      setPhotos([]);
+      fail(e, "Loading the photos waiting");
+    }
+    try {
+      const groups = await callAll<"copies/list_import_similar_groups", SimilarShotGroup>("copies/list_import_similar_groups", { session_id: sid, page_size: 200 });
+      setSimilar(groups.filter((g) => g.status === "open"));
+    } catch (e) {
+      setSimilar(e instanceof ApiCallError && e.code === "NOT_AVAILABLE" ? "Similar shots are found only while Similar photos is on in Settings › Features." : e instanceof ApiCallError ? e.plain : String(e));
+    }
+    try {
+      const [inImport, inArchive] = await Promise.all([
+        callAll<"copies/list_copy_groups", CopyGroup>("copies/list_copy_groups", { session_id: sid, already_in_archive: false, page_size: 200 }),
+        callAll<"copies/list_copy_groups", CopyGroup>("copies/list_copy_groups", { session_id: sid, already_in_archive: true, page_size: 200 }),
+      ]);
+      setCopies(inImport);
+      setArchived(inArchive);
+    } catch (e) {
+      setCopies([]);
+      setArchived([]);
+      fail(e, "Loading the copies");
+    }
+  }, [fail]);
+
+  useEffect(() => {
+    void loadImports();
+  }, [loadImports]);
+
+  useEffect(() => {
+    setSelected(new Set());
+    setFocus(null);
+    setCorrecting(false);
+    if (tab) void loadTab(tab);
+  }, [tab, loadTab]);
+
+  const reload = useCallback(async () => {
+    await loadImports();
+    if (tab) await loadTab(tab);
+    onCountChanged();
+  }, [loadImports, loadTab, tab, onCountChanged]);
+
+  const byId = useMemo(() => new Map(photos.map((w) => [w.photo.photo_id, w])), [photos]);
+  const order = useMemo(() => photos.map((w) => w.photo.photo_id), [photos]);
+  // A group stays open in the engine after its other shots are rejected here; it is only still to
+  // pick while two of its shots are waiting (or one is and one is in the archive).
+  const openGroups = useMemo(
+    () => (typeof similar === "string" ? [] : similar.filter((g) => g.members.filter((m) => m.in_archive || byId.has(m.photo_id)).length >= 2)),
+    [similar, byId],
+  );
+  const similarCount = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const g of openGroups) for (const x of g.members) if (byId.has(x.photo_id)) m.set(x.photo_id, g.members.length);
+    return m;
+  }, [openGroups, byId]);
+  const stillToPick = useCallback(
+    (w: WaitingPhoto) => (typeof similar === "string" ? w.has_similar : similarCount.has(w.photo.photo_id)),
+    [similar, similarCount],
+  );
+  const extraIds = useMemo(() => {
+    const ids = new Set<number>();
+    if (typeof similar !== "string") similar.forEach((g) => g.members.forEach((m) => !byId.has(m.photo_id) && ids.add(m.photo_id)));
+    [...copies, ...archived].forEach((g) => !byId.has(g.photo_id) && ids.add(g.photo_id));
+    return [...ids];
+  }, [similar, copies, archived, byId]);
+  usePhotoSummaries(extraIds);
+
+  // --- acting -------------------------------------------------------------------------------
+  const runBatch = useCallback(
+    async (kind: "approve" | "reject", ids: number[]): Promise<number[]> => {
+      if (!ids.length) {
+        notify(kind === "approve" ? "Select the photos to approve first: click one, or a group's Select all." : "Select the photos to reject first.");
+        return [];
+      }
+      if (busy) {
+        notify(`Still busy: ${busy}`);
+        return [];
+      }
+      setBusy(kind === "approve" ? `approving ${plural(ids.length, "photo")}` : `rejecting ${plural(ids.length, "photo")}`);
+      try {
+        const jobId = await call(kind === "approve" ? "archive/approve_waiting_photos" : "archive/reject_waiting_photos", { photo_ids: ids });
+        const end = await waitForJob(jobId);
+        const changed = Number(end.result?.changed ?? 0);
+        const failures = jobFailures(end);
+        const failedIds = new Set(((end.result?.failed as { id: number }[] | undefined) ?? []).map((f) => f.id));
+        const okIds = ids.filter((id) => !failedIds.has(id));
+        setDone((d) => (kind === "approve" ? { ...d, approved: d.approved + changed } : { ...d, rejected: d.rejected + changed }));
+        if (kind === "reject" && okIds.length) {
+          lastUndo.current = {
+            words: `Bring back ${plural(okIds.length, "rejected photo")}`,
+            run: async () => {
+              const r = await call("vault/restore_deleted_photos", { photo_ids: okIds });
+              notify(`${plural(r.changed, "photo")} brought back from the delete vault into the archive.`, "done");
+            },
+          };
+        } else if (kind === "approve") {
+          lastUndo.current = null;
+        }
+        const words =
+          kind === "approve"
+            ? `${plural(changed, "photo")} approved and filed in the archive.`
+            : `${plural(changed, "photo")} rejected: red X, in the delete vault.`;
+        if (failures.length) notify(`${words} ${plural(failures.length, "photo")} did not: ${failures[0]}`, "warn");
+        else if (kind === "reject") notify(words, "done", { label: "Undo", run: () => void undo() });
+        else notify(words, "done");
+        setSelected(new Set());
+        await reload();
+        return okIds;
+      } catch (e) {
+        fail(e, kind === "approve" ? "Approve" : "Reject");
+        return [];
+      } finally {
+        setBusy(null);
+      }
+    },
+    [busy, notify, fail, reload], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const undo = useCallback(async () => {
+    const u = lastUndo.current;
+    if (!u) {
+      notify("Nothing to undo here. Approved photos are in the archive; fix one there from Photo Review.");
+      return;
+    }
+    lastUndo.current = null;
+    try {
+      await u.run();
+      await reload();
+    } catch (e) {
+      fail(e, "Undo");
+    }
+  }, [notify, fail, reload]);
+
+  const correctDate = useCallback(
+    async (ids: number[], text: string) => {
+      const answer = parseAnswer(text);
+      if (!answer) {
+        notify("Type the date as 1982-08-14, 1982-08 or 1982.", "warn");
+        return;
+      }
+      try {
+        const r = await call("review/set_taken_date", { photo_ids: ids, date: answer });
+        if (!r.changed && r.failed.length) notify(`The date was not changed: ${r.failed[0].reason}`, "warn");
+        else if (r.failed.length) notify(`${plural(r.changed, "photo")} moved to the new date; ${plural(r.failed.length, "photo")} not: ${r.failed[0].reason}`, "warn");
+        else notify(`${plural(r.changed, "photo")} moved to ${takenWords({ value: answer.value, precision: answer.precision, source: "operator" })}.`, "done", { label: "Undo", run: () => void undo() });
+        if (r.changed) {
+          lastUndo.current = {
+            words: "Undo the date",
+            run: async () => {
+              const u = await call("review/undo_last_decision", {});
+              notify(`The date of ${plural(u.changed, "photo")} is back as it was.`, "done");
+            },
+          };
+        }
+        setCorrecting(false);
+        await reload();
+      } catch (e) {
+        fail(e, "Correct date");
+      }
+    },
+    [notify, fail, reload, undo],
+  );
+
+  const approveAllGood = () => {
+    const good = photos.filter((w) => w.photo.date_level === 1 && !stillToPick(w)).map((w) => w.photo.photo_id);
+    if (!good.length) {
+      notify("No Good photos to approve: every photo here needs a look, or has similar shots to pick from first.");
+      return;
+    }
+    void runBatch("approve", good);
+  };
+
+  const settleSimilar = async (g: SimilarShotGroup, keep: "sharpest" | "all" | "archived") => {
+    const own = g.members.filter((m) => byId.has(m.photo_id)).map((m) => m.photo_id);
+    if (keep === "sharpest") {
+      if (!g.suggested_photo_id) {
+        notify("No sharpest shot was found in this group. Pick the one to keep: select it and press A, and reject the others with D.");
+        return;
+      }
+      const sharpest = g.suggested_photo_id;
+      const rest = own.filter((id) => id !== sharpest);
+      await runBatch("reject", rest);
+      return;
+    }
+    if (keep === "archived") {
+      await runBatch("reject", own);
+      return;
+    }
+    try {
+      await call("merge/approve_merge", { kind: "similar_group", target_id: g.group_id, kept_photo_ids: g.members.map((m) => m.photo_id), choices: {} });
+      notify(g.looks_like_archived ? "It will be imported as well, beside the one in the archive." : `All ${g.members.length} shots are kept. Approve them when ready.`, "done");
+      await reload();
+    } catch (e) {
+      fail(e, "Keep all");
+    }
+  };
+
+  const keepCopy = async (g: CopyGroup, fileId: number) => {
+    try {
+      await call("merge/set_kept_copy", { photo_id: g.photo_id, copy_id: fileId });
+      notify("That copy is kept now; the others' details are added to it.", "done");
+      if (tab) await loadTab(tab);
+    } catch (e) {
+      fail(e, "Keep this one instead");
+    }
+  };
+
+  // --- selection ------------------------------------------------------------------------------
+  const click = (id: number, e: MouseEvent) => {
+    setCorrecting(false);
+    if (e.shiftKey && focus !== null) {
+      const a = order.indexOf(focus);
+      const b = order.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        setSelected(new Set(order.slice(lo, hi + 1)));
+        return;
+      }
+    }
+    if (e.ctrlKey || e.metaKey) {
+      setSelected((s) => {
+        const n = new Set(s);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      });
+    } else setSelected(new Set([id]));
+    setFocus(id);
+  };
+
+  const openLarge = useCallback(
+    (start?: number, ids?: number[]) => {
+      const list = ids ?? (selected.size > 1 ? order.filter((id) => selected.has(id)) : order);
+      const first = start ?? focus ?? list[0];
+      if (first === undefined) {
+        notify("No photos to show.");
+        return;
+      }
+      setLarge({ ids: list.includes(first) ? list : [first, ...list], start: first });
+    },
+    [selected, order, focus, notify],
+  );
+
+  const selectedIds = useMemo(() => order.filter((id) => selected.has(id)).concat([...selected].filter((id) => !byId.has(id))), [order, selected, byId]);
+  const waitingSelected = selectedIds.filter((id) => byId.has(id));
+
+  // --- keys -----------------------------------------------------------------------------------
+  const keys = useRef({ waitingSelected, large, correcting, order, focus });
+  keys.current = { waitingSelected, large, correcting, order, focus };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = keys.current;
+      if (st.large || isTyping(e.target) || document.querySelector(".modal-back, .popover")) return;
+      const k = e.key.toLowerCase();
+      let handled = true;
+      if ((e.ctrlKey || e.metaKey) && k === "z") void undo();
+      else if (e.ctrlKey || e.metaKey || e.altKey) handled = false;
+      else if (k === "a") void runBatch("approve", st.waitingSelected);
+      else if (k === "d") void runBatch("reject", st.waitingSelected);
+      else if (k === "c") {
+        if (!st.waitingSelected.length) notify("Select the photos whose date you want to correct first.");
+        else setCorrecting(true);
+      } else if (e.key === " ") openLarge();
+      else if (e.key === "Escape") {
+        setSelected(new Set());
+        setCorrecting(false);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const at = st.focus === null ? -1 : st.order.indexOf(st.focus);
+        const next = st.order[Math.max(0, Math.min(st.order.length - 1, at + (e.key === "ArrowRight" ? 1 : -1)))];
+        if (next !== undefined) {
+          setSelected(new Set([next]));
+          setFocus(next);
+        }
+      } else handled = false;
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [runBatch, undo, openLarge, notify]);
+
+  // --- drawing --------------------------------------------------------------------------------
+  if (imports === null) return <div className="iw-main muted">Looking for imports waiting…</div>;
+  if (!imports.length || !tab) {
+    return (
+      <div className="iw-main iw-empty">
+        <h2 className="iw-title">Nothing is waiting for approval</h2>
+        <p className="muted">Photos wait here when their source has Review first ticked. Approved ones go into the archive; rejected ones to the delete vault.</p>
+        <button className="btn" onClick={onNewImport}>
+          New import
+        </button>
+      </div>
+    );
+  }
+
+  const current = imports.find((w) => w.session_id === tab)!;
+  const folders = groupByFolder(photos);
+  const good = photos.filter((w) => w.photo.date_level === 1 && !stillToPick(w)).length;
+  const similarGroups = openGroups;
+
+  return (
+    <div className="iw-split">
+      <div className="iw-main iw-waiting">
+        <div className="row-split">
+          <h2 className="iw-title">Waiting for approval</h2>
+          <div className="row-gap" role="tablist" aria-label="Imports waiting">
+            {imports.map((w) => (
+              <button key={w.session_id} role="tab" aria-selected={w.session_id === tab} className={`iw-pill${w.session_id === tab ? " on" : ""}`} onClick={() => setTab(w.session_id)}>
+                {w.source_name ?? "Import"} <span className="iw-badge amber">{w.waiting}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="muted">
+          Imported {dayWords(current.started)}
+          {current.source_name ? ` from ${current.source_name}` : ""}. Every photo is already copied into staging, so the originals are safe. Nothing reaches the
+          archive until you approve it.
+        </p>
+        <div className="row-split">
+          <div className="seg" role="tablist" aria-label="Views">
+            <button role="tab" aria-selected={sub === "date"} className={sub === "date" ? "on" : ""} onClick={() => setSub("date")}>
+              By date <span className="muted">{plural(photos.length, "photo")}</span>
+            </button>
+            <button role="tab" aria-selected={sub === "similar"} className={sub === "similar" ? "on" : ""} onClick={() => setSub("similar")}>
+              Similar shots <span className="muted">{typeof similar === "string" ? "off" : `${plural(similarGroups.length, "group")} to pick`}</span>
+            </button>
+            <button role="tab" aria-selected={sub === "copies"} className={sub === "copies" ? "on" : ""} onClick={() => setSub("copies")}>
+              Copies <span className="muted">{plural(copies.length, "copy", "copies")}{archived.length ? `, ${archived.length} in the archive` : ""}</span>
+            </button>
+          </div>
+          {sub === "date" ? (
+            <button className="btn" onClick={approveAllGood}>
+              <span className="iw-level l1">1</span> Approve all {good} Good photos
+            </button>
+          ) : sub === "similar" ? (
+            <span className="muted">Pick in each group. Nothing is chosen for you.</span>
+          ) : null}
+        </div>
+
+        <div className="iw-scroll">
+          {sub === "date" &&
+            folders.map(([folder, list]) => (
+              <section key={folder} className="iw-group" aria-label={folderWords(folder)}>
+                <div className="row-split">
+                  <div>
+                    <strong>{folderWords(folder)}</strong> <span className="muted">{plural(list.length, "photo")} · folder {folder}</span>
+                  </div>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setSelected(new Set(list.map((w) => w.photo.photo_id)));
+                      setFocus(list[0].photo.photo_id);
+                    }}
+                  >
+                    Select all
+                  </button>
+                </div>
+                <div className="iw-thumbs" role="grid" aria-label={`Photos for ${folderWords(folder)}`}>
+                  {list.map((w) => (
+                    <Thumb
+                      key={w.photo.photo_id}
+                      photo={w.photo}
+                      selected={selected.has(w.photo.photo_id)}
+                      similar={similarCount.get(w.photo.photo_id)}
+                      onClick={click}
+                      onOpen={(id) => openLarge(id)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          {sub === "date" && !photos.length && <p className="muted">No photos of this import are waiting any more.</p>}
+
+          {sub === "similar" && typeof similar === "string" && <p className="muted">{similar}</p>}
+          {sub === "similar" && typeof similar !== "string" && !similarGroups.length && <p className="muted">No similar shots to pick from in this import.</p>}
+          {sub === "similar" &&
+            similarGroups.map((g) => (
+              <section key={g.group_id} className="iw-group" aria-label={g.looks_like_archived ? "Looks like one in the archive" : `${g.members.length} similar shots`}>
+                <div className="row-split">
+                  <div>
+                    <strong>{g.looks_like_archived ? "Looks like one in the archive" : `${g.members.length} similar shots`}</strong>{" "}
+                    <span className="muted">{similarWhen(g, byId)}</span>
+                  </div>
+                  <div className="row-gap">
+                    {g.looks_like_archived ? (
+                      <>
+                        <button className="btn" onClick={() => void settleSimilar(g, "archived")}>
+                          Don't import it
+                        </button>
+                        <button className="btn" onClick={() => void settleSimilar(g, "all")}>
+                          Import it as well
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button className="btn" onClick={() => void settleSimilar(g, "sharpest")}>
+                          Keep only the sharpest
+                        </button>
+                        <button className="btn" onClick={() => void settleSimilar(g, "all")}>
+                          Keep all
+                        </button>
+                      </>
+                    )}
+                    <button
+                      className="link"
+                      onClick={() => {
+                        notify("Side by side comparison is not built in the screens yet; the large view shows the shots one after another.");
+                        openLarge(g.suggested_photo_id ?? g.members[0].photo_id, g.members.map((m) => m.photo_id));
+                      }}
+                    >
+                      Side by side
+                    </button>
+                  </div>
+                </div>
+                <div className="iw-thumbs small" role="grid" aria-label="Shots">
+                  {g.members.map((m) => (
+                    <Thumb
+                      key={m.photo_id}
+                      photo={byId.get(m.photo_id)?.photo ?? photoStore.get(m.photo_id)}
+                      photoId={m.photo_id}
+                      selected={selected.has(m.photo_id)}
+                      tag={m.in_archive ? "Archive" : m.photo_id === g.suggested_photo_id ? "Sharpest" : undefined}
+                      onClick={click}
+                      onOpen={(id) => openLarge(id, g.members.map((x) => x.photo_id))}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+
+          {sub === "copies" && (
+            <>
+              <section className="box open">
+                <div className="box-head">
+                  <span className="box-toggle">Copies in this import</span>
+                  <span className="box-summary">
+                    {plural(copies.length, "photo")} found more than once. The best of each is kept; the others aren't copied, and their details are added to the kept one.
+                  </span>
+                </div>
+                <div className="box-body iw-copies">
+                  {!copies.length && <p className="muted">No file was found twice in this import.</p>}
+                  {copies.map((g) => (
+                    <div key={g.photo_id} className="iw-copy-row">
+                      {g.members.map((m) => (
+                        <div key={m.file_id} className="iw-copy">
+                          <div className="iw-thumb">{photoStore.get(g.photo_id) && <img src={photoImage(photoStore.get(g.photo_id)!, "small")} alt="" />}</div>
+                          <div className="col">
+                            <strong>{m.file_name}</strong>
+                            <span className="muted small">
+                              {m.original_folder}
+                              {m.file_size ? ` · ${sizeWords(m.file_size)}` : ""}
+                            </span>
+                            {m.is_kept ? (
+                              <span className="green small">Kept: {g.why.replace(/^Kept:\s*/, "")}</span>
+                            ) : (
+                              <span className="small">
+                                Not copied{" "}
+                                <button className="link" onClick={() => void keepCopy(g, m.file_id)}>
+                                  Keep this one instead
+                                </button>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="box open">
+                <div className="box-head">
+                  <span className="box-toggle">Already in the archive</span>
+                  <span className="box-summary">{plural(archived.length, "photo")}, exactly the same pictures. Not imported again; any details they had that the archive lacked were filled in.</span>
+                </div>
+                <div className="box-body iw-thumbs">
+                  {!archived.length && <p className="muted">None of this import's photos was already in the archive.</p>}
+                  {archived.map((g) => {
+                    const p = photoStore.get(g.photo_id);
+                    const mine = g.members.find((m) => m.session_id === tab) ?? g.members[0];
+                    return (
+                      <div key={g.photo_id} className="iw-archived">
+                        <Thumb photo={p} photoId={g.photo_id} selected={false} onClick={() => undefined} onOpen={(id) => openLarge(id, [id])} />
+                        <div className="small">{mine?.file_name}</div>
+                        <div className="muted small">{p?.taken ? `In ${takenWords(p.taken)}` : "In the archive"}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+        <footer className="iw-foot">
+          <strong>{plural(current.waiting, "photo")}</strong> waiting <span className="muted">· {plural(done.approved, "photo")} approved · {plural(done.rejected, "photo")} rejected</span>
+          {busy && <span className="muted"> · {busy}…</span>}
+        </footer>
+      </div>
+
+      <aside className="iw-right" aria-label="Selected">
+        <Chosen
+          ids={selectedIds}
+          waiting={byId}
+          correcting={correcting}
+          onCorrect={() => (waitingSelected.length ? setCorrecting(true) : notify("Photos in the archive are corrected from Photo Review."))}
+          onCorrected={(text) => void correctDate(waitingSelected, text)}
+          onCancelCorrect={() => setCorrecting(false)}
+          onApprove={() => void runBatch("approve", waitingSelected)}
+          onReject={() => void runBatch("reject", waitingSelected)}
+          onOpen={(id) => openLarge(id)}
+        />
+      </aside>
+      {large && (
+        <LargeView
+          ids={large.ids}
+          startId={large.start}
+          marks={marks}
+          onChanged={() => undefined}
+          onClose={(last) => {
+            setLarge(null);
+            if (byId.has(last)) {
+              setSelected(new Set([last]));
+              setFocus(last);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function groupByFolder(photos: WaitingPhoto[]): [string, WaitingPhoto[]][] {
+  const m = new Map<string, WaitingPhoto[]>();
+  for (const w of photos) {
+    const list = m.get(w.date_folder) ?? [];
+    list.push(w);
+    m.set(w.date_folder, list);
+  }
+  // Dated folders in order, "No date" (0000/00/00) last.
+  return [...m.entries()].sort(([a], [b]) => (a.startsWith("0000") ? 1 : 0) - (b.startsWith("0000") ? 1 : 0) || a.localeCompare(b));
+}
+
+function similarWhen(g: SimilarShotGroup, byId: Map<number, WaitingPhoto>): string {
+  const times = g.members.map((m) => byId.get(m.photo_id)?.photo.taken?.value).filter((t): t is string => !!t).sort();
+  if (!times.length) return "";
+  const first = takenWords({ value: times[0], precision: "time", source: "camera" });
+  if (times.length === 1 || times[0] === times[times.length - 1]) return first;
+  const secs = Math.round((new Date(times[times.length - 1]).getTime() - new Date(times[0]).getTime()) / 1000);
+  return Number.isFinite(secs) && secs >= 0 ? `${first}, within ${plural(secs, "second")}` : first;
+}
+
+function Thumb({
+  photo,
+  photoId,
+  selected,
+  similar,
+  tag,
+  onClick,
+  onOpen,
+}: {
+  photo: PhotoSummary | undefined;
+  photoId?: number;
+  selected: boolean;
+  similar?: number;
+  tag?: string;
+  onClick: (id: number, e: MouseEvent) => void;
+  onOpen: (id: number) => void;
+}) {
+  const id = photo?.photo_id ?? photoId!;
+  const level = photo?.date_level ?? null;
+  return (
+    <div
+      className={`iw-thumb cell${selected ? " selected" : ""}${tag === "Archive" ? " archive" : ""}`}
+      role="gridcell"
+      aria-selected={selected}
+      aria-label={photo ? `${photo.file_name}, ${levelWords(level)}` : `Photo ${id}`}
+      onClick={(e) => onClick(id, e)}
+      onDoubleClick={() => onOpen(id)}
+    >
+      {photo && <img src={photoImage(photo, "small")} alt="" loading="lazy" draggable={false} />}
+      {photo?.red_x && <RedX />}
+      {level ? <span className={`iw-level corner-tl l${level}`}>{level}</span> : null}
+      {tag && <span className="badge iw-tag">{tag}</span>}
+      {similar && similar > 1 ? <span className="badge iw-corner">Similar ×{similar}</span> : null}
+    </div>
+  );
+}
+
+function Chosen({
+  ids,
+  waiting,
+  correcting,
+  onCorrect,
+  onCorrected,
+  onCancelCorrect,
+  onApprove,
+  onReject,
+  onOpen,
+}: {
+  ids: number[];
+  waiting: Map<number, WaitingPhoto>;
+  correcting: boolean;
+  onCorrect: () => void;
+  onCorrected: (text: string) => void;
+  onCancelCorrect: () => void;
+  onApprove: () => void;
+  onReject: () => void;
+  onOpen: (id: number) => void;
+}) {
+  const [text, setText] = useState("");
+  useEffect(() => setText(""), [ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!ids.length) {
+    return (
+      <div className="col iw-chosen">
+        <strong>Nothing selected</strong>
+        <p className="muted small">Click a photo, or a group's Select all. Approved photos go into the archive. Rejected ones go to the delete vault, where you can bring them back.</p>
+        <dl className="iw-keys">
+          {[
+            ["A", "Approve"],
+            ["D", "Reject"],
+            ["C", "Correct date"],
+            ["Space", "Large view"],
+            ["Ctrl+Z", "Undo"],
+          ].map(([k, w]) => (
+            <div key={k}>
+              <dt className="kbd big">{k}</dt>
+              <dd>{w}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
+  }
+
+  const one = ids.length === 1 ? waiting.get(ids[0]) : undefined;
+  const archivedOnly = ids.every((id) => !waiting.has(id));
+  const p = one?.photo ?? (ids.length === 1 ? photoStore.get(ids[0]) : undefined);
+  const n = ids.filter((id) => waiting.has(id)).length;
+
+  return (
+    <div className="col iw-chosen">
+      {ids.length === 1 && p && (
+        <button className="preview" aria-label="Open the large view" onClick={() => onOpen(p.photo_id)}>
+          <img src={photoImage(p, "medium")} alt={p.file_name} />
+        </button>
+      )}
+      {ids.length === 1 && p ? (
+        <>
+          <strong>{p.file_name}</strong>
+          {one && one.new_file_name !== p.file_name && <span className="muted small">Goes in as {one.new_file_name}</span>}
+          <div className="row-gap">
+            {p.date_level ? <span className={`iw-level l${p.date_level}`}>{p.date_level}</span> : null}
+            <strong>{takenWords(p.taken)}</strong>
+            <span className="muted">{levelWords(p.date_level)}</span>
+          </div>
+          {one?.reason && <p className="small">{one.reason}</p>}
+          <dl className="facts">
+            <dt>Goes to</dt>
+            <dd>{one ? `${one.date_folder} in the archive` : "Already in the archive"}</dd>
+            {one?.has_similar && (
+              <>
+                <dt>Similar</dt>
+                <dd>Has similar shots: pick in Similar shots</dd>
+              </>
+            )}
+          </dl>
+        </>
+      ) : (
+        <strong>{plural(ids.length, "photo")} selected</strong>
+      )}
+      {archivedOnly ? (
+        <p className="muted small">This photo is already in the archive. Change it from Photo Review.</p>
+      ) : (
+        <>
+          <button className="btn primary wide" onClick={onApprove}>
+            ✓ Approve{ids.length > 1 ? ` ${plural(n, "photo")}` : ""} <span className="kbd">A</span>
+          </button>
+          <div className="row-gap iw-two">
+            <button className="btn" onClick={onCorrect}>
+              ▦ Correct date <span className="kbd">C</span>
+            </button>
+            <button className="btn danger" onClick={onReject}>
+              ✕ Reject <span className="kbd">D</span>
+            </button>
+          </div>
+          {correcting && (
+            <form
+              className="col iw-correct"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onCorrected(text);
+              }}
+            >
+              <label className="col small">
+                The right date: a day, a month or a year
+                <input autoFocus className="input" aria-label="The right date" placeholder="1982-08-14, 1982-08 or 1982" value={text} onChange={(e) => setText(e.target.value)} />
+              </label>
+              <div className="row-gap">
+                <button className="btn primary" type="submit">
+                  Use this date{n > 1 ? ` for ${plural(n, "photo")}` : ""}
+                </button>
+                <button className="btn ghost" type="button" onClick={onCancelCorrect}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
