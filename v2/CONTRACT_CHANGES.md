@@ -238,3 +238,15 @@ the engine-only `run_set_review_status`. Owners to build:
 - Left for later: the delete vault does not move a photo's large sidecars with it (they stay in
   the archive folder); copies that were not kept keep pointing at their source.
 - Status: done
+
+### CC-007 · A revision reason for metadata upgrades
+- Asked by: merge (C4), 2026-12-16, building `start_metadata_upgrades`; approved by the architect
+- Change: `archive.RevisionReason` gains `metadata_upgrade` (service, stand-in, `REASONS`,
+  types.ts). `UniquePhotos.revision_reason` has no CHECK on its values, so the schema stays at
+  version 2. `merge.start_metadata_upgrades` files each better copy with it, then submits a
+  `dates.start_rescore` job for the upgraded photos (its id is `rescore_job_id` in the job result).
+- Why: an upgrade must be told apart from an operator's Keep this one instead (`replace_copy`).
+- Who is affected: archive (C5), merge (C4), the screens' generated types.
+- Left for later: `start_rescore` skips photos already accepted (not Pending in Needs review), so
+  an auto-accepted photo keeps its old score after an upgrade until the dates contract can rescore it.
+- Status: done

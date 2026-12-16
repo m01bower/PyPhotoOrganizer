@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, not_found
@@ -97,9 +97,10 @@ def set_kept_copy(ctx: RequestContext, photo_id: int, copy_id: int) -> list[dict
     return list_copies(photo_id)
 
 
-def _replace_archived_file(ctx: RequestContext, photo_id: int, old: Any, copy_id: int) -> list[dict[str, Any]]:
-    """The chosen copy becomes the archived photo's file through the archive writer (reason replace_copy);
-    the old file goes to the Prior Revision Archive. Only the keep columns change here."""
+def _replace_archived_file(ctx: RequestContext, photo_id: int, old: Any, copy_id: int,
+                           reason: Literal["replace_copy", "metadata_upgrade"] = "replace_copy") -> list[dict[str, Any]]:
+    """The chosen copy becomes the archived photo's file through the archive writer (reason replace_copy,
+    or metadata_upgrade for an upgrade); the old file goes to the Prior Revision Archive. Only the keep columns change here."""
     import core.archive.service as archive
     db = runtime.db()
     chosen = db.query_one("SELECT source_root_id, source_relative_path FROM ImportStaging WHERE id = ?", (copy_id,))
@@ -107,7 +108,7 @@ def _replace_archived_file(ctx: RequestContext, photo_id: int, old: Any, copy_id
         raise ServiceError(ErrorCode.CONFLICT, "the copy's original file can no longer be read", {"copy_id": copy_id})
     try:
         archive.run_add_revision(ctx, photo_id, chosen["source_root_id"], chosen["source_relative_path"],
-                                 "replace_copy")
+                                 reason)
     except ServiceError as exc:
         if exc.code is not ErrorCode.NOT_FOUND:
             raise

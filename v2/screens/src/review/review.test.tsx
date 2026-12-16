@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DuplicateGroupSummary, DuplicateRules, ReviewGroup } from "../api/types";
 import { App } from "../App";
 import { NoticeArea, NoticeProvider } from "../state/notices";
-import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
+import { detail, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { DuplicatesWindow } from "./DuplicatesWindow";
 import { NeedsReviewWindow } from "./NeedsReviewWindow";
 import { differWords, fillWords, keepWords, rulesCountWords, shiftWords } from "./words";
@@ -61,6 +61,7 @@ function reviewEngine(engine: FakeEngine, list: ReviewGroup[] = groups) {
       { node_ref: "filter:10", label: "Notes files disagree", count: 1, has_children: false },
       { node_ref: "filter:11", label: "Duplicates", count: 0, has_children: false },
       { node_ref: "filter:12", label: "Similar photos", count: 94, has_children: false },
+      { node_ref: "filter:13", label: "Underwater check", count: 1, has_children: false },
     ]),
   );
   engine.on("review/list_review_groups", () => page(left));
@@ -217,9 +218,9 @@ describe("Needs review window", () => {
     const props = open();
     expect(await screen.findByText(/Nothing waits in this list/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Duplicates/ }));
-    expect(props.onOther).toHaveBeenCalledWith("Duplicates");
+    expect(props.onOther).toHaveBeenCalledWith("Duplicates", expect.objectContaining({ count: 0 }));
     fireEvent.click(screen.getByRole("button", { name: /^Similar photos/ }));
-    expect(props.onOther).toHaveBeenCalledWith("Similar photos");
+    expect(props.onOther).toHaveBeenCalledWith("Similar photos", expect.objectContaining({ count: 94 }));
     fireEvent.click(screen.getByRole("button", { name: /^Notes files disagree/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Compare" }));
     expect(props.onCompareSidecar).toHaveBeenCalledWith(2);
@@ -366,5 +367,27 @@ describe("Photo Review menu", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Duplicates" })).toBeNull());
     menu("Duplicate rules");
     expect(await screen.findByRole("region", { name: "Duplicate rules" })).toBeTruthy();
+    key("Escape");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Duplicates" })).toBeNull());
+    // Underwater check opens the Underwater fix screen on the photos waiting for a check
+    engine.on("filters/list_photos", (p) => page(p.filter && (p.page_size as number) === 500 ? [photo(3)] : [photo(1), photo(2), photo(3)]));
+    menu("Needs review");
+    const again = await screen.findByRole("dialog", { name: "Needs review" });
+    fireEvent.click(within(again).getByRole("button", { name: /^Underwater check/ }));
+    expect(await screen.findByRole("dialog", { name: "Underwater fix" })).toBeTruthy();
+  });
+
+  it("the Issues box's Compare side by side on a likely duplicate opens its group in compare", async () => {
+    engine.on("filters/get_photo", (p) => detail(photo(p.photo_id as number), { issues: ["likely_duplicate"] }));
+    engine.on("merge/list_duplicate_groups", () => page([dupGroup(4, "needs_operator", { photos: [photo(1), photo(2)] })]));
+    engine.on("merge/get_merge_view", () => {
+      throw new Error("not needed");
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1001/ }));
+    const box = await screen.findByRole("region", { name: "Issues" });
+    fireEvent.click(within(box).getByRole("button", { name: "Compare side by side" }));
+    expect(await screen.findByRole("dialog", { name: "Compare side by side" })).toBeTruthy();
+    expect(engine.callsTo("merge/get_merge_view")[0]).toMatchObject({ kind: "duplicate_group", target_id: 4 });
   });
 });

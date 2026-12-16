@@ -297,8 +297,8 @@ def _relative(value: Any, field: str) -> str:
 def run_add_revision(ctx: RequestContext, photo_id: PhotoId, root_id: RootId, relative_path: str,
                      reason: RevisionReason) -> str:
     _relative(relative_path, "relative_path")
-    if reason not in ("check_in", "apply_rotations", "replace_copy"):
-        raise invalid("reason", "must be check_in, apply_rotations or replace_copy")
+    if reason not in ("check_in", "apply_rotations", "replace_copy", "metadata_upgrade"):
+        raise invalid("reason", "must be check_in, apply_rotations, replace_copy or metadata_upgrade")
     with fakes.lock():
         if photo_id in _waiting:
             raise ServiceError(ErrorCode.CONFLICT, "the photo is waiting for approval")

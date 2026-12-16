@@ -27,7 +27,7 @@ const OTHER: OtherList[] = ["Places disagree", "Notes files disagree", "Duplicat
 interface Props {
   onClose: () => void;
   /** Another list chosen on the left: Photo Review opens its own window for it. */
-  onOther: (list: OtherList) => void;
+  onOther: (list: OtherList, node: TreeNode | null) => void;
   /** Compare a photo with its notes file (merge view of kind sidecar_conflict). */
   onCompareSidecar: (photoId: number) => void;
   onOpenLarge: (ids: number[], start: number) => void;
@@ -309,7 +309,7 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
 
   const pickOther = (label: OtherList) => {
     if (label === "Notes files disagree") setPane("sidecars");
-    else onOther(label);
+    else onOther(label, others.find((o) => o.label === label) ?? null);
   };
 
   return (

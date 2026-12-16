@@ -2,11 +2,12 @@
 
 What: the metadata_upgrade job. Each candidate (a copy set aside at import whose own date scores
 higher than the archived photo's) becomes the photo's file through the archive writer
-(archive.run_add_revision, reason replace_copy), exactly as keeping another copy does; the old
+(archive.run_add_revision, reason metadata_upgrade, CC-007), as keeping another copy does; the old
 file goes to the Prior Revision Archive and the photo ID stays. The change is recorded in
 MetadataUpgradeHistory.
 Why: today's upgrade path (Spec 3, Step 7); only the archive writer moves archive files.
-Outcome: a BatchResult; an unknown or already used candidate is NOT_FOUND, a photo whose date the
+Outcome: a BatchResult (plus rescore_job_id: the upgraded photos are scored again, so the better
+date takes effect); an unknown or already used candidate is NOT_FOUND, a photo whose date the
 operator decided is CONFLICT and never replaced.
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any
 from core.contracts.errors import ErrorCode, ServiceError, not_found
 from core.contracts.shapes import Failure
 from core.db.connection import utc_now
+import core.dates.service as dates
 from core.merge import _copies, _details
 from core.shared import runtime
 
@@ -48,7 +50,8 @@ def _protected(conn: Any, photo_id: int) -> bool:
         (photo_id, photo_id)).fetchone() is not None
 
 
-def upgrade_one(ctx: Any, candidate_id: int) -> None:
+def upgrade_one(ctx: Any, candidate_id: int) -> int:
+    """Upgrade one candidate; returns the photo ID."""
     db = runtime.db()
     conn = db.connection()
     cand = _candidate(conn, candidate_id)
@@ -60,7 +63,7 @@ def upgrade_one(ctx: Any, candidate_id: int) -> None:
     old_kept = _details.kept_copy(conn, pid)
     incoming = conn.execute("SELECT date_value FROM DateEvidence WHERE staging_id = ? AND role = 'candidate' "
                             "ORDER BY points DESC LIMIT 1", (candidate_id,)).fetchone()
-    _copies._replace_archived_file(ctx, pid, old_kept, candidate_id)
+    _copies._replace_archived_file(ctx, pid, old_kept, candidate_id, "metadata_upgrade")
     prior = db.query_one("SELECT relative_path FROM UniquePhotos WHERE file_hash = ?", (old["file_hash"],))
     taken = db.query_one("SELECT taken_local FROM PhotoFields WHERE photo_id = ?", (pid,))
     old_date = taken["taken_local"] if taken else None
@@ -72,18 +75,22 @@ def upgrade_one(ctx: Any, candidate_id: int) -> None:
         (utc_now(), cand["session_id"], old["file_hash"], cand["file_hash"], old["date_source"], old["date_score"],
          None, cand["own_date_score"], old_date, new_date, old["relative_path"], prior["relative_path"],
          int(bool(new_date) and new_date != old_date))))
+    return int(pid)
 
 
 def handler(handle: Any) -> dict[str, Any]:
     ids = handle.params["candidate_ids"]
-    changed, failed = 0, []
+    upgraded: list[int] = []
+    failed = []
     for n, cid in enumerate(ids):
         if handle.should_stop():
             break
         try:
-            upgrade_one(handle.ctx, cid)
-            changed += 1
+            upgraded.append(upgrade_one(handle.ctx, cid))
         except ServiceError as exc:
             failed.append(Failure(id=cid, code=str(exc.code), reason=exc.message))
         handle.progress(n + 1, len(ids))
-    return {"changed": changed, "failed": failed}
+    rescore = None
+    if upgraded:   # the better copy's date takes effect: score the photos again (a rescore job, C3)
+        rescore = dates.start_rescore(handle.ctx, photo_ids=list(dict.fromkeys(upgraded)))
+    return {"changed": len(upgraded), "failed": failed, "rescore_job_id": rescore}

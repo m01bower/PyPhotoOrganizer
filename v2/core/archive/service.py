@@ -88,9 +88,10 @@ class NamePreview(TypedDict):
     new_name: str
 
 
-RevisionReason = Literal["check_in", "apply_rotations", "replace_copy"]
+RevisionReason = Literal["check_in", "apply_rotations", "replace_copy", "metadata_upgrade"]
 """Why a photo gets a new file (UniquePhotos.revision_reason): a checked-in file (L5), turns and
-straightening written into the pixels (C12), or a better copy chosen by the merge (C4)."""
+straightening written into the pixels (C12), a better copy chosen by the merge (C4), or a copy
+with a better date taken by a metadata upgrade (C4, CC-007)."""
 
 
 class ArchiveMove(TypedDict):

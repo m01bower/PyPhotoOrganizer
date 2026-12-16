@@ -4,13 +4,18 @@
  * - openNeedsReview(): Actions › Needs review;
  * - openDuplicates(): Actions › Duplicates; openRules(): Actions › Duplicate rules…;
  * - element: the windows and the compare view they open, rendered once at the end of Photo Review.
- * Compare is the existing compare view (src/similar), opened on a duplicate group or on a photo and
- * its notes file.
+ * Compare is the existing compare view (src/similar), opened on a duplicate group, on a photo and
+ * its notes file, or from the Issues box (openCopies); Underwater check opens the Underwater fix
+ * screen (src/edit) on the photos waiting for a check.
  */
-import { useCallback, useState } from "react";
-import type { MergeKind } from "../api/types";
+import { useCallback, useEffect, useState } from "react";
+import { call } from "../api/client";
+import type { MergeKind, TreeNode } from "../api/types";
+import { UnderwaterView } from "../edit/UnderwaterView";
+import "../edit/edit.css";
 import { CompareWindow } from "../similar/CompareWindow";
-import { DuplicatesWindow } from "./DuplicatesWindow";
+import { OPEN_COPIES_EVENT } from "./copies";
+import { DuplicatesWindow, allGroups } from "./DuplicatesWindow";
 import { NeedsReviewWindow, type OtherList } from "./NeedsReviewWindow";
 import { useNotices } from "../state/notices";
 
@@ -24,17 +29,47 @@ interface Options {
   onLocationReview: () => void;
 }
 
-type Window = null | { kind: "review" } | { kind: "duplicates"; rules: boolean };
+type Window = null | { kind: "review" } | { kind: "duplicates"; rules: boolean } | { kind: "underwater"; ids: number[] };
 
 export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLocationReview }: Options) {
-  const { notify } = useNotices();
+  const { notify, fail } = useNotices();
   const [win, setWin] = useState<Window>(null);
   const [compare, setCompare] = useState<{ kind: MergeKind; id: number } | null>(null);
   const [token, setToken] = useState(0);
 
   const close = useCallback(() => setWin(null), []);
+
+  // The Issues box's Compare side by side on a photo that looks like a duplicate.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const photoId = (e as CustomEvent<number>).detail;
+      allGroups()
+        .then((groups) => {
+          const g = groups.find((x) => x.photos.some((p) => p.photo_id === photoId));
+          if (g) setCompare({ kind: "duplicate_group", id: g.group_id });
+          else notify("This photo is no longer in a group of copies; it may have been settled already.", "info");
+        })
+        .catch((err) => fail(err, "Finding the photo's copies"));
+    };
+    window.addEventListener(OPEN_COPIES_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_COPIES_EVENT, onOpen);
+  }, [notify, fail]);
+  /** Underwater check: the Underwater fix screen (src/edit) on every photo waiting for a check. */
+  const openUnderwaterCheck = useCallback(
+    async (node: TreeNode | null) => {
+      try {
+        const ids = node ? (await call("filters/list_photos", { filter: await call("filters/get_node_filter", { node_ref: node.node_ref }), page_size: 500 })).items.map((p) => p.photo_id) : [];
+        if (!ids.length) notify("No underwater photos are waiting for a check.", "info");
+        else setWin({ kind: "underwater", ids });
+      } catch (e) {
+        fail(e, "Listing the underwater photos to check");
+      }
+    },
+    [notify, fail],
+  );
+
   const onOther = useCallback(
-    (list: OtherList) => {
+    (list: OtherList, node: TreeNode | null) => {
       if (list === "Duplicates") setWin({ kind: "duplicates", rules: false });
       else if (list === "Similar photos") {
         setWin(null);
@@ -42,9 +77,9 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
       } else if (list === "Places disagree") {
         setWin(null);
         onLocationReview();
-      } else notify("Underwater photos to check open from Actions › Underwater fix (U).", "info");
+      } else void openUnderwaterCheck(node);
     },
-    [onOpenSimilar, onLocationReview, notify],
+    [onOpenSimilar, onLocationReview, openUnderwaterCheck],
   );
 
   const element = (
@@ -68,6 +103,20 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
           onOpenLarge={onOpenLarge}
           onChanged={onChanged}
           refreshToken={token}
+        />
+      )}
+      {win?.kind === "underwater" && (
+        <UnderwaterView
+          ids={win.ids}
+          startId={win.ids[0]}
+          onClose={(changed) => {
+            if (changed.length) onChanged();
+            setWin({ kind: "review" });
+          }}
+          onEditTools={(_id, changed) => {
+            if (changed.length) onChanged();
+            notify("Select the photo in the grid and press E for the edit tools.", "info");
+          }}
         />
       )}
       {compare && (

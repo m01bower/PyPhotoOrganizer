@@ -28,7 +28,8 @@ interface Props {
   refreshToken?: number;
 }
 
-async function allGroups(): Promise<DuplicateGroupSummary[]> {
+/** Every open duplicate group under the current rules, all pages. */
+export async function allGroups(): Promise<DuplicateGroupSummary[]> {
   const out: DuplicateGroupSummary[] = [];
   let cursor: string | null = null;
   do {
