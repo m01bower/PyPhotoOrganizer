@@ -1,0 +1,220 @@
+"""Connections, transactions and batched writes for the version 2 database.
+
+Rules (Spec 3, Database: SQLite only; Stack decisions SD-02, SD-10):
+- WAL journal, always. Readers never wait for the writer.
+- Every connection waits up to BUSY_WAIT_MS when the database is busy, then
+  retries the whole transaction a few times; if it is still busy the caller
+  gets ServiceError(BUSY).
+- Long work commits in batches of about BATCH_SIZE photos.
+- Foreign keys are on.
+- Standard SQL only: no triggers, no stored procedures. Logic lives in services.
+- The database must never be opened over a network share; open_database
+  refuses a path that is plainly on one.
+"""
+from __future__ import annotations
+
+import os
+import random
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from importlib import resources
+from pathlib import Path
+from typing import Any, TypeVar
+
+from core.contracts.errors import ErrorCode, ServiceError
+
+SCHEMA_VERSION = 1
+"""Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version."""
+
+BATCH_SIZE = 100
+BUSY_WAIT_MS = 5000
+BUSY_RETRIES = 3
+
+T = TypeVar("T")
+
+
+def utc_now() -> str:
+    """Current time as ISO 8601 UTC with seconds, the format every timestamp column uses."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _schema_sql() -> str:
+    return resources.files("core.db").joinpath("schema.sql").read_text(encoding="utf-8")
+
+
+def _looks_like_network_share(path: Path) -> bool:
+    s = str(path)
+    return s.startswith("\\\\") or s.startswith("//")
+
+
+def _configure(conn: sqlite3.Connection) -> None:
+    conn.row_factory = sqlite3.Row
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_WAIT_MS}")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    if str(mode).lower() not in ("wal", "memory"):
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the database could not switch to WAL mode",
+                           {"journal_mode": mode})
+
+
+def _is_busy(exc: sqlite3.OperationalError) -> bool:
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
+class Database:
+    """One version 2 database file. Safe to share between threads.
+
+    Each thread gets its own connection (SQLite connections belong to the
+    thread that made them). Writes are serialised by SQLite itself; the
+    wait-and-retry turns a lasting lock into ServiceError(BUSY).
+    """
+
+    def __init__(self, path: str | os.PathLike[str]):
+        self.path = Path(path)
+        self._local = threading.local()
+
+    # -- connections -------------------------------------------------------
+    def connection(self) -> sqlite3.Connection:
+        """This thread's connection, opened and configured on first use."""
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=True)
+            _configure(conn)
+            self._local.conn = conn
+        return conn
+
+    def close(self) -> None:
+        """Close this thread's connection, if any."""
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            conn.close()
+            self._local.conn = None
+
+    # -- reads -------------------------------------------------------------
+    def query(self, sql: str, params: Iterable[Any] | dict[str, Any] = ()) -> list[sqlite3.Row]:
+        """Run a read and return every row. Callers page with LIMIT; nothing unbounded."""
+        return self._retry(lambda: self.connection().execute(sql, params).fetchall())
+
+    def query_one(self, sql: str, params: Iterable[Any] | dict[str, Any] = ()) -> sqlite3.Row | None:
+        return self._retry(lambda: self.connection().execute(sql, params).fetchone())
+
+    # -- writes ------------------------------------------------------------
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """A write transaction (BEGIN IMMEDIATE ... COMMIT), rolled back on any error.
+
+        Nested use joins the outer transaction, so a service can call the audit
+        route inside its own change and both commit together.
+        """
+        conn = self.connection()
+        depth = getattr(self._local, "depth", 0)
+        if depth:
+            self._local.depth = depth + 1
+            try:
+                yield conn
+            finally:
+                self._local.depth -= 1
+            return
+        self._retry(lambda: conn.execute("BEGIN IMMEDIATE"))
+        self._local.depth = 1
+        try:
+            yield conn
+        except BaseException:
+            self._local.depth = 0
+            conn.execute("ROLLBACK")
+            raise
+        else:
+            self._local.depth = 0
+            self._retry(lambda: conn.execute("COMMIT"))
+
+    def write(self, fn: Callable[[sqlite3.Connection], T]) -> T:
+        """Run fn inside one transaction, retrying the whole transaction while busy."""
+        def attempt() -> T:
+            with self.transaction() as conn:
+                return fn(conn)
+        return self._retry(attempt)
+
+    def write_batches(self, items: Iterable[T], fn: Callable[[sqlite3.Connection, list[T]], None],
+                      size: int = BATCH_SIZE) -> int:
+        """Write items in transactions of `size` (default about 100). Returns how many were written."""
+        batch: list[T] = []
+        written = 0
+        for item in items:
+            batch.append(item)
+            if len(batch) >= size:
+                current = batch
+                self.write(lambda c: fn(c, current))
+                written += len(batch)
+                batch = []
+        if batch:
+            current = batch
+            self.write(lambda c: fn(c, current))
+            written += len(batch)
+        return written
+
+    # -- busy handling -----------------------------------------------------
+    def _retry(self, fn: Callable[[], T]) -> T:
+        for attempt in range(BUSY_RETRIES + 1):
+            try:
+                return fn()
+            except sqlite3.OperationalError as exc:
+                if not _is_busy(exc) or getattr(self._local, "depth", 0) > 1:
+                    raise
+                if attempt == BUSY_RETRIES:
+                    raise ServiceError(ErrorCode.BUSY, "the database stayed busy; try again",
+                                       {"retries": BUSY_RETRIES}) from exc
+                time.sleep(0.05 * (2 ** attempt) + random.random() * 0.05)
+        raise AssertionError("unreachable")
+
+
+def create_database(path: str | os.PathLike[str], *, database_name: str = "Photo archive") -> Database:
+    """Create a new, empty version 2 database from the frozen schema.
+
+    Refuses a file that already exists (INVALID_INPUT) and a network share
+    (INVALID_INPUT). Writes the single DatabaseMetadata row with every
+    setting at its default.
+    """
+    p = Path(path)
+    if _looks_like_network_share(p):
+        raise ServiceError(ErrorCode.INVALID_INPUT, "the database cannot live on a network share",
+                           {"field": "path"})
+    if p.exists():
+        raise ServiceError(ErrorCode.INVALID_INPUT, "a file already exists at that place", {"field": "path"})
+    db = Database(p)
+    conn = db.connection()
+    conn.executescript(_schema_sql())
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    now = utc_now()
+    db.write(lambda c: c.execute(
+        "INSERT INTO DatabaseMetadata (id, database_name, created_date, last_used_date, schema_version) "
+        "VALUES (1, ?, ?, ?, ?)", (database_name, now, now, SCHEMA_VERSION)))
+    return db
+
+
+def open_database(path: str | os.PathLike[str]) -> Database:
+    """Open an existing version 2 database.
+
+    Refuses a network share, a missing file (NOT_FOUND) and a database made by
+    today's app or by another schema version (PRECONDITION_FAILED: run the
+    migration tool).
+    """
+    p = Path(path)
+    if _looks_like_network_share(p):
+        raise ServiceError(ErrorCode.INVALID_INPUT, "the database cannot be opened over a network share",
+                           {"field": "path"})
+    if not p.exists():
+        raise ServiceError(ErrorCode.NOT_FOUND, "no database at that place", {"kind": "database"})
+    db = Database(p)
+    version = db.query_one("PRAGMA user_version")[0]
+    if version != SCHEMA_VERSION:
+        db.close()
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED,
+                           "this database is not a version 2 database; run the migration tool first",
+                           {"found_version": version, "expected_version": SCHEMA_VERSION})
+    return db

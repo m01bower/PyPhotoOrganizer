@@ -1,0 +1,400 @@
+"""C4 Copy choice and metadata merge: the contract.
+
+What: which copy of a photo is kept, the merge view that shows what keeping
+one photo does to its details (for a duplicate group, a similar-photo group
+or a file against its sidecar), finishing and undoing a merge, settling many
+duplicate groups at once, the duplicate rules, the record of every merge
+decision, and the metadata upgrades of archived photos.
+Why: keeping one copy must never quietly lose what the others held, and the
+operator decides only the real differences (Spec 3, Step 6, Metadata merge,
+Sidecar conflicts at import; Spec 7, Compare copies, Settling duplicates
+together, Duplicate rules).
+Outcome: one merge component behind every compare view and the Duplicates
+list; the automatic merge at import (step 6) runs inside the import job and
+is not called from screens.
+
+Rules every function here follows:
+- The merge is core and always on, with fixed comparisons in Python and no AI.
+  Only views of similar-photo groups need the similar_photos feature.
+- Gaps fill themselves (a blank takes the filled value; the same value in
+  another form matches; the longer of a shortened text wins; tags and albums
+  are added together; a favourite on any copy makes the kept photo a
+  favourite; the more precise of nearby GPS positions wins; housekeeping
+  fields are ignored). MetadataDate never picks a winner.
+- Every real difference is the operator's: no value is ever preselected, and
+  finishing is refused until each one is chosen. The duplicate rules may
+  settle stars (keep highest) and captions (keep longest); dates and places
+  that differ always need the operator.
+- The original folder is never overwritten: the kept photo keeps its own and
+  every other copy's folder is added as "Also found in". Per-file fields
+  (pixel size, colour profile, rotation, embedded preview) and maker notes are
+  never copied. For similar photos, each keeps its own date, time and camera,
+  and single-shot settings are never copied.
+- Every photo is shown before any is chosen. Nothing changes until the merge
+  is finished; finishing is one action with one Undo, and photos not kept go
+  to the delete vault, restorable, with all their details kept on record.
+- Similar groups and groups that need the operator are never settled in bulk;
+  nothing is settled at import or by itself.
+- The suggested keep (the largest copy, the sharpest similar photo) is shown,
+  never chosen for the operator.
+- Values cross as display text; a source is an opaque key such as "photo:12"
+  or "sidecar:5".
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
+from core.shared.runtime import NotBuilt, contract
+
+MergeKind = Literal["duplicate_group", "similar_group", "sidecar_conflict"]
+"""What a merge view is opened on. Its target_id is the group ID for the two group kinds and the
+photo ID for a sidecar conflict."""
+
+DuplicateListKind = Literal["nothing_to_choose", "needs_operator"]
+KeepRule = Literal["largest", "best_quality", "camera_date", "most_details", "preferred_folder", "sharpest",
+                   "operator"]
+SameStep = Literal["exact", "normal", "loose"]
+
+
+class FieldValue(TypedDict):
+    source: str                  # "photo:12", "sidecar:5"
+    value: str | None            # display text; None shows as "Blank"
+
+
+class MergeColumn(TypedDict):
+    """One photo (or the sidecar) in the compare view, lettered A, B, C."""
+    source: str
+    letter: str
+    photo: PhotoSummary | None   # None for a sidecar
+    width: int | None
+    height: int | None
+    file_bytes: int | None
+    sharpness: float | None
+    original_folder: str | None  # history only
+
+
+class DetailRow(TypedDict):
+    """One detail under every photo, in the same fixed order for each (date taken, place, stars,
+    favourite, tags, caption, albums, camera, size, original folder)."""
+    field: str
+    label: str
+    values: list[FieldValue]     # one per column, in column order
+    differs: bool
+
+
+class FilledIn(TypedDict):
+    field: str
+    label: str
+    value: str
+    source: str
+
+
+class Difference(TypedDict):
+    """A real difference: the operator must choose; nothing is chosen in advance."""
+    field: str
+    label: str
+    options: list[FieldValue]
+    chosen: str | None           # the source chosen so far (preview_merge), else None
+
+
+class CameFrom(TypedDict):
+    kept_folder: str | None
+    added_folders: list[str]     # shown as "Also found in"
+
+
+class OtherDetail(TypedDict):
+    field: str
+    value: str | None
+    outcome: Literal["filled_in", "staying", "blank_everywhere", "not_copied", "kept_on_record"]
+
+
+class OtherDetails(TypedDict):
+    """'N other details checked': every remaining field, counted by what happens to it."""
+    filled_in: int
+    staying: int
+    blank_everywhere: int
+    not_copied: int
+    kept_on_record: int
+    fields: list[OtherDetail]
+
+
+class PoorerPicture(TypedDict):
+    kept_photo_id: PhotoId
+    better_photo_id: PhotoId
+    reason: Literal["smaller", "less_sharp"]
+
+
+class MergeView(TypedDict):
+    """What keeping the chosen photos will do, before anything changes."""
+    kind: MergeKind
+    target_id: int
+    columns: list[MergeColumn]
+    suggestion: str | None       # source of the suggested keep; never chosen for the operator
+    kept_photo_ids: list[PhotoId]
+    to_vault: list[PhotoId]      # go to the delete vault, restorable, details kept on record
+    rows: list[DetailRow]
+    filled_in: list[FilledIn]    # blank in the kept photo, filled from another
+    still_blank: list[str]       # labels no copy has
+    differences: list[Difference]
+    came_from: CameFrom
+    other_details: OtherDetails
+    poorer_picture: PoorerPicture | None
+    choices_needed: int          # differences not yet chosen ("Choose 1 detail above to finish")
+    can_finish: bool
+
+
+class MergeResult(TypedDict):
+    merge_id: int                # pass to undo_merge
+    kept_photo_ids: list[PhotoId]
+    sent_to_vault: list[PhotoId]
+    fields_filled: int
+    folders_added: int
+
+
+class DuplicateGroupSummary(TypedDict):
+    """One group in the Duplicates list, with what settling it would do."""
+    group_id: int
+    list_kind: DuplicateListKind
+    step: SameStep               # the closest step at which the copies count as the same picture
+    photos: list[PhotoSummary]
+    kept_photo_id: PhotoId       # by the rules
+    keep_rule: KeepRule          # which rule decided
+    to_vault: list[PhotoId]
+    blanks_filled: int
+    folders_added: int
+    differences: list[str]       # labels of the details that need the operator
+
+
+class SettlePreview(TypedDict):
+    groups: list[DuplicateGroupSummary]
+    photos_kept: int
+    blanks_filled: int
+    folders_added: int
+    copies_deleted: int
+    failed: list[Failure]        # groups that cannot be settled together, and why
+
+
+class DuplicateRules(TypedDict):
+    same_picture: SameStep       # Normal (standard): also copies saved again at lower quality
+    tie_order: list[Literal["best_quality", "camera_date", "most_details", "preferred_folder"]]
+    preferred_folder: str | None # one of the original folders
+    stars: Literal["ask", "keep_highest"]
+    captions: Literal["ask", "keep_longest"]
+    similar_seconds: Literal[2, 10, 60]
+
+
+class DuplicateRulesSaved(TypedDict):
+    rules: DuplicateRules
+    nothing_to_choose: int       # the list counts under these rules
+    needs_operator: int
+
+
+class MetadataResolution(TypedDict):
+    field: str
+    value: str | None
+    source_kind: Literal["file", "sidecar", "operator"]
+    source_label: str            # "Copy from F:/Old laptop/Pictures", "IMG_4101.xmp"
+    rule: Literal["fill_blank", "same_value", "longer_text", "larger_set", "favourite_any_copy", "more_precise_gps",
+                  "housekeeping_ignored", "kept_photo_wins", "operator"]
+    decided: str                 # ISO 8601
+
+
+class CopyChoice(TypedDict):
+    """One copy of a photo found at import."""
+    copy_id: int
+    original_folder: str         # history only
+    original_filename: str
+    session_id: SessionId
+    kept: bool
+    keep_reason: Literal["best_own_date", "most_metadata", "only_copy", "operator"] | None
+    own_date_score: int | None
+    width: int | None
+    height: int | None
+    file_bytes: int | None
+    available: bool              # False when the original file can no longer be read
+
+
+class UpgradeCandidate(TypedDict):
+    """A better copy of an archived photo found at import (Upgrade Review)."""
+    candidate_id: int
+    photo: PhotoSummary
+    incoming_file_name: str
+    incoming_folder: str         # history only
+    session_id: SessionId
+    current_score: int | None
+    incoming_score: int | None
+    incoming_taken: TakenDate | None
+    date_changes: bool
+
+
+@contract
+def list_duplicate_groups(ctx: RequestContext, list_kind: DuplicateListKind | None = None,
+                          cursor: str | None = None, page_size: int | None = None) -> Page[DuplicateGroupSummary]:
+    """Open duplicate groups (copies of the same picture) under the current duplicate rules, split
+    into those with nothing to choose and those that need the operator; None gives both.
+
+    Outcome: each group with the kept copy, the copies going to Trash and what would be filled in.
+    Errors: INVALID_INPUT (unknown list kind, bad cursor or page size).
+    """
+    raise NotBuilt("list_duplicate_groups")
+
+
+@contract
+def get_merge_view(ctx: RequestContext, kind: MergeKind, target_id: int,
+                   kept_photo_ids: list[PhotoId] | None = None) -> MergeView:
+    """Open the compare view on a duplicate group, a similar group or a sidecar conflict. With kept
+    photos given, it shows what the merge will do to them; with None, only the photos and their details.
+
+    Errors: NOT_FOUND, INVALID_INPUT (a kept photo not in the group), CONFLICT (the group is already
+    settled), NOT_AVAILABLE (similar_group with similar_photos off).
+    """
+    raise NotBuilt("get_merge_view")
+
+
+@contract
+def preview_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_photo_ids: list[PhotoId],
+                  choices: dict[str, str]) -> MergeView:
+    """The merge view with the operator's choices so far applied (choices: field -> source).
+
+    Outcome: nothing changes; can_finish says whether every difference is chosen.
+    Errors: as get_merge_view, plus INVALID_INPUT (empty kept list, a choice for a field that is not
+    a difference or a source that is not one of its options).
+    """
+    raise NotBuilt("preview_merge")
+
+
+@contract
+def approve_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_photo_ids: list[PhotoId],
+                  choices: dict[str, str], link_as_edit: bool = False) -> MergeResult:
+    """Finish a merge: the kept photos take the filled-in and chosen details, the others go to the
+    delete vault, and the group is settled. Keeping every photo changes nothing and stops the group
+    being flagged again. link_as_edit links two kept photos as original and edited version (the
+    edit shows beside the original and takes its date). For a sidecar conflict the photo takes the
+    chosen values and the flag is cleared.
+
+    Outcome: one action with one Undo (merge_id); every decision is recorded in MetadataResolutions
+    and through the audit route; changed details are queued for writing into the file.
+    Errors: NOT_FOUND, INVALID_INPUT (as preview_merge; link_as_edit without exactly two kept
+    photos), PRECONDITION_FAILED (a difference not chosen), CONFLICT (already settled, or the group
+    changed since it was shown), NOT_AVAILABLE (similar_group with similar_photos off).
+    """
+    raise NotBuilt("approve_merge")
+
+
+@contract
+def undo_merge(ctx: RequestContext, merge_id: int) -> BatchResult:
+    """Undo a finished merge or a whole settle-duplicates run: every photo comes back from the vault
+    and every kept photo's details are restored; the groups open again.
+
+    Outcome: "changed" counts the photos restored or brought back.
+    Errors: NOT_FOUND, CONFLICT (already undone, or a photo has been purged from the vault).
+    """
+    raise NotBuilt("undo_merge")
+
+
+@contract
+def preview_settle_duplicates(ctx: RequestContext, group_ids: list[int]) -> SettlePreview:
+    """Show what settling the ticked groups would do, with totals: photos kept, blanks filled in,
+    original folders added and copies deleted.
+
+    Outcome: nothing changes. Groups that cannot be settled together are in failed: NOT_FOUND,
+    INVALID_INPUT (a similar group), CONFLICT (needs the operator, or already settled).
+    Errors: INVALID_INPUT (empty list, more than 10,000 groups).
+    """
+    raise NotBuilt("preview_settle_duplicates")
+
+
+@contract
+def start_settle_duplicates(ctx: RequestContext, group_ids: list[int]) -> JobId:
+    """Settle every ticked group with nothing to choose: keep the copy the rules choose, fill in
+    the blanks, add the folders and send the other copies to the delete vault.
+
+    Outcome: a settle_duplicates job whose result is a BatchResult (groups) plus merge_id and the
+    totals; the whole run is one Undo (undo_merge). Failures as preview_settle_duplicates.
+    Errors: INVALID_INPUT (empty list, more than 10,000 groups).
+    """
+    raise NotBuilt("start_settle_duplicates")
+
+
+@contract
+def get_duplicate_rules(ctx: RequestContext) -> DuplicateRules:
+    """The duplicate rules in use (the standard rules until changed)."""
+    raise NotBuilt("get_duplicate_rules")
+
+
+@contract
+def set_duplicate_rules(ctx: RequestContext, rules: DuplicateRules) -> DuplicateRulesSaved:
+    """Save the duplicate rules (the whole set). The list counts change at once; nothing is settled.
+
+    Errors: INVALID_INPUT (a missing or unknown key or value, a tie order that is not the four
+    rules once each, a preferred folder that is not an original folder).
+    """
+    raise NotBuilt("set_duplicate_rules")
+
+
+@contract
+def restore_standard_duplicate_rules(ctx: RequestContext) -> DuplicateRulesSaved:
+    """Back to the standard rules: Normal, best quality > camera's date > most details > preferred
+    folder, ask about stars and captions, similar photos within 10 seconds."""
+    raise NotBuilt("restore_standard_duplicate_rules")
+
+
+@contract
+def list_metadata_resolutions(ctx: RequestContext, photo_id: PhotoId, cursor: str | None = None,
+                              page_size: int | None = None) -> Page[MetadataResolution]:
+    """Every merge decision for a photo, newest first: which value it took, from where, and by which rule.
+
+    Errors: NOT_FOUND (also for photos in the vault: their record stays), INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_metadata_resolutions")
+
+
+@contract
+def list_copies(ctx: RequestContext, photo_id: PhotoId) -> list[CopyChoice]:
+    """Every copy of a photo found at import, the kept one first, with why it was kept
+    (never more than a few dozen).
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("list_copies")
+
+
+@contract
+def set_kept_copy(ctx: RequestContext, photo_id: PhotoId, copy_id: int) -> list[CopyChoice]:
+    """Keep another copy of a photo (Copies view: "the operator can keep another").
+
+    Outcome: the chosen copy becomes the photo's file (keep reason operator) through a metadata
+    merge, the old file goes to the Prior Revision Archive, and the photo ID stays. Choosing the copy
+    already kept changes nothing.
+    Errors: NOT_FOUND (photo, or a copy not of this photo), CONFLICT (the copy's original file can
+    no longer be read).
+    """
+    raise NotBuilt("set_kept_copy")
+
+
+@contract
+def list_upgrade_candidates(ctx: RequestContext, cursor: str | None = None,
+                            page_size: int | None = None) -> Page[UpgradeCandidate]:
+    """Better copies of archived photos found at import, waiting for Upgrade Review.
+
+    Errors: INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_upgrade_candidates")
+
+
+@contract
+def start_metadata_upgrades(ctx: RequestContext, candidate_ids: list[int]) -> JobId:
+    """Replace archived photos with their better copies (today's upgrade path): the old file goes to
+    the Prior Revision Archive, the photo ID stays, and the change is in MetadataUpgradeHistory.
+    Photos whose date the operator corrected are never replaced.
+
+    Outcome: a metadata_upgrade job; unknown candidates are NOT_FOUND and protected photos CONFLICT
+    in its failed list.
+    Errors: INVALID_INPUT (empty list).
+    """
+    raise NotBuilt("start_metadata_upgrades")

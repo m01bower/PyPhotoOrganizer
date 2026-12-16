@@ -1,0 +1,234 @@
+"""L5 Export and check-out: the contract.
+
+What: export photos with their sidecars to a chosen folder, optionally
+checking them out; check them back in; review and accept or reject what
+came back; the export log; the sidecar formats written on export.
+Why: the archive is cold storage with no live link to Lightroom or any other
+editor; a photo is edited by checking it out and checking it back in
+(Spec 3, Export, check-out and check-in).
+Outcome: exported copies carry the archive's approved knowledge, and edits
+made outside come back field by field, flagged, never overwriting either side.
+
+Rules every function here follows:
+- Two modes: enriched (default: the sidecar as imported plus the archive's
+  approved values in standard fields) and original (the sidecar exactly as
+  imported, byte for byte).
+- Only approved values are written; anything unreviewed or in conflict goes
+  out as it was imported. Where the sidecar held another value the approved
+  archive value wins, and the old one stays in the history.
+- Standard XMP sidecars are updated in place; app-specific sidecars (.AAE,
+  .dop, .cos, .on1, .pp3) are never rewritten, the knowledge goes into the
+  image or a companion .xmp; RAW files are never written (their sidecar is);
+  Google Takeout .json and .picasa.ini are never exported.
+- Stored straightenings are applied to the exported copy; quarter turns stay
+  the orientation flag. The archive file is never changed.
+- The destination arrives as text from the folder picker (D-30, choosing an
+  export folder), is checked and stored as an export root, and never comes
+  back out: shapes show the root's name only.
+- Check-in reads each copy back from where it was written (root + relative
+  path) and recognises it by content hash or sidecar document ID. Outcomes:
+  unchanged (closed), edit settings only (new sidecar version, accepted),
+  metadata changed (merged field by field; a value that disagrees with an
+  approved archive value is a conflict, waiting for approval when Review
+  before archive is on), pixels changed (stacked as an edited version), and
+  a conflict when the archive copy also changed while checked out. A folder
+  of unknown files is an ordinary import (C1), not a check-in.
+- Every sidecar version is kept: the one imported, each check-in, and what
+  was exported.
+- Batch calls never stop on one bad item: each is returned in
+  BatchResult.failed with its code. Export and check-out have no feature switch.
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
+from core.shared.runtime import NotBuilt, contract
+
+ExportMode = Literal["enriched", "original"]
+CheckOutStatus = Literal["Out", "Returned unchanged", "Returned changed", "In review", "Accepted"]
+CheckInOutcome = Literal["unchanged", "edit_settings_only", "metadata_changed", "pixels_changed", "conflict"]
+
+
+class SidecarAction(TypedDict):
+    name: str                      # in its own app's style: IMG_1234.CR2.xmp, IMG_1234.AAE
+    action: Literal["updated", "copied_unchanged", "companion_xmp", "not_exported"]
+
+
+class ExportItemPreview(TypedDict):
+    photo_id: PhotoId
+    image_action: Literal["copy", "copy_with_metadata", "copy_straightened", "copy_raw_untouched"]
+    sidecars: list[SidecarAction]
+    warnings: list[str]            # e.g. Lightroom catalog-only edits, Mylio rewrites its sidecars
+
+
+class ExportPreview(TypedDict):
+    photos: int
+    files: int                     # images plus sidecars
+    warnings: list[str]
+    sample: list[ExportItemPreview]   # the first 50 photos
+
+
+class CheckOut(TypedDict):
+    check_out_id: int
+    photo: PhotoSummary
+    status: CheckOutStatus
+    mode: ExportMode
+    checked_out: str
+    checked_in: str | None
+    destination_name: str          # the export root's name, never a path
+    outcome: CheckInOutcome | None
+    changes: int                   # fields that came back changed
+    has_conflict: bool
+
+
+class CheckInChange(TypedDict):
+    field: str                     # "Date", "Keywords", "Rating", ...
+    old: str | None
+    new: str | None
+    conflict: bool                 # disagrees with an approved archive value
+
+
+class ExportRecord(TypedDict):
+    export_id: int
+    photo_id: PhotoId
+    exported: str
+    job_id: int | None
+    destination_name: str
+    mode: ExportMode
+    sidecar_format: str | None
+    file_hash: str                 # the archive revision exported
+
+
+@contract
+def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMode = "enriched",
+                   sidecar_formats: list[str] | None = None) -> ExportPreview:
+    """What an export would write for each photo: the image and each sidecar, with warnings.
+
+    Why: the operator sees before exporting which sidecars are updated, left
+    as they are or not exported, and any catalog warnings.
+    Outcome: counts, warnings and the first 50 photos in detail.
+    sidecar_formats None means the archive's setting.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown mode or
+    sidecar format); unknown photos are left out and named in warnings.
+    """
+    raise NotBuilt("preview_export")
+
+
+@contract
+def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
+                 mode: ExportMode = "enriched", check_out: bool = False,
+                 sidecar_formats: list[str] | None = None) -> JobId:
+    """Export photos with their sidecars to a folder; with check_out, check each one out.
+
+    Why: the way to edit a photo in another app, or to hand copies to someone.
+    Outcome: a job ("export_photos") that writes each copy, records it in the
+    export log and, with check_out, records a check-out (status Out) with
+    where and when. Its result is a BatchResult plus files written; a photo
+    that cannot be exported is in failed (NOT_FOUND, EXTERNAL_FAILED).
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, a destination
+    that is empty or not absolute, unknown mode or sidecar format),
+    EXTERNAL_FAILED (the folder cannot be reached or written).
+    """
+    raise NotBuilt("start_export")
+
+
+@contract
+def start_check_in(ctx: RequestContext, check_out_ids: list[int]) -> JobId:
+    """Check photos back in from where they were checked out.
+
+    Why: edits made in another app come back into the archive without
+    overwriting anything it has approved.
+    Outcome: a job ("check_in") that reads each copy back and gives each
+    check-out its status: Returned unchanged, Returned changed, In review
+    (changes waiting for approval), or Accepted (edit settings only, or
+    changes accepted automatically when Review before archive is off and
+    nothing conflicts). Its result is a BatchResult; a check-out that is not
+    Out is in failed with CONFLICT, an unknown one with NOT_FOUND, a copy that
+    cannot be read with EXTERNAL_FAILED.
+    Errors: INVALID_INPUT (empty list).
+    """
+    raise NotBuilt("start_check_in")
+
+
+@contract
+def list_check_outs(ctx: RequestContext, status: CheckOutStatus | None = None, photo_id: PhotoId | None = None,
+                    cursor: str | None = None, page_size: int | None = None) -> Page[CheckOut]:
+    """Check-outs, newest first, optionally only one status or one photo.
+
+    Errors: INVALID_INPUT (unknown status, bad cursor or page size).
+    """
+    raise NotBuilt("list_check_outs")
+
+
+@contract
+def get_check_out(ctx: RequestContext, check_out_id: int) -> CheckOut:
+    """One check-out with its status and outcome.
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("get_check_out")
+
+
+@contract
+def list_check_in_changes(ctx: RequestContext, check_out_id: int, cursor: str | None = None,
+                          page_size: int | None = None) -> Page[CheckInChange]:
+    """What came back changed, field by field ("Date: 2013-07-20 → 2014-07-20"), with conflicts flagged.
+
+    Errors: NOT_FOUND, INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_check_in_changes")
+
+
+@contract
+def approve_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResult:
+    """Accept the changes of check-outs waiting In review.
+
+    Outcome: each change becomes the archive's value (through the metadata
+    merge and the audit route); the check-out becomes Accepted.
+    Errors: INVALID_INPUT (empty list); per item NOT_FOUND, or CONFLICT when
+    it is not In review.
+    """
+    raise NotBuilt("approve_check_in")
+
+
+@contract
+def reject_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResult:
+    """Turn down the changes of check-outs waiting In review.
+
+    Outcome: the archive keeps its values; the returned sidecar version is
+    kept in the history; the check-out becomes Returned changed.
+    Errors: INVALID_INPUT (empty list); per item NOT_FOUND, or CONFLICT when
+    it is not In review.
+    """
+    raise NotBuilt("reject_check_in")
+
+
+@contract
+def list_export_log(ctx: RequestContext, photo_id: PhotoId | None = None, cursor: str | None = None,
+                    page_size: int | None = None) -> Page[ExportRecord]:
+    """Every export, newest first, optionally for one photo.
+
+    Errors: INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_export_log")
+
+
+@contract
+def get_sidecar_formats(ctx: RequestContext) -> list[str]:
+    """The sidecar types written on export (standard XMP by default)."""
+    raise NotBuilt("get_sidecar_formats")
+
+
+@contract
+def set_sidecar_formats(ctx: RequestContext, formats: list[str]) -> list[str]:
+    """Choose the sidecar types written on export.
+
+    Errors: INVALID_INPUT (empty list, an unknown format, or a read-only
+    format: Google Takeout json and picasa.ini are never exported).
+    """
+    raise NotBuilt("set_sidecar_formats")

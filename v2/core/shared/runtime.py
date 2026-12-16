@@ -1,0 +1,113 @@
+"""The engine's running parts, and how stand-ins replace unfinished modules.
+
+What: one Engine per process holds the database and the job runner. Service
+functions reach them through engine(). The @contract decorator marks every
+public service function; while a module is listed as a stand-in, calls go to
+the same-named function in that module's standin.py.
+Why: builders work in parallel against modules that do not exist yet
+(Spec 5, Launch the builders), and callers (other modules, the web layer)
+always import core.<module>.service, never a stand-in.
+Outcome: switching a module from its stand-in to the real code is one line of
+configuration, and the contract tests run the same checks against both.
+"""
+from __future__ import annotations
+
+import functools
+import importlib
+import inspect
+import os
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, TypeVar
+
+from core.db.connection import Database
+from core.shared.jobs import JobRunner
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+STANDINS_ENV = "PYPHOTO_STANDINS"
+"""Comma-separated module names to serve from their stand-ins, or 'all'."""
+
+
+@dataclass
+class Engine:
+    db: Database
+    jobs: JobRunner
+    standins: set[str] = field(default_factory=set)
+
+
+_engine: Engine | None = None
+
+
+def start_engine(db: Database, *, standins: set[str] | None = None, job_workers: int = 2) -> Engine:
+    """Create the process's engine. Marks jobs left running as interrupted."""
+    global _engine
+    if standins is None:
+        raw = os.environ.get(STANDINS_ENV, "")
+        standins = {"all"} if raw.strip() == "all" else {s.strip() for s in raw.split(",") if s.strip()}
+    _engine = Engine(db=db, jobs=JobRunner(db, workers=job_workers), standins=standins)
+    _engine.jobs.mark_interrupted()
+    return _engine
+
+
+def stop_engine() -> None:
+    global _engine
+    if _engine is not None:
+        _engine.jobs.shutdown(wait=True)
+        _engine.db.close()
+    _engine = None
+
+
+def engine() -> Engine:
+    if _engine is None:
+        raise RuntimeError("the engine has not been started (core.shared.runtime.start_engine)")
+    return _engine
+
+
+def db() -> Database:
+    return engine().db
+
+
+def jobs() -> JobRunner:
+    return engine().jobs
+
+
+def _module_name(fn: Callable[..., Any]) -> str:
+    # core.<module>.service -> <module>
+    parts = fn.__module__.split(".")
+    if len(parts) != 3 or parts[0] != "core" or parts[2] != "service":
+        raise TypeError(f"@contract is only for functions in core.<module>.service, not {fn.__module__}")
+    return parts[1]
+
+
+def uses_standin(module: str) -> bool:
+    e = _engine
+    return e is not None and ("all" in e.standins or module in e.standins)
+
+
+def contract(fn: F) -> F:
+    """Mark a public service function. Dispatches to the stand-in while the module is a stand-in."""
+    module = _module_name(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if uses_standin(module):
+            standin = importlib.import_module(f"core.{module}.standin")
+            return getattr(standin, fn.__name__)(*args, **kwargs)
+        return fn(*args, **kwargs)
+
+    wrapper.__contract__ = True  # type: ignore[attr-defined]
+    return wrapper  # type: ignore[return-value]
+
+
+def contract_functions(module_obj: Any) -> dict[str, Callable[..., Any]]:
+    """Every @contract function in a service module, by name."""
+    return {name: f for name, f in inspect.getmembers(module_obj, inspect.isfunction)
+            if getattr(f, "__contract__", False)}
+
+
+class NotBuilt(NotImplementedError):
+    """Raised by a contract function whose real code has not been written yet."""
+
+    def __init__(self, fn: str):
+        super().__init__(f"{fn} is not built yet; run with its module as a stand-in")

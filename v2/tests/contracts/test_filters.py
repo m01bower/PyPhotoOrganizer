@@ -1,0 +1,239 @@
+"""Contract tests for C8 Filter bar and saved filters. Both the stand-in and the real module must pass."""
+from __future__ import annotations
+
+import pytest
+
+from core.contracts.errors import ErrorCode, ServiceError
+from core.filters import service as filters
+from core.jobs import service as jobs
+from core.shared import runtime
+
+# The sample library: photos 1-18 Tuscany (14-16 June 2019; favourites 4 and 10), 19-32 Venice
+# (May 2022; red X on 24 and 25), 33-38 scans dated only August 1987 and 39-42 only 1987 (both still
+# in review), 43-47 undated (in review), 48 a video from 15 June 2019 in Siena.
+# Saved filters: 1 "Needs a date" (system), 2 "Venice" (used by album 3), 3 "Four stars and up" (album 4).
+
+
+def rule(kind, **kw):
+    return {"type": "rule", "kind": kind, **kw}
+
+
+def group(*nodes, joins=None, negate=False):
+    joins = joins or ["and"] * len(nodes)
+    return {"type": "group", "negate": negate, "items": [{"join": j, "node": n} for j, n in zip(joins, nodes)]}
+
+
+def flt(root, include_in_review=False):
+    return {"version": filters.FILTER_VERSION, "root": root, "include_in_review": include_in_review}
+
+
+def ids(page):
+    return sorted(p["photo_id"] for p in page["items"])
+
+
+def test_photos_in_review_are_left_out_unless_asked(impl, ctx):
+    default = filters.list_photos(ctx)
+    assert default["total"] == 33 and 33 not in ids(default)
+    everything = filters.list_photos(ctx, flt(group(), include_in_review=True))
+    assert everything["total"] == 48
+    first = filters.list_photos(ctx, page_size=10)
+    second = filters.list_photos(ctx, cursor=first["next_cursor"], page_size=10)
+    assert len(first["items"]) == 10 and first["next_cursor"] and not set(ids(first)) & set(ids(second))
+
+
+def test_and_binds_tighter_than_or(impl, ctx):
+    # favourite OR (2022 AND red X); left to right would give only 24 and 25
+    f = flt(group(rule("favourite"), rule("years", years=[2022]), rule("red_x"), joins=["and", "or", "and"]))
+    assert ids(filters.list_photos(ctx, f)) == [4, 10, 24, 25]
+    # brackets make the other reading explicit
+    f = flt(group(group(rule("favourite"), rule("years", years=[2022]), joins=["and", "or"]), rule("red_x")))
+    assert ids(filters.list_photos(ctx, f)) == [24, 25]
+
+
+def test_negated_group_and_several_values_match_any(impl, ctx):
+    f = flt(group(group(rule("years", years=[2019]), negate=True)))
+    assert filters.list_photos(ctx, f)["total"] == 14
+    f = flt(group(rule("gps_area", area={"shape": "place", "place_level": "city", "place_name": "Venice"},
+                       negate=True), rule("years", years=[2019, 2022])))
+    assert filters.list_photos(ctx, f)["total"] == 19
+
+
+def test_partial_dates_do_not_match_a_narrower_window(impl, ctx):
+    def count(start, end):
+        f = flt(group(rule("date_window", ranges=[{"start": start, "end": end}])), include_in_review=True)
+        return filters.list_photos(ctx, f)["total"]
+    assert count("1987-08-10", "1987-08-20") == 0
+    assert count("1987-08-01", "1987-08-31") == 6
+    assert count("1987-01-01", None) == 10 + 19 + 14
+    assert count("2019-06-15", "2019-06-15") == 7
+
+
+def test_bad_filter_is_invalid_input(impl, ctx):
+    for bad in (flt(group(rule("weather"))), flt(group(rule("rating", number_ranges=[{"min": 7, "max": None}]))),
+                {"version": 99, "root": group(), "include_in_review": False},
+                flt(group(rule("date_window", ranges=[{"start": "2020-01-01", "end": "2019-01-01"}])))):
+        with pytest.raises(ServiceError) as e:
+            filters.list_photos(ctx, bad)
+        assert e.value.code is ErrorCode.INVALID_INPUT
+    with pytest.raises(ServiceError) as e:
+        filters.list_photos(ctx, group_keys=["2019"])
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_grouping_counts_and_missing_group_last(impl, ctx):
+    everything = flt(group(), include_in_review=True)
+    result = filters.list_photo_groups(ctx, everything, ["year"])
+    keys = [g["keys"] for g in result["groups"]["items"]]
+    assert keys == [["1987"], ["2019"], ["2022"], ["none"]] and result["photo_count"] == 48
+    months = filters.list_photo_groups(ctx, everything, ["year", "month"], newest_first=True)["groups"]["items"]
+    assert months[0]["keys"] == ["2022"] and months[1]["level"] == 2
+    assert any(g["label"] == "1987, month not known" for g in months)
+    picked = filters.list_group_photo_ids(ctx, everything, ["year"], [["2019"]])
+    assert picked["total"] == 19
+    in_group = filters.list_photos(ctx, everything, group_by=["year", "month"], group_keys=["1987", "1987-08"])
+    assert in_group["total"] == 6
+    with pytest.raises(ServiceError) as e:
+        filters.list_photo_groups(ctx, None, ["year", "month", "day", "city"])
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_get_photo_and_preview(impl, ctx):
+    d = filters.get_photo(ctx, 33)
+    assert d["summary"]["photo_id"] == 33 and "partial_date" in d["issues"] and "Family" in d["tags"]
+    assert 2 in filters.get_photo(ctx, 1)["albums"]
+    with pytest.raises(ServiceError) as e:
+        filters.get_photo(ctx, 999_999)
+    assert e.value.code is ErrorCode.NOT_FOUND
+    p = filters.preview_filter(ctx, flt(group(rule("favourite"))))
+    assert p["count"] == 2 and "Favourite" in p["description"]
+
+
+def test_saved_filters_system_locked_and_in_use(impl, ctx):
+    listed = filters.list_saved_filters(ctx)["items"]
+    assert listed[0]["is_system"] and not any(s["is_system"] for s in listed[1:])
+    for call in (lambda: filters.update_saved_filter(ctx, 1, name="Mine"), lambda: filters.delete_saved_filter(ctx, 1),
+                 lambda: filters.delete_saved_filter(ctx, 2)):
+        with pytest.raises(ServiceError) as e:
+            call()
+        assert e.value.code is ErrorCode.CONFLICT
+    with pytest.raises(ServiceError) as e:
+        filters.delete_saved_filter(ctx, 2)
+    assert 3 in e.value.details["albums"]
+    copy = filters.create_saved_filter_copy(ctx, 1, "Import problems")
+    assert not copy["is_system"] and copy["filter"] == filters.get_saved_filter(ctx, 1)["filter"]
+    with pytest.raises(ServiceError) as e:
+        filters.create_saved_filter(ctx, "import problems", copy["filter"])
+    assert e.value.code is ErrorCode.CONFLICT
+    filters.delete_saved_filter(ctx, copy["filter_id"])
+    with pytest.raises(ServiceError) as e:
+        filters.get_saved_filter(ctx, copy["filter_id"])
+    assert e.value.code is ErrorCode.NOT_FOUND
+    assert [u["album_id"] for u in filters.list_filter_usage(ctx, 2)["items"]] == [3]
+
+
+def test_changing_a_used_filter_previews_then_runs_a_job(impl, ctx):
+    venice_2022 = flt(group(rule("gps_area", area={"shape": "place", "place_level": "city", "place_name": "Venice"}),
+                            rule("red_x")))
+    effects = filters.preview_update_saved_filter(ctx, 2, venice_2022)["items"]
+    assert effects[0]["album_id"] == 3 and effects[0]["leave"] == 12 and effects[0]["after"] == 2
+    saved = filters.update_saved_filter(ctx, 2, filter=venice_2022)
+    assert saved["job_id"] is not None
+    runtime.jobs().wait(saved["job_id"])
+    assert jobs.get_job(ctx, saved["job_id"])["state"] == "succeeded"
+    again = filters.update_saved_filter(ctx, 2, filter=venice_2022)
+    assert again["job_id"] is None
+
+
+def test_plain_words_search(impl, ctx):
+    found = filters.find_photos(ctx, "Italy 2019 sunset")
+    assert [c["label"] for c in found["chips"]] == ["Place: Italy", "Taken in 2019", "Tag or caption: sunset"]
+    assert found["photos"]["total"] == 0
+    assert filters.find_photos(ctx, "venice")["photos"]["total"] == 14
+    s = filters.find_search_suggestions(ctx, "ven")["items"]
+    assert any(x["label"] == "Place: Venice" and x["count"] == 14 for x in s)
+    assert any(x["kind"] == "saved_filter" and x["filter_id"] == 2 for x in s)
+    with pytest.raises(ServiceError) as e:
+        filters.find_photos(ctx, "  ")
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_sidebar_trees_and_node_filters(impl, ctx):
+    years = filters.list_tree_nodes(ctx, "archive_folders")["items"]
+    assert [n["label"] for n in years] == ["2019", "2022"]
+    months = filters.list_tree_nodes(ctx, "archive_folders", years[0]["node_ref"])["items"]
+    assert months[0]["label"] == "June" and months[0]["count"] == 19
+    italy = filters.list_tree_nodes(ctx, "places")["items"][0]
+    assert italy["label"] == "Italy" and italy["count"] == 33 and italy["has_children"]
+    f = filters.get_node_filter(ctx, italy["node_ref"])
+    assert filters.list_photos(ctx, f)["total"] == italy["count"]
+    review = filters.list_tree_nodes(ctx, "needs_review")["items"]
+    assert review[0]["count"] == 15
+    with pytest.raises(ServiceError) as e:
+        filters.list_tree_nodes(ctx, "places", "date:2019")
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_filter_bar_shortcuts_and_defaults(impl, ctx):
+    bar = filters.get_filter_bar_shortcuts(ctx)
+    assert bar == {"shortcuts": filters.DEFAULT_SHORTCUTS, "is_default": True}
+    bar = filters.set_filter_bar_shortcuts(ctx, ["section:marks", "rule:tag", "filter:3"])
+    assert bar["shortcuts"][2] == "filter:3" and not bar["is_default"]
+    for bad in (["rule:weather"], ["section:marks", "section:marks"]):
+        with pytest.raises(ServiceError) as e:
+            filters.set_filter_bar_shortcuts(ctx, bad)
+        assert e.value.code is ErrorCode.INVALID_INPUT
+    assert filters.set_filter_bar_shortcuts(ctx, None)["is_default"]
+    d = filters.set_filter_defaults(ctx, {"default_radius_m": 250})
+    assert d["default_radius_m"] == 250 and d["immediate_write_limit"] == 200
+    with pytest.raises(ServiceError) as e:
+        filters.set_filter_defaults(ctx, {"immediate_write_limit": -1})
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_holidays_calendar_and_rule(impl, ctx):
+    found = filters.find_library_holidays(ctx, "sweden")["items"]
+    assert [h["library_key"] for h in found] == ["midsommar_se"]
+    h = filters.add_holiday_from_library(ctx, "midsommar_se")
+    with pytest.raises(ServiceError) as e:
+        filters.add_holiday_from_library(ctx, "midsommar_se")
+    assert e.value.code is ErrorCode.CONFLICT
+    birthday = filters.create_holiday(ctx, {"name": "Anna's birthday", "source": "personal", "month": 6, "day": 15})
+    f = flt(group(rule("holidays", holiday_ids=[birthday["holiday_id"]])))
+    assert filters.list_photos(ctx, f)["total"] == 7
+    dates = {d["label"]: d for d in filters.list_holiday_dates(ctx, 2019)["items"]}
+    assert dates["Christmas 2019"]["start"].startswith("2019-12-24") and "Anna's birthday 2019" in dates
+    assert filters.check_holiday_dates(ctx) == 0
+    filters.create_saved_filter(ctx, "Birthdays", f)
+    with pytest.raises(ServiceError) as e:
+        filters.delete_holiday(ctx, birthday["holiday_id"])
+    assert e.value.code is ErrorCode.CONFLICT
+    filters.delete_holiday(ctx, h["holiday_id"])
+    with pytest.raises(ServiceError) as e:
+        filters.create_holiday(ctx, {"name": "Bad", "source": "custom", "month": 2, "day": 30})
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_holidays_feature_off(impl, ctx):
+    runtime.db().write(lambda c: c.execute("UPDATE DatabaseMetadata SET enabled_features = ?", ('["tags"]',)))
+    with pytest.raises(ServiceError) as e:
+        filters.list_holidays(ctx)
+    assert e.value.code is ErrorCode.NOT_AVAILABLE
+    with pytest.raises(ServiceError) as e:
+        filters.list_photos(ctx, flt(group(rule("holidays", holiday_ids=[1]))))
+    assert e.value.code is ErrorCode.NOT_AVAILABLE
+
+
+def test_viewer_tabs_are_kept_in_order(impl, ctx):
+    a = filters.create_viewer_tab(ctx, {"title": "Trip to Spain 2025", "node_ref": "place:Italy"})
+    b = filters.create_viewer_tab(ctx, {"title": "Grandkids"}, position=0)
+    assert [t["tab_id"] for t in filters.list_viewer_tabs(ctx)["items"]] == [b["tab_id"], a["tab_id"]]
+    a = filters.update_viewer_tab(ctx, a["tab_id"], {"pinned": True, "selection": [1, 2], "scroll_anchor": 2})
+    tabs = filters.list_viewer_tabs(ctx)["items"]
+    assert tabs[0]["tab_id"] == a["tab_id"] and tabs[0]["selection"] == [1, 2]
+    with pytest.raises(ServiceError) as e:
+        filters.update_viewer_tab(ctx, a["tab_id"], {"title": ""})
+    assert e.value.code is ErrorCode.INVALID_INPUT
+    filters.delete_viewer_tab(ctx, b["tab_id"])
+    with pytest.raises(ServiceError) as e:
+        filters.delete_viewer_tab(ctx, b["tab_id"])
+    assert e.value.code is ErrorCode.NOT_FOUND

@@ -1,0 +1,223 @@
+"""C10 Ratings, tags and flags: the contract.
+
+What: star ratings, colour labels, tags, favourite and red X on photos, and
+Delete marked photos.
+Why: the operator rates, labels, tags and flags from the grid, the preview,
+the evidence panel and phones, and every one of them must behave the same
+(Spec 3, Filter bar: Ratings, colour labels, tags and flags; Spec 7, Keys).
+Outcome: one set of functions for every screen. Each change is saved in the
+database at once, recorded through the audit route, and written into the
+photo's file later by the write job (C6).
+
+Rules every function here follows:
+- Ratings, labels, tags and flags belong to the photo (photo_id), so they
+  survive new revisions.
+- Batch calls never stop on one bad photo: each bad ID is returned in
+  BatchResult.failed with its code (NOT_FOUND for an unknown photo).
+- Setting a value a photo already has is not a change: it is neither
+  counted nor recorded.
+- The selection toggle rule (toggle_favourite, toggle_red_x): if every photo
+  given already has the flag it is removed from all; otherwise it is added to
+  all. There is no separate "clear".
+- Ratings and colour labels need the ratings_labels feature; tags need the
+  tags feature (NOT_AVAILABLE when off). Favourite and red X are core.
+- One call is one Undo step (its request ID).
+- A rating, label or tag change on up to filter_defaults.immediate_write_limit
+  photos (200; videos excluded) starts the write job at once; larger changes
+  wait for the scheduled write job.
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import BatchResult, ColourLabel, Page, PhotoId, PhotoSummary
+from core.shared.runtime import NotBuilt, contract
+
+
+class ToggleResult(BatchResult):
+    """A toggle's result: whether the flag was added to all or removed from all."""
+    action: Literal["added", "removed"]
+
+
+class TagCount(TypedDict):
+    tag_path: str            # full hierarchy, '|' between levels: "Trips|Italy|Venice"
+    name: str                # the last level: "Venice"
+    count: int               # photos with this tag or a tag below it
+    has_children: bool
+
+
+class PhotoTag(TypedDict):
+    tag_path: str
+    origin: Literal["operator", "imported", "album"]
+    album_id: int | None     # the album that wrote it, for album tags
+
+
+class RedXList(TypedDict):
+    """The last look before Delete marked photos."""
+    photos: Page[PhotoSummary]
+    count: int
+    total_bytes: int
+
+
+@contract
+def set_rating(ctx: RequestContext, photo_ids: list[PhotoId], rating: int) -> BatchResult:
+    """Give photos a star rating, 1 to 5, or 0 to remove the stars.
+
+    Why: stars are the main way to pick the best photos (keys 1 to 5, 0).
+    Outcome: each photo has the rating; changed photos are queued to have
+    xmp:Rating written into the file.
+    Errors: INVALID_INPUT (rating outside 0..5, empty list, more than 10,000
+    IDs), NOT_AVAILABLE (ratings_labels off); per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("set_rating")
+
+
+@contract
+def set_colour_label(ctx: RequestContext, photo_ids: list[PhotoId], label: ColourLabel | None) -> BatchResult:
+    """Give photos a colour label (Red, Yellow, Green, Blue, Purple) or None to remove it.
+
+    Why: labels mark working sets ("Red = To print"); their display names are
+    a setting, the stored value is always the colour.
+    Outcome: each photo has the label; changed photos are queued to have
+    xmp:Label written.
+    Errors: INVALID_INPUT (unknown label), NOT_AVAILABLE (ratings_labels off);
+    per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("set_colour_label")
+
+
+@contract
+def add_tags(ctx: RequestContext, photo_ids: list[PhotoId], tag_paths: list[str]) -> BatchResult:
+    """Add tags to photos. A tag path uses '|' between levels ("Family|Anna").
+
+    Why: tags are keywords that travel with the file (IPTC Keywords, XMP
+    dc:subject and lr:hierarchicalSubject).
+    Outcome: each photo has every tag (origin operator); "changed" counts
+    photos that gained at least one tag. Filter albums that use tags are
+    re-checked by C9.
+    Errors: INVALID_INPUT (empty tag, a level that is empty, a path starting
+    with the reserved root "Albums|"), NOT_AVAILABLE (tags off); per photo
+    NOT_FOUND in failed.
+    """
+    raise NotBuilt("add_tags")
+
+
+@contract
+def remove_tags(ctx: RequestContext, photo_ids: list[PhotoId], tag_paths: list[str]) -> BatchResult:
+    """Remove tags from photos.
+
+    Outcome: the tags are gone from the photos in the app at once and from
+    the files at the next write.
+    Errors: NOT_AVAILABLE (tags off); per photo NOT_FOUND, or CONFLICT when the
+    tag was written by a protected album (remove the photo from the album
+    instead).
+    """
+    raise NotBuilt("remove_tags")
+
+
+@contract
+def toggle_favourite(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
+    """Turn favourite on or off for photos, by the selection toggle rule (key F).
+
+    Outcome: all photos have favourite on, or all have it off; action says which.
+    Errors: INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("toggle_favourite")
+
+
+@contract
+def toggle_red_x(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
+    """Turn the red X on or off for photos, by the selection toggle rule (key D).
+
+    Why: the red X means "throw away"; nothing is deleted until Delete marked photos.
+    Outcome: all photos have the red X, or none do; action says which.
+    Errors: INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("toggle_red_x")
+
+
+@contract
+def undo_last_apply(ctx: RequestContext) -> BatchResult:
+    """Undo the newest rating, colour label or tag change made by this user.
+
+    Why: an Apply on a large selection is one action and can be taken back.
+    Outcome: every value that change set is put back, recorded as a new
+    change that undoes it.
+    Errors: CONFLICT (nothing to undo, or a later change has touched the same
+    photos and values).
+    """
+    raise NotBuilt("undo_last_apply")
+
+
+@contract
+def list_tags(ctx: RequestContext, parent_path: str | None = None, cursor: str | None = None,
+              page_size: int | None = None) -> Page[TagCount]:
+    """The tag tree one level at a time: the top level when parent_path is None.
+
+    Outcome: tags in name order with their photo counts.
+    Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE (tags off).
+    """
+    raise NotBuilt("list_tags")
+
+
+@contract
+def find_tags(ctx: RequestContext, text: str, match: Literal["name", "path", "branch"] = "name",
+              cursor: str | None = None, page_size: int | None = None) -> Page[TagCount]:
+    """Find tags as the operator types: by the last level's name, anywhere in the
+    path, or everything under a branch.
+
+    Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (tags off).
+    """
+    raise NotBuilt("find_tags")
+
+
+@contract
+def list_photo_tags(ctx: RequestContext, photo_id: PhotoId) -> list[PhotoTag]:
+    """Every tag on one photo, for the details panel (never more than a few hundred).
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("list_photo_tags")
+
+
+@contract
+def get_colour_label_names(ctx: RequestContext) -> dict[str, str]:
+    """The operator's display name for each colour label ("Red": "To print"); colours with
+    no name are left out."""
+    raise NotBuilt("get_colour_label_names")
+
+
+@contract
+def set_colour_label_names(ctx: RequestContext, names: dict[str, str]) -> dict[str, str]:
+    """Name the colour labels. An empty name removes it.
+
+    Errors: INVALID_INPUT (a key that is not a colour, a name over 40 characters).
+    """
+    raise NotBuilt("set_colour_label_names")
+
+
+@contract
+def list_red_x_photos(ctx: RequestContext, cursor: str | None = None,
+                      page_size: int | None = None) -> RedXList:
+    """Every photo with the red X, for the last look before deleting (Delete marked photos).
+
+    Outcome: the photos, oldest first, with their count and total size.
+    """
+    raise NotBuilt("list_red_x_photos")
+
+
+@contract
+def delete_red_x_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    """Move photos that have the red X to the delete vault.
+
+    Why: the operator unticks any photo to keep in the last look, so only the
+    IDs given are deleted.
+    Outcome: each photo is moved to the delete vault (restorable until the
+    vault is purged); its record and history are kept.
+    Errors: per photo NOT_FOUND, or CONFLICT when it no longer has the red X.
+    """
+    raise NotBuilt("delete_red_x_photos")

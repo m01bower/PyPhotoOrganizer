@@ -1,0 +1,434 @@
+"""L3 Map and locations: the contract.
+
+What: the map (bubbles, the photos in an area, the year bar), placing photos
+by hand (drag, saved place, area only), place suggestions and the location
+review window, saved places, location tracks (GPX files and phone location
+history), place-name lookup, and Map storage (downloaded map areas).
+Why: the map is the way to browse by place, and photos without GPS are
+placed by group from suggestions the operator approves (Spec 3, Map and
+locations; Spec 7, Map and location review, Settings › Map storage).
+Outcome: one set of functions for the map in Photo Review, the browser and
+the phone; every position records how it was found, and nothing is placed
+without the operator.
+
+Rules every function here follows:
+- Every function needs the map_places feature (NOT_AVAILABLE when off),
+  including Map storage. The data stays when the feature is off.
+- A photo has at most one approved position (D-24); suggestions and rejected
+  suggestions are kept beside it.
+- Every position has a precision (exact from the camera, estimated from a
+  neighbour or track, area for a town or region only, operator when set by
+  hand) and a method (camera, neighbour, track, place_name, saved_place,
+  area, operator).
+- Positions set by hand never get a GPS date and time, are never used as
+  anchors for suggestions, and record how they were set in the private XMP
+  section when written (C6).
+- Suggestions are never applied without the operator. A rejected suggestion
+  is never offered again for that photo.
+- Area-only positions have no coordinates and are written into files only as
+  place names.
+- Batch calls never stop on one bad item: each bad ID is returned in
+  BatchResult.failed with its code. A photo that already has the position
+  given is not counted.
+- Filters are given as `query`, a filter in the same JSON form saved filters
+  store (C8); None means the whole archive.
+- The map settings (download detail for places in my photos, load detail
+  online) and the time-neighbour window and distance live in core.settings
+  (get_archive_settings / update_archive_settings).
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, NotRequired, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
+from core.shared.runtime import NotBuilt, contract
+
+Precision = Literal["exact", "estimated", "area", "operator"]
+Method = Literal["camera", "neighbour", "track", "place_name", "saved_place", "area", "operator"]
+Reliability = Literal["high", "area_only", "none"]
+
+
+class MapBounds(TypedDict):
+    """An area of the map in degrees. west may be greater than east across the date line."""
+    south: float
+    west: float
+    north: float
+    east: float
+
+
+class PrecisionCounts(TypedDict):
+    exact: int
+    estimated: int
+    area: int
+    operator: int
+
+
+class MapBubble(TypedDict):
+    """One numbered bubble: the photos of one grid cell at this zoom level."""
+    latitude: float          # where the bubble is drawn (the middle of its photos)
+    longitude: float
+    count: int
+    photo_id: PhotoId | None     # set when the bubble holds a single photo (drawn as a thumbnail)
+    bounds: MapBounds            # the cell: pass to list_map_photos when the bubble is clicked
+    precision: PrecisionCounts   # estimated and area positions look different on the map
+
+
+class YearCount(TypedDict):
+    year: int
+    count: int
+
+
+class MapSummary(TypedDict):
+    """The year bar and the panel counts for an area."""
+    years: list[YearCount]       # oldest first; one entry per year with photos in view
+    photos_in_view: int
+    no_position_count: int       # photos matching the filter that have no position anywhere
+
+
+class NewPlace(TypedDict, total=False):
+    """Where to put photos by hand. how says which of the other keys are used:
+    drag: latitude and longitude; saved_place: saved_place_id; area: country,
+    and region and city when known."""
+    how: Literal["drag", "saved_place", "area"]
+    latitude: float
+    longitude: float
+    saved_place_id: int
+    country: str
+    region: str | None
+    city: str | None
+
+
+class LocationGroup(TypedDict):
+    """One group in the location review window (a day or a trip)."""
+    group_id: str
+    label: str                   # "14 June 2019, Siena"
+    method: Method
+    reliability: Reliability
+    count: int                   # open suggestions in the group
+    first_taken: str | None
+    last_taken: str | None
+
+
+class LocationSuggestion(TypedDict):
+    suggestion_id: int
+    photo: PhotoSummary
+    latitude: float | None       # None for area-only suggestions
+    longitude: float | None
+    precision: Precision
+    method: Method
+    reliability: Reliability
+    reason: str                  # "14 minutes after IMG_2041, 120 m away"
+    based_on_photo_ids: list[PhotoId]
+    country: str | None
+    region: str | None
+    city: str | None
+
+
+class SuggestionApproval(TypedDict):
+    """Accept one suggestion; give latitude and longitude when the pin was moved first."""
+    suggestion_id: int
+    latitude: NotRequired[float]
+    longitude: NotRequired[float]
+
+
+class TrackPoint(TypedDict):
+    timestamp: str               # UTC
+    latitude: float
+    longitude: float
+    accuracy_m: float | None
+    track_name: str
+
+
+class Track(TypedDict):
+    name: str
+    kind: Literal["gpx", "app"]  # a GPX file or phone location history
+    points: int
+    first: str | None            # UTC of the first and last point
+    last: str | None
+
+
+class SavedPlace(TypedDict):
+    place_id: int
+    name: str                    # "Nerja house"
+    latitude: float
+    longitude: float
+    radius_m: float
+    photo_count: int             # photos placed with this saved place
+
+
+class SavedPlaceSpec(TypedDict, total=False):
+    """A new saved place (name, latitude and longitude needed) or the keys to change."""
+    name: str
+    latitude: float
+    longitude: float
+    radius_m: float              # standard 100
+
+
+class PlaceName(TypedDict):
+    """One result of the offline place-name lookup."""
+    name: str                    # "Siena"
+    level: Literal["country", "region", "city"]
+    country: str
+    region: str | None
+    city: str | None
+    latitude: float
+    longitude: float
+    photo_count: int             # approved positions in this place
+
+
+class MapArea(TypedDict):
+    """One map area on disk (Settings › Map storage)."""
+    area_id: str
+    name: str                    # "Andalusia", or "World (built in)"
+    status: Literal["built_in", "downloaded", "downloading", "failed"]
+    size_bytes: int
+    automatic: bool              # downloaded because the operator's photos are there
+    job_id: JobId | None         # the download job while downloading
+
+
+@contract
+def list_map_bubbles(ctx: RequestContext, bounds: MapBounds, zoom: int, query: dict | None = None,
+                     year: int | None = None, cursor: str | None = None,
+                     page_size: int | None = None) -> Page[MapBubble]:
+    """The numbered bubbles for the visible area at a zoom level.
+
+    Why: the map stays fast at any library size: the engine groups the
+    approved positions into grid cells for the zoom and sends only the bubbles.
+    Outcome: bubbles that split as the map zooms in, down to single photos;
+    year narrows them to one year of the year bar. Area-only positions are
+    drawn at their place's middle.
+    Errors: INVALID_INPUT (latitudes outside -90..90, south above north,
+    zoom outside 0..22, bad cursor or page size), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("list_map_bubbles")
+
+
+@contract
+def list_map_photos(ctx: RequestContext, bounds: MapBounds, query: dict | None = None, year: int | None = None,
+                    cursor: str | None = None, page_size: int | None = None) -> Page[PhotoSummary]:
+    """The photos with an approved position inside an area: a clicked bubble's cell or the visible map.
+
+    Outcome: photos oldest first, for the panel on the right or the grid.
+    Errors: INVALID_INPUT (bad bounds), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("list_map_photos")
+
+
+@contract
+def get_map_summary(ctx: RequestContext, bounds: MapBounds, query: dict | None = None) -> MapSummary:
+    """The year bar under the map and the panel's counts for an area.
+
+    Why: the year bar shows where photos were taken over time, and the panel
+    says how many photos have no position and points to Location review.
+    Errors: INVALID_INPUT (bad bounds), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("get_map_summary")
+
+
+@contract
+def set_photo_place(ctx: RequestContext, photo_ids: list[PhotoId], place: NewPlace) -> BatchResult:
+    """Place photos by hand: drop a group on one spot, choose a saved place, or set the area only.
+
+    Why: placing photos one by one does not scale; the operator places a day,
+    a folder or an album at once.
+    Outcome: each photo's approved position is replaced, with method operator
+    (drag), saved_place or area, precision operator or area, and no GPS time;
+    the photos' open suggestions are dropped; the change is queued to be
+    written into the file (C6) and filter albums are re-checked (C9).
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, how missing or
+    unknown, the keys for how missing, coordinates out of range, an area with
+    no country), NOT_FOUND (unknown saved place), NOT_AVAILABLE (map_places
+    off); per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("set_photo_place")
+
+
+@contract
+def start_location_suggestions(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> JobId:
+    """Work out suggested positions for photos with none: the whole archive when photo_ids is None.
+
+    Why: the Location suggestions utility (Dates and places) proposes
+    positions from time neighbours (camera GPS before and after, within the
+    window and distance set in core.settings), location tracks, and place
+    words (area only), for the operator to accept in batches.
+    Outcome: a job (type place_photos) that adds suggestions, each with its
+    reliability and reason; photos whose suggestion was rejected are not
+    offered the same one again; hand-set positions are never anchors.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs), NOT_AVAILABLE
+    (map_places off).
+    """
+    raise NotBuilt("start_location_suggestions")
+
+
+@contract
+def list_location_groups(ctx: RequestContext, method: Method | None = None, reliability: Reliability | None = None,
+                         precision: Precision | None = None, date_from: str | None = None,
+                         date_to: str | None = None, camera: str | None = None, cursor: str | None = None,
+                         page_size: int | None = None) -> Page[LocationGroup]:
+    """The suggestion groups for the location review window, most reliable first.
+
+    Outcome: groups by day or trip with their method, reliability and count of
+    open suggestions, narrowed by the window's filters (dates are ISO 8601,
+    inclusive).
+    Errors: INVALID_INPUT (a bad date, bad cursor or page size), NOT_AVAILABLE
+    (map_places off).
+    """
+    raise NotBuilt("list_location_groups")
+
+
+@contract
+def list_location_suggestions(ctx: RequestContext, group_id: str, cursor: str | None = None,
+                              page_size: int | None = None) -> Page[LocationSuggestion]:
+    """The open suggestions of one group: the thumbnails at the bottom and the hollow pins.
+
+    Errors: NOT_FOUND (unknown group), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("list_location_suggestions")
+
+
+@contract
+def approve_location_suggestions(ctx: RequestContext, items: list[SuggestionApproval]) -> BatchResult:
+    """Accept suggestions (Accept group, Accept selected, key A), each where it is or where its pin was moved.
+
+    Outcome: each becomes the photo's approved position with its precision and
+    method; a moved pin becomes precision operator. Queued to be written into
+    the file (C6). Each call is one Undo step.
+    Errors: INVALID_INPUT (empty list, coordinates out of range),
+    NOT_AVAILABLE (map_places off); per item NOT_FOUND (unknown suggestion) or
+    CONFLICT (already accepted or rejected) in failed.
+    """
+    raise NotBuilt("approve_location_suggestions")
+
+
+@contract
+def reject_location_suggestions(ctx: RequestContext, suggestion_ids: list[int]) -> BatchResult:
+    """Reject suggestions (key R): they are dropped and never offered again for those photos.
+
+    Errors: INVALID_INPUT (empty list), NOT_AVAILABLE (map_places off); per
+    item NOT_FOUND or CONFLICT (already accepted or rejected) in failed.
+    """
+    raise NotBuilt("reject_location_suggestions")
+
+
+@contract
+def list_track_points(ctx: RequestContext, date_from: str, date_to: str, cursor: str | None = None,
+                      page_size: int | None = None) -> Page[TrackPoint]:
+    """Location track points between two times, oldest first: the dashed line in location review.
+
+    Errors: INVALID_INPUT (bad times, date_from after date_to), NOT_AVAILABLE
+    (map_places off).
+    """
+    raise NotBuilt("list_track_points")
+
+
+@contract
+def create_track(ctx: RequestContext, name: str, content: str, kind: Literal["gpx", "app"] = "gpx") -> Track:
+    """Add a location track: a GPX file, or phone location history, given as its text content.
+
+    Why: a track matched by time gives highly reliable suggestions. The
+    screen reads the file the operator picked (or uploads it from a phone)
+    and sends its content, so no path crosses the contract.
+    Outcome: the track's points are stored (UTC) under the name; run
+    start_location_suggestions to use them.
+    Errors: INVALID_INPUT (empty name, content that is not a GPX document or
+    location history, no points, more than 50 MB), CONFLICT (a track with
+    that name exists), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("create_track")
+
+
+@contract
+def list_tracks(ctx: RequestContext, cursor: str | None = None, page_size: int | None = None) -> Page[Track]:
+    """Every location track added, newest first.
+
+    Errors: NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("list_tracks")
+
+
+@contract
+def list_saved_places(ctx: RequestContext, cursor: str | None = None,
+                      page_size: int | None = None) -> Page[SavedPlace]:
+    """The saved places (NH house, Nerja house, Campton rental), in name order.
+
+    Errors: NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("list_saved_places")
+
+
+@contract
+def create_saved_place(ctx: RequestContext, spec: SavedPlaceSpec) -> SavedPlace:
+    """Save a place used often, so a whole selection can be placed there in one go.
+
+    Errors: INVALID_INPUT (name, latitude or longitude missing, out of range,
+    radius not above 0), CONFLICT (a saved place with that name exists),
+    NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("create_saved_place")
+
+
+@contract
+def update_saved_place(ctx: RequestContext, place_id: int, changes: SavedPlaceSpec) -> SavedPlace:
+    """Rename, move or resize a saved place. Photos already placed there keep their position.
+
+    Errors: NOT_FOUND, INVALID_INPUT, CONFLICT (name taken), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("update_saved_place")
+
+
+@contract
+def delete_saved_place(ctx: RequestContext, place_id: int) -> None:
+    """Delete a saved place. Photos placed with it keep their position and method.
+
+    Errors: NOT_FOUND, NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("delete_saved_place")
+
+
+@contract
+def find_places(ctx: RequestContext, text: str, cursor: str | None = None,
+                page_size: int | None = None) -> Page[PlaceName]:
+    """Find place names as the operator types, from the offline lookup (GeoNames data).
+
+    Why: the filter bar's place search, search chips and Set area only.
+    Outcome: countries, regions and cities whose name starts with or contains
+    the text, places with the operator's photos first.
+    Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("find_places")
+
+
+@contract
+def list_map_areas(ctx: RequestContext, cursor: str | None = None, page_size: int | None = None) -> Page[MapArea]:
+    """Map storage: the built-in world map and every downloaded area, with status and size.
+
+    Errors: NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("list_map_areas")
+
+
+@contract
+def start_map_area_download(ctx: RequestContext, name: str, bounds: MapBounds) -> JobId:
+    """Add an area: download street-level detail for a place to be visited or imported later.
+
+    Outcome: a job (type map_download) with a progress bar; the area shows as
+    downloading in list_map_areas, then downloaded with its size.
+    Errors: INVALID_INPUT (empty name, bad bounds), CONFLICT (an area with
+    that name exists), NOT_AVAILABLE (map_places off). The job fails with
+    EXTERNAL_FAILED when the download cannot be completed.
+    """
+    raise NotBuilt("start_map_area_download")
+
+
+@contract
+def delete_map_area(ctx: RequestContext, area_id: str) -> None:
+    """Remove a downloaded area and free its disk space.
+
+    Errors: NOT_FOUND, CONFLICT (the built-in world map is always kept, or the
+    area is still downloading), NOT_AVAILABLE (map_places off).
+    """
+    raise NotBuilt("delete_map_area")

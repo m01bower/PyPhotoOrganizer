@@ -1,0 +1,282 @@
+"""C12 Edits: the contract.
+
+What: edits kept as a list of instructions on each photo (Quick Fix, Auto
+Enhance, red-eye, straighten, crop, brightness, contrast, saturation), the
+live preview while a slider moves, Undo and Redo, Back to the original,
+quarter turns, and the Apply rotations utility.
+Why: Picasa-style quick fixes are fast and safe; the archive file is never
+changed, so any edit can be changed or removed later (Spec 3, Edits saved as
+instructions; Spec 7, Edit view).
+Outcome: every view, thumbnail and export shows the edited photo, while the
+original file stays untouched.
+
+Rules every function here follows:
+- Edits are instructions (PhotoEdits rows, in order, D-06), kept in the
+  database and written by the write job (C6) into the photo's private XMP
+  section. They are never written into the archive file's pixels.
+- Changes are saved as they are made; there is no Save button. Each change
+  raises the photo's thumbnail version, so its small and medium thumbnails
+  are rebuilt and browsers fetch the new ones.
+- One call is one Undo step, however many photos it changed (its request
+  ID). undo_edit on any of those photos takes the change back on all of them.
+  A new change after Undo drops the steps that could be redone.
+- Undo, Redo, remove and Back to the original only remove or bring back
+  instructions.
+- Quarter turns are not instructions: they set the photo's orientation flag
+  (D-06), and are part of the same Undo steps. Small-angle straightening is
+  an instruction (the angle).
+- The underwater fix is the 'underwater' instruction, added and changed only
+  through core.underwater; it shows in get_edits and Undo takes it back like
+  any other instruction.
+- Videos cannot be edited: per photo INVALID_INPUT in failed.
+- Batch calls never stop on one bad photo: each bad ID is returned in
+  BatchResult.failed with its code (NOT_FOUND for an unknown photo).
+- Edits have no Features page switch.
+
+Instruction settings (params) by kind:
+- quick_fix, auto_enhance: {} (no settings).
+- red_eye: {"eyes": [{"x", "y", "radius"}]}, fractions 0..1 of the width and
+  height; found by find_red_eyes plus any the operator clicked.
+- straighten: {"angle": -45.0..45.0} degrees, clockwise positive; the angled
+  edges are cropped away.
+- crop: {"shape": free | as_taken | square | 4:3 | 3:2 | 7:5 | 16:9,
+  "orientation": wide | tall, "left", "top", "right", "bottom"} with the
+  edges as fractions 0..1 (left < right, top < bottom).
+- brightness, contrast, saturation: {"amount": -100..100}.
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Any, Literal, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
+from core.shared.runtime import NotBuilt, contract
+
+EditKind = Literal["quick_fix", "auto_enhance", "red_eye", "straighten", "crop", "brightness", "contrast",
+                   "saturation", "underwater"]
+"""'underwater' is listed so get_edits can show it; only core.underwater adds or changes it."""
+
+RotationKind = Literal["quarter_turns", "straighten"]
+
+
+class NewEdit(TypedDict):
+    """An instruction to add, or one entry of a proposed list for preview_edit."""
+    kind: EditKind
+    params: dict[str, Any]         # by kind, see the module docstring
+
+
+class Edit(TypedDict):
+    edit_id: int
+    kind: EditKind
+    name: str                      # as the edit view lists it: "Crop 4:3", "Brightness +20"
+    position: int                  # 1 = applied first
+    params: dict[str, Any]
+
+
+class EditList(TypedDict):
+    """Everything the edit view's list needs for one photo."""
+    photo_id: PhotoId
+    edits: list[Edit]              # active instructions, in the order they are applied
+    quarter_turns: int             # orientation flag: 0 to 3 clockwise quarter turns from the file as imported
+    can_undo: bool
+    can_redo: bool
+
+
+class PreviewImage(TypedDict):
+    """A drawn preview. The same shape as core.images.service ImageData, without the etag
+    (a preview is never cached)."""
+    data: bytes
+    media_type: Literal["image/webp", "image/jpeg"]
+    width: int
+    height: int
+
+
+class EyePosition(TypedDict):
+    x: float                       # fractions 0..1 of the width and height
+    y: float
+    radius: float
+    confidence: float              # 0..1
+
+
+class StraightenAngle(TypedDict):
+    angle: float                   # degrees, clockwise positive; 0.0 when the photo looks level
+    confident: bool                # False: no clear horizon or edge was found
+
+
+class RotationPreview(TypedDict):
+    """What Apply rotations would do."""
+    files: int                     # files that would be rewritten
+    quarter_turns: int             # of them, files turned losslessly
+    straightens: int               # of them, files straightened and saved at maximum quality
+    sample: list[PhotoSummary]     # up to 20 of the photos
+
+
+@contract
+def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
+    """The instructions on one photo, its quarter turns, and whether Undo and Redo can act.
+
+    Why: the edit view lists every change by name, each with its own remove button.
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("get_edits")
+
+
+@contract
+def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> BatchResult:
+    """Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view).
+
+    Why: quick edits are one click on a photo or on a selection in the grid.
+    Outcome: each photo has the instruction; thumbnails are rebuilt; the
+    whole call is one Undo step.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown kind,
+    the 'underwater' kind (use core.underwater), settings missing or out of
+    range); per photo NOT_FOUND, or INVALID_INPUT for a video, in failed.
+    """
+    raise NotBuilt("add_edit")
+
+
+@contract
+def update_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int, params: dict[str, Any]) -> EditList:
+    """Change one instruction's settings, such as a slider let go or a crop corner dropped.
+
+    Why: while the slider moves the screen calls preview_edit; when it is let
+    go the new value is saved here.
+    Outcome: the instruction has the new settings (one Undo step); setting the
+    values it already has changes nothing. Returns the photo's list.
+    Errors: NOT_FOUND (photo, or an instruction not active on this photo),
+    INVALID_INPUT (settings wrong for the kind), CONFLICT (an 'underwater'
+    instruction: use core.underwater).
+    """
+    raise NotBuilt("update_edit")
+
+
+@contract
+def remove_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int) -> EditList:
+    """Take one instruction off a photo (its remove button in the list).
+
+    Outcome: the instruction no longer applies (one Undo step). Returns the photo's list.
+    Errors: NOT_FOUND (photo, or an instruction not active on this photo).
+    """
+    raise NotBuilt("remove_edit")
+
+
+@contract
+def undo_edit(ctx: RequestContext, photo_id: PhotoId) -> BatchResult:
+    """Undo the newest edit change on this photo (Ctrl+Z), on every photo that change touched.
+
+    Why: a change to several photos is one Undo.
+    Outcome: the instructions and turns are as they were before that change;
+    "changed" counts the photos put back. The step can be redone with restore_edit.
+    Errors: NOT_FOUND, CONFLICT (nothing to undo on this photo).
+    """
+    raise NotBuilt("undo_edit")
+
+
+@contract
+def restore_edit(ctx: RequestContext, photo_id: PhotoId) -> BatchResult:
+    """Redo: bring back the newest undone change on this photo, on every photo it touched.
+
+    Outcome: the change applies again; "changed" counts the photos.
+    Errors: NOT_FOUND, CONFLICT (nothing to redo: none undone, or a newer
+    change was made after the Undo).
+    """
+    raise NotBuilt("restore_edit")
+
+
+@contract
+def delete_edits(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    """Back to the original: remove every instruction and quarter turn from the photos.
+
+    Outcome: each photo shows as its original file again; photos with no
+    edits and no turns are not counted. The whole call is one Undo step.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs); per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("delete_edits")
+
+
+@contract
+def preview_edit(ctx: RequestContext, photo_id: PhotoId, edits: list[NewEdit],
+                 size: ImageSize = "screen") -> PreviewImage:
+    """Draw the photo with a proposed list of instructions, while a slider moves.
+
+    Why: the picture updates as the slider moves, with no refresh button
+    (about every 150 ms; only the newest request counts) (SD-12).
+    Outcome: the image bytes, WebP or JPEG, at the size asked for (screen by
+    default), with the photo's quarter turns applied. Nothing is saved.
+    Errors: NOT_FOUND, INVALID_INPUT (a video, an unknown kind, settings out of
+    range, size other than screen, medium or large), EXTERNAL_FAILED (the
+    original file cannot be read).
+    """
+    raise NotBuilt("preview_edit")
+
+
+@contract
+def find_red_eyes(ctx: RequestContext, photo_id: PhotoId, cursor: str | None = None,
+                  page_size: int | None = None) -> Page[EyePosition]:
+    """Find red eyes in a photo automatically (the red-eye tool).
+
+    Why: aimed at older flash photos and scans; the operator then clicks any it missed.
+    Outcome: the positions found, most certain first (an empty page when none).
+    Nothing is saved: the screen adds a red_eye instruction with the positions kept.
+    Errors: NOT_FOUND, INVALID_INPUT (a video).
+    """
+    raise NotBuilt("find_red_eyes")
+
+
+@contract
+def get_straighten_angle(ctx: RequestContext, photo_id: PhotoId) -> StraightenAngle:
+    """Auto Straighten: the angle that levels the horizon or a crooked scan.
+
+    Outcome: the suggested angle; nothing is saved (the screen adds or updates
+    a straighten instruction with it).
+    Errors: NOT_FOUND, INVALID_INPUT (a video).
+    """
+    raise NotBuilt("get_straighten_angle")
+
+
+@contract
+def update_orientation(ctx: RequestContext, photo_ids: list[PhotoId], quarter_turns: int) -> BatchResult:
+    """Turn photos by quarter turns clockwise from where each is now (key R: 1; left: 3; half: 2).
+
+    Why: a 90 or 180 degree turn is lossless as the orientation flag (D-06);
+    it is logged and written into the file by the write job (C6). With the
+    Rotate the pixels setting on, the write job turns the picture itself
+    losslessly instead, keeping the prior file.
+    Outcome: each photo's flag is turned; the call is one Undo step; thumbnails rebuilt.
+    Errors: INVALID_INPUT (quarter_turns not 1, 2 or 3, empty list, more than
+    10,000 IDs); per photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("update_orientation")
+
+
+@contract
+def preview_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
+                            photo_ids: list[PhotoId] | None = None) -> RotationPreview:
+    """What Apply rotations would write into the files: how many and a sample.
+
+    Why: the utility (Archive maintenance, and right-click in the viewer)
+    shows its effect first.
+    Outcome: counts for the photos given, or the whole archive when photo_ids is None.
+    Errors: INVALID_INPUT (no kind, an unknown kind, an empty list).
+    """
+    raise NotBuilt("preview_apply_rotations")
+
+
+@contract
+def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
+                          photo_ids: list[PhotoId] | None = None) -> JobId:
+    """Write stored rotations into the files themselves (the Apply rotations utility).
+
+    Why: some people want the files fixed for viewers that ignore the flag.
+    Outcome: a job (type apply_rotations, can pause and resume) that turns
+    quarter turns losslessly and saves straightenings at maximum quality,
+    keeping each prior file in the Prior Revision Archive and logging each
+    change so it can be undone. Applied instructions and turns are then
+    cleared from the photos. Its result is a BatchResult with files that
+    could not be written in failed.
+    Errors: INVALID_INPUT (no kind, an unknown kind, an empty list).
+    """
+    raise NotBuilt("start_apply_rotations")

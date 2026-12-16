@@ -1,0 +1,257 @@
+"""L7 stand-in: storage roots kept in memory.
+
+Sample roots: two archive disks (the first located on this machine, the
+second not), a video disk, the prior revision archive and the delete vault.
+The Tuscany photos (1-18) sit in today's month-name layout, so Move into
+standard layout has work to do. A location is accepted when the folder exists.
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any, get_args
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
+from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
+from core.contracts.shapes import JobId, Page, RootId
+from core.db.connection import utc_now
+from core.jobs.service import get_job
+from core.shared import fakes, runtime
+from core.storage.service import (LayoutPreview, RootKind, StorageRoot, StorageRootChanges, StorageRootSpec)
+
+CREATABLE = ("archive", "video", "prior_revision", "delete_vault", "backup")
+FILLED = ("archive", "video")
+STATUSES = ("active", "full", "retired")
+TB = 1_000_000_000_000
+
+_roots: dict[int, dict[str, Any]] = {}
+_locations: dict[int, str] = {}
+_state: dict[str, Any] = {}
+
+
+def _reset() -> None:
+    _roots.clear()
+    _locations.clear()
+    for rid, kind, name, pos, limit, years, used in [
+        (1, "archive", "Archive disk A", 1, 90, (1987, 2022), int(1.6 * TB)),
+        (2, "archive", "Archive disk B", 2, 90, None, 0),
+        (3, "video", "Video disk", 1, 90, None, 0),
+        (4, "prior_revision", "Prior revisions", None, None, None, 40_000_000_000),
+        (5, "delete_vault", "Delete vault", None, None, None, 9_000_000),
+    ]:
+        _roots[rid] = {"root_id": rid, "kind": kind, "name": name, "position": pos, "fill_limit_pct": limit,
+                       "status": "active", "volume_label": name.upper().replace(" ", "_")[:11],
+                       "years": years, "used": used, "size": 2 * TB}
+    _locations.update({1: "/srv/photos/archive-a", 4: "/srv/photos/prior", 5: "/srv/photos/vault"})
+    _state.clear()
+    _state.update({"videos_on_own_disks": False, "next_root": 6, "old_layout": set(range(1, 19)), "runs": {}})
+
+
+_reset()
+fakes.on_reset(_reset)
+
+
+def _shape(r: dict[str, Any]) -> StorageRoot:
+    here = r["root_id"] in _locations
+    years = r["years"]
+    return {"root_id": r["root_id"], "kind": r["kind"], "name": r["name"], "position": r["position"],
+            "fill_limit_pct": r["fill_limit_pct"], "status": r["status"], "volume_label": r["volume_label"],
+            "located_here": here, "used_bytes": r["used"] if here else None,
+            "free_bytes": r["size"] - r["used"] if here else None,
+            "first_year": years[0] if years else None, "last_year": years[1] if years else None}
+
+
+def _page(items: list, cursor: str | None, page_size: int | None) -> Page:  # type: ignore[type-arg]
+    size = check_page_size(page_size)
+    start = int((decode_cursor(cursor) or {}).get("i", 0))
+    chunk = items[start:start + size]
+    nxt = encode_cursor({"i": start + size}) if start + size < len(items) else ""
+    return {"items": chunk, "next_cursor": nxt, "total": len(items)}
+
+
+def _ordered() -> list[dict[str, Any]]:
+    kinds = list(get_args(RootKind))
+    return sorted(_roots.values(), key=lambda r: (kinds.index(r["kind"]), r["position"] or 0, r["root_id"]))
+
+
+def _root(root_id: RootId) -> dict[str, Any]:
+    r = _roots.get(root_id)
+    if r is None:
+        raise not_found("storage_root", root_id)
+    return r
+
+
+def _check_fill(value: Any) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 100:
+        raise invalid("fill_limit_pct", "must be 1 to 100")
+    return value
+
+
+def _check_position(kind: str, position: Any, root_id: int | None) -> None:
+    if not isinstance(position, int) or isinstance(position, bool) or position < 1:
+        raise invalid("position", "must be a whole number from 1")
+    if any(r["kind"] == kind and r["position"] == position and r["root_id"] != root_id for r in _roots.values()):
+        raise ServiceError(ErrorCode.CONFLICT, f"another {kind} disk is number {position}", {"position": position})
+
+
+def list_storage_roots(ctx: RequestContext, kind: RootKind | None = None, cursor: str | None = None,
+                       page_size: int | None = None) -> Page[StorageRoot]:
+    if kind is not None and kind not in get_args(RootKind):
+        raise invalid("kind", "unknown storage root kind")
+    return _page([_shape(r) for r in _ordered() if kind is None or r["kind"] == kind], cursor, page_size)
+
+
+def get_storage_root(ctx: RequestContext, root_id: RootId) -> StorageRoot:
+    return _shape(_root(root_id))
+
+
+def create_storage_root(ctx: RequestContext, spec: StorageRootSpec) -> StorageRoot:
+    kind = spec.get("kind")
+    if kind not in CREATABLE:
+        raise invalid("kind", f"must be one of {', '.join(CREATABLE)}; other kinds are made with what uses them")
+    name = (spec.get("name") or "").strip()
+    if not name:
+        raise invalid("name", "a root needs a name")
+    position, limit = spec.get("position"), spec.get("fill_limit_pct")
+    with fakes.lock():
+        if kind in FILLED:
+            limit = 90 if limit is None else _check_fill(limit)
+            if position is None:
+                position = max((r["position"] or 0 for r in _roots.values() if r["kind"] == kind), default=0) + 1
+            _check_position(kind, position, None)
+        elif position is not None or limit is not None:
+            raise invalid("position", f"a {kind} root has no fill order or fill limit")
+        rid = _state["next_root"]
+        _state["next_root"] += 1
+        _roots[rid] = {"root_id": rid, "kind": kind, "name": name, "position": position, "fill_limit_pct": limit,
+                       "status": "active", "volume_label": None, "years": None, "used": 0, "size": 2 * TB}
+        return _shape(_roots[rid])
+
+
+def update_storage_root(ctx: RequestContext, root_id: RootId, changes: StorageRootChanges) -> StorageRoot:
+    with fakes.lock():
+        r = _root(root_id)
+        unknown = set(changes) - {"name", "position", "fill_limit_pct", "status"}
+        if unknown:
+            raise invalid(sorted(unknown)[0], "cannot be changed")
+        new = dict(r)
+        if "name" in changes:
+            new["name"] = (changes["name"] or "").strip()
+            if not new["name"]:
+                raise invalid("name", "a root needs a name")
+        if "position" in changes or "fill_limit_pct" in changes:
+            if r["kind"] not in FILLED:
+                raise invalid("position", f"a {r['kind']} root has no fill order or fill limit")
+            if "position" in changes:
+                _check_position(r["kind"], changes["position"], root_id)
+                new["position"] = changes["position"]
+            if "fill_limit_pct" in changes:
+                new["fill_limit_pct"] = _check_fill(changes["fill_limit_pct"])
+        if "status" in changes:
+            if changes["status"] not in STATUSES:
+                raise invalid("status", "must be active, full or retired")
+            new["status"] = changes["status"]
+            if new["status"] == "retired" and r["kind"] == "archive" and r["status"] == "active" and not any(
+                    o["kind"] == "archive" and o["status"] == "active" and o["root_id"] != root_id
+                    for o in _roots.values()):
+                raise ServiceError(ErrorCode.CONFLICT, "the archive needs at least one active disk")
+        r.update(new)
+        return _shape(r)
+
+
+def _is_absolute(location: str) -> bool:
+    return location.startswith("/") or bool(re.match(r"^[A-Za-z]:[\\/]", location)) or location.startswith("\\\\")
+
+
+def set_root_location(ctx: RequestContext, root_id: RootId, location: str) -> StorageRoot:
+    r = _root(root_id)
+    if not isinstance(location, str) or not location.strip() or not _is_absolute(location.strip()):
+        raise invalid("location", "choose a folder: the full path of a folder is needed")
+    path = Path(location.strip())
+    if not path.is_dir() or not os.access(path, os.R_OK):
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "that folder cannot be found or read on this computer",
+                           {"root_id": root_id})
+    _locations[root_id] = str(path)
+    return _shape(r)
+
+
+def list_missing_root_locations(ctx: RequestContext, cursor: str | None = None,
+                                page_size: int | None = None) -> Page[StorageRoot]:
+    rows = [_shape(r) for r in _ordered() if r["status"] != "retired" and r["root_id"] not in _locations]
+    return _page(rows, cursor, page_size)
+
+
+def get_videos_on_own_disks(ctx: RequestContext) -> bool:
+    return bool(_state["videos_on_own_disks"])
+
+
+def set_videos_on_own_disks(ctx: RequestContext, on: bool) -> bool:
+    if on and not any(r["kind"] == "video" and r["status"] == "active" for r in _roots.values()):
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "add a video disk first")
+    _state["videos_on_own_disks"] = bool(on)
+    return bool(on)
+
+
+def _folders(pid: int) -> tuple[str, str]:
+    p = fakes.library().photos.get(pid)
+    taken = (p.taken if p and p.taken else "2019-06-14")[:10]
+    y, m, d = taken.split("-")
+    month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+             "November", "December"][int(m) - 1]
+    return f"{y}/{m}-{month}/{d}", f"{y}/{m}/{d}"
+
+
+def preview_move_into_standard_layout(ctx: RequestContext) -> LayoutPreview:
+    lib = fakes.library()
+    old = sorted(pid for pid in _state["old_layout"] if pid in lib.photos)
+    sample = []
+    for pid in old[:20]:
+        before, after = _folders(pid)
+        sample.append({"photo_id": pid, "file_name": lib.photos[pid].file_name, "old_folder": before,
+                       "new_folder": after})
+    return {"files_to_move": len(old), "files_in_place": len(lib.photos) - len(old),
+            "roots": [1] if old else [], "sample": sample}  # type: ignore[typeddict-item]
+
+
+def _move(handle):  # type: ignore[no-untyped-def]
+    undo_of = handle.params.get("undo_of")
+    with fakes.lock():
+        if undo_of is None:
+            moved = sorted(pid for pid in _state["old_layout"] if pid in fakes.library().photos)
+            _state["old_layout"] -= set(moved)
+            _state["runs"][handle.job_id] = {"moved": moved, "undone": False}
+        else:
+            run = _state["runs"][undo_of]
+            moved = run["moved"]
+            _state["old_layout"] |= set(moved)
+            run["undone"] = True
+    handle.progress(len(moved), len(moved))
+    return {"changed": len(moved), "failed": [], "finished": utc_now()}
+
+
+def _submit(ctx: RequestContext, params: dict[str, Any]) -> JobId:
+    if 1 not in _locations:
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "this computer does not know where that disk is yet",
+                           {"root_id": 1})
+    active = [j for j in runtime.jobs().list_jobs(ctx, job_type="move_into_standard_layout")["items"]
+              if j["state"] in ("queued", "running", "paused", "cancelling")]
+    if active:
+        raise ServiceError(ErrorCode.CONFLICT, "a layout move is already running", {"job_id": active[0]["job_id"]})
+    runtime.jobs().register("move_into_standard_layout", _move, resumable=True)
+    return runtime.jobs().submit(ctx, "move_into_standard_layout", params)
+
+
+def start_move_into_standard_layout(ctx: RequestContext) -> JobId:
+    return _submit(ctx, {"undo_of": None})
+
+
+def undo_move_into_standard_layout(ctx: RequestContext, job_id: JobId) -> JobId:
+    job = get_job(ctx, job_id)
+    run = _state["runs"].get(job_id)
+    if job["type"] != "move_into_standard_layout" or job["state"] != "succeeded" or run is None:
+        raise ServiceError(ErrorCode.CONFLICT, "only a finished layout move can be undone", {"job_id": job_id})
+    if run["undone"]:
+        raise ServiceError(ErrorCode.CONFLICT, "that layout move was already undone", {"job_id": job_id})
+    return _submit(ctx, {"undo_of": job_id})

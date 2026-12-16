@@ -1,0 +1,115 @@
+"""C7 stand-in: small real images made with Pillow from the shared sample library.
+
+Each photo gets a plain picture (Pillow) in a colour of its own, at the size asked
+for, as WebP (phone) or JPEG. The cache limit is kept in memory.
+"""
+from __future__ import annotations
+
+import io
+from typing import Literal, get_args
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import ErrorCode, ServiceError, invalid
+from core.contracts.shapes import ImageSize, JobId, PhotoId
+from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo
+from core.shared import fakes, runtime
+
+THUMB_SIZES: dict[str, int] = {"phone": 160, "small": 200, "medium": 400, "large": 800}
+IMAGE_SIZES: dict[str, int] = {"screen": 1600, "full": 3000}
+MAX_IDS = 10_000
+
+_state: dict[str, int] = {}
+
+from PIL import Image  # Pillow is in the version 2 venv
+
+
+def _reset() -> None:
+    _state.clear()
+    _state["limit_mb"] = 2000
+
+
+_reset()
+fakes.on_reset(_reset)
+
+
+def _photo(photo_id: PhotoId) -> fakes.FakePhoto:
+    lib = fakes.library()
+    p = lib.photos.get(photo_id) or lib.vault.get(photo_id)
+    if p is None:
+        raise ServiceError(ErrorCode.NOT_FOUND, f"photo {photo_id} was not found", {"kind": "photo", "id": photo_id})
+    return p
+
+
+def _render(p: fakes.FakePhoto, long_side: int, fmt: Literal["WEBP", "JPEG"], size: str) -> ImageData:
+    width, height = long_side, long_side * 2 // 3
+    media: Literal["image/webp", "image/jpeg"] = "image/webp" if fmt == "WEBP" else "image/jpeg"
+    colour = ((p.photo_id * 53) % 256, (p.photo_id * 97) % 256, (p.photo_id * 31 + p.thumbnail_version * 40) % 256)
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), colour).save(buf, fmt, quality=80)
+    data = buf.getvalue()
+    return {"data": data, "media_type": media, "width": width, "height": height,
+            "etag": f"{p.file_hash[:16]}-{p.thumbnail_version}-{size}"}
+
+
+def get_thumbnail(ctx: RequestContext, photo_id: PhotoId, size: ImageSize) -> ImageData:
+    if size in IMAGE_SIZES:
+        raise invalid("size", "screen and full sizes come from get_image")
+    if size not in THUMB_SIZES:
+        raise invalid("size", f"must be one of {', '.join(THUMB_SIZES)}")
+    p = _photo(photo_id)
+    return _render(p, THUMB_SIZES[size], "WEBP" if size == "phone" else "JPEG", size)
+
+
+def get_image(ctx: RequestContext, photo_id: PhotoId, size: Literal["screen", "full"] = "screen") -> ImageData:
+    if size not in IMAGE_SIZES:
+        raise invalid("size", "must be screen or full")
+    return _render(_photo(photo_id), IMAGE_SIZES[size], "JPEG", size)
+
+
+def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAddress:
+    p = _photo(photo_id)
+    return {"photo_id": p.photo_id, "file_hash": p.file_hash, "thumbnail_version": p.thumbnail_version,
+            "sizes": list(THUMB_SIZES)}  # type: ignore[typeddict-item]
+
+
+def _rebuild(handle):  # type: ignore[no-untyped-def]
+    ids = handle.params["photo_ids"]
+    lib = fakes.library()
+    if ids is None:
+        ids = sorted(lib.photos)
+    changed, failed = 0, []
+    for i, pid in enumerate(ids, 1):
+        if pid in lib.photos or pid in lib.vault:
+            changed += 1
+        else:
+            failed.append({"id": pid, "code": str(ErrorCode.NOT_FOUND), "reason": "photo not found"})
+        if i % 100 == 0:
+            handle.progress(i, len(ids))
+    handle.progress(len(ids), len(ids))
+    return {"changed": changed, "failed": failed, "thumbnails": changed * len(THUMB_SIZES)}
+
+
+def start_rebuild_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> JobId:
+    if photo_ids is not None:
+        if not photo_ids:
+            raise invalid("photo_ids", "give at least one photo, or None for the whole archive")
+        if len(photo_ids) > MAX_IDS:
+            raise invalid("photo_ids", f"at most {MAX_IDS} photos per call")
+        photo_ids = list(dict.fromkeys(photo_ids))
+    runtime.jobs().register("rebuild_thumbnails", _rebuild)
+    return runtime.jobs().submit(ctx, "rebuild_thumbnails", {"photo_ids": photo_ids})
+
+
+def get_thumbnail_cache(ctx: RequestContext) -> ThumbnailCacheInfo:
+    files = len(fakes.library().photos) * len(THUMB_SIZES)
+    return {"used_bytes": files * 18_000, "files": files, "limit_mb": _state["limit_mb"]}
+
+
+def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCacheInfo:
+    if not isinstance(limit_mb, int) or isinstance(limit_mb, bool) or not 100 <= limit_mb <= 1_000_000:
+        raise invalid("limit_mb", "must be 100 to 1,000,000")
+    _state["limit_mb"] = limit_mb
+    return get_thumbnail_cache(ctx)
+
+
+assert set(THUMB_SIZES) | set(IMAGE_SIZES) == set(get_args(ImageSize))

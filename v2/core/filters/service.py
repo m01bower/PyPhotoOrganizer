@@ -1,0 +1,791 @@
+"""C8 Filter bar and saved filters: the contract.
+
+What: the photo read API every grid uses (list, group, select a whole group,
+one photo's details), the filter bar and filter window (filters, shortcuts,
+defaults, the live count and sentence), saved filters (system filters locked),
+the counts for the sidebar trees, the holiday calendar, plain-words search for
+tablets and phones, and the viewer tabs kept between sessions.
+Why: every screen that shows photos, on the desktop, in a browser, on a tablet
+or on a phone, finds them the same way (Spec 3, Filter bar: find, rate and
+tag; Browse trees; Holiday calendar; Spec 7, Photo Review, Saved filters,
+Tablet and phone).
+Outcome: one filter shape, stored as a tree in SavedQueries, used by the grid,
+by filter albums (C9) and by search; one engine that answers it.
+
+Rules every function here follows:
+- A filter is a tree (Filter below). A group's items are joined by the word
+  before each item ("and" or "or"; the first item's join is ignored). Inside
+  one group AND binds tighter than OR, as in arithmetic: "a and b or c" means
+  "(a and b) or c". Groups (brackets) make anything else explicit, with no
+  limit on depth. negate on a rule or a group is "is not" and is a plain
+  logical NOT of what it covers. An empty group matches every photo.
+- Within one rule, several values match ANY of them (tags Anna or Ben; 20-31
+  Dec 2019 or 1-14 Aug 2021). Every range may leave either end open.
+- Dates are the approved taken date in camera local time. A date without a
+  time covers the whole day. A photo dated only to a month or a year matches a
+  date window only when the window covers its whole month or year: a photo
+  dated "June 2019" does not match "14 to 21 June 2019" (Spec 7, decision 8).
+  An undated photo matches no date, duration, holiday or years rule (and so
+  does match the same rule negated).
+- Photos still in review (review status Pending, or waiting for approval) are
+  left out unless the filter's include_in_review switch is on, as the Needs
+  review system filters have it. Photos in the delete vault are never listed.
+- A rule of a feature that is switched off (holidays; tags; rating and colour
+  label need ratings_labels) is NOT_AVAILABLE.
+- An in_album rule naming an album that no longer exists matches no photos.
+- System saved filters are locked: edit, rename and delete are CONFLICT; Copy
+  is allowed. A saved filter that any album uses cannot be deleted (CONFLICT,
+  details list the albums). A saved filter's own group_by and sort are for
+  Photo Review; a filter album uses the album's own (C9).
+- Grouping: up to three levels (the grid uses two, filter albums three). A
+  photo with several values (two tags, two albums) is in each group but counts
+  once in the total. Photos with nothing to group by go last, in one group
+  named for what is missing ("No tags", "No location", "Not rated").
+- Sidebar counts are cached and refreshed after each import, file write or
+  album change; they may lag a change by moments.
+- Holiday calendar functions need the holidays feature (NOT_AVAILABLE when off).
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, NotRequired, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import (AlbumId, ColourLabel, FilterId, JobId, Page, PhotoDetail, PhotoId,
+                                   PhotoSummary, ReviewStatus, SessionId)
+from core.shared.runtime import NotBuilt, contract
+
+# --- The filter shape (stored as SavedQueries.query_json) -----------------------------------
+
+FILTER_VERSION = 1
+
+JoinWord = Literal["and", "or"]
+
+RuleKind = Literal[
+    "date_window",       # ranges: list[DateRange]
+    "duration",          # start + hours or days
+    "holidays",          # holiday_ids, years (absent = all years)
+    "years",             # years
+    "gps_area",          # area
+    "original_folder",   # words or folder; any copy's original folder matches
+    "rating",            # number_ranges, 0..5 (0 = not rated)
+    "colour_label",      # labels
+    "favourite",         # no value: "is favourite"; negate for "is not"
+    "red_x",             # no value
+    "date_level",        # levels, 1..5
+    "date_score",        # number_ranges, 0..100
+    "review_status",     # statuses
+    "issue",             # issues (PhotoIssues, D-05)
+    "in_album",          # album_ids (empty list = in no album), include_sub_albums
+    "tag",               # tag_paths, include_below
+    "camera",            # cameras (PhotoFields.camera)
+    "import_session",    # session_ids
+    "text",              # text: words in title, caption or tags ("Tag or caption: sunset")
+]
+
+IssueKind = Literal[
+    "no_date", "partial_date", "dates_disagree", "sidecar_conflict", "likely_duplicate", "similar_stack",
+    "before_1900", "places_disagree", "midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
+    "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "metadata_conflict",
+    "underwater_check"]
+
+GroupLevel = Literal[
+    "year", "month", "day", "holiday",                                     # When
+    "country", "region", "city", "original_folder", "camera", "import_session",  # Where
+    "album", "tag",                                                        # What
+    "rating", "colour_label",                                              # Marks
+    "date_level", "issue", "review_status", "duplicate_group", "camera_batch", "time_cluster"]  # Date quality
+
+SortField = Literal["date_taken", "date_added", "file_name", "rating", "colour_label", "date_score",
+                    "file_size", "original_folder"]
+
+
+class SortKey(TypedDict):
+    field: SortField
+    descending: bool
+
+
+class DateRange(TypedDict):
+    """ISO date or date-time, both ends included; None leaves that end open."""
+    start: str | None
+    end: str | None
+
+
+class NumberRange(TypedDict):
+    min: int | None
+    max: int | None
+
+
+class GpsArea(TypedDict):
+    """A point and radius, a box, or a place name from the offline place-name lookup.
+    Missing coordinates and 0,0 never match a radius or box."""
+    shape: Literal["radius", "box", "place"]
+    latitude: NotRequired[float]
+    longitude: NotRequired[float]
+    radius_m: NotRequired[float]
+    south: NotRequired[float]
+    west: NotRequired[float]
+    north: NotRequired[float]
+    east: NotRequired[float]
+    place_level: NotRequired[Literal["country", "region", "city"]]
+    place_name: NotRequired[str]
+    include_estimated: NotRequired[bool]   # estimated and area-only positions too (default True)
+
+
+class FilterRule(TypedDict):
+    """One filter line. Only the fields its kind uses are given."""
+    type: Literal["rule"]
+    kind: RuleKind
+    negate: NotRequired[bool]
+    ranges: NotRequired[list[DateRange]]
+    start: NotRequired[str]
+    hours: NotRequired[float]
+    days: NotRequired[float]
+    holiday_ids: NotRequired[list[int]]
+    years: NotRequired[list[int]]
+    area: NotRequired[GpsArea]
+    words: NotRequired[list[str]]
+    folder: NotRequired[str]               # an original folder as the Original folders tree shows it (D-04)
+    number_ranges: NotRequired[list[NumberRange]]
+    labels: NotRequired[list[ColourLabel | Literal["none"]]]
+    levels: NotRequired[list[int]]
+    statuses: NotRequired[list[ReviewStatus]]
+    issues: NotRequired[list[IssueKind]]
+    album_ids: NotRequired[list[AlbumId]]
+    include_sub_albums: NotRequired[bool]
+    tag_paths: NotRequired[list[str]]
+    include_below: NotRequired[bool]       # tag rule: tags below the path match too (default True)
+    cameras: NotRequired[list[str]]
+    session_ids: NotRequired[list[SessionId]]
+    text: NotRequired[str]
+
+
+class FilterItem(TypedDict):
+    join: JoinWord                         # the word before this item; ignored on the first
+    node: "FilterGroup | FilterRule"
+
+
+class FilterGroup(TypedDict):
+    type: Literal["group"]
+    negate: bool
+    items: list[FilterItem]
+
+
+class Filter(TypedDict):
+    version: int                           # FILTER_VERSION
+    root: FilterGroup
+    include_in_review: bool                # the filter bar switch: include photos still in Needs review
+
+
+# --- Results ---------------------------------------------------------------------------------
+
+class PhotoGroup(TypedDict):
+    """One group heading. keys holds one key per level down to this group."""
+    keys: list[str]                        # e.g. ["2019", "2019-06"]; "none" for the missing-value group
+    label: str                             # "June 2019", "Christmas 2019", "No tags", "July 1988, day not known"
+    level: int                             # 1, 2 or 3
+    count: int
+
+
+class PhotoGroups(TypedDict):
+    """Group headings in display order (each heading followed by its own sub-headings)."""
+    groups: Page[PhotoGroup]
+    photo_count: int                       # each photo once, however many groups it is in
+
+
+class FilterPreview(TypedDict):
+    count: int
+    description: str                       # "Taken in June 2019, not tagged Family, and (4 stars or more, or Favourite)"
+
+
+TreeName = Literal["library", "needs_review", "archive_folders", "places", "original_folders",
+                   "ratings_colours", "import_sessions"]
+
+
+class TreeNode(TypedDict):
+    """One sidebar node. node_ref is opaque; get_node_filter turns it into a filter."""
+    node_ref: str
+    label: str
+    count: int
+    has_children: bool
+
+
+class SearchChip(TypedDict):
+    """A piece of plain-words search that was understood ("Place: Italy")."""
+    label: str
+    rule: FilterRule
+
+
+class FoundPhotos(TypedDict):
+    chips: list[SearchChip]
+    filter: Filter                         # the chips joined with "and"; open it in the filter window or save it
+    photos: Page[PhotoSummary]
+
+
+class SearchSuggestion(TypedDict):
+    kind: Literal["place", "year", "tag", "album", "camera", "original_folder", "saved_filter", "text"]
+    label: str
+    count: int
+    rule: FilterRule | None                # None for a saved filter
+    filter_id: FilterId | None
+
+
+class SavedFilterInfo(TypedDict):
+    filter_id: FilterId
+    name: str
+    description: str | None
+    is_system: bool
+    used_in_count: int
+
+
+class SavedFilter(SavedFilterInfo):
+    filter: Filter
+    group_by: list[GroupLevel]
+    sort: list[SortKey]
+
+
+class SavedFilterSaved(TypedDict):
+    saved_filter: SavedFilter
+    job_id: JobId | None                   # the job updating the albums that use it, when the filter changed
+
+
+class AlbumEffect(TypedDict):
+    """What a change does to one album: "4 join (4 to 8)"."""
+    album_id: AlbumId
+    path: list[str]                        # album names from the top
+    join: int
+    leave: int
+    before: int
+    after: int
+
+
+class FilterUsage(TypedDict):
+    album_id: AlbumId
+    path: list[str]
+    role: Literal["filter", "suggestion"]
+
+
+class FilterBarShortcuts(TypedDict):
+    """Shortcut IDs in bar order: "section:<when|where|what|marks|date_quality>", "rule:<RuleKind>"
+    or "filter:<filter_id>" for a saved filter."""
+    shortcuts: list[str]
+    is_default: bool
+
+
+DEFAULT_SHORTCUTS = ["rule:date_window", "section:marks", "rule:favourite", "rule:original_folder", "rule:issue"]
+"""The default five: Date, Marks, Favourite, Original folder, Issues."""
+
+
+class FilterDefaults(TypedDict):
+    default_radius_m: int
+    default_holiday_ids: list[int]
+    default_group_by: list[GroupLevel]
+    immediate_write_limit: int             # 200: changes on up to this many photos are written to files at once
+
+
+class FilterDefaultsChange(TypedDict, total=False):
+    default_radius_m: int
+    default_holiday_ids: list[int]
+    default_group_by: list[GroupLevel]
+    immediate_write_limit: int
+
+
+class LibraryHoliday(TypedDict):
+    """A holiday in the holidays library's catalogue."""
+    library_key: str
+    name: str
+    country: str | None
+    category: Literal["public", "religious", "optional"] | None
+    religion: str | None
+    in_calendar: bool
+
+
+class Holiday(TypedDict):
+    holiday_id: int
+    name: str
+    source: Literal["library", "custom", "personal"]
+    library_key: str | None
+    country: str | None
+    category: Literal["public", "religious", "optional"] | None
+    religion: str | None
+    month: int | None                      # custom and personal: the fixed day
+    day: int | None
+    since_year: int | None                 # personal: first year (a birth year); None = every year
+    days_before: int
+    days_after: int
+    start_time: str | None                 # "HH:MM"; None = from the start of the first day
+    name_template: str                     # "{name} {year}"
+    default_keywords: list[str]
+    enabled: bool
+
+
+class NewHoliday(TypedDict):
+    name: str
+    source: Literal["custom", "personal"]
+    month: int
+    day: int
+    since_year: NotRequired[int | None]
+    days_before: NotRequired[int]
+    days_after: NotRequired[int]
+    start_time: NotRequired[str | None]
+    name_template: NotRequired[str]
+    default_keywords: NotRequired[list[str]]
+
+
+class HolidayChange(TypedDict, total=False):
+    name: str                              # custom and personal only
+    month: int                             # custom and personal only
+    day: int                               # custom and personal only
+    since_year: int | None
+    days_before: int
+    days_after: int
+    start_time: str | None
+    name_template: str
+    default_keywords: list[str]
+    enabled: bool
+
+
+class HolidayDate(TypedDict):
+    holiday_id: int
+    year: int
+    label: str                             # the name template filled in: "Christmas 2019"
+    start: str                             # ISO date-time, camera local time
+    end: str
+
+
+class ViewerTab(TypedDict):
+    tab_id: int
+    title: str
+    node_ref: str | None
+    filter: Filter | None
+    group_by: list[GroupLevel]
+    sort: list[SortKey]
+    selection: list[PhotoId]
+    scroll_anchor: PhotoId | None          # the photo at the top of the view
+    pinned: bool
+    position: int
+
+
+class NewViewerTab(TypedDict):
+    title: str
+    node_ref: NotRequired[str | None]
+    filter: NotRequired[Filter | None]
+    group_by: NotRequired[list[GroupLevel]]
+    sort: NotRequired[list[SortKey]]
+    pinned: NotRequired[bool]
+
+
+class ViewerTabChange(TypedDict, total=False):
+    title: str
+    node_ref: str | None
+    filter: Filter | None
+    group_by: list[GroupLevel]
+    sort: list[SortKey]
+    selection: list[PhotoId]
+    scroll_anchor: PhotoId | None
+    pinned: bool
+    position: int
+
+
+# --- Photos ----------------------------------------------------------------------------------
+
+@contract
+def list_photos(ctx: RequestContext, filter: Filter | None = None, group_by: list[GroupLevel] | None = None,
+                group_keys: list[str] | None = None, sort: list[SortKey] | None = None,
+                cursor: str | None = None, page_size: int | None = None) -> Page[PhotoSummary]:
+    """The photos a filter finds, for every grid. filter None means every archived photo.
+
+    Why: the grid, the large photo view, albums (C9) and search all list photos
+    the same way.
+    Outcome: one page of photos in sort order (default: date taken, oldest
+    first, undated last; ties by photo ID). With group_by and group_keys, only
+    the photos of that group (keys may stop at any level: ["2019"] is the whole
+    year); a grid fetches each group's photos as it is opened.
+    Errors: INVALID_INPUT (a bad filter tree, with details naming the node;
+    group_keys without group_by; more than 3 group levels or sort keys; bad
+    cursor or page size), NOT_AVAILABLE (a rule of a switched-off feature).
+    """
+    raise NotBuilt("list_photos")
+
+
+@contract
+def list_photo_groups(ctx: RequestContext, filter: Filter | None, group_by: list[GroupLevel],
+                      newest_first: bool = False, cursor: str | None = None,
+                      page_size: int | None = None) -> PhotoGroups:
+    """The group headings for a grouped grid, with their counts.
+
+    Why: Group by and Then by in the View menu, and the generated sub-albums of a
+    grouped filter album (C9).
+    Outcome: headings in display order (oldest or newest first for dates, by
+    name otherwise, the missing-value group last), and the photo count with each
+    photo counted once.
+    Errors: INVALID_INPUT (empty group_by, more than 3 levels, a level used
+    twice, a bad filter), NOT_AVAILABLE (holiday or tag grouping, or a rule, of
+    a switched-off feature).
+    """
+    raise NotBuilt("list_photo_groups")
+
+
+@contract
+def list_group_photo_ids(ctx: RequestContext, filter: Filter | None, group_by: list[GroupLevel],
+                         groups: list[list[str]], cursor: str | None = None,
+                         page_size: int | None = None) -> Page[PhotoId]:
+    """Every photo ID in the chosen groups, each once.
+
+    Why: ticking a group heading selects the whole group; "Create albums for
+    selected groups" needs the photos behind each heading.
+    Outcome: the IDs, in the same order list_photos gives.
+    Errors: INVALID_INPUT (no groups, a key list longer than group_by, a bad
+    filter), NOT_AVAILABLE as list_photos.
+    """
+    raise NotBuilt("list_group_photo_ids")
+
+
+@contract
+def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
+    """Everything the details panel and evidence panel show for one photo.
+
+    Outcome: the summary plus dates found, Date Score, tags, albums, place,
+    original folder and Also found in, import session, camera, title and
+    caption, edits, copies and issues. Photos waiting for approval are found too.
+    Errors: NOT_FOUND (unknown, or in the delete vault).
+    """
+    raise NotBuilt("get_photo")
+
+
+@contract
+def preview_filter(ctx: RequestContext, filter: Filter) -> FilterPreview:
+    """The live photo count and plain-English sentence for the filter being built.
+
+    Why: the filter window's count updates as choices change, and "Your filter"
+    reads back as a sentence.
+    Errors: INVALID_INPUT (bad filter tree, details name the node),
+    NOT_AVAILABLE (a rule of a switched-off feature).
+    """
+    raise NotBuilt("preview_filter")
+
+
+@contract
+def find_photos(ctx: RequestContext, text: str, cursor: str | None = None,
+                page_size: int | None = None) -> FoundPhotos:
+    """Tablet and phone search: read plain words into filter chips and find the photos.
+
+    Why: on a tablet search is the main way in (Spec 7, Tablet: "Search reads
+    what you type").
+    Outcome: words are matched to places, years, tags, albums, cameras and
+    original folders, each becoming a chip ("Place: Italy", "Taken in 2019");
+    words that match nothing become one text chip ("Tag or caption: sunset").
+    The chips are joined with "and"; the filter is returned so a chip can be
+    removed, the filter window opened, or Save as filter used.
+    Errors: INVALID_INPUT (empty text).
+    """
+    raise NotBuilt("find_photos")
+
+
+@contract
+def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None = None,
+                            page_size: int | None = None) -> Page[SearchSuggestion]:
+    """Suggestions as the operator types: places, years, tags, albums, cameras, original folders
+    and saved filters, each with its photo count.
+
+    Why: phone and tablet search offer matches before the search is run.
+    Errors: INVALID_INPUT (empty text).
+    """
+    raise NotBuilt("find_search_suggestions")
+
+
+# --- Sidebar trees ---------------------------------------------------------------------------
+
+@contract
+def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None = None,
+                    cursor: str | None = None, page_size: int | None = None) -> Page[TreeNode]:
+    """One level of a sidebar tree with each node's photo count: the top level when parent_ref is None.
+
+    Why: every sidebar section shows counts, and opening a node shows its photos
+    with the filter bar (Spec 3, Browse trees). Albums are C9's list_albums,
+    tags C10's list_tags, saved filters list_saved_filters.
+    Outcome: library (All photos, Undated, Recent imports), needs_review (the
+    Needs review system filters), archive_folders (year > month > day), places
+    (country > region > city), original_folders (each copy's folder hierarchy;
+    a photo with copies in two folders is in both), ratings_colours (ratings,
+    colour labels, favourite, red X), import_sessions (newest first).
+    With ratings_labels off, ratings_colours shows only favourite and red X.
+    Errors: INVALID_INPUT (unknown tree, a parent_ref from another tree),
+    NOT_FOUND (unknown parent_ref).
+    """
+    raise NotBuilt("list_tree_nodes")
+
+
+@contract
+def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
+    """The filter a sidebar node stands for, to combine with the filter bar or open in a tab.
+
+    Errors: INVALID_INPUT (not a node reference), NOT_FOUND (a saved filter or
+    session that no longer exists).
+    """
+    raise NotBuilt("get_node_filter")
+
+
+# --- Saved filters ---------------------------------------------------------------------------
+
+@contract
+def list_saved_filters(ctx: RequestContext, cursor: str | None = None,
+                       page_size: int | None = None) -> Page[SavedFilterInfo]:
+    """The Saved filters window and sidebar list: system filters first, then the operator's own, by name.
+
+    Errors: INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_saved_filters")
+
+
+@contract
+def get_saved_filter(ctx: RequestContext, filter_id: FilterId) -> SavedFilter:
+    """One saved filter with its tree, grouping and sort.
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("get_saved_filter")
+
+
+@contract
+def create_saved_filter(ctx: RequestContext, name: str, filter: Filter, description: str | None = None,
+                        group_by: list[GroupLevel] | None = None,
+                        sort: list[SortKey] | None = None) -> SavedFilter:
+    """Save a filter under a name (Save, Save as filter, New).
+
+    Outcome: a new, unlocked saved filter, usable in Photo Review and by any
+    number of albums.
+    Errors: INVALID_INPUT (empty name, a name over 100 characters, a bad filter,
+    more than 2 group levels), CONFLICT (another saved filter has the name).
+    """
+    raise NotBuilt("create_saved_filter")
+
+
+@contract
+def create_saved_filter_copy(ctx: RequestContext, filter_id: FilterId, name: str) -> SavedFilter:
+    """Copy any saved filter, system filters included, under a new name.
+
+    Why: system filters are locked; a copy can be changed, for example into an
+    "Import problems" album grouped by issue.
+    Outcome: an unlocked copy of the tree, grouping and sort.
+    Errors: NOT_FOUND, INVALID_INPUT (empty name), CONFLICT (name in use).
+    """
+    raise NotBuilt("create_saved_filter_copy")
+
+
+@contract
+def preview_update_saved_filter(ctx: RequestContext, filter_id: FilterId,
+                                filter: Filter) -> Page[AlbumEffect]:
+    """What changing a saved filter would do to every album that uses it, before saving.
+
+    Why: one edit can move thousands of photos in many albums ("4 join (4 to 8)").
+    Outcome: one line per filter album using it; nothing changes.
+    Errors: NOT_FOUND, INVALID_INPUT (bad filter), CONFLICT (a system filter).
+    """
+    raise NotBuilt("preview_update_saved_filter")
+
+
+@contract
+def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | None = None,
+                        filter: Filter | None = None, description: str | None = None,
+                        group_by: list[GroupLevel] | None = None,
+                        sort: list[SortKey] | None = None) -> SavedFilterSaved:
+    """Edit or rename a saved filter. A None argument is left as it is.
+
+    Outcome: the filter is saved; when its tree changed and albums use it, a
+    refresh_album job (C9 start_update_filter_albums) applies the joins and
+    leaves, and its job_id is returned. Nothing changed: no job, no audit entry.
+    Errors: NOT_FOUND, INVALID_INPUT (empty name, bad filter), CONFLICT (a system
+    filter; the name is taken; the new tree makes an album refer to itself
+    through in_album).
+    """
+    raise NotBuilt("update_saved_filter")
+
+
+@contract
+def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
+    """Delete one of the operator's saved filters.
+
+    Outcome: the filter is gone; no file changes, because a filter no album uses
+    never wrote tags.
+    A filter bar shortcut to it is dropped.
+    Errors: NOT_FOUND, CONFLICT (a system filter; or used by albums as their
+    filter or suggestion filter: details["albums"] lists their IDs, to change
+    them first).
+    """
+    raise NotBuilt("delete_saved_filter")
+
+
+@contract
+def list_filter_usage(ctx: RequestContext, filter_id: FilterId, cursor: str | None = None,
+                      page_size: int | None = None) -> Page[FilterUsage]:
+    """Used in: every album that points to the saved filter, as its filter or its suggestion filter.
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("list_filter_usage")
+
+
+# --- Filter bar settings ---------------------------------------------------------------------
+
+@contract
+def get_filter_bar_shortcuts(ctx: RequestContext) -> FilterBarShortcuts:
+    """The shortcuts on the filter bar, in order (the default five until changed)."""
+    raise NotBuilt("get_filter_bar_shortcuts")
+
+
+@contract
+def set_filter_bar_shortcuts(ctx: RequestContext, shortcuts: list[str] | None) -> FilterBarShortcuts:
+    """Choose and order the filter bar shortcuts; None is Back to the default five.
+
+    Why: pins in the filter window, the + checklist and dragging all set this.
+    Pinning changes only what is on the bar, never which photos are shown.
+    Errors: INVALID_INPUT (an unknown section or rule kind, a shortcut twice),
+    NOT_FOUND (a saved filter that does not exist).
+    """
+    raise NotBuilt("set_filter_bar_shortcuts")
+
+
+@contract
+def get_filter_defaults(ctx: RequestContext) -> FilterDefaults:
+    """The filter defaults: radius, holidays, grouping, and the immediate write limit (200)."""
+    raise NotBuilt("get_filter_defaults")
+
+
+@contract
+def set_filter_defaults(ctx: RequestContext, changes: FilterDefaultsChange) -> FilterDefaults:
+    """Change some of the filter defaults; keys not given are kept.
+
+    Errors: INVALID_INPUT (radius outside 1 m to 100 km, write limit outside 0 to
+    10,000, more than 2 group levels, unknown key), NOT_FOUND (a holiday).
+    """
+    raise NotBuilt("set_filter_defaults")
+
+
+# --- Holiday calendar ------------------------------------------------------------------------
+
+@contract
+def find_library_holidays(ctx: RequestContext, text: str, cursor: str | None = None,
+                          page_size: int | None = None) -> Page[LibraryHoliday]:
+    """Search the holidays library by name, country or religion ("Hanukkah", "Sweden", "Islamic").
+
+    Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("find_library_holidays")
+
+
+@contract
+def list_holidays(ctx: RequestContext, cursor: str | None = None,
+                  page_size: int | None = None) -> Page[Holiday]:
+    """The operator's calendar: every holiday added from the library and every custom and personal date, by name.
+
+    Errors: NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("list_holidays")
+
+
+@contract
+def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
+    """Add a library holiday to the calendar, with its default window (Christmas 24 to 26 December,
+    New Year 31 December 18:00 to 1 January, Easter Good Friday to Easter Monday, and so on).
+
+    Outcome: the holiday and its dates for every year in the archive.
+    Errors: NOT_FOUND (unknown key), CONFLICT (already in the calendar),
+    NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("add_holiday_from_library")
+
+
+@contract
+def create_holiday(ctx: RequestContext, holiday: NewHoliday) -> Holiday:
+    """Add a custom or personal date (a birthday, an anniversary) to the calendar.
+
+    Outcome: the holiday and its dates for every year in the archive (from
+    since_year when given).
+    Errors: INVALID_INPUT (empty name, no such day, negative window, start_time
+    not HH:MM, a template without {name} or {year}), NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("create_holiday")
+
+
+@contract
+def update_holiday(ctx: RequestContext, holiday_id: int, changes: HolidayChange) -> Holiday:
+    """Change a holiday's window, name template, keywords or enabled switch (and, for custom and
+    personal dates, the name and day).
+
+    Outcome: its dates are worked out again; filters using it see the new window.
+    Errors: NOT_FOUND, INVALID_INPUT (as create_holiday; name or day of a library
+    holiday), NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("update_holiday")
+
+
+@contract
+def delete_holiday(ctx: RequestContext, holiday_id: int) -> None:
+    """Take a holiday out of the calendar (a library holiday can be added back).
+
+    Errors: NOT_FOUND, CONFLICT (a saved filter uses it: details["filters"]
+    lists them), NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("delete_holiday")
+
+
+@contract
+def list_holiday_dates(ctx: RequestContext, year: int, cursor: str | None = None,
+                       page_size: int | None = None) -> Page[HolidayDate]:
+    """Every enabled holiday's window in one year, in date order.
+
+    Errors: INVALID_INPUT (year outside 1800 to 2200), NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("list_holiday_dates")
+
+
+@contract
+def check_holiday_dates(ctx: RequestContext) -> int:
+    """Make sure every holiday has its dates for every year in the archive; returns how many were added.
+
+    Why: an import can bring the first photos of a new year (called by C5 after
+    filing). Nothing to add is not an error.
+    Errors: NOT_AVAILABLE (holidays off).
+    """
+    raise NotBuilt("check_holiday_dates")
+
+
+# --- Viewer tabs -----------------------------------------------------------------------------
+
+@contract
+def list_viewer_tabs(ctx: RequestContext, cursor: str | None = None,
+                     page_size: int | None = None) -> Page[ViewerTab]:
+    """The open tabs, pinned first, then in tab order, as left at the end of the last session."""
+    raise NotBuilt("list_viewer_tabs")
+
+
+@contract
+def create_viewer_tab(ctx: RequestContext, tab: NewViewerTab, position: int | None = None) -> ViewerTab:
+    """Open a tab (a node in a new tab, beside the current one). position None puts it last.
+
+    Errors: INVALID_INPUT (empty title, bad filter, more than 2 group levels).
+    """
+    raise NotBuilt("create_viewer_tab")
+
+
+@contract
+def update_viewer_tab(ctx: RequestContext, tab_id: int, changes: ViewerTabChange) -> ViewerTab:
+    """Keep a tab's filter, grouping, sort, selection, scroll position, pin or place.
+
+    Outcome: the tab as saved; the other tabs move to make room for a new position.
+    Errors: NOT_FOUND, INVALID_INPUT (empty title, bad filter, a selection over
+    10,000 photos, unknown key).
+    """
+    raise NotBuilt("update_viewer_tab")
+
+
+@contract
+def delete_viewer_tab(ctx: RequestContext, tab_id: int) -> None:
+    """Close a tab.
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("delete_viewer_tab")

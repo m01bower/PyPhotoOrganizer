@@ -1,0 +1,146 @@
+"""Contract tests for C12 Edits. Both the stand-in and the real module must pass."""
+from __future__ import annotations
+
+import pytest
+
+from core.contracts.errors import ErrorCode, ServiceError
+from core.edits import service as edits
+from core.jobs import service as jobs
+from core.shared import runtime
+
+# Photos 1-18 are the Tuscany trip (JPEG), 33-42 old scans, 48 is a video.
+BRIGHT = {"kind": "brightness", "params": {"amount": 20}}
+
+
+def test_add_edit_lists_it_and_counts_photos(impl, ctx):
+    r = edits.add_edit(ctx, [1, 2], {"kind": "quick_fix", "params": {}})
+    assert r == {"changed": 2, "failed": []}
+    lst = edits.get_edits(ctx, 1)
+    assert lst["photo_id"] == 1 and lst["quarter_turns"] == 0
+    assert [e["kind"] for e in lst["edits"]] == ["quick_fix"]
+    assert lst["edits"][0]["position"] == 1 and lst["edits"][0]["name"]
+    assert lst["can_undo"] and not lst["can_redo"]
+
+
+def test_batch_reports_unknown_photos_and_videos(impl, ctx):
+    r = edits.add_edit(ctx, [1, 48, 999_999], BRIGHT)  # type: ignore[arg-type]
+    assert r["changed"] == 1
+    assert sorted((f["id"], f["code"]) for f in r["failed"]) == [(48, "INVALID_INPUT"), (999_999, "NOT_FOUND")]
+
+
+@pytest.mark.parametrize("edit", [
+    {"kind": "sharpen", "params": {}},
+    {"kind": "underwater", "params": {}},
+    {"kind": "brightness", "params": {"amount": 150}},
+    {"kind": "straighten", "params": {"angle": 60}},
+    {"kind": "crop", "params": {"shape": "5:4", "left": 0, "top": 0, "right": 1, "bottom": 1}},
+    {"kind": "crop", "params": {"shape": "square", "left": 0.6, "top": 0, "right": 0.4, "bottom": 1}},
+    {"kind": "red_eye", "params": {"eyes": [{"x": 2, "y": 0.5, "radius": 0.01}]}},
+])
+def test_bad_instructions_are_refused(impl, ctx, edit):
+    with pytest.raises(ServiceError) as e:
+        edits.add_edit(ctx, [1], edit)
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_empty_selection_is_invalid(impl, ctx):
+    with pytest.raises(ServiceError) as e:
+        edits.add_edit(ctx, [], BRIGHT)  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_update_and_remove_one_instruction(impl, ctx):
+    edits.add_edit(ctx, [1], BRIGHT)  # type: ignore[arg-type]
+    edits.add_edit(ctx, [1], {"kind": "contrast", "params": {"amount": 10}})
+    first = edits.get_edits(ctx, 1)["edits"][0]
+    out = edits.update_edit(ctx, 1, first["edit_id"], {"amount": -30})
+    assert out["edits"][0]["params"] == {"amount": -30}
+    out = edits.remove_edit(ctx, 1, first["edit_id"])
+    assert [e["kind"] for e in out["edits"]] == ["contrast"] and out["edits"][0]["position"] == 1
+    with pytest.raises(ServiceError) as e:
+        edits.remove_edit(ctx, 1, first["edit_id"])
+    assert e.value.code is ErrorCode.NOT_FOUND
+    with pytest.raises(ServiceError) as e:
+        edits.update_edit(ctx, 1, out["edits"][0]["edit_id"], {"amount": 999})
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_one_undo_per_multi_photo_change_and_redo(impl, ctx):
+    edits.add_edit(ctx, [1, 2, 3], BRIGHT)  # type: ignore[arg-type]
+    assert edits.undo_edit(ctx, 2)["changed"] == 3
+    assert all(edits.get_edits(ctx, i)["edits"] == [] for i in (1, 2, 3))
+    assert edits.get_edits(ctx, 1)["can_redo"]
+    assert edits.restore_edit(ctx, 1)["changed"] == 3
+    assert all(len(edits.get_edits(ctx, i)["edits"]) == 1 for i in (1, 2, 3))
+
+
+def test_new_change_drops_redo_and_nothing_to_undo_is_conflict(impl, ctx):
+    with pytest.raises(ServiceError) as e:
+        edits.undo_edit(ctx, 5)
+    assert e.value.code is ErrorCode.CONFLICT
+    edits.add_edit(ctx, [5], BRIGHT)  # type: ignore[arg-type]
+    edits.undo_edit(ctx, 5)
+    edits.add_edit(ctx, [5], {"kind": "quick_fix", "params": {}})
+    with pytest.raises(ServiceError) as e:
+        edits.restore_edit(ctx, 5)
+    assert e.value.code is ErrorCode.CONFLICT
+
+
+def test_back_to_the_original_is_one_undo_step(impl, ctx):
+    edits.add_edit(ctx, [1], BRIGHT)  # type: ignore[arg-type]
+    edits.update_orientation(ctx, [1], 1)
+    r = edits.delete_edits(ctx, [1, 4])
+    assert r == {"changed": 1, "failed": []}          # photo 4 had nothing to remove
+    lst = edits.get_edits(ctx, 1)
+    assert lst["edits"] == [] and lst["quarter_turns"] == 0
+    edits.undo_edit(ctx, 1)
+    lst = edits.get_edits(ctx, 1)
+    assert len(lst["edits"]) == 1 and lst["quarter_turns"] == 1
+
+
+def test_turns_are_a_flag_and_relative(impl, ctx):
+    edits.update_orientation(ctx, [1], 1)
+    edits.update_orientation(ctx, [1], 2)
+    lst = edits.get_edits(ctx, 1)
+    assert lst["quarter_turns"] == 3 and lst["edits"] == []
+    for bad in (0, 4, -1, True):
+        with pytest.raises(ServiceError) as e:
+            edits.update_orientation(ctx, [1], bad)
+        assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_preview_returns_browser_image_and_saves_nothing(impl, ctx):
+    img = edits.preview_edit(ctx, 1, [BRIGHT])  # type: ignore[list-item]
+    assert img["media_type"] in ("image/webp", "image/jpeg")
+    assert isinstance(img["data"], bytes) and len(img["data"]) > 100
+    assert img["width"] > 0 and img["height"] > 0
+    assert edits.get_edits(ctx, 1)["edits"] == []
+    with pytest.raises(ServiceError) as e:
+        edits.preview_edit(ctx, 999_999, [])
+    assert e.value.code is ErrorCode.NOT_FOUND
+
+
+def test_red_eyes_and_straighten_suggestions(impl, ctx):
+    eyes = edits.find_red_eyes(ctx, 33)
+    assert "next_cursor" in eyes
+    for eye in eyes["items"]:
+        assert 0 <= eye["x"] <= 1 and 0 <= eye["y"] <= 1
+    angle = edits.get_straighten_angle(ctx, 33)
+    assert -45 <= angle["angle"] <= 45 and isinstance(angle["confident"], bool)
+    with pytest.raises(ServiceError) as e:
+        edits.find_red_eyes(ctx, 999_999)
+    assert e.value.code is ErrorCode.NOT_FOUND
+
+
+def test_apply_rotations_preview_and_job(impl, ctx):
+    edits.update_orientation(ctx, [1, 2], 1)
+    edits.add_edit(ctx, [3], {"kind": "straighten", "params": {"angle": 2.5}})
+    p = edits.preview_apply_rotations(ctx, ["quarter_turns", "straighten"], [1, 2, 3, 4])
+    assert p["files"] == 3 and p["quarter_turns"] == 2 and p["straightens"] == 1
+    assert {s["photo_id"] for s in p["sample"]} == {1, 2, 3}
+    job_id = edits.start_apply_rotations(ctx, ["quarter_turns"], [1, 2])
+    assert runtime.jobs().wait(job_id) == "succeeded"
+    assert jobs.get_job(ctx, job_id)["type"] == "apply_rotations"
+    with pytest.raises(ServiceError) as e:
+        edits.start_apply_rotations(ctx, [])
+    assert e.value.code is ErrorCode.INVALID_INPUT

@@ -1,0 +1,134 @@
+"""C7 Thumbnails and images: the contract.
+
+What: thumbnails at grid, strip and phone sizes, the screen-size and
+full-size image of a photo, the address a browser caches them under, the
+Rebuild thumbnails utility, and the size of this machine's thumbnail cache.
+Why: browsers cannot show HEIC or TIFF, and a grid of 38,000 photos must
+scroll smoothly on a desktop, in a browser and on a phone (Spec 5, Data
+shapes; Stack decisions SD-12, SD-13, SD-16; Spec 7, Grid and Utilities).
+Outcome: every screen gets images the same way: bytes in a format every
+browser shows, with edit instructions already applied, never the original
+file.
+
+Rules every function here follows:
+- Images are always WebP or JPEG, keeping the colour profile; the phone size
+  is a WebP of about 10 KB (SD-13). Original files never cross the contract.
+- Edit instructions (C12) and the orientation flag are applied; badges (red X,
+  stars, colour, favourite, edited, stack, review level) are not drawn in:
+  screens draw them from PhotoSummary.
+- A thumbnail's address is the file hash plus the thumbnail version (D-12), so
+  a browser may keep it for ever; any edit or turn raises the version.
+- ImageData.data is raw bytes: the one non-JSON value in a contract. The web
+  layer (C17) sends it as the response body with media_type as its type and
+  etag as its ETag, never inside JSON.
+- The live edit preview, drawn while a slider moves, belongs to C12.
+- The thumbnail cache is per machine (D-09): it is rebuilt, never migrated.
+- Images are core: no Features page switch.
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import ImageSize, JobId, PhotoId
+from core.shared.runtime import NotBuilt, contract
+
+
+class ImageData(TypedDict):
+    """An image ready to send to a browser. data is the only bytes value in any contract."""
+    data: bytes
+    media_type: Literal["image/webp", "image/jpeg"]
+    width: int
+    height: int
+    etag: str                # file hash, thumbnail version and size: unchanged image, unchanged etag
+
+
+class ThumbnailAddress(TypedDict):
+    """What a screen needs to build a thumbnail address it can cache for ever."""
+    photo_id: PhotoId
+    file_hash: str
+    thumbnail_version: int
+    sizes: list[ImageSize]   # the sizes get_thumbnail serves
+
+
+class ThumbnailCacheInfo(TypedDict):
+    """This machine's thumbnail cache."""
+    used_bytes: int
+    files: int
+    limit_mb: int            # the oldest-used thumbnails are dropped past this size
+
+
+@contract
+def get_thumbnail(ctx: RequestContext, photo_id: PhotoId, size: ImageSize) -> ImageData:
+    """A photo's thumbnail at a grid, strip or phone size.
+
+    Why: grids, film strips and single photos on the map show thumbnails; the
+    phone size keeps a phone grid fast on a slow connection.
+    Outcome: the thumbnail from this machine's cache, made first if missing or
+    out of date. Videos give a frame. Photos in the delete vault still have one
+    until the vault is purged.
+    Errors: INVALID_INPUT (size screen or full: use get_image; unknown size),
+    NOT_FOUND (no such photo, or its file was purged), EXTERNAL_FAILED (the file
+    could not be read), PRECONDITION_FAILED (its storage root has no location
+    on this machine).
+    """
+    raise NotBuilt("get_thumbnail")
+
+
+@contract
+def get_image(ctx: RequestContext, photo_id: PhotoId, size: Literal["screen", "full"] = "screen") -> ImageData:
+    """A photo drawn at screen size for the large view, or at full size when zooming in.
+
+    Why: the large view and the zoom need more than a thumbnail, in a format
+    the browser shows (SD-16); full size is made on demand.
+    Outcome: a JPEG or WebP with the edit instructions applied.
+    Errors: INVALID_INPUT (unknown size), NOT_FOUND (no such photo, or its file
+    was purged), EXTERNAL_FAILED (the file could not be read),
+    PRECONDITION_FAILED (its storage root has no location on this machine).
+    """
+    raise NotBuilt("get_image")
+
+
+@contract
+def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAddress:
+    """The hash and thumbnail version a photo's thumbnail address is built from.
+
+    Why: a screen that holds only a photo ID (a map pin, a link) needs the
+    address before asking for the image; grids get it in PhotoSummary.
+    Outcome: the current file hash and thumbnail version.
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("get_thumbnail_address")
+
+
+@contract
+def start_rebuild_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> JobId:
+    """Rebuild thumbnails for some photos, or for the whole archive when photo_ids is None.
+
+    Why: the Rebuild thumbnails utility (Archive maintenance) remakes a cache
+    that was cleared, damaged, or made before a change in how thumbnails look.
+    Outcome: a job that remakes every size for each photo, in batches; photos
+    whose file cannot be read are listed in the job's failed.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
+    """
+    raise NotBuilt("start_rebuild_thumbnails")
+
+
+@contract
+def get_thumbnail_cache(ctx: RequestContext) -> ThumbnailCacheInfo:
+    """How much space this machine's thumbnail cache uses, and its limit."""
+    raise NotBuilt("get_thumbnail_cache")
+
+
+@contract
+def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCacheInfo:
+    """Set this machine's thumbnail cache limit in megabytes (100 to 1,000,000).
+
+    Outcome: past the limit, the thumbnails used longest ago are dropped; they
+    are made again when next needed.
+    Errors: INVALID_INPUT (outside 100..1,000,000).
+    """
+    raise NotBuilt("set_thumbnail_cache_limit")

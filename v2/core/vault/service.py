@@ -1,0 +1,117 @@
+"""Delete vault: the contract.
+
+What: the photos deleted from the archive (by Delete, Delete marked photos,
+a rejection while waiting for approval, or a settled duplicate), bringing
+them back, and erasing their files for good (Empty the vault, Permanently
+delete selected).
+Why: deleting is one click with Undo because the vault can bring photos
+back; erasing frees disk space but must not break history (Spec 3, Delete
+vault: purge keeps the record; Spec 7, Delete marked photos).
+Outcome: one list of deleted photos, purged or not, with restore and erase.
+
+Rules every function here follows:
+- Erasing removes only the file. The DeletedFiles record, the photo's record,
+  its history and import data stay, with purged_timestamp set, so history and
+  import logs still make sense.
+- A photo whose file was erased can never be restored (CONFLICT).
+- Restoring puts the photo back in its date folder with its albums, tags,
+  ratings and flags, and records the change through the audit route.
+- Both erase actions ask twice on screen (as today); the contract erases when
+  called. Erasing is a job; restoring is a batch call.
+- Batch calls never stop on one bad photo: each bad ID is returned in failed.
+  A photo already in the requested state (already purged) counts as neither
+  changed nor failed.
+- The vault is core: no Features page switch.
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
+from core.shared.runtime import NotBuilt, contract
+
+
+class DeletedPhoto(TypedDict):
+    """One photo in the delete vault."""
+    deleted_id: int              # the DeletedFiles record
+    photo: PhotoSummary          # stage 'in_vault'
+    deleted: str                 # ISO 8601, when it was deleted
+    reason: Literal["deleted", "red_x", "rejected", "duplicate", "other"]
+    file_size: int
+    purged: str | None           # ISO 8601, when its file was erased; None while it can be restored
+
+
+class VaultPurgePreview(TypedDict):
+    """What Empty the vault would erase: files not yet purged."""
+    files: int
+    total_bytes: int
+    oldest_deleted: str | None
+
+
+@contract
+def list_deleted_photos(ctx: RequestContext, purged: bool | None = None, cursor: str | None = None,
+                        page_size: int | None = None) -> Page[DeletedPhoto]:
+    """The photos in the delete vault, newest deletion first.
+
+    Why: the vault window lists what can be restored or erased; purged ones
+    stay listed so their history still makes sense.
+    Outcome: purged None lists all, False only those still restorable, True
+    only those whose file was erased.
+    Errors: INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_deleted_photos")
+
+
+@contract
+def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    """Bring photos back from the delete vault.
+
+    Why: deleting is one click with Undo; restore is how it is undone, any time
+    before the vault is purged.
+    Outcome: each photo is back in its date folder (on its own disk) with its
+    albums, tags, ratings and flags; the red X is cleared.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs); per photo
+    NOT_FOUND (not in the vault), CONFLICT (its file was erased), EXTERNAL_FAILED
+    (the disk failed) in failed.
+    """
+    raise NotBuilt("restore_deleted_photos")
+
+
+@contract
+def preview_purge_vault(ctx: RequestContext) -> VaultPurgePreview:
+    """How many files, and how much space, Empty the vault would erase.
+
+    Why: the first of the two confirmations shows what will go.
+    """
+    raise NotBuilt("preview_purge_vault")
+
+
+@contract
+def start_purge_vault(ctx: RequestContext) -> JobId:
+    """Empty the vault: erase every file in it that is not yet purged.
+
+    Why: frees disk space (today's Permanently Purge Vault).
+    Outcome: a job that erases each file and sets its purged_timestamp; records
+    are kept. The result is a BatchResult (changed = files erased) plus
+    bytes_freed; a file that could not be erased is in failed (EXTERNAL_FAILED)
+    and stays restorable.
+    Errors: CONFLICT (a vault purge is already running).
+    """
+    raise NotBuilt("start_purge_vault")
+
+
+@contract
+def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobId:
+    """Erase the files of chosen photos in the vault (today's Permanently Delete Selected).
+
+    Outcome: a job like start_purge_vault for these photos only. In its result,
+    photos already purged count as neither changed nor failed; unknown ones are
+    in failed with NOT_FOUND.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs), CONFLICT (a vault
+    purge is already running).
+    """
+    raise NotBuilt("start_purge_deleted_photos")

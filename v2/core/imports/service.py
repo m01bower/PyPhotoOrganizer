@@ -1,0 +1,436 @@
+"""C1 Import scan and sidecars, and the import job: the contract.
+
+What: the import itself (start, preview, history), the import sources, the
+import settings (file endings, sidecar endings, speed, folder names to skip),
+and the evidence read at import: every tag value, every sidecar and the event
+clues of a photo.
+Why: the Import window (Spec 7: Start an import, Running, Import history) and
+the evidence panel need one way to start an import, follow it and look back at
+it; Spec 3 steps 1 and 2 keep every value read so nothing is lost. C1 owns the
+import job, which runs steps 1 to 10 in order through C2, C3, C4 and C5 (D-31).
+Outcome: one call starts an import from any number of sources; every file found,
+whatever became of it, is listed in Import history with its status, and the
+raw evidence behind every photo can be shown.
+
+Rules every function here follows:
+- An import is one job (type "import"). It makes one import session per
+  source, because each session records one source device (ImportSession).
+  Pause, Stop and progress go through core.jobs.service; the session's totals
+  through get_import_session.
+- Every file found gets a row with a status (D-02): Unpaired (sidecar with no
+  photo), Skipped (not a type the app reads, or a video with Skip videos),
+  Filtered (failed the photo filter, C2), Staged (read and hashed, being
+  processed), NotKept (another copy of its group was kept), Queued (waiting
+  for approval, review on), Approved, Archived, Rejected. A file the import
+  could not finish keeps its status and has a problem; it is "failed".
+- A file is referred to by file_id (its ImportStaging row) until it has a
+  photo; a photo by photo_id. Photo IDs exist from the moment a copy group is
+  formed (D-01), so photos waiting for approval have one.
+- Paths: only add_import_source takes a folder, as text from the folder
+  picker (D-30). It is checked and stored as a source root and never comes
+  back out. Everything else uses root_id, session_id, file_id and photo_id.
+  original_folder in results is the folder as it was read, for history only.
+- Originals: Copy (default) leaves them; Move deletes an original only after
+  its archive copy has been read back and matches, and only after the whole
+  import has finished. Failed, skipped and waiting files, locked cards and
+  read-only folders are only copied.
+- Review before archive is chosen per source for each import and defaults to
+  the Features page value. Asking for review while the feature is off is
+  NOT_AVAILABLE.
+- Evidence is raw: written once at import and never changed.
+- Settings: setting a value it already has is not a change.
+
+Phase 1 contract, frozen by the operator. Builders replace the bodies;
+signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
+"""
+from __future__ import annotations
+
+from typing import Literal, NotRequired, TypedDict
+
+from core.contracts.context import RequestContext
+from core.contracts.shapes import JobId, MediaKind, Page, PhotoId, RootId, SessionId
+from core.shared.runtime import NotBuilt, contract
+
+FileId = int
+"""One file found by an import (an ImportStaging row)."""
+
+FileStatus = Literal["Unpaired", "Skipped", "Filtered", "Staged", "NotKept", "Queued", "Approved",
+                     "Archived", "Rejected"]
+OriginalsMode = Literal["copy", "move"]
+ImportSpeed = Literal["background", "normal", "full"]
+"""Background about 25% of the cores, Normal about 50% (default), Full all but one; all at low
+priority. A scheduled overnight import uses the whole machine (a schedule option, D-22)."""
+SourceKind = Literal["card", "folder", "phone"]
+SessionState = Literal["running", "paused", "waiting_for_approval", "finished", "failed", "cancelled",
+                       "interrupted"]
+EvidenceOrigin = Literal["file", "sidecar", "filename", "folder", "os"]
+SidecarKind = Literal["xmp", "aae", "dop", "cos", "on1", "pp3", "takeout_json", "picasa_ini", "myb", "other"]
+ClueType = Literal["folder_word", "keyword", "xmp_event", "album", "picasa_event"]
+
+
+class ImportSource(TypedDict):
+    """A camera card, folder or phone the operator imports from (a source root, D-09)."""
+    root_id: RootId
+    name: str
+    kind: SourceKind
+    is_reachable: bool             # found on this machine now
+    last_imported: str | None      # when the last import from it started
+    new_photo_count: int | None    # files not seen before; None when not reachable
+    review_first: bool             # the Review first tick's starting value (the Features page)
+
+
+class SourceChoice(TypedDict):
+    root_id: RootId
+    review_first: NotRequired[bool]          # default: the Features page value
+
+
+class ImportRequest(TypedDict):
+    """What the Start an import view sends."""
+    sources: list[SourceChoice]
+    originals: NotRequired[OriginalsMode]    # default "copy"
+    skip_videos: NotRequired[bool]           # default False
+    include_subfolders: NotRequired[bool]    # default True
+    skip_folder_names: NotRequired[list[str]]  # default: the skipped_folder_names setting
+    min_file_size: NotRequired[int | None]   # bytes; default: the photo filter's minimum (C2)
+    speed: NotRequired[ImportSpeed]          # default: the import_speed setting
+
+
+class SourcePreview(TypedDict):
+    root_id: RootId
+    name: str
+    photos: int
+    videos: int
+    sidecars: int
+    unpaired_sidecars: int
+    skipped: int                   # not photos or videos (documents, Thumbs.db, RAW), and videos with Skip videos
+    already_imported: int          # seen at this place before; an estimate until the files are hashed
+    straight_to_archive: int
+    waiting_for_approval: int
+    new_album: str | None          # the folder-tree album the import will make
+
+
+class ImportPreview(TypedDict):
+    """The Ready to import panel."""
+    sources: list[SourcePreview]
+    straight_to_archive: int
+    waiting_for_approval: int
+    already_imported: int
+    skipped: int
+    to_import: int                 # the number on the button: "Import 272 photos"
+
+
+class ImportTotals(TypedDict):
+    """The totals of an import, as Running and Import history show them."""
+    found: int
+    added: int                     # filed in the archive
+    waiting: int                   # Queued, waiting for approval
+    already_in_archive: int
+    copies_in_import: int          # NotKept copies of photos found twice in this import
+    similar_shots: int
+    looks_like_archived: int       # a different-pixel copy of an archived photo
+    filtered: int
+    skipped: int
+    unpaired: int
+    failed: int
+    rejected: int
+    favourites_found: int
+
+
+class ImportSession(TypedDict):
+    session_id: SessionId
+    job_id: JobId | None
+    source_root_id: RootId | None
+    source_name: str
+    started: str
+    finished: str | None
+    state: SessionState
+    originals: OriginalsMode
+    review_before_archive: bool
+    speed: ImportSpeed | Literal["overnight"]
+    skip_videos: bool
+    totals: ImportTotals
+    safe_to_delete_originals: bool  # Copy imports: every file has a checked copy in the archive
+    originals_deleted: int          # Move imports: originals deleted after their copy was checked
+    album_id: int | None            # the folder-tree album made by the import
+    recent_photo_ids: list[PhotoId]  # the photos just copied, newest first (at most 12)
+
+
+class ImportFile(TypedDict):
+    """One file found by an import, as the Import history file list shows it."""
+    file_id: FileId
+    session_id: SessionId
+    file_name: str                  # the name as found
+    original_folder: str            # history only, never used to find the file
+    media_kind: MediaKind | None    # None for sidecars and skipped files
+    file_size: int | None
+    status: FileStatus
+    status_time: str
+    photo_id: PhotoId | None
+    is_kept: bool
+    keep_reason: Literal["best_own_date", "most_metadata", "only_copy", "operator"] | None
+    own_date_score: int | None
+    already_in_archive: bool
+    filter_reason: str | None       # Filtered: which check it failed
+    problem: str | None             # set when the file failed (it can be tried again)
+
+
+class ImportSettings(TypedDict):
+    file_endings: list[str]          # media files, lower case with the dot: ".jpg"
+    sidecar_extensions: list[str]
+    import_speed: ImportSpeed
+    skipped_folder_names: list[str]  # folder names never walked into
+
+
+class EvidenceLine(TypedDict):
+    """One value read at import, verbatim (MetadataEvidence)."""
+    evidence_id: int
+    origin: EvidenceOrigin
+    tag_group: str | None           # ExifTool -G1 group: "EXIF", "XMP-xmp", "QuickTime"
+    tag_name: str
+    value: str | None               # None for binary values
+    binary_length: int | None
+    binary_sha256: str | None
+    sidecar_id: int | None
+    file_id: FileId | None          # which copy it was read from
+    file_name: str
+    session_id: SessionId
+    read: str
+
+
+class SidecarInfo(TypedDict):
+    sidecar_id: int
+    kind: SidecarKind
+    file_name: str
+    link_strength: Literal["locked", "probable", "weak", "none"]
+    is_stale: bool                  # disagrees on many fields: counts neither way
+    version_kind: Literal["original", "exported", "checked_in"]
+    size: int
+    sha256: str
+    session_id: SessionId | None
+    read: str
+
+
+class EventClue(TypedDict):
+    clue_type: ClueType
+    value: str
+    origin: EvidenceOrigin | None
+    photo_id: PhotoId | None
+    file_id: FileId | None
+
+
+# -- the import ------------------------------------------------------------------
+
+
+@contract
+def start_import(ctx: RequestContext, request: ImportRequest) -> JobId:
+    """Start an import from one or more sources (Import 272 photos, Ctrl+Enter).
+
+    Why: one press runs steps 1 to 10 for every ticked source: scan and read
+    (C1), filter and group (C2), score (C3), choose and merge (C4), file or
+    stage (C5).
+    Outcome: a job of type "import" that makes one import session per source;
+    its result holds session_ids and the totals. Pause and Stop go through
+    core.jobs.service; with Move, originals are deleted only at the end.
+    Errors: INVALID_INPUT (no sources, a source twice, unknown key or value,
+    negative min_file_size), NOT_FOUND (unknown root_id), PRECONDITION_FAILED
+    (a source is not reachable on this machine, no archive disk with room,
+    ExifTool missing), NOT_AVAILABLE (review_first asked while Review before
+    archive is off), CONFLICT (an import is already running).
+    """
+    raise NotBuilt("start_import")
+
+
+@contract
+def preview_import(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
+    """What an import with these choices would find, without importing (Ready to import).
+
+    Why: the panel updates as ticks change, so the operator sees what goes
+    straight in, what waits for approval and what is already there first.
+    Outcome: counts per source from a quick walk of the folders. Nothing is
+    read with ExifTool or hashed, so "already imported" is an estimate from
+    files seen at the same place before.
+    Errors: as start_import, except CONFLICT.
+    """
+    raise NotBuilt("preview_import")
+
+
+@contract
+def start_retry_import_files(ctx: RequestContext, session_id: SessionId, file_ids: list[FileId],
+                             which: Literal["failed", "filtered"] = "failed") -> JobId:
+    """Run the import again for failed files of a session (Try again in Import history).
+
+    Why: a file that failed (disk full, card pulled out, ExifTool error) stays
+    where it was and can be tried again without a new import. C2's
+    start_import_anyway passes which="filtered" to take Filtered files past
+    the photo filter (the override is C2's decision; screens call C2).
+    Outcome: a job of type "import" for this session; each file that is now
+    imported counts as changed. Its result is a BatchResult: per file
+    NOT_FOUND (not in this session) or CONFLICT (not a failed file, or with
+    "filtered" not a Filtered one).
+    Errors: NOT_FOUND (no such session), INVALID_INPUT (empty list, unknown
+    which), CONFLICT (the session's import is still running).
+    """
+    raise NotBuilt("start_retry_import_files")
+
+
+@contract
+def get_import_session(ctx: RequestContext, session_id: SessionId) -> ImportSession:
+    """One import: its choices, state, totals and the "Safe to delete the originals" line.
+
+    Outcome: for Copy imports safe_to_delete_originals is True once every
+    file has a checked copy; for Move imports originals_deleted counts the
+    originals removed after their check.
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("get_import_session")
+
+
+@contract
+def list_import_sessions(ctx: RequestContext, state: SessionState | None = None,
+                         source_root_id: RootId | None = None, cursor: str | None = None,
+                         page_size: int | None = None) -> Page[ImportSession]:
+    """Past and running imports, newest first (Import history; tabs in Waiting for approval).
+
+    Outcome: optionally only one state ("waiting_for_approval" for the tabs)
+    or one source.
+    Errors: INVALID_INPUT (bad cursor or page size).
+    """
+    raise NotBuilt("list_import_sessions")
+
+
+@contract
+def list_import_files(ctx: RequestContext, session_id: SessionId, status: FileStatus | None = None,
+                      text: str | None = None, failed_only: bool = False, cursor: str | None = None,
+                      page_size: int | None = None) -> Page[ImportFile]:
+    """Every file an import found, whatever became of it (the Import history file list).
+
+    Why: skipped, filtered and unpaired files are listed, not silently dropped;
+    copies, failures and the photos waiting can each be shown on their own.
+    Outcome: files in the order found, optionally one status, those whose
+    name or folder contains text, or only failed ones.
+    Errors: NOT_FOUND (no such session), INVALID_INPUT (unknown status, bad
+    cursor or page size).
+    """
+    raise NotBuilt("list_import_files")
+
+
+# -- import sources (D-30) ---------------------------------------------------
+
+
+@contract
+def list_import_sources(ctx: RequestContext, cursor: str | None = None,
+                        page_size: int | None = None) -> Page[ImportSource]:
+    """The sources on the Start an import view, in name order, with when each was last
+    imported and how many new photos it has."""
+    raise NotBuilt("list_import_sources")
+
+
+@contract
+def add_import_source(ctx: RequestContext, folder: str, name: str | None = None,
+                      kind: SourceKind = "folder") -> ImportSource:
+    """Add a folder, card or phone to import from, as chosen in the folder picker.
+
+    Why: each source folder is a storage root (D-09), so later imports and
+    history refer to it by root_id; this is one of the three calls that take
+    a place on disk (D-30).
+    Outcome: the new source, named after the folder unless a name is given.
+    Errors: INVALID_INPUT (not an absolute path, not a folder, empty name),
+    CONFLICT (already a source, or inside an archive or other storage root).
+    """
+    raise NotBuilt("add_import_source")
+
+
+@contract
+def remove_import_source(ctx: RequestContext, root_id: RootId) -> None:
+    """Take a source off the list. Its past imports and their history stay.
+
+    Errors: NOT_FOUND, CONFLICT (an import from it is running).
+    """
+    raise NotBuilt("remove_import_source")
+
+
+# -- settings (Settings, Import page) -----------------------------------------
+
+
+@contract
+def get_import_settings(ctx: RequestContext) -> ImportSettings:
+    """The import settings: media file endings, sidecar endings, speed and folder names to skip."""
+    raise NotBuilt("get_import_settings")
+
+
+@contract
+def set_file_endings(ctx: RequestContext, endings: list[str]) -> list[str]:
+    """Which file endings are media (D-21). Endings are stored lower case with the dot.
+
+    Errors: INVALID_INPUT (empty list, an ending that is also a sidecar
+    ending, a RAW ending: RAW stays for a later version).
+    """
+    raise NotBuilt("set_file_endings")
+
+
+@contract
+def set_sidecar_extensions(ctx: RequestContext, endings: list[str]) -> list[str]:
+    """Which file endings the folder walk treats as sidecars (default: every supported type).
+
+    Errors: INVALID_INPUT (an ending that is also a media ending, an empty ending).
+    """
+    raise NotBuilt("set_sidecar_extensions")
+
+
+@contract
+def set_import_speed(ctx: RequestContext, speed: ImportSpeed) -> ImportSpeed:
+    """The default speed: Background, Normal or Full.
+
+    Errors: INVALID_INPUT (any other value).
+    """
+    raise NotBuilt("set_import_speed")
+
+
+@contract
+def set_skipped_folder_names(ctx: RequestContext, names: list[str]) -> list[str]:
+    """Folder names the walk never goes into (What to skip). Blank names are dropped.
+
+    Errors: INVALID_INPUT (a name with a slash).
+    """
+    raise NotBuilt("set_skipped_folder_names")
+
+
+# -- evidence read at import ----------------------------------------------------
+
+
+@contract
+def list_metadata_evidence(ctx: RequestContext, photo_id: PhotoId, origin: EvidenceOrigin | None = None,
+                           sidecar_id: int | None = None, text: str | None = None,
+                           cursor: str | None = None, page_size: int | None = None) -> Page[EvidenceLine]:
+    """Every value read for a photo, from every copy and sidecar, verbatim (the evidence panel).
+
+    Why: raw evidence is kept so a later rule can use it and the operator can
+    see where a date or a field came from.
+    Outcome: lines in tag-group and tag-name order, optionally one origin,
+    one sidecar, or tags whose name or value contains text.
+    Errors: NOT_FOUND (no such photo, or no such sidecar for it).
+    """
+    raise NotBuilt("list_metadata_evidence")
+
+
+@contract
+def list_sidecars(ctx: RequestContext, photo_id: PhotoId) -> list[SidecarInfo]:
+    """Every sidecar of a photo with its link strength and stale flag, and each version
+    written on export or read on check-in (never more than a few dozen).
+
+    Errors: NOT_FOUND.
+    """
+    raise NotBuilt("list_sidecars")
+
+
+@contract
+def list_event_clues(ctx: RequestContext, photo_id: PhotoId | None = None,
+                     session_id: SessionId | None = None, clue_type: ClueType | None = None,
+                     cursor: str | None = None, page_size: int | None = None) -> Page[EventClue]:
+    """Folder words, keywords, XMP events and album names found at import, for one photo or
+    one import (used by album suggestions).
+
+    Errors: INVALID_INPUT (give exactly one of photo_id and session_id),
+    NOT_FOUND.
+    """
+    raise NotBuilt("list_event_clues")

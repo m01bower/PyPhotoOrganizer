@@ -1,0 +1,112 @@
+"""Contract tests for L7 Storage roots. Both the stand-in and the real module must pass.
+
+Real-module runs build the same sample roots (two archive disks, the first
+located here; a video disk; prior revisions; the delete vault) and a few
+files in a month-name layout.
+"""
+from __future__ import annotations
+
+import pytest
+
+from core.contracts.errors import ErrorCode, ServiceError
+from core.jobs import service as jobs
+from core.shared import runtime
+from core.storage import service as storage
+
+
+def _code(fn, *args, **kw):  # type: ignore[no-untyped-def]
+    with pytest.raises(ServiceError) as e:
+        fn(*args, **kw)
+    return e.value.code
+
+
+def _archive_disks(ctx):  # type: ignore[no-untyped-def]
+    return storage.list_storage_roots(ctx, kind="archive")["items"]
+
+
+def test_roots_listed_in_fill_order_with_space_when_located(impl, ctx):
+    disks = _archive_disks(ctx)
+    assert [d["position"] for d in disks] == sorted(d["position"] for d in disks)
+    for d in storage.list_storage_roots(ctx)["items"]:
+        if d["located_here"]:
+            assert d["used_bytes"] is not None and d["free_bytes"] is not None
+        else:
+            assert d["used_bytes"] is None and d["free_bytes"] is None
+    assert _code(storage.list_storage_roots, ctx, kind="attic") is ErrorCode.INVALID_INPUT
+
+
+def test_create_archive_disk_goes_last_with_default_limit(impl, ctx):
+    last = max(d["position"] for d in _archive_disks(ctx))
+    r = storage.create_storage_root(ctx, {"kind": "archive", "name": "Archive disk C"})
+    assert r["position"] == last + 1 and r["fill_limit_pct"] == 90 and r["status"] == "active"
+    assert not r["located_here"]
+    assert storage.get_storage_root(ctx, r["root_id"])["name"] == "Archive disk C"
+    assert r["root_id"] in [m["root_id"] for m in storage.list_missing_root_locations(ctx)["items"]]
+
+
+def test_create_rules(impl, ctx):
+    assert _code(storage.create_storage_root, ctx, {"kind": "source", "name": "Card"}) is ErrorCode.INVALID_INPUT
+    assert _code(storage.create_storage_root, ctx, {"kind": "archive", "name": " "}) is ErrorCode.INVALID_INPUT
+    assert _code(storage.create_storage_root, ctx,
+                 {"kind": "archive", "name": "X", "fill_limit_pct": 120}) is ErrorCode.INVALID_INPUT
+    assert _code(storage.create_storage_root, ctx,
+                 {"kind": "backup", "name": "X", "position": 1}) is ErrorCode.INVALID_INPUT
+    taken = _archive_disks(ctx)[0]["position"]
+    assert _code(storage.create_storage_root, ctx,
+                 {"kind": "archive", "name": "X", "position": taken}) is ErrorCode.CONFLICT
+
+
+def test_update_root(impl, ctx):
+    first, second = _archive_disks(ctx)[:2]
+    r = storage.update_storage_root(ctx, first["root_id"], {"fill_limit_pct": 80, "name": "Disk A"})
+    assert r["fill_limit_pct"] == 80 and r["name"] == "Disk A"
+    assert storage.update_storage_root(ctx, first["root_id"], {"status": "full"})["status"] == "full"
+    assert _code(storage.update_storage_root, ctx, second["root_id"],
+                 {"position": first["position"]}) is ErrorCode.CONFLICT
+    assert _code(storage.update_storage_root, ctx, first["root_id"], {"status": "lost"}) is ErrorCode.INVALID_INPUT
+    assert _code(storage.update_storage_root, ctx, 999_999, {"name": "X"}) is ErrorCode.NOT_FOUND
+    assert _code(storage.get_storage_root, ctx, 999_999) is ErrorCode.NOT_FOUND
+
+
+def test_last_active_archive_disk_cannot_be_retired(impl, ctx):
+    first, second = _archive_disks(ctx)[:2]
+    storage.update_storage_root(ctx, second["root_id"], {"status": "retired"})
+    assert _code(storage.update_storage_root, ctx, first["root_id"], {"status": "retired"}) is ErrorCode.CONFLICT
+
+
+def test_set_location_for_this_machine(impl, ctx, tmp_path):
+    missing = storage.list_missing_root_locations(ctx)["items"]
+    assert missing and all(not m["located_here"] for m in missing)
+    rid = missing[0]["root_id"]
+    assert _code(storage.set_root_location, ctx, rid, "relative/folder") is ErrorCode.INVALID_INPUT
+    assert _code(storage.set_root_location, ctx, rid, str(tmp_path / "nope")) is ErrorCode.EXTERNAL_FAILED
+    assert _code(storage.set_root_location, ctx, 999_999, str(tmp_path)) is ErrorCode.NOT_FOUND
+    r = storage.set_root_location(ctx, rid, str(tmp_path))
+    assert r["located_here"] and "path" not in r and "location" not in r
+    assert rid not in [m["root_id"] for m in storage.list_missing_root_locations(ctx)["items"]]
+
+
+def test_videos_on_own_disks(impl, ctx):
+    assert storage.get_videos_on_own_disks(ctx) is False
+    assert storage.set_videos_on_own_disks(ctx, True) is True
+    assert storage.get_videos_on_own_disks(ctx) is True
+    for v in storage.list_storage_roots(ctx, kind="video")["items"]:
+        storage.update_storage_root(ctx, v["root_id"], {"status": "retired"})
+    storage.set_videos_on_own_disks(ctx, False)
+    assert _code(storage.set_videos_on_own_disks, ctx, True) is ErrorCode.PRECONDITION_FAILED
+
+
+def test_move_into_standard_layout_and_undo(impl, ctx):
+    p = storage.preview_move_into_standard_layout(ctx)
+    assert p["files_to_move"] > 0 and p["sample"] and p["roots"]
+    s = p["sample"][0]
+    assert s["old_folder"] != s["new_folder"] and isinstance(s["photo_id"], int)
+    job_id = storage.start_move_into_standard_layout(ctx)
+    assert runtime.jobs().wait(job_id) == "succeeded"
+    assert jobs.get_job(ctx, job_id)["result"]["changed"] == p["files_to_move"]
+    assert storage.preview_move_into_standard_layout(ctx)["files_to_move"] == 0
+    undo = storage.undo_move_into_standard_layout(ctx, job_id)
+    assert runtime.jobs().wait(undo) == "succeeded"
+    assert storage.preview_move_into_standard_layout(ctx)["files_to_move"] == p["files_to_move"]
+    assert _code(storage.undo_move_into_standard_layout, ctx, job_id) is ErrorCode.CONFLICT
+    assert _code(storage.undo_move_into_standard_layout, ctx, 999_999) is ErrorCode.NOT_FOUND

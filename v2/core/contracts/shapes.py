@@ -1,0 +1,182 @@
+"""Shared data shapes, defined once (Spec 5, Data shapes).
+
+What: typed dictionaries for everything that crosses more than one module's
+contract. A module's own shapes live in its service.py.
+Why: inputs and outputs are plain data that converts straight to JSON, so the
+same contract serves the desktop, a browser, a phone and later MCP. The web
+layer (C17) generates TypeScript types from these.
+Outcome: one definition of a photo, an album, a date, a page and a job.
+
+Rules:
+- Only str, int, float, bool, None, list and dict (and these TypedDicts).
+- Dates and times are ISO 8601 strings.
+- IDs: photo_id, album_id, filter_id, job_id, root_id are ints; session_id is
+  a str (it is today's ImportSession key).
+- No database rows, file handles or file paths.
+"""
+from __future__ import annotations
+
+from typing import Generic, Literal, NotRequired, TypedDict, TypeVar
+
+T = TypeVar("T")
+
+PhotoId = int
+AlbumId = int
+FilterId = int
+JobId = int
+RootId = int
+SessionId = str
+
+Precision = Literal["year", "month", "day", "time"]
+DateSource = Literal["camera", "iptc", "xmp", "video", "gps", "sidecar", "filename", "folder",
+                     "neighbours", "os", "operator"]
+ColourLabel = Literal["Red", "Yellow", "Green", "Blue", "Purple"]
+ReviewStatus = Literal["Pending", "Corrected", "Reorganized", "Approved", "NoDate", "Archived"]
+PhotoStage = Literal["queued", "archived", "in_vault"]
+"""Where a photo is: waiting for approval (review on), in the archive, or deleted to the vault."""
+MediaKind = Literal["photo", "video"]
+JobState = Literal["queued", "running", "paused", "cancelling", "succeeded", "failed", "cancelled",
+                   "interrupted"]
+Feature = Literal["review_before_archive", "date_names", "similar_photos", "map_places", "holidays",
+                  "ratings_labels", "tags", "underwater_fix", "write_into_files", "google_photos_export"]
+ImageSize = Literal["phone", "small", "medium", "large", "screen", "full"]
+"""Thumbnail sizes (phone is the ~10 KB WebP for phones, SD-13), the screen-size
+preview, and full size (made on demand when zooming in, SD-16)."""
+
+
+class Page(TypedDict, Generic[T]):
+    """One page of a list. next_cursor is '' on the last page; total is given when cheap to count."""
+    items: list[T]
+    next_cursor: str
+    total: NotRequired[int | None]
+
+
+class Failure(TypedDict):
+    """One item a batch could not change, and why."""
+    id: int | str
+    code: str            # an ErrorCode value
+    reason: str
+
+
+class BatchResult(TypedDict):
+    """Result of every batch change: how many changed, plus any that failed and why.
+    Items that already had the value count as neither changed nor failed."""
+    changed: int
+    failed: list[Failure]
+
+
+class TakenDate(TypedDict):
+    """A taken date. value is ISO 8601 at its precision: '2019', '2019-06', '2019-06-14',
+    '2019-06-14T18:32:05'. It is camera local time; utc_offset is given when known.
+    is_limit means the date is only an upper limit ("before <value>")."""
+    value: str
+    precision: Precision
+    utc_offset: NotRequired[str | None]
+    source: DateSource
+    is_limit: NotRequired[bool]
+
+
+class PhotoSummary(TypedDict):
+    """What a grid cell needs. Used in every grid and list of photos."""
+    photo_id: PhotoId
+    file_name: str                 # the current file name in the archive (or the original name while queued)
+    media_kind: MediaKind
+    taken: TakenDate | None        # None: no date
+    rating: int                    # 0 to 5; 0 = no stars
+    colour_label: ColourLabel | None
+    favourite: bool
+    red_x: bool
+    review_status: ReviewStatus | None   # None: not in Needs review
+    date_level: int | None         # 1 to 5
+    stage: PhotoStage
+    thumbnail_version: int         # part of the thumbnail address, with the file hash
+    file_hash: str                 # the current revision's hash (thumbnail address; SD-13)
+
+
+class DateFound(TypedDict):
+    """One date found for a photo, as the evidence panel shows it."""
+    value: str
+    precision: Precision
+    family: DateSource
+    label: str
+    role: Literal["candidate", "limit", "ignored"]
+    points: float | None
+    is_conflict: bool
+    note: str | None
+
+
+class PlaceInfo(TypedDict):
+    latitude: float | None
+    longitude: float | None
+    precision: Literal["exact", "estimated", "area", "operator"]
+    method: Literal["camera", "neighbour", "track", "place_name", "saved_place", "area", "operator"]
+    country: str | None
+    region: str | None
+    city: str | None
+
+
+class CopyInfo(TypedDict):
+    """Another copy of this photo found at import."""
+    original_folder: str
+    original_filename: str
+    session_id: SessionId
+    kept: bool
+
+
+class PhotoDetail(TypedDict):
+    """The summary plus everything the details and evidence panels show."""
+    summary: PhotoSummary
+    dates_found: list[DateFound]
+    date_score: int | None
+    tags: list[str]                # tag paths, '|' between levels
+    albums: list[AlbumId]
+    place: PlaceInfo | None
+    original_folder: str | None    # the folder as it was read at import (history, never used to find a file)
+    also_found_in: list[str]
+    session_id: SessionId | None
+    camera: str | None
+    lens: str | None
+    width: int | None
+    height: int | None
+    title: str | None
+    caption: str | None
+    edits: list[str]               # names of the active edit instructions, in order
+    copies: list[CopyInfo]
+    issues: list[str]              # PhotoIssues values
+
+
+class Album(TypedDict):
+    album_id: AlbumId
+    name: str
+    parent_id: AlbumId | None
+    membership: Literal["hand_picked", "filter", "none"]
+    filter_id: FilterId | None
+    scope: Literal["parent", "album", "archive"] | None
+    group_by: list[str]
+    write_tags: bool
+    is_protected: bool
+    is_pinned: bool
+    export_enabled: bool
+    export_shape: Literal["one_folder", "tree"]
+    target_type: Literal["folder", "meural", "google_photos"] | None
+    owner_id: int
+    photo_count: int
+
+
+class JobStatus(TypedDict):
+    job_id: JobId
+    type: str
+    state: JobState
+    progress_done: int
+    progress_total: int | None
+    message: str | None
+    result: dict | None            # for batch jobs: a BatchResult plus job-specific totals
+    errors: list[Failure]
+    created: str
+    started: str | None
+    finished: str | None
+
+
+class FeatureState(TypedDict):
+    feature: Feature
+    on: bool

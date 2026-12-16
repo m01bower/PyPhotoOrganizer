@@ -1,0 +1,218 @@
+# Phase 1: architect decisions
+
+The specs leave some gaps and a few contradictions. Phase 1 settles each one here, so the
+schema and contracts can be frozen. Each decision says what was decided, why, and what it
+changes. The `[D-nn]` marks in `core/db/schema.sql` point here.
+
+Decisions marked **for the operator** change behaviour or go beyond the specs' lists; the
+rest are technical choices that follow from the specs.
+
+## Photos and import
+
+**D-01 · Photo IDs are given out at import, before the archive.** When an import forms a
+copy group (step 4), the group gets a photo ID straight away; a copy of a photo already in
+the archive takes that photo's ID. Why: every contract refers to photos by photo_id, and
+photos waiting for approval (Review before archive on) must be shown, rated and approved
+like any other. The UniquePhotos row is still made only when the photo is filed (step 10),
+as Spec 2 requires. Outcome: one ID for a photo from the moment it is found.
+
+**D-02 · Two separate statuses: where a file is, and where its review is.**
+ImportStaging.status says where each found file is: Unpaired, Skipped, Filtered, Staged,
+NotKept, Queued, Approved, Archived, Rejected (Skipped, NotKept and Rejected are added to
+the spec's list for files the spec says are listed, not kept, or rejected).
+UnreliableDates.review_status says where the review is: Pending, Corrected, Reorganized,
+Approved, NoDate, Archived. A photo filed with review off but still needing a look stays
+Pending; "Archived" means the review is closed and the file sits under its final date.
+Why: Spec 3 sets review_status to Archived at step 10 even for photos still needing
+review, which would hide them from Needs review. **For the operator.**
+
+**D-03 · Searchable fields live in PhotoFields**, one row per photo: title, caption,
+camera, lens, size, software, orientation, video length, and the approved taken date in
+camera local time. Why: Spec 3 asks for "searchable columns" but names none.
+
+**D-04 · Original folders live in PhotoFolders**: the photo's original folder and every
+other folder a copy was found in ("Also found in"), never overwritten.
+
+**D-05 · Every review flag and issue is a row in PhotoIssues** (no date, partial date,
+dates disagree, sidecar conflict, likely duplicate, midnight, lone date, outlier and so on),
+so Needs review and the date-quality filters run in SQL with paging.
+
+**D-14 · Precision is year, month, day or time** (Spec 5's TakenDate). "Before <date>" is
+not a precision: a date that is only a limit is marked is_limit / role 'limit'.
+
+**D-15 · A kept edited copy is linked to its original in PhotoLinks.**
+
+**D-17 · Sidecars are stored in a Sidecars table**, byte for byte, with link strength
+(locked, probable, weak), the stale flag, and every exported and checked-in version.
+
+**D-18 · Same-picture duplicates and similar photos share SimilarGroups**, told apart by kind.
+
+**D-29 · A confirmed month-only or year-only date** gets score 100, level 1, its own
+precision, and review status Approved; it stays in a 00 folder. Level 1's "exact to the
+day" rule applies to automatic acceptance only. Why: Spec 3 says such a date becomes an
+accepted, person-confirmed date, and also that it is never Level 1. **For the operator.**
+
+## Settings and features
+
+**D-16 · Features page keys and defaults.** enabled_features holds: date_names,
+similar_photos, map_places, holidays, ratings_labels, tags, underwater_fix,
+write_into_files (on by default), and review_before_archive and google_photos_export (off
+by default). Review before archive is also mirrored in auto_approve_level (0 when on, 5 when
+off), and each import records the choice made for it. Why: Spec 3, Spec 2 and Spec 7 list
+different sets; this is their union, with Spec 7's defaults.
+
+**D-20 · Date-based file names reuse today's filename_template and enable_file_rename**,
+with the date template and renaming on by default in a new database. The migration keeps
+today's values, and never renames.
+
+**D-21 · The widened list of file types is a new setting, file_endings.** Today it lives
+in settings.json; version 2 keeps it in the database with the other archive settings.
+
+**D-22 · New settings are columns of DatabaseMetadata**, one per setting, with JSON for
+the grouped ones (score_weights, score_profiles, duplicate_rules, filter_defaults). An
+empty score_weights means "the shipped defaults", which the date-scoring module owns.
+import_speed holds background, normal or full; overnight is an option of a schedule.
+
+**Theme (Match the system, Dark, Light) is kept by each screen**, not in the database,
+because it belongs to the device: a phone and a desktop can differ.
+
+## Storage
+
+**D-09 · Storage root kinds**: archive, video, prior_revision, delete_vault, album,
+export, source, backup. Each source folder is a root. The thumbnail cache is
+not a root: it is per machine and rebuilt, so thumbnail paths are relative to that
+machine's cache folder. Tables that keep relative paths name their root (UnreliableDates,
+DeletedFiles, CloudUploadQueue, ExportLog, CheckOuts).
+
+**D-10 · A machine is identified by a UUID** made once and kept in that machine's own app
+settings folder, never in the database.
+
+**D-11 · Owners**: PhotoIds, Albums, SavedQueries and ViewerTabs carry owner_id (always the
+operator, 1, in version 2), so version 3 sharing needs no schema change.
+
+**D-12 · Thumbnail version** is kept per photo in PhotoIds and raised by every edit or turn;
+thumbnail addresses are hash plus version, so browsers can keep them forever.
+
+**D-13 · The perceptual hash is stored as a signed 64-bit integer** (SQLite has no
+unsigned type); the NumPy scan reads it as unsigned.
+
+**D-19 · Carried tables the spec missed or placed elsewhere.** FavoritesArchive (today's
+favourites-copy setting, which no code acted on) is **not** carried: an exported filter album
+(favourite = yes) does the same job. The
+auto-import watcher's two tables move from their separate file into the one database. The
+progress tables of progress_persistence.py are not carried: no part of today's app uses
+them, and jobs now hold their own checkpoints. (Operator, 2026-12-16.)
+
+**D-23 · Album names must be unique among their siblings**, not across the whole archive
+as today, because albums are now a tree ("Italy" can sit under both 2019 and 2022).
+**For the operator.**
+
+## Edits, places and the audit
+
+**D-06 · Edit instructions are rows in PhotoEdits**, in order, each with its kind and
+settings as JSON. Undo marks the newest one undone; a new edit after Undo drops the undone
+ones. A change to several photos shares one request ID and is one Undo. Quarter turns stay
+an orientation flag (PhotoFields.orientation), not an instruction.
+
+**D-07 · Underwater fix state lives in UnderwaterState**: recognised, the app's own
+measurement, touched by the operator, needs a check and why, and the dive it belongs to.
+Depth maps are cache files on each machine.
+
+**D-08 · Pending writes to files** for anything other than tags, ratings and labels (dates,
+orientation, favourite, original folder, photo ID, edits, place, title and caption) are
+rows in PendingFileWrites. MarkWriteJobs (the spec's table) records each write run; its
+progress lives in Jobs.
+
+**D-24 · A photo has at most one approved position**; suggestions and rejected suggestions
+are kept beside it in PhotoGPS.
+
+**D-25 · Job states**: queued, running, paused, cancelling, succeeded, failed, cancelled,
+interrupted. A job stopped by a restart is marked interrupted and, if its kind can resume,
+continues from its checkpoint.
+
+**D-26 · Schedules are a table** (utility, time, days, next and last run).
+
+**D-27 · ChangeLog is the one change-audit table.** AuditQueue (today's retry queue) and
+AuditRetentionSettings are carried as Spec 2 says, but version 2 never purges on its own.
+
+## Contracts
+
+**D-28 · More verbs.** The style guide's verbs cannot say undo, approve, reject, cancel,
+pause, resume, restore or check, which the screens need. These eight are added, with the
+same rules (ctx first, batch results, jobs for long work). **For the operator.**
+
+**D-30 · Where an absolute path must cross a contract.** Only three kinds of call take a
+place on disk: setting where a storage root is on this machine, adding an import source,
+and choosing an export folder. Each takes it as text from the folder picker, checks it,
+and stores it as a root; it never comes back out. Everything else uses IDs. **For the
+operator.**
+
+**D-31 · The import job is owned by C1** (it runs C1 to C5 in order); approving and
+rejecting photos waiting in review is owned by C5, which files them.
+
+**D-32 · Version 2 code lives in the v2/ folder** of the repository, beside today's app,
+which stays untouched and working until the migration.
+
+## Settled after the module contracts were written
+
+The module builders' questions, answered by the architect.
+
+**D-33 · Schema additions the contracts showed were missing.**
+- DatabaseMetadata.photo_filter holds today's photo filter settings (size, dimensions,
+  small squares, name patterns).
+- filter_shortcuts holds pinned sections, rules and saved filters, not only filter IDs.
+- Holidays gains month, day and since_year for personal holidays.
+- Schedules gains day_of_month.
+- CheckOuts gains export_mode.
+- PhotoGPS gains saved_place_id.
+- A Tracks table groups TrackPoints.
+- A MapAreas table lists downloaded map areas.
+- Albums.holiday_key becomes the re-run key for any "Create albums for selected groups".
+
+**D-34 · Job types added:** rebuild_thumbnails, check_archive and backup_database.
+
+**D-35 · Who owns what where two modules met.**
+- Choosing another kept copy belongs to C4 (`merge.set_kept_copy`); C2 only lists copy groups.
+- Apply rotations belongs to C12 (`edits`), because it turns pixels and keeps the prior file.
+- Clock-shift batches are found by C3 and applied through C11 (`review.start_time_shift`).
+- The similar-photos time window has one column (similar_time_window). L4's settings own it;
+  C4's duplicate rules show and set the same value.
+- Retrying failed files and "Import anyway" for filtered files both run C1's import job (D-31).
+
+**D-36 · One Undo for a merge or a whole settle run is its request ID.** Every change a
+merge makes is recorded in ChangeLog under that request, so undo_merge reverses all
+of them together. A merge_id is that request ID, and needs no table of its own.
+
+**D-37 · Shapes shared by two modules stay with the module that owns them.** The owner
+exports them and the other module imports them from the owner's service.py: FileId from
+imports, TimeShift from dates, ImageData from images, FilterQuery from filters. They move
+into core/contracts/shapes.py only if a third module needs them.
+
+**D-38 · Machine-only settings stay on the machine.** The thumbnail cache limit and
+whether the underwater model is downloaded live in that machine's settings folder (D-10),
+not in the database.
+
+**Smaller choices the builders made, accepted as written:**
+- "Leave for later" stores nothing.
+- Typing a date sets Corrected; accepting a found date sets Approved.
+- Inside a filter group, AND binds tighter than OR.
+- A month-only photo matches a date window only if the window covers its whole month
+  (Spec 7 decision 8).
+- Protect blocks every change to an album except adding photos and pinning.
+- Google sign-in is three calls, not a job.
+- A GPX track is sent as text, not a path.
+- Write jobs refuse to start while one is already running (CONFLICT).
+
+## The operator's answers (phase 1 review, 2026-12-16)
+
+- **D-02 confirmed.** A photo imported with review required stays Pending until it is approved.
+- **D-29 changed.** A month-only or year-only date is never 100%. When the operator
+  confirms one, it scores 89, Level 2, and is Approved, so it leaves Needs review.
+- **D-23 changed.** Album names are unique across the whole archive, ignoring case.
+  The database enforces it.
+- **D-28 accepted.** Function names are internal; the operator never sees them. None of
+  them is a Python built-in or keyword (checked by a test).
+- **D-30 accepted.**
+- **Q-45 settled.** The change-history export goes to the backup storage.
+- **Saved filter names** are unique ignoring case. The database enforces it.
+- **D-19 settled.** The favourites-copy setting is dropped; an exported album does the job.
