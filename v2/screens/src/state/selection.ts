@@ -1,0 +1,60 @@
+/**
+ * Grid selection (Spec 7, Keys): click selects one, Ctrl+click adds or removes one,
+ * Shift+click selects the range from the last clicked photo. Arrow keys move the focus.
+ */
+export interface Selection {
+  ids: Set<number>;
+  anchor: number | null;
+  focus: number | null;
+}
+
+export const EMPTY_SELECTION: Selection = { ids: new Set(), anchor: null, focus: null };
+
+export interface Modifiers {
+  shift?: boolean;
+  ctrl?: boolean;
+}
+
+export function clickSelect(sel: Selection, id: number, order: number[], mods: Modifiers = {}): Selection {
+  if (mods.shift && sel.anchor !== null) {
+    const a = order.indexOf(sel.anchor);
+    const b = order.indexOf(id);
+    if (a >= 0 && b >= 0) {
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      const ids = new Set(mods.ctrl ? sel.ids : []);
+      for (let i = lo; i <= hi; i++) ids.add(order[i]);
+      return { ids, anchor: sel.anchor, focus: id };
+    }
+  }
+  if (mods.ctrl) {
+    const ids = new Set(sel.ids);
+    if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+    return { ids, anchor: id, focus: id };
+  }
+  return { ids: new Set([id]), anchor: id, focus: id };
+}
+
+/** Move by `step` places in display order; with shift, extend the range from the anchor. */
+export function moveFocus(sel: Selection, order: number[], step: number, shift = false): Selection {
+  if (!order.length) return sel;
+  const at = sel.focus === null ? -1 : order.indexOf(sel.focus);
+  let next = at < 0 ? 0 : at + step;
+  next = Math.max(0, Math.min(order.length - 1, next));
+  const id = order[next];
+  if (shift) return clickSelect({ ...sel, anchor: sel.anchor ?? sel.focus ?? id }, id, order, { shift: true });
+  return { ids: new Set([id]), anchor: id, focus: id };
+}
+
+export function selectMany(ids: number[], add: Selection | null = null): Selection {
+  const set = new Set(add ? add.ids : []);
+  ids.forEach((i) => set.add(i));
+  const last = ids.length ? ids[ids.length - 1] : null;
+  return { ids: set, anchor: ids[0] ?? null, focus: last };
+}
+
+/** The photos an action applies to: the selection, or the focused photo. */
+export function targetIds(sel: Selection): number[] {
+  if (sel.ids.size) return [...sel.ids];
+  return sel.focus !== null ? [sel.focus] : [];
+}

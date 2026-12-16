@@ -1,0 +1,249 @@
+/**
+ * Building and reading filters on the screen side: the Filter tree of types.ts (rules and groups
+ * joined with "and" or "or"), short labels for the filter bar, and plain words for issues.
+ * The engine is the judge of a filter (preview_filter gives the count and the sentence); these
+ * helpers only make the shapes and the short words on chips.
+ */
+import type {
+  ColourLabel,
+  Filter,
+  FilterGroup,
+  FilterItem,
+  FilterRule,
+  GroupLevel,
+  IssueKind,
+  JoinWord,
+  RuleKind,
+} from "./types";
+
+export const FILTER_VERSION = 1;
+
+export function emptyGroup(): FilterGroup {
+  return { type: "group", negate: false, items: [] };
+}
+
+export function makeFilter(rules: FilterRule[] = [], join: JoinWord = "and"): Filter {
+  return {
+    version: FILTER_VERSION,
+    include_in_review: false,
+    root: { type: "group", negate: false, items: rules.map((node) => ({ join, node })) },
+  };
+}
+
+export function isEmptyFilter(f: Filter | null | undefined): boolean {
+  return !f || f.root.items.length === 0;
+}
+
+/** The sidebar node's filter and the filter bar's rules together ("and"). */
+export function combineFilters(...filters: (Filter | null | undefined)[]): Filter | null {
+  const used = filters.filter((f): f is Filter => !isEmptyFilter(f));
+  if (used.length === 0) return null;
+  if (used.length === 1) return used[0];
+  const items: FilterItem[] = used.map((f) => ({ join: "and", node: f.root }));
+  return {
+    version: FILTER_VERSION,
+    include_in_review: used.some((f) => f.include_in_review),
+    root: { type: "group", negate: false, items },
+  };
+}
+
+/** The rules at the top level of a filter (what the filter bar shows as chips). */
+export function topRules(f: Filter | null | undefined): FilterRule[] {
+  if (!f) return [];
+  return f.root.items.map((i) => i.node).filter((n): n is FilterRule => n.type === "rule");
+}
+
+/** Replace (or add, or with null remove) the top-level rule of one kind. */
+export function withRule(f: Filter | null, kind: RuleKind, rule: FilterRule | null): Filter {
+  const base = f ?? makeFilter();
+  const items = base.root.items.filter((i) => !(i.node.type === "rule" && i.node.kind === kind));
+  if (rule) items.push({ join: "and", node: rule });
+  return { ...base, root: { ...base.root, items } };
+}
+
+export function ruleOf(f: Filter | null | undefined, kind: RuleKind): FilterRule | undefined {
+  return topRules(f).find((r) => r.kind === kind);
+}
+
+export const ISSUE_WORDS: Record<IssueKind, string> = {
+  no_date: "No date of its own",
+  partial_date: "Only a month or year",
+  dates_disagree: "Dates disagree",
+  sidecar_conflict: "Photo and its notes file disagree",
+  likely_duplicate: "Looks like a duplicate",
+  similar_stack: "Several almost the same",
+  before_1900: "Before 1900",
+  places_disagree: "Places disagree",
+  midnight: "Taken exactly at midnight",
+  lone_date: "Date unlike its neighbours",
+  batch_stamped_time: "Many photos with one time",
+  stale_sidecar: "Notes file older than the photo",
+  sidecar_date_from_modified: "Notes file date is a save date",
+  unset_clock: "Camera clock never set",
+  impossible_date: "Impossible date",
+  outlier: "Date far from the rest",
+  metadata_conflict: "Details disagree",
+  underwater_check: "Underwater colours to check",
+};
+
+/** Worst first: red, then orange, then yellow (Spec 7, Issues box). */
+export const ISSUE_SERIOUSNESS: Record<string, "red" | "orange" | "yellow"> = {
+  impossible_date: "red",
+  dates_disagree: "red",
+  sidecar_conflict: "red",
+  metadata_conflict: "red",
+  no_date: "orange",
+  places_disagree: "orange",
+  likely_duplicate: "orange",
+  before_1900: "orange",
+  unset_clock: "orange",
+  similar_stack: "yellow",
+};
+
+export function issueWords(issue: string): string {
+  return (ISSUE_WORDS as Record<string, string>)[issue] ?? issue.replace(/_/g, " ");
+}
+
+export function issueSeriousness(issue: string): "red" | "orange" | "yellow" {
+  return ISSUE_SERIOUSNESS[issue] ?? "yellow";
+}
+
+export function sortIssues(issues: string[]): string[] {
+  const rank = { red: 0, orange: 1, yellow: 2 };
+  return [...issues].sort((a, b) => rank[issueSeriousness(a)] - rank[issueSeriousness(b)]);
+}
+
+export const COLOURS: ColourLabel[] = ["Red", "Yellow", "Green", "Blue", "Purple"];
+
+export const RULE_WORDS: Record<RuleKind, string> = {
+  date_window: "Date",
+  duration: "Time span",
+  holidays: "Holiday",
+  years: "Year",
+  gps_area: "Location",
+  original_folder: "Original folder",
+  rating: "Rating",
+  colour_label: "Colour label",
+  favourite: "Favourite",
+  red_x: "Red X",
+  date_level: "Review level",
+  date_score: "Date Score",
+  review_status: "Review status",
+  issue: "Issues",
+  in_album: "Album",
+  tag: "Tags",
+  camera: "Camera",
+  import_session: "Import session",
+  text: "Words",
+};
+
+export const SECTIONS: { key: string; title: string; kinds: RuleKind[] }[] = [
+  { key: "when", title: "When", kinds: ["date_window", "years", "holidays", "duration"] },
+  { key: "where", title: "Where", kinds: ["gps_area", "original_folder", "camera", "import_session"] },
+  { key: "what", title: "What", kinds: ["tag", "in_album", "text"] },
+  { key: "marks", title: "Marks", kinds: ["rating", "colour_label", "favourite", "red_x"] },
+  { key: "date_quality", title: "Date quality", kinds: ["issue", "date_level", "date_score", "review_status"] },
+];
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2019-06-14" -> "14 June 2019"; "2019-06" -> "June 2019"; "2019" stays. */
+export function plainDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const m = /^(\d{4})(?:-(\d\d))?(?:-(\d\d))?/.exec(iso);
+  if (!m) return iso;
+  const [, y, mo, d] = m;
+  if (!mo) return y;
+  const month = MONTHS[Number(mo) - 1] ?? mo;
+  return d ? `${Number(d)} ${month} ${y}` : `${month} ${y}`;
+}
+
+function dateRangeWords(start: string | null | undefined, end: string | null | undefined): string {
+  if (start && end) {
+    if (start === end) return plainDate(start);
+    const [sy, sm] = start.split("-");
+    const [ey, em] = end.split("-");
+    if (sy === ey && sm === em && start.length >= 10 && end.length >= 10) {
+      return `${Number(start.slice(8, 10))} to ${plainDate(end)}`;
+    }
+    return `${plainDate(start)} to ${plainDate(end)}`;
+  }
+  if (start) return `after ${plainDate(start)}`;
+  if (end) return `before ${plainDate(end)}`;
+  return "any date";
+}
+
+/** The value on a filter bar chip, such as "14 to 21 June 2019" or "4 stars or more". */
+export function ruleValue(r: FilterRule): string {
+  switch (r.kind) {
+    case "date_window":
+      return (r.ranges ?? []).map((g) => dateRangeWords(g.start, g.end)).join(" or ");
+    case "years":
+      return (r.years ?? []).join(", ");
+    case "rating": {
+      const g = r.number_ranges?.[0];
+      if (!g) return "any";
+      if (g.max == null) return `${g.min ?? 0} stars or more`;
+      if (g.min === g.max) return g.max === 0 ? "no stars" : `${g.max} stars`;
+      return `${g.min ?? 0} to ${g.max} stars`;
+    }
+    case "colour_label":
+      return (r.labels ?? []).map((l) => (l === "none" ? "No label" : l)).join(" or ");
+    case "favourite":
+    case "red_x":
+      return "yes";
+    case "original_folder":
+      return r.folder?.split("/").pop() ?? "";
+    case "issue":
+      return (r.issues ?? []).map(issueWords).join(" or ");
+    case "tag":
+      return (r.tag_paths ?? []).map((t) => t.split("|").pop()).join(" or ");
+    case "in_album":
+      return r.album_ids?.length ? `${r.album_ids.length} album${r.album_ids.length > 1 ? "s" : ""}` : "in no album";
+    case "camera":
+      return (r.cameras ?? []).join(" or ");
+    case "gps_area":
+      return r.area?.place_name ?? "an area";
+    case "text":
+      return r.text ?? "";
+    case "date_level":
+      return (r.levels ?? []).join(", ");
+    case "review_status":
+      return (r.statuses ?? []).join(" or ");
+    case "import_session":
+      return `${r.session_ids?.length ?? 0} session(s)`;
+    default:
+      return "set";
+  }
+}
+
+export const GROUP_LEVEL_WORDS: Partial<Record<GroupLevel, string>> = {
+  day: "Day",
+  month: "Month",
+  year: "Year",
+  holiday: "Holiday",
+  country: "Country",
+  region: "Region",
+  city: "Location",
+  original_folder: "Original folder",
+  camera: "Camera",
+  import_session: "Import session",
+  album: "Album",
+  tag: "Tag",
+  rating: "Rating",
+  colour_label: "Colour label",
+  date_level: "Date level",
+  issue: "Issues",
+  duplicate_group: "Duplicate group",
+  camera_batch: "Camera batch",
+  time_cluster: "Time cluster",
+};
+
+/** The Group by menu, in the filter sections' order (Spec 7, Grid). */
+export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
+  { title: "When", levels: ["day", "month", "year", "holiday"] },
+  { title: "Where", levels: ["city", "original_folder", "camera", "import_session"] },
+  { title: "What", levels: ["album", "tag"] },
+  { title: "Marks", levels: ["rating", "colour_label"] },
+  { title: "Date quality", levels: ["date_level", "issue", "duplicate_group", "camera_batch", "time_cluster"] },
+];
