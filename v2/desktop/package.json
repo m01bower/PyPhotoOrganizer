@@ -15,8 +15,11 @@
     "test": "node --test test/",
     "check:security": "node scripts/check-security.js",
     "smoke": "electron . --smoke-test --standins all",
-    "dist": "node scripts/check-security.js && electron-builder --linux AppImage deb",
-    "dist:dir": "node scripts/check-security.js && electron-builder --linux dir"
+    "dist": "node scripts/check-security.js && node scripts/check-bundle.js && electron-builder --linux AppImage deb",
+    "dist:dir": "node scripts/check-security.js && node scripts/check-bundle.js && electron-builder --linux dir",
+    "check:bundle": "node scripts/check-bundle.js",
+    "dist:appimage": "node scripts/check-security.js && node scripts/check-bundle.js && electron-builder --linux AppImage",
+    "smoke:packaged": "scripts/smoke-packaged.sh"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -56,6 +59,39 @@
       "synopsis": "Organise, de-duplicate and review a photo archive",
       "executableName": "pyphotoorganizer",
       "syncDesktopName": true
+    },
+    "extraResources": [
+      {
+        "from": "../packaging/dist/engine",
+        "to": "engine",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../packaging/dist/exiftool",
+        "to": "exiftool",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "perl"
+      ],
+      "recommends": [
+        "ffmpeg"
+      ]
     }
   }
 }

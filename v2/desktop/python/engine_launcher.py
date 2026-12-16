@@ -10,6 +10,8 @@ created without changing the web layer (C18, bare wrapper).
 Stopping: the engine is stopped with SIGINT (Ctrl+C), never SIGTERM: uvicorn re-raises the
 signal after its clean shutdown, and SIGTERM's default action would end the process before
 runtime.stop_engine() runs.
+Frozen: v2/packaging freezes this file into the pyphoto-engine program, run the same way
+without python and the script name.
 Outcome: the same single ready line as `python -m api`; the engine stops when the wrapper goes.
 """
 from __future__ import annotations
@@ -59,7 +61,10 @@ def main(argv: list[str]) -> int:
         engine_args = argv[argv.index("--") + 1:]
     else:
         engine_args = [a for a in argv if a not in ("--create-db", "--watch-stdin")]
-    sys.path.insert(0, os.getcwd())
+    if not getattr(sys, "frozen", False):
+        # From source: the engine packages are in the working folder (v2/). The frozen engine
+        # (v2/packaging) carries its own and must not pick up stray modules from the cwd.
+        sys.path.insert(0, os.getcwd())
     db_path = _db_argument(engine_args)
     if create and db_path is not None:
         from core.contracts import ServiceError

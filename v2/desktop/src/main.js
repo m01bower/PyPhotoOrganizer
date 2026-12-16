@@ -9,7 +9,8 @@
  * Outcome: `npm start -- [--db FILE] [--python PATH] [--standins all] [--engine-dir DIR]`.
  *
  * Arguments (or environment): --db (PYPHOTO_DB), --python (PYPHOTO_PYTHON), --engine-dir
- * (PYPHOTO_ENGINE_DIR), --screens (PYPHOTO_SCREENS), --standins (PYPHOTO_DESKTOP_STANDINS),
+ * (PYPHOTO_ENGINE_DIR), --engine-exe (PYPHOTO_ENGINE_EXE, a frozen engine), --exiftool-dir
+ * (PYPHOTO_EXIFTOOL_DIR), --screens (PYPHOTO_SCREENS), --standins (PYPHOTO_DESKTOP_STANDINS),
  * --smoke-test (open hidden, check the page loaded, quit; exit code 0 when it worked).
  */
 'use strict';
@@ -79,11 +80,21 @@ function lockSession(ses) {
 }
 
 async function start() {
-  const engineDir = engineLauncher.resolveEngineDir(argv);
-  const python = engineLauncher.resolvePython(engineDir, argv);
+  // Packaged: the frozen engine and ExifTool shipped in the app's resources; otherwise the
+  // repository's v2/ with its .venv (engine.js resolveEngine).
+  const found = engineLauncher.resolveEngine(argv, process.env,
+    { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  const { screensDir } = found;
   const dbPath = engineLauncher.resolveDbPath(argv, process.env, app.getPath('userData'));
-  const screensDir = engineLauncher.resolveScreensDir(engineDir, argv);
+  const firstRun = !fs.existsSync(dbPath);
   const standins = engineLauncher.argValue(argv, '--standins') || process.env.PYPHOTO_DESKTOP_STANDINS;
+  const exiftool = engineLauncher.checkExiftool(found.exiftoolDir);
+  if (exiftool.message) console.warn(exiftool.message);
+  if (smokeTest) {
+    console.log(`SMOKE engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}`);
+    console.log(`SMOKE exiftool: ${exiftool.use ? `bundled ${exiftool.version}` : 'system'}`);
+    console.log(`SMOKE database: ${dbPath}${firstRun ? ' (new)' : ''}`);
+  }
 
   lockSession(session.defaultSession);
   // The bundled placeholder page, from inside the app (file:// is never used).
@@ -105,7 +116,8 @@ async function start() {
   })));
 
   engine = await engineLauncher.startEngine({
-    python, engineDir, dbPath, createDb: true, standins, screensDir,
+    python: found.python, exe: found.kind === 'frozen' ? found.exe : undefined, engineDir: found.engineDir,
+    dbPath, createDb: true, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
     onLog: (line) => { if (isDev) console.log(`[engine] ${line}`); },
   });
   engineOrigin = engine.ready.origin;
@@ -118,10 +130,30 @@ async function start() {
     height: 900,
     show: false,
     backgroundColor: '#1e1f22',
-    title: 'PyPhotoOrganizer',
+    title: `PyPhotoOrganizer - ${dbPath}`,
     webPreferences: security.webPreferences(),
   });
-  mainWindow.once('ready-to-show', () => { if (!smokeTest) mainWindow.show(); });
+  // The title always names the open database (until the first-run chooser screen exists).
+  mainWindow.on('page-title-updated', (event, pageTitle) => {
+    event.preventDefault();
+    mainWindow.setTitle(`${pageTitle || 'PyPhotoOrganizer'} - ${dbPath}`);
+  });
+  mainWindow.once('ready-to-show', () => {
+    if (smokeTest) return;
+    mainWindow.show();
+    const notices = [];
+    if (firstRun) {
+      notices.push(`A new, empty archive database was created at:\n${dbPath}\n\n` +
+        'To open a different database, start PyPhotoOrganizer with --db /path/to/file.db ' +
+        '(or set PYPHOTO_DB). A screen for choosing it is coming.');
+    }
+    if (exiftool.message) notices.push(exiftool.message);
+    if (notices.length) {
+      dialog.showMessageBox(mainWindow, { type: exiftool.message && !exiftool.use ? 'warning' : 'info',
+        title: 'PyPhotoOrganizer', message: firstRun ? 'Welcome to PyPhotoOrganizer' : 'ExifTool',
+        detail: notices.join('\n\n'), buttons: ['OK'] });
+    }
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     fatal('The window stopped unexpectedly', new Error(details.reason));
@@ -139,10 +171,71 @@ async function start() {
       'typeof require === "undefined" && typeof process === "undefined" && ' +
       'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder"');
     console.log(`SMOKE page: ${title}`);
+    console.log(`SMOKE title: ${mainWindow.getTitle()}`);
     console.log(`SMOKE locked: ${locked}`);
-    exitCode = locked ? 0 : 1;
+    const apiOk = await smokeApi(engine.ready);
+    exitCode = locked && apiOk ? 0 : 1;
     app.quit();
   }
+}
+
+/**
+ * Smoke test only: the engine answers with its key and refuses without it; with
+ * PYPHOTO_SMOKE_IMPORT=<folder> and PYPHOTO_SMOKE_ARCHIVE=<empty folder> also makes an archive
+ * disk and imports the folder (ExifTool reads every file; start the app with every module but
+ * imports and storage on stand-ins) and counts the ExifTool processes running.
+ */
+async function smokeApi(ready) {
+  const call = async (fn, body, key = ready.key) => {
+    const res = await fetch(`${ready.origin}/api/v1/${fn}`, { method: 'POST',
+      headers: { 'content-type': 'application/json', ...(key ? { 'X-PyPhoto-Key': key } : {}) },
+      body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const jobs = await call('jobs/list_jobs', {});
+  const refused = await call('jobs/list_jobs', {}, null);
+  let ok = jobs.status === 200 && Array.isArray(jobs.body && jobs.body.items) && refused.status === 403;
+  console.log(`SMOKE list_jobs: ${jobs.status} (without the key: ${refused.status})`);
+  const folder = process.env.PYPHOTO_SMOKE_IMPORT;
+  if (folder) {
+    // An archive disk to import into (storage must not be on its stand-in), then the source.
+    const archive = process.env.PYPHOTO_SMOKE_ARCHIVE;
+    if (archive) {
+      const root = await call('storage/create_storage_root', { spec: { kind: 'archive', name: 'Archive', fill_limit_pct: 100 } });
+      const at = root.status === 200 &&
+        await call('storage/set_root_location', { root_id: root.body.root_id, location: archive });
+      if (!at || at.status !== 200) console.log(`SMOKE archive disk: ${JSON.stringify(at || root)}`);
+    }
+    const src = await call('imports/add_import_source', { folder });
+    const started = src.status === 200 &&
+      await call('imports/start_import', { request: { sources: [{ root_id: src.body.root_id }] } });
+    // ExifTool runs only while the import job's threads do: watch for it while polling.
+    let job = null;
+    const seen = new Set();
+    for (let i = 0; started && started.status === 200 && i < 600; i++) {
+      findExiftoolServers().forEach((c) => seen.add(c));
+      job = (await call('jobs/get_job', { job_id: started.body })).body;
+      if (job && !['queued', 'running', 'cancelling'].includes(job.state)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const exiftools = [...seen];
+    const bundled = exiftools.filter((c) => c.includes(process.resourcesPath)).length;
+    console.log(`SMOKE import: ${job ? job.state : JSON.stringify(started || src)}, ` +
+      `result ${job ? JSON.stringify(job.result) : '-'}, errors ${job ? JSON.stringify(job.errors) : '-'}`);
+    console.log(`SMOKE exiftool processes seen during the import: ${exiftools.length} (${bundled} from this app's resources)`);
+    exiftools.forEach((c) => console.log(`SMOKE   ${c.slice(0, 160)}`));
+    ok = ok && !!job && job.state === 'succeeded' && exiftools.length > 0 && (!app.isPackaged || bundled > 0);
+  }
+  return ok;
+}
+
+/** Command lines of running ExifTool servers (perl .../exiftool ... -stay_open), Linux only. */
+function findExiftoolServers() {
+  if (process.platform !== 'linux') return [];
+  return fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((pid) => {
+    try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { return []; }
+  }).filter((args) => args.slice(0, 2).some((a) => /(^|\/)exiftool$/.test(a)) && args.includes('-stay_open'))
+    .map((args) => args.join(' '));
 }
 
 async function pickFolder(event, options) {

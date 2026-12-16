@@ -12,13 +12,16 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const DESKTOP_DIR = path.resolve(__dirname, '..');
 // Python cannot read inside app.asar; the packaged app unpacks python/ next to it (asarUnpack).
 const LAUNCHER = path.join(DESKTOP_DIR, 'python', 'engine_launcher.py')
   .replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 const DEFAULT_DB_NAME = 'PyPhotoOrganizer.pyphoto.db';
+// The frozen engine (v2/packaging) inside the packaged app: <resources>/engine/pyphoto-engine,
+// its screens in <resources>/engine/_internal/screens, ExifTool in <resources>/exiftool.
+const ENGINE_EXE_NAME = process.platform === 'win32' ? 'pyphoto-engine.exe' : 'pyphoto-engine';
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 
@@ -87,33 +90,109 @@ function resolveDbPath(argv = [], env = process.env, userDataDir) {
 }
 
 /** The built screens folder (v2/screens/dist), or null when the screens are not built yet. */
-function resolveScreensDir(engineDir, argv = [], env = process.env) {
+function resolveScreensDir(engineDir, argv = [], env = process.env, defaultRel = path.join('screens', 'dist')) {
   const given = argValue(argv, '--screens') || env.PYPHOTO_SCREENS;
-  const dir = path.resolve(given || path.join(engineDir, 'screens', 'dist'));
+  const dir = path.resolve(given || path.join(engineDir, defaultRel));
   return fs.existsSync(path.join(dir, 'index.html')) ? dir : null;
+}
+
+/**
+ * Which engine to run: the frozen one or Python with the engine's source folder.
+ *
+ * Order: --engine-exe / PYPHOTO_ENGINE_EXE (a frozen engine program); then --engine-dir,
+ * --python or their variables (the source engine, as in development); then, in the packaged
+ * app, the frozen engine shipped in resourcesPath; else this repository's v2/ with its .venv.
+ * Returns { kind: 'frozen', exe, engineDir, screensDir, exiftoolDir } or
+ * { kind: 'python', python, engineDir, screensDir, exiftoolDir: null }.
+ */
+function resolveEngine(argv = [], env = process.env, { isPackaged = false, resourcesPath = null } = {}) {
+  const explicitExe = argValue(argv, '--engine-exe') || env.PYPHOTO_ENGINE_EXE;
+  const explicitSource = argValue(argv, '--engine-dir') || env.PYPHOTO_ENGINE_DIR ||
+    argValue(argv, '--python') || env.PYPHOTO_PYTHON;
+  const bundled = isPackaged && resourcesPath ? path.join(resourcesPath, 'engine', ENGINE_EXE_NAME) : null;
+  let exe = null;
+  if (explicitExe) exe = path.resolve(explicitExe);
+  else if (!explicitSource && bundled && fs.existsSync(bundled)) exe = bundled;
+  if (exe) {
+    const engineDir = path.dirname(exe);
+    const given = argValue(argv, '--exiftool-dir') || env.PYPHOTO_EXIFTOOL_DIR;
+    const exiftoolDir = given ? path.resolve(given)
+      : path.join(exe === bundled ? resourcesPath : path.dirname(engineDir), 'exiftool');
+    return { kind: 'frozen', exe, engineDir,
+             screensDir: resolveScreensDir(path.join(engineDir, '_internal'), argv, env, 'screens'),
+             exiftoolDir: fs.existsSync(exiftoolDir) ? exiftoolDir : null };
+  }
+  const engineDir = resolveEngineDir(argv, env);
+  return { kind: 'python', python: resolvePython(engineDir, argv, env), engineDir,
+           screensDir: resolveScreensDir(engineDir, argv, env), exiftoolDir: null };
+}
+
+/**
+ * Can the bundled ExifTool run here? It is the Perl distribution, so it needs the system perl.
+ *
+ * Returns { use, version, message }: use is true when the engine should find the bundled copy
+ * first on its PATH. When it cannot run, message says what to do; the system exiftool, if
+ * there is one, is used instead.
+ */
+function checkExiftool(exiftoolDir, env = process.env) {
+  if (!exiftoolDir) return { use: false, version: null, message: null };
+  const script = path.join(exiftoolDir, process.platform === 'win32' ? 'exiftool.exe' : 'exiftool');
+  const run = spawnSync(script, ['-ver'], { encoding: 'utf8', timeout: 15_000, windowsHide: true,
+                                             env: { ...env, LD_LIBRARY_PATH: '' } });
+  const version = run.status === 0 ? run.stdout.trim() : null;
+  if (version) return { use: true, version, message: null };
+  const system = whichOnPath('exiftool', env);
+  if (system) {
+    return { use: false, version: null,
+             message: `The bundled ExifTool cannot run here (it needs Perl); using ${system} instead.` };
+  }
+  return { use: false, version: null,
+           message: 'ExifTool cannot run: it needs Perl, which is not installed. Install the "perl" ' +
+                    'package (for example `sudo apt install perl`) and start PyPhotoOrganizer again. ' +
+                    'Until then, imports and writing photo details will not work.' };
+}
+
+function whichOnPath(name, env = process.env) {
+  for (const dir of String(env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, name);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch { /* not here */ }
+  }
+  return null;
 }
 
 /**
  * Start the engine and wait for its ready line.
  *
- * opts: python, engineDir, dbPath, createDb (make the database if missing), standins ('all' or
- * a comma list), screensDir (or null), port (0 = free), timeoutMs, onLog(line) for engine output.
+ * opts: python and engineDir (the source engine), or exe (the frozen engine program, run from
+ * its own folder); dbPath, createDb (make the database if missing), standins ('all' or a comma
+ * list), screensDir (or null), exiftoolDir (put first on the engine's PATH, or null), port
+ * (0 = free), timeoutMs, onLog(line) for engine output.
  * Resolves to { ready, child, stop(), exited } where exited is a promise of { code, signal }.
  */
 function startEngine(opts) {
-  const { python, engineDir, dbPath, createDb = false, standins, screensDir, port = 0,
-          timeoutMs = READY_TIMEOUT_MS, onLog = () => {} } = opts;
+  const { python, exe, engineDir, dbPath, createDb = false, standins, screensDir, exiftoolDir = null,
+          port = 0, timeoutMs = READY_TIMEOUT_MS, onLog = () => {} } = opts;
   const engineArgs = ['--db', dbPath, '--port', String(port)];
   if (standins) engineArgs.push('--standins', standins);
   if (screensDir) engineArgs.push('--screens', screensDir);
-  const args = ['-u', LAUNCHER, '--watch-stdin'];
+  const args = exe ? ['--watch-stdin'] : ['-u', LAUNCHER, '--watch-stdin'];
   if (createDb) args.push('--create-db');
   args.push('--', ...engineArgs);
+  const command = exe || python;
 
   const env = { ...process.env, PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1' };
   delete env.PYPHOTO_STANDINS; // only the --standins argument decides
-  const child = spawn(python, args, { cwd: engineDir, env, stdio: ['pipe', 'pipe', 'pipe'],
-                                      windowsHide: true });
+  if (exe) {
+    // The frozen engine must not pick up a Python installation's settings.
+    for (const k of ['PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONUSERBASE']) delete env[k];
+  }
+  if (exiftoolDir) env.PATH = [exiftoolDir, env.PATH].filter(Boolean).join(path.delimiter);
+  const child = spawn(command, args, { cwd: exe ? path.dirname(exe) : engineDir, env,
+                                       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 
   const exited = new Promise((resolve) => {
     child.once('exit', (code, signal) => resolve({ code, signal }));
@@ -186,7 +265,7 @@ function startEngine(opts) {
     });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => chunk.split('\n').filter(Boolean).forEach(remember));
-    child.once('error', (e) => fail(new Error(`cannot run ${python}: ${e.message}`)));
+    child.once('error', (e) => fail(new Error(`cannot run ${command}: ${e.message}`)));
     child.once('exit', (code, signal) => fail(new Error(
       `the engine stopped before it was ready (exit ${code === null ? signal : code})` +
       (tail.length ? `:\n${tail.slice(-10).join('\n')}` : ''))));
@@ -194,4 +273,5 @@ function startEngine(opts) {
 }
 
 module.exports = { parseReadyLine, argValue, resolveEngineDir, resolvePython, resolveDbPath,
-                   resolveScreensDir, startEngine, DEFAULT_DB_NAME, LAUNCHER };
+                   resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
+                   ENGINE_EXE_NAME, LAUNCHER };

@@ -197,3 +197,13 @@ photo_filter.log.3
 *.2
 
 *.1
+
+# Version 2 desktop installer build output (C18): never committed
+v2/packaging/dist/
+v2/packaging/build/
+v2/desktop/dist/
+v2/screens/dist/
+*.AppImage
+*.deb
+# The engine's PyInstaller spec is source (the *.spec rule above is for generated ones)
+!v2/packaging/*.spec
