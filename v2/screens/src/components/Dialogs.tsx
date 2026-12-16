@@ -224,6 +224,10 @@ export interface ContextActions {
   favourite: () => void;
   redX: () => void;
   openLarge: () => void;
+  /** Add to album… for these photos (the album screens). */
+  addToAlbum: () => void;
+  /** Delete marked photos…: the red-X photos, or an offer to mark these. */
+  deleteMarked: () => void;
   notBuilt: (what: string) => void;
 }
 
@@ -274,12 +278,12 @@ export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: num
       </div>
       <ul>
         {item("Favourite", actions.favourite, "F")}
-        {item("Red X", actions.redX, "D")}
+        {item("Mark for delete (red X)", actions.redX, "D")}
         {item("Correct date", () => actions.notBuilt("Correct date for several photos"), "C")}
-        {item("Add to album…", () => actions.notBuilt("Add to album"), "A")}
+        {item("Add to album…", actions.addToAlbum, "A")}
         {item("Tag…", () => actions.notBuilt("Tagging several photos"))}
         {item("Rotate", () => actions.notBuilt("Rotate"), "R")}
-        {item("Delete", () => actions.notBuilt("Delete marked photos"), "Del")}
+        {item("Delete marked photos…", actions.deleteMarked, "Del")}
         {item("Open large", actions.openLarge, "Space")}
       </ul>
     </div>

@@ -32,6 +32,7 @@ import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
+import { useDeleteScreens } from "./delete/useDeleteScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -427,6 +428,7 @@ export function PhotoReview() {
       const ctrl = e.ctrlKey || e.metaKey;
       const ids = targetIds(st.selection);
       const many = st.selection.ids.size > 1;
+      if (e.key === "Delete") { e.preventDefault(); deleteScreens.openDeleteMarked(ctrl ? [] : ids); return; } // Delete and Ctrl+Delete: never without the window
       let handled = true;
       if (ctrl) {
         if (e.key === "f" || e.key === "F") setFilterWindow(true);
@@ -569,6 +571,7 @@ export function PhotoReview() {
   const settingsScreens = useSettingsScreens(theme);
   // C9 Albums: Album editor…, New album…, Add to album… (A) and Save as album… (src/albums).
   const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  const deleteScreens = useDeleteScreens({ onChanged: data.reload });
 
   const menus: Menus = (menusRef.current = {
     File: [
@@ -578,7 +581,7 @@ export function PhotoReview() {
       ...exportScreens.menuItems,
       { label: "Utilities…", run: () => utilitiesScreens.open() },
       ...migrationScreen.menuItems,
-      { label: "Delete vault", run: () => notBuilt("The delete vault") },
+      { label: "Delete vault", run: deleteScreens.openVault },
       "-",
       { label: "Settings…", keys: "Ctrl+,", run: () => settingsScreens.open() },
       ...peopleScreens.settingsItems,
@@ -601,7 +604,7 @@ export function PhotoReview() {
       { label: "Similar photos", run: similar.openList },
       { label: "Duplicate rules…", run: () => notBuilt("Duplicate rules") },
       { label: "Location review", run: () => setMapScreen("review") },
-      { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => notBuilt("Delete marked photos") },
+      { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => deleteScreens.openDeleteMarked() },
     ],
     Albums: [
       { label: "Album editor…", run: albumScreens.editor },
@@ -844,6 +847,8 @@ export function PhotoReview() {
             favourite: () => void marks.toggleFavourite(ctxIds),
             redX: () => void marks.toggleRedX(ctxIds),
             openLarge: () => openLarge(ctxIds[0]),
+            addToAlbum: albumScreens.addToAlbum,
+            deleteMarked: () => deleteScreens.openDeleteMarked(ctxIds),
             notBuilt,
           }}
         />
@@ -876,6 +881,7 @@ export function PhotoReview() {
       {peopleScreens.element}
       {settingsScreens.element}
       {albumScreens.element}
+      {deleteScreens.element}
       <NoticeArea />
     </div>
   );

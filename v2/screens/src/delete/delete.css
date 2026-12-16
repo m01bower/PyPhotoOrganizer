@@ -1,0 +1,28 @@
+/* Delete marked photos and the delete vault (Spec 7; boards DeleteMarked, DeleteKept, DeleteVault).
+   Colours come from theme.css tokens only; behind photos follows the theme (D-42). */
+
+.modal.dl-window { width: min(1100px, 96vw); height: 86vh; }
+.dl-window .modal-body { flex: 1; }
+.dl-sub { margin: 0 0 10px; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.dl-cell { display: flex; flex-direction: column; gap: 4px; background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px; text-align: left; color: var(--text); }
+.dl-cell:hover { border-color: var(--line-strong); }
+.dl-thumb { position: relative; display: block; aspect-ratio: 4 / 3; background: var(--photo-backdrop); border-radius: 4px; overflow: hidden; }
+.dl-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.dl-cell .red-x { opacity: 1; }
+.dl-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-del-word { color: var(--red); font-weight: 600; }
+.dl-keep-word, .dl-kept { color: var(--green); font-weight: 600; }
+.dl-foot-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-progress { display: flex; align-items: center; gap: 10px; }
+.dl-progress progress { flex: 1; max-width: 320px; }
+.btn.dl-danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+.btn.dl-danger .kbd { color: inherit; border-color: currentColor; opacity: 0.8; margin-left: 6px; }
+.dl-confirm { border: 1px solid var(--red); background: var(--red-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.dl-confirm p { margin: 0 0 8px; }
+.dl-confirm-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+.dl-table td { vertical-align: middle; }
+.dl-table tr.on { background: var(--accent-soft); }
+.dl-table tr.purged td { color: var(--muted); }
+.dl-row-thumb { display: flex; align-items: center; justify-content: center; width: 92px; height: 60px; background: var(--photo-backdrop); border-radius: 4px; overflow: hidden; font-size: 11px; }
+.dl-row-thumb img { width: 100%; height: 100%; object-fit: cover; }
