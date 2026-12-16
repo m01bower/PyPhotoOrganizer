@@ -42,7 +42,9 @@ from typing import Literal, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, SessionId
 from core.imports.service import FileId, FileStatus
-from core.shared.runtime import NotBuilt, contract
+from core.copies import _anyway, _filter, _group, _hash, _query, _settings
+from core.shared import runtime
+from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
 
 KeepReason = Literal["best_own_date", "most_metadata", "only_copy", "operator"]
@@ -122,7 +124,7 @@ class SimilarShotGroup(TypedDict):
 @contract
 def get_photo_filter_settings(ctx: RequestContext) -> PhotoFilterSettings:
     """The photo filter's settings, with the camera override (Settings, Import page)."""
-    raise NotBuilt("get_photo_filter_settings")
+    return _settings.get_settings(runtime.db())
 
 
 @contract
@@ -134,7 +136,7 @@ def update_photo_filter_settings(ctx: RequestContext, changes: PhotoFilterChange
     Errors: INVALID_INPUT (unknown key, a negative number, a minimum above its
     maximum, an empty name pattern).
     """
-    raise NotBuilt("update_photo_filter_settings")
+    return _settings.update_settings(ctx, runtime.db(), changes)
 
 
 @contract
@@ -152,7 +154,7 @@ def list_copy_groups(ctx: RequestContext, session_id: SessionId | None = None,
     copies from every import.
     Errors: NOT_FOUND (no such session), INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_copy_groups")
+    return _query.list_copy_groups(runtime.db(), session_id, already_in_archive, cursor, page_size)
 
 
 @contract
@@ -162,7 +164,7 @@ def get_copy_group(ctx: RequestContext, photo_id: PhotoId) -> CopyGroup:
     Outcome: a photo found once has one member with keep_reason "only_copy".
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_copy_group")
+    return _query.get_copy_group(runtime.db(), photo_id)
 
 
 @contract
@@ -175,7 +177,7 @@ def list_import_similar_groups(ctx: RequestContext, session_id: SessionId, curso
     Errors: NOT_AVAILABLE (similar_photos off), NOT_FOUND (no such session),
     INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_import_similar_groups")
+    return _query.list_import_similar_groups(runtime.db(), session_id, cursor, page_size)
 
 
 @contract
@@ -191,7 +193,7 @@ def start_import_anyway(ctx: RequestContext, session_id: SessionId, file_ids: li
     Errors: NOT_FOUND (no such session), INVALID_INPUT (empty list), CONFLICT
     (the session's import is still running).
     """
-    raise NotBuilt("start_import_anyway")
+    return _anyway.start(ctx, runtime.db(), session_id, file_ids)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -208,7 +210,7 @@ def run_filter_step(ctx: RequestContext, session_id: SessionId, limit: int = 100
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_filter_step")
+    return _filter.run(ctx, runtime.db(), session_id, limit)
 
 
 @contract
@@ -217,7 +219,7 @@ def run_hash_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) 
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_hash_step")
+    return _hash.run(ctx, runtime.db(), session_id, limit)
 
 
 @contract
@@ -226,4 +228,4 @@ def run_group_step(ctx: RequestContext, session_id: SessionId, limit: int = 100)
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_group_step")
+    return _group.run(ctx, runtime.db(), session_id, limit)

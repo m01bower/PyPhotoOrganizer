@@ -111,8 +111,21 @@ def make_sidecar(photo: Path, kind: str = "xmp", **fields: Any) -> Path:
 
 
 def make_video(path: Path, *, seconds: float = 1.0) -> Path:
-    """A tiny file with a video file ending and MP4 header bytes (enough for scanning and
-    hashing; not playable). Real decoding tests make their own with ffmpeg if present."""
+    """A tiny but valid MP4/MOV container (ftyp, moov with a movie header, mdat) with no frames:
+    enough for scanning, hashing and ExifTool reads and writes; not playable. Real decoding
+    tests make their own with ffmpeg if present."""
+    import struct
+
+    def box(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", 8 + len(payload)) + kind + payload
+
+    duration = int(seconds * 1000)
+    mvhd = box(b"mvhd", bytes(4) + struct.pack(">IIII", 0, 0, 1000, duration) + struct.pack(">IH", 0x00010000, 0x0100)
+               + bytes(10) + struct.pack(">9I", 0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000) + bytes(24)
+               + struct.pack(">I", 2))
+    brand = b"qt  " if path.suffix.lower() == ".mov" else b"isom"
+    seed = hashlib.sha256(path.name.encode()).digest()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + hashlib.sha256(path.name.encode()).digest() * 8)
+    path.write_bytes(box(b"ftyp", brand + struct.pack(">I", 512) + brand + b"mp42") + box(b"moov", mvhd)
+                     + box(b"mdat", seed * 2))
     return path

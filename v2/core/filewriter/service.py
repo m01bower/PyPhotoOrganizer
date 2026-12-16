@@ -41,7 +41,11 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import FilterId, JobId, JobState, MediaKind, Page, PhotoId
-from core.shared.runtime import NotBuilt, contract
+from core.contracts.errors import ErrorCode, ServiceError
+from core.filewriter import _job, _pending
+from core.shared import runtime
+from core.shared.features import is_on
+from core.shared.runtime import contract
 
 WriteKind = Literal["tags", "rating", "colour_label", "date", "orientation", "favourite", "albums",
                     "original_folder", "photo_id", "edits", "gps", "title_caption"]
@@ -99,7 +103,7 @@ class WriteError(TypedDict):
 @contract
 def get_pending_writes_summary(ctx: RequestContext) -> PendingWriteSummary:
     """How many photos have changes not yet written into their files, by kind."""
-    raise NotBuilt("get_pending_writes_summary")
+    return _pending.summary(runtime.db())  # type: ignore[return-value]
 
 
 @contract
@@ -109,7 +113,7 @@ def list_pending_writes(ctx: RequestContext, cursor: str | None = None,
 
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_pending_writes")
+    return _pending.list_page(runtime.db(), cursor, page_size)
 
 
 @contract
@@ -120,7 +124,10 @@ def preview_write_to_files(ctx: RequestContext, scope: WriteScope) -> WritePrevi
     filter_id, more than 10,000 IDs), NOT_FOUND (no such saved filter),
     NOT_AVAILABLE (write_into_files off).
     """
-    raise NotBuilt("preview_write_to_files")
+    rows = _pending.scope_rows(ctx, runtime.db(), scope)
+    videos = [r for r in rows if r["media_kind"] == "video"]
+    return {"files": len(rows), "videos": len(videos), "by_kind": _pending.by_kind(rows),
+            "sidecars": sum(1 for r in videos if _pending.is_sidecar_video(r["media_kind"], r["relative_path"]))}
 
 
 @contract
@@ -134,7 +141,9 @@ def start_write_to_files(ctx: RequestContext, scope: WriteScope) -> JobId:
     Errors: as preview_write_to_files, CONFLICT (a write job is already
     running), PRECONDITION_FAILED (ExifTool is missing).
     """
-    raise NotBuilt("start_write_to_files")
+    db = runtime.db()
+    rows = _pending.scope_rows(ctx, db, scope)
+    return _job.start(ctx, db, dict(scope), [r["photo_id"] for r in rows])
 
 
 @contract
@@ -144,7 +153,7 @@ def list_write_runs(ctx: RequestContext, cursor: str | None = None,
 
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_write_runs")
+    return _job.list_runs(ctx, runtime.db(), cursor, page_size)
 
 
 @contract
@@ -155,7 +164,7 @@ def list_write_errors(ctx: RequestContext, job_id: JobId, cursor: str | None = N
     Errors: NOT_FOUND (no such job, or not a write job), INVALID_INPUT (bad
     cursor or page size).
     """
-    raise NotBuilt("list_write_errors")
+    return _job.list_errors(ctx, runtime.db(), job_id, cursor, page_size)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -172,4 +181,13 @@ def run_queue_writes(ctx: RequestContext, photo_ids: list[PhotoId], fields: list
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_queue_writes")
+    db = runtime.db()
+    queued, failed, photos = _pending.queue(db, photo_ids, fields)
+    if photos and len(photos) <= _pending.immediate_limit(db) and is_on(db, "write_into_files"):
+        try:
+            waiting = [r["photo_id"] for r in _pending.pending_rows(db, photos)]
+            _job.start(ctx, db, {"kind": "photo_ids", "photo_ids": photos}, waiting)
+        except ServiceError as e:      # a write job is running or ExifTool is missing: they wait for the next run
+            if e.code not in (ErrorCode.CONFLICT, ErrorCode.PRECONDITION_FAILED):
+                raise
+    return {"changed": len(queued), "failed": failed}

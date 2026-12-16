@@ -8,6 +8,14 @@ from core.images import service as images
 from core.jobs import service as jobs
 from core.shared import runtime
 
+
+
+@pytest.fixture(autouse=True)
+def _thumb_cache(tmp_path, monkeypatch):
+    """Keep the real code's per-machine cache in the test folder, never the operator's settings folder."""
+    monkeypatch.setenv("PYPHOTO_THUMB_CACHE", str(tmp_path / "thumbs"))
+
+
 # Photo 1 is a Tuscany JPEG, photo 48 the video, in the sample library.
 
 

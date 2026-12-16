@@ -44,8 +44,10 @@ from typing import TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, PhotoSummary, SessionId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
+from core.contracts.shapes import BatchResult
+from core.archive import _filing, _names, _waiting
 
 
 class WaitingImport(TypedDict):
@@ -91,7 +93,7 @@ def list_waiting_imports(ctx: RequestContext, cursor: str | None = None,
     Why: the Waiting for approval window has a tab for each.
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_waiting_imports")
+    return _waiting.list_imports(cursor, page_size)
 
 
 @contract
@@ -103,7 +105,7 @@ def list_waiting_photos(ctx: RequestContext, session_id: SessionId, cursor: str 
     their date level and reason (similar shots and copies views come from C2).
     Errors: NOT_FOUND (no such import), INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_waiting_photos")
+    return _waiting.list_photos(session_id, cursor, page_size)
 
 
 @contract
@@ -116,7 +118,7 @@ def approve_waiting_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> Job
     EXTERNAL_FAILED (the disk failed) in failed.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
-    raise NotBuilt("approve_waiting_photos")
+    return _waiting.submit(ctx, photo_ids, approve=True)
 
 
 @contract
@@ -127,13 +129,13 @@ def reject_waiting_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobI
     from the vault until it is purged.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
-    raise NotBuilt("reject_waiting_photos")
+    return _waiting.submit(ctx, photo_ids, approve=False)
 
 
 @contract
 def get_filename_template(ctx: RequestContext) -> FilenameTemplate:
     """The archive file name template and the placeholders it may use."""
-    raise NotBuilt("get_filename_template")
+    return _names.get_template()
 
 
 @contract
@@ -146,7 +148,7 @@ def set_filename_template(ctx: RequestContext, template: str) -> FilenameTemplat
     Errors: INVALID_INPUT (empty, unknown placeholder, unbalanced braces, no
     placeholder at all, a character not allowed in file names).
     """
-    raise NotBuilt("set_filename_template")
+    return _names.set_template(ctx, template)
 
 
 @contract
@@ -157,13 +159,13 @@ def preview_filename_template(ctx: RequestContext, template: str,
     Errors: INVALID_INPUT (as set_filename_template; more than 20 IDs); unknown
     photos are left out.
     """
-    raise NotBuilt("preview_filename_template")
+    return _names.preview_template(template, photo_ids)
 
 
 @contract
 def preview_rename_archive_files(ctx: RequestContext) -> RenamePreview:
     """How many archive files Rename archive files would rename to the current template, with a sample."""
-    raise NotBuilt("preview_rename_archive_files")
+    return _names.preview_rename()
 
 
 @contract
@@ -175,7 +177,7 @@ def start_rename_archive_files(ctx: RequestContext) -> JobId:
     (changed = files renamed).
     Errors: CONFLICT (a rename run is already going).
     """
-    raise NotBuilt("start_rename_archive_files")
+    return _names.start_rename(ctx)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -192,7 +194,7 @@ def run_file_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) 
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_file_step")
+    return _filing.file_step(ctx, session_id, limit)
 
 
 @contract
@@ -201,7 +203,7 @@ def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_finish_step")
+    return _filing.finish_step(ctx, session_id)
 
 
 @contract
@@ -210,4 +212,4 @@ def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchRes
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_refile_photos")
+    return _names.refile(ctx, photo_ids)

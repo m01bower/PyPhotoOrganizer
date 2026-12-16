@@ -1,0 +1,184 @@
+"""The archive records of a filed photo (Spec 3, Steps 8 and 10; D-02 to D-04).
+
+What: PhotoFields and PhotoFolders (written when a photo is filed or staged),
+and UniquePhotos and UnreliableDates (written when it reaches the archive).
+Why: the same records come from filing with review off and from approving a
+waiting photo, so they are made in one place.
+Outcome: functions that take the kept copy's ImportStaging row and write the
+rows C5 owns, inside the caller's transaction.
+
+Rules:
+- Every value comes from what the import already read and scored (ImportStaging,
+  MetadataEvidence, MetadataResolutions, DateEvidence); no file is read here.
+- The original folder is never overwritten: a photo keeps its first original
+  folder; every other folder a copy was found in is added as "also found in".
+- A photo needs a look when it has no date, a level below Good, or a date
+  before 1900; it gets an UnreliableDates row, review status Pending (D-02).
+"""
+from __future__ import annotations
+
+import json
+import random
+import sqlite3
+import unicodedata
+from typing import Any
+
+from core.db.connection import utc_now
+
+# PhotoFields column -> tag names read at import, in order of preference.
+_FIELD_TAGS: dict[str, tuple[str, ...]] = {
+    "camera_make": ("Make",),
+    "camera_model": ("Model",),
+    "lens": ("LensModel", "Lens", "LensID"),
+    "width": ("ImageWidth", "ExifImageWidth", "SourceImageWidth"),
+    "height": ("ImageHeight", "ExifImageHeight", "SourceImageHeight"),
+    "software": ("Software",),
+    "orientation": ("Orientation",),
+    "duration_seconds": ("Duration",),
+    "title": ("Title", "ObjectName"),
+    "caption": ("Description", "ImageDescription", "Caption-Abstract"),
+    "taken_utc_offset": ("OffsetTimeOriginal", "OffsetTime"),
+}
+_NUMBERS = {"width": int, "height": int, "orientation": int, "duration_seconds": float}
+
+
+def folder_of(source_path: str) -> str:
+    """The folder a file was found in, as PhotoFolders keeps it (forward slashes, NFC)."""
+    folder = unicodedata.normalize("NFC", source_path.replace("\\", "/")).rpartition("/")[0]
+    return folder or "/"
+
+
+def needs_look(row: Any) -> bool:
+    value, level = row["suggested_date"], row["date_level"]
+    return not value or level is None or level >= 2 or value[:4] < "1900"
+
+
+def flag_reason(row: Any) -> str:
+    value = row["suggested_date"]
+    if value and value[:4] < "1900":
+        return "before_1900"
+    return f"date_level_{row['date_level'] or 5}" if value else "date_level_5"
+
+
+def reason_text(row: Any) -> str | None:
+    """Why a waiting photo needs a look, in plain words (None when it does not)."""
+    value = row["suggested_date"]
+    if not value:
+        return "no date"
+    if value[:4] < "1900":
+        return "date before 1900"
+    if row["conflicts"]:
+        return "dates disagree"
+    if row["sidecar_conflict"]:
+        return "file and sidecar disagree"
+    if row["date_precision"] in ("year", "month"):
+        return "partial date"
+    if row["date_level"] is None or row["date_level"] >= 2:
+        return "date needs a look"
+    return None
+
+
+def date_family(conn: sqlite3.Connection, row: Any) -> str | None:
+    if not row["suggested_date"]:
+        return None
+    r = conn.execute("SELECT family FROM DateEvidence WHERE photo_id = ? AND date_value = ? AND role != 'ignored' "
+                     "ORDER BY points DESC LIMIT 1", (row["photo_id"], row["suggested_date"])).fetchone()
+    return r[0] if r else None
+
+
+def _fields(conn: sqlite3.Connection, row: Any) -> dict[str, Any]:
+    tags: dict[str, str] = {}
+    for r in conn.execute("SELECT tag_name, value FROM MetadataEvidence WHERE staging_id = ? AND value IS NOT NULL "
+                          "ORDER BY origin != 'file', id", (row["id"],)):
+        tags.setdefault(r[0], r[1])
+    out: dict[str, Any] = {}
+    for col, names in _FIELD_TAGS.items():
+        value = next((tags[n] for n in names if tags.get(n) not in (None, "")), None)
+        if value is not None and col in _NUMBERS:
+            try:
+                value = _NUMBERS[col](float(value))
+            except ValueError:
+                value = None
+        out[col] = value
+    for r in conn.execute("SELECT field, value_taken FROM MetadataResolutions WHERE photo_id = ? ORDER BY id",
+                          (row["photo_id"],)):
+        if r[0] in out and r[1] is not None:
+            out[r[0]] = json.loads(r[1])
+    if not out["orientation"] or not 1 <= out["orientation"] <= 8:
+        out["orientation"] = 1
+    return out
+
+
+def write_photo_info(conn: sqlite3.Connection, row: Any, source_device: str | None) -> None:
+    """PhotoFields (if the photo has none yet) and the kept copy's folder in PhotoFolders."""
+    if conn.execute("SELECT 1 FROM PhotoFields WHERE photo_id = ?", (row["photo_id"],)).fetchone() is None:
+        f = _fields(conn, row)
+        conn.execute(
+            "INSERT INTO PhotoFields (photo_id, media_kind, title, caption, camera_make, camera_model, lens, width, "
+            "height, software, orientation, duration_seconds, taken_local, taken_utc_offset) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (row["photo_id"], row["media_kind"] or "photo", f["title"], f["caption"], f["camera_make"],
+             f["camera_model"], f["lens"], f["width"], f["height"], f["software"], f["orientation"],
+             f["duration_seconds"], row["suggested_date"], f["taken_utc_offset"]))
+    add_folder(conn, row, source_device, original=True)
+
+
+def add_folder(conn: sqlite3.Connection, row: Any, source_device: str | None, original: bool) -> None:
+    """Record a folder the photo was found in; it becomes the original folder only if it has none."""
+    pid, folder = row["photo_id"], folder_of(row["source_path"])
+    has_original = conn.execute("SELECT 1 FROM PhotoFolders WHERE photo_id = ? AND is_original = 1",
+                                (pid,)).fetchone() is not None
+    is_original = 1 if original and not has_original else 0
+    existing = conn.execute("SELECT is_original FROM PhotoFolders WHERE photo_id = ? AND folder_path = ?",
+                            (pid, folder)).fetchone()
+    if existing is None:
+        conn.execute("INSERT INTO PhotoFolders (photo_id, folder_path, source_device, is_original, "
+                     "import_session_id, added_timestamp) VALUES (?,?,?,?,?,?)",
+                     (pid, folder, source_device, is_original, row["session_id"], utc_now()))
+    elif is_original and not existing[0]:
+        conn.execute("UPDATE PhotoFolders SET is_original = 1 WHERE photo_id = ? AND folder_path = ?", (pid, folder))
+
+
+def current_hash(conn: sqlite3.Connection, photo_id: int) -> str | None:
+    """The file hash of the photo's current revision (the one no newer revision points back to)."""
+    r = conn.execute("SELECT u.file_hash FROM UniquePhotos u WHERE u.photo_id = ? AND NOT EXISTS "
+                     "(SELECT 1 FROM UniquePhotos v WHERE v.revised_photo = u.file_hash) "
+                     "ORDER BY u.revision_timestamp DESC LIMIT 1", (photo_id,)).fetchone()
+    return r[0] if r else None
+
+
+def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, kind: str,
+                   spot_check_rate: int, flag: bool = True) -> None:
+    """UniquePhotos for a photo now in the archive (a new revision when the photo was there with other
+    contents), and (flag) UnreliableDates when it needs a look or is picked for the spot check."""
+    value = row["suggested_date"]
+    parts = (value or "").split("T")[0].split("-") if value else []
+    year, month, day = (parts + [None, None, None])[:3] if parts else ("0000", "00", "00")
+    month, day = month or "00", day or "00"
+    family = date_family(conn, row)
+    previous = current_hash(conn, row["photo_id"])
+    now = utc_now()
+    look = needs_look(row)
+    conn.execute(
+        "INSERT INTO UniquePhotos (file_hash, file_size, file_name, source_path, revised_photo, revision_reason, "
+        "revision_timestamp, create_datetime, create_year, create_month, create_day, content_hash, relative_path, "
+        "storage_type, date_source, date_reliable, photo_id, root_id, date_score, date_level, date_precision, "
+        "perceptual_hash, import_session_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (row["file_hash"], row["file_size"] or 0, row["original_filename"], row["source_path"], previous,
+         "metadata_upgrade" if previous else None, now, value, year, month, day, row["content_hash"], rel, kind,
+         family, 0 if look else 1, row["photo_id"], root_id, row["date_score"], row["date_level"],
+         row["date_precision"], row["perceptual_hash"], row["session_id"]))
+    if not flag:
+        return
+    if look:
+        reason = flag_reason(row)
+    elif spot_check_rate and random.randrange(spot_check_rate) == 0:
+        reason = "spot_check"
+    else:
+        return
+    conn.execute(
+        "INSERT INTO UnreliableDates (file_hash, source_path, original_archive_path, original_date, date_source, "
+        "flag_reason, relative_archive_path, photo_id, root_id, date_score, date_level, suggested_date, "
+        "suggested_precision, suggested_is_limit, review_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'Pending')",
+        (row["file_hash"], row["source_path"], rel, value, family, reason, rel, row["photo_id"], root_id,
+         row["date_score"], row["date_level"], value, row["date_precision"], row["date_is_limit"]))

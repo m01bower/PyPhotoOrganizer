@@ -34,8 +34,14 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import ImageSize, JobId, PhotoId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 from core.contracts.shapes import BatchResult  # CC-001
+
+
+def _impl():  # type: ignore[no-untyped-def]
+    """The real code (imported on first use: it imports the shapes below)."""
+    from core.images import _images
+    return _images
 
 
 class ImageData(TypedDict):
@@ -76,7 +82,7 @@ def get_thumbnail(ctx: RequestContext, photo_id: PhotoId, size: ImageSize) -> Im
     could not be read), PRECONDITION_FAILED (its storage root has no location
     on this machine).
     """
-    raise NotBuilt("get_thumbnail")
+    return _impl().get_thumbnail(ctx, photo_id, size)
 
 
 @contract
@@ -90,7 +96,7 @@ def get_image(ctx: RequestContext, photo_id: PhotoId, size: Literal["screen", "f
     was purged), EXTERNAL_FAILED (the file could not be read),
     PRECONDITION_FAILED (its storage root has no location on this machine).
     """
-    raise NotBuilt("get_image")
+    return _impl().get_image(ctx, photo_id, size)
 
 
 @contract
@@ -102,7 +108,7 @@ def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAd
     Outcome: the current file hash and thumbnail version.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_thumbnail_address")
+    return _impl().get_thumbnail_address(ctx, photo_id)
 
 
 @contract
@@ -115,13 +121,13 @@ def start_rebuild_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId] | Non
     whose file cannot be read are listed in the job's failed.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
-    raise NotBuilt("start_rebuild_thumbnails")
+    return _impl().start_rebuild_thumbnails(ctx, photo_ids)
 
 
 @contract
 def get_thumbnail_cache(ctx: RequestContext) -> ThumbnailCacheInfo:
     """How much space this machine's thumbnail cache uses, and its limit."""
-    raise NotBuilt("get_thumbnail_cache")
+    return _impl().get_thumbnail_cache(ctx)
 
 
 @contract
@@ -132,7 +138,7 @@ def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCa
     are made again when next needed.
     Errors: INVALID_INPUT (outside 100..1,000,000).
     """
-    raise NotBuilt("set_thumbnail_cache_limit")
+    return _impl().set_thumbnail_cache_limit(ctx, limit_mb)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -149,4 +155,4 @@ def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchR
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_make_thumbnails")
+    return _impl().run_make_thumbnails(ctx, photo_ids)
