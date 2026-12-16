@@ -10,9 +10,10 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from core.contracts.errors import ErrorCode, not_found
+from core.contracts.errors import ErrorCode, ServiceError, not_found
 from core.contracts.shapes import Failure, SessionId
 from core.db.connection import Database, utc_now
+from core.shared import runtime, storage
 
 # Rows that never go through steps 3 and 4: sidecars with no photo, files the app does not read,
 # and files the filter left out.
@@ -27,9 +28,17 @@ def require_session(db: Database, session_id: SessionId) -> sqlite3.Row:
     return row
 
 
+SOURCE_COLUMNS = "source_path, source_root_id, source_relative_path"
+
+
 def source_file(row: sqlite3.Row) -> Path:
-    """The file as found. ImportStaging keeps no storage root for its source (see the report's
-    request to the architect), so the path as read is the only way to open it."""
+    """The file as found: its source root and relative path on this machine (CC-002), else the
+    path as read (rows from before the source root columns)."""
+    if row["source_relative_path"] and row["source_root_id"] is not None:
+        try:
+            return storage.resolve(runtime.db(), row["source_root_id"], row["source_relative_path"])
+        except ServiceError:
+            pass
     return Path(row["source_path"])
 
 

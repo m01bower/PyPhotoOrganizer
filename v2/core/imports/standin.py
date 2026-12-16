@@ -4,7 +4,8 @@ Three past imports cover the shared sample library: a Canon card (photos 1-18
 and the video 48, with a second copy of photo 2, a filtered icon, an unpaired
 sidecar and a skipped Thumbs.db), a phone imported with Move (photos 19-32,
 a copy of archived photo 1 and one failed file), and an old laptop imported
-with review on (photos 33-47). A new import adds four photos and a video to
+with review on (photos 33-47 but 37, which was
+archived before and looks like one of its similar shots). A new import adds four photos and a video to
 the shared library. Nothing is read from disk except the folder check in
 add_import_source.
 """
@@ -78,7 +79,7 @@ def _reset() -> None:
     add(PHONE, "IMG_5999.HEIC", "Phone/DCIM/100APPLE", "Staged", problem="the archive copy could not be read back",
         when=when)
     when = "2024-03-02T12:50:00Z"
-    for pid in range(33, 48):
+    for pid in (*range(33, 37), *range(38, 48)):   # 37 was archived before: a similar shot "looks like" it (C2)
         p = lib.photos[pid]
         add(LAPTOP, p.file_name, p.folder, "Archived", photo_id=pid, kept=True, reason="only_copy",
             score=p.date_score, size=24_000_000 if p.file_name.endswith(".tif") else 2_400_000, when=when)

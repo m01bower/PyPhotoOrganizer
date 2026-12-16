@@ -19,7 +19,7 @@ from PIL import Image
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Failure, SessionId, StepProgress
 from core.copies import _settings
-from core.copies._common import INACTIVE_SQL, fail_file, log_file, require_session, source_file
+from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, fail_file, log_file, require_session, source_file
 from core.db.connection import Database, utc_now
 
 _EXIF_GROUPS = ("IFD0", "ExifIFD", "IFD1", "GPS", "InteropIFD")
@@ -108,7 +108,7 @@ def _check(f: _Facts, s: dict[str, Any], skip_overridable: bool) -> tuple[str, s
 def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) -> StepProgress:
     require_session(db, session_id)
     settings = dict(_settings.get_settings(db))
-    rows = db.query(f"SELECT id, source_path, original_filename, media_kind, file_size FROM ImportStaging "
+    rows = db.query(f"SELECT id, {SOURCE_COLUMNS}, original_filename, media_kind, file_size FROM ImportStaging "
                     f"WHERE session_id = ? AND step = 'read' AND status NOT IN {INACTIVE_SQL} "
                     f"ORDER BY id LIMIT ?", (session_id, limit))
     evidence = _evidence(db, [r["id"] for r in rows]) if rows else {}

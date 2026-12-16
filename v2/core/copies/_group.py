@@ -23,7 +23,7 @@ import numpy as np
 from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError
 from core.contracts.shapes import SessionId, StepProgress
-from core.copies._common import INACTIVE_SQL, log_file, require_session
+from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, log_file, require_session, source_file
 from core.copies._hashing import sharpness, to_unsigned
 from core.db.connection import Database, utc_now
 from core.shared import features, storage
@@ -105,7 +105,7 @@ class _Shot:
 
 def _import_shots(conn: sqlite3.Connection, session_id: str) -> list[_Shot]:
     rows = conn.execute(
-        f"SELECT photo_id, MIN(id) AS id, perceptual_hash, source_path FROM ImportStaging "
+        f"SELECT photo_id, MIN(id) AS id, perceptual_hash, {SOURCE_COLUMNS} FROM ImportStaging "
         f"WHERE {_ACTIVE} AND step != 'failed' AND photo_id IS NOT NULL AND perceptual_hash IS NOT NULL "
         f"GROUP BY photo_id", (session_id,)).fetchall()
     shots = []
@@ -117,7 +117,7 @@ def _import_shots(conn: sqlite3.Connection, session_id: str) -> list[_Shot]:
                 (r["id"],)):
             taken = taken or _when(ev[0])
         if taken is not None:
-            shots.append(_Shot(r["photo_id"], r["perceptual_hash"], taken, False, Path(r["source_path"])))
+            shots.append(_Shot(r["photo_id"], r["perceptual_hash"], taken, False, source_file(r)))
     return shots
 
 
