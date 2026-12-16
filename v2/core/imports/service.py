@@ -49,7 +49,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, MediaKind, Page, PhotoId, RootId, SessionId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 FileId = int
 """One file found by an import (an ImportStaging row)."""
@@ -237,7 +237,8 @@ def start_import(ctx: RequestContext, request: ImportRequest) -> JobId:
     ExifTool missing), NOT_AVAILABLE (review_first asked while Review before
     archive is off), CONFLICT (an import is already running).
     """
-    raise NotBuilt("start_import")
+    from core.imports import _job
+    return _job.start(ctx, request)
 
 
 @contract
@@ -251,7 +252,8 @@ def preview_import(ctx: RequestContext, request: ImportRequest) -> ImportPreview
     files seen at the same place before.
     Errors: as start_import, except CONFLICT.
     """
-    raise NotBuilt("preview_import")
+    from core.imports import _sources
+    return _sources.preview(ctx, request)
 
 
 @contract
@@ -270,7 +272,8 @@ def start_retry_import_files(ctx: RequestContext, session_id: SessionId, file_id
     Errors: NOT_FOUND (no such session), INVALID_INPUT (empty list, unknown
     which), CONFLICT (the session's import is still running).
     """
-    raise NotBuilt("start_retry_import_files")
+    from core.imports import _job
+    return _job.start_retry(ctx, session_id, file_ids, which)
 
 
 @contract
@@ -282,7 +285,8 @@ def get_import_session(ctx: RequestContext, session_id: SessionId) -> ImportSess
     originals removed after their check.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_import_session")
+    from core.imports import _query
+    return _query.get_session(ctx, session_id)
 
 
 @contract
@@ -295,7 +299,8 @@ def list_import_sessions(ctx: RequestContext, state: SessionState | None = None,
     or one source.
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_import_sessions")
+    from core.imports import _query
+    return _query.list_sessions(ctx, state, source_root_id, cursor, page_size)
 
 
 @contract
@@ -311,7 +316,8 @@ def list_import_files(ctx: RequestContext, session_id: SessionId, status: FileSt
     Errors: NOT_FOUND (no such session), INVALID_INPUT (unknown status, bad
     cursor or page size).
     """
-    raise NotBuilt("list_import_files")
+    from core.imports import _query
+    return _query.list_files(ctx, session_id, status, text, failed_only, cursor, page_size)
 
 
 # -- import sources (D-30) ---------------------------------------------------
@@ -322,7 +328,8 @@ def list_import_sources(ctx: RequestContext, cursor: str | None = None,
                         page_size: int | None = None) -> Page[ImportSource]:
     """The sources on the Start an import view, in name order, with when each was last
     imported and how many new photos it has."""
-    raise NotBuilt("list_import_sources")
+    from core.imports import _sources
+    return _sources.list_sources(ctx, cursor, page_size)
 
 
 @contract
@@ -337,7 +344,8 @@ def add_import_source(ctx: RequestContext, folder: str, name: str | None = None,
     Errors: INVALID_INPUT (not an absolute path, not a folder, empty name),
     CONFLICT (already a source, or inside an archive or other storage root).
     """
-    raise NotBuilt("add_import_source")
+    from core.imports import _sources
+    return _sources.add_source(ctx, folder, name, kind)
 
 
 @contract
@@ -346,7 +354,8 @@ def remove_import_source(ctx: RequestContext, root_id: RootId) -> None:
 
     Errors: NOT_FOUND, CONFLICT (an import from it is running).
     """
-    raise NotBuilt("remove_import_source")
+    from core.imports import _sources
+    _sources.remove_source(ctx, root_id)
 
 
 # -- settings (Settings, Import page) -----------------------------------------
@@ -355,7 +364,8 @@ def remove_import_source(ctx: RequestContext, root_id: RootId) -> None:
 @contract
 def get_import_settings(ctx: RequestContext) -> ImportSettings:
     """The import settings: media file endings, sidecar endings, speed and folder names to skip."""
-    raise NotBuilt("get_import_settings")
+    from core.imports import _settings
+    return _settings.get(ctx)
 
 
 @contract
@@ -365,7 +375,8 @@ def set_file_endings(ctx: RequestContext, endings: list[str]) -> list[str]:
     Errors: INVALID_INPUT (empty list, an ending that is also a sidecar
     ending, a RAW ending: RAW stays for a later version).
     """
-    raise NotBuilt("set_file_endings")
+    from core.imports import _settings
+    return _settings.set_file_endings(ctx, endings)
 
 
 @contract
@@ -374,7 +385,8 @@ def set_sidecar_extensions(ctx: RequestContext, endings: list[str]) -> list[str]
 
     Errors: INVALID_INPUT (an ending that is also a media ending, an empty ending).
     """
-    raise NotBuilt("set_sidecar_extensions")
+    from core.imports import _settings
+    return _settings.set_sidecar_extensions(ctx, endings)
 
 
 @contract
@@ -383,7 +395,8 @@ def set_import_speed(ctx: RequestContext, speed: ImportSpeed) -> ImportSpeed:
 
     Errors: INVALID_INPUT (any other value).
     """
-    raise NotBuilt("set_import_speed")
+    from core.imports import _settings
+    return _settings.set_import_speed(ctx, speed)
 
 
 @contract
@@ -392,7 +405,8 @@ def set_skipped_folder_names(ctx: RequestContext, names: list[str]) -> list[str]
 
     Errors: INVALID_INPUT (a name with a slash).
     """
-    raise NotBuilt("set_skipped_folder_names")
+    from core.imports import _settings
+    return _settings.set_skipped_folder_names(ctx, names)
 
 
 # -- evidence read at import ----------------------------------------------------
@@ -410,7 +424,8 @@ def list_metadata_evidence(ctx: RequestContext, photo_id: PhotoId, origin: Evide
     one sidecar, or tags whose name or value contains text.
     Errors: NOT_FOUND (no such photo, or no such sidecar for it).
     """
-    raise NotBuilt("list_metadata_evidence")
+    from core.imports import _query
+    return _query.list_evidence(ctx, photo_id, origin, sidecar_id, text, cursor, page_size)
 
 
 @contract
@@ -420,7 +435,8 @@ def list_sidecars(ctx: RequestContext, photo_id: PhotoId) -> list[SidecarInfo]:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("list_sidecars")
+    from core.imports import _query
+    return _query.list_sidecars(ctx, photo_id)
 
 
 @contract
@@ -433,4 +449,5 @@ def list_event_clues(ctx: RequestContext, photo_id: PhotoId | None = None,
     Errors: INVALID_INPUT (give exactly one of photo_id and session_id),
     NOT_FOUND.
     """
-    raise NotBuilt("list_event_clues")
+    from core.imports import _query
+    return _query.list_clues(ctx, photo_id, session_id, clue_type, cursor, page_size)

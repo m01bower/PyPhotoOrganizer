@@ -1,0 +1,299 @@
+"""C1 import sources and the checks before an import (D-09, D-30).
+
+What: add, list and remove import sources; check an import request; and the
+quick walk behind preview_import and each source's count of new photos.
+Why: each source folder is a storage root (kind 'source'), made here because
+the storage contract (L7) leaves source roots to C1; later imports and history
+refer to it by root_id, and its place on disk never comes back out.
+Outcome: a source is a StorageRoots row of kind 'source', this machine's
+RootLocations row and a SourceDirectories row. Removing one retires the root
+and keeps its imports and history. Its kind (card, folder, phone) is the one
+recorded in the audit entry that created it, as the schema has no column for it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import ErrorCode, ServiceError, feature_off, invalid, not_found
+from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
+from core.contracts.shapes import Page
+from core.db.connection import utc_now
+from core.imports import _scan
+from core.imports.service import ImportPreview, ImportRequest, ImportSource, SourcePreview
+from core.shared import audit_route, exiftool, features, runtime, storage
+
+REQUEST_KEYS = frozenset({"sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names",
+                          "min_file_size", "speed"})
+SOURCE_KINDS = ("card", "folder", "phone")
+SEEN_STATUSES = ("NotKept", "Queued", "Approved", "Archived", "Rejected")
+
+
+@dataclass(frozen=True)
+class Choices:
+    """A checked import request, every default filled in."""
+    sources: list[dict[str, Any]]          # {"root_id", "review_first"}
+    originals: str
+    skip_videos: bool
+    include_subfolders: bool
+    skip_folder_names: list[str] | None    # None: the setting
+    min_file_size: int | None
+    speed: str | None                      # None: the setting
+
+    def as_params(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+
+# -- sources ---------------------------------------------------------------------
+
+
+def location(root_id: int) -> Path | None:
+    try:
+        return storage.root_location(runtime.db(), root_id)
+    except ServiceError:
+        return None
+
+
+def is_reachable(root_id: int) -> bool:
+    loc = location(root_id)
+    return loc is not None and loc.is_dir()
+
+
+def _kind(root_id: int) -> str:
+    row = runtime.db().query_one(
+        "SELECT new_value FROM ChangeLog WHERE target_type = 'storage_root' AND target_id = ? AND "
+        "field = 'import_source' ORDER BY id LIMIT 1", (str(root_id),))
+    kind = json.loads(row[0]).get("kind") if row and row[0] else None
+    return kind if kind in SOURCE_KINDS else "folder"
+
+
+def review_default() -> bool:
+    return features.is_on(runtime.db(), "review_before_archive")
+
+
+def seen_paths(root_id: int) -> set[str]:
+    """Files imported from this source before (estimate for preview and new counts)."""
+    marks = ",".join("?" * len(SEEN_STATUSES))
+    rows = runtime.db().query(
+        f"SELECT s.source_path FROM ImportStaging s JOIN ImportSession i ON i.session_id = s.session_id "
+        f"WHERE json_extract(i.source_directories, '$[0]') = ? AND s.status IN ({marks})",
+        (root_id, *SEEN_STATUSES))
+    return {r[0] for r in rows}
+
+
+def _source_shape(row: sqlite3.Row) -> ImportSource:
+    rid = row["root_id"]
+    reachable = is_reachable(rid)
+    new = None
+    if reachable:
+        counts = count_source(rid, _scan.WalkOptions.make(False, True, None))
+        new = counts["photos"] + counts["videos"]
+    return {"root_id": rid, "name": row["name"], "kind": _kind(rid), "is_reachable": reachable,  # type: ignore[typeddict-item]
+            "last_imported": row["last_scanned"], "new_photo_count": new, "review_first": review_default()}
+
+
+def _source_row(root_id: int) -> sqlite3.Row | None:
+    return runtime.db().query_one(
+        "SELECT d.root_id, r.name, d.last_scanned FROM SourceDirectories d JOIN StorageRoots r ON r.id = d.root_id "
+        "WHERE d.root_id = ?", (root_id,))
+
+
+def list_sources(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[ImportSource]:
+    size = check_page_size(page_size)
+    pos = decode_cursor(cursor)
+    sql = ("SELECT d.root_id, r.name, d.last_scanned FROM SourceDirectories d JOIN StorageRoots r ON r.id = d.root_id")
+    args: list[Any] = []
+    if pos:
+        sql += " WHERE (lower(r.name), d.root_id) > (?, ?)"
+        args += [pos["name"], pos["id"]]
+    sql += " ORDER BY lower(r.name), d.root_id LIMIT ?"
+    rows = runtime.db().query(sql, (*args, size + 1))
+    items = [_source_shape(r) for r in rows[:size]]
+    nxt = encode_cursor({"name": rows[size - 1]["name"].lower(), "id": rows[size - 1]["root_id"]}) \
+        if len(rows) > size else ""
+    return {"items": items, "next_cursor": nxt}
+
+
+def _inside(a: Path, b: Path) -> bool:
+    """a is b or lies under it."""
+    return a == b or b in a.parents
+
+
+def add_source(ctx: RequestContext, folder: str, name: str | None, kind: str) -> ImportSource:
+    if not isinstance(folder, str) or not os.path.isabs(folder):
+        raise invalid("folder", "must be a full path chosen in the folder picker")
+    if not os.path.isdir(folder):
+        raise invalid("folder", "is not a folder on this machine")
+    if kind not in SOURCE_KINDS:
+        raise invalid("kind", "must be card, folder or phone")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise invalid("name", "a source needs a name")
+    real = Path(os.path.realpath(folder))
+    label = (name or real.name or str(real)).strip()
+    machine = storage.machine_id()
+
+    def write(conn: sqlite3.Connection) -> int:
+        roots = conn.execute(
+            "SELECT r.id, r.kind, l.path FROM StorageRoots r JOIN RootLocations l ON l.root_id = r.id "
+            "WHERE l.machine_id = ? AND r.status != 'retired'", (machine,)).fetchall()
+        for r in roots:
+            other = Path(os.path.realpath(r["path"]))
+            if r["kind"] == "source" and other == real:
+                raise ServiceError(ErrorCode.CONFLICT, "this folder is already a source", {"root_id": r["id"]})
+            if _inside(real, other):
+                raise ServiceError(ErrorCode.CONFLICT, f"this folder is inside a storage root ({r['kind']})",
+                                   {"root_id": r["id"]})
+        now = utc_now()
+        rid = int(conn.execute("INSERT INTO StorageRoots (kind, name, status, created_timestamp) "
+                               "VALUES ('source', ?, 'active', ?)", (label, now)).lastrowid)
+        conn.execute("INSERT INTO RootLocations (root_id, machine_id, path, verified_timestamp) VALUES (?,?,?,?)",
+                     (rid, machine, str(real), now))
+        order = conn.execute("SELECT COALESCE(MAX(order_index), 0) + 1 FROM SourceDirectories").fetchone()[0]
+        conn.execute("INSERT INTO SourceDirectories (root_id, order_index, added_date) VALUES (?,?,?)",
+                     (rid, order, now))
+        audit_route.record_change(ctx, conn, "storage_root", rid, "import_source", None,
+                                  {"kind": kind, "name": label})
+        return rid
+
+    rid = runtime.db().write(write)
+    row = _source_row(rid)
+    assert row is not None
+    return _source_shape(row)
+
+
+def remove_source(ctx: RequestContext, root_id: int) -> None:
+    row = _source_row(root_id)
+    if row is None:
+        raise not_found("import source", root_id)
+    running = runtime.db().query_one(
+        "SELECT 1 FROM ImportSession WHERE status = 'running' AND json_extract(source_directories, '$[0]') = ?",
+        (root_id,))
+    if running:
+        raise ServiceError(ErrorCode.CONFLICT, "an import from this source is running", {"root_id": root_id})
+
+    def write(conn: sqlite3.Connection) -> None:
+        conn.execute("DELETE FROM SourceDirectories WHERE root_id = ?", (root_id,))
+        conn.execute("UPDATE StorageRoots SET status = 'retired' WHERE id = ?", (root_id,))
+        audit_route.record_change(ctx, conn, "storage_root", root_id, "import_source",
+                                  {"kind": _kind(root_id), "name": row["name"]}, None)
+    runtime.db().write(write)
+
+
+# -- checking a request ------------------------------------------------------------
+
+
+def _archive_has_room() -> bool:
+    rows = runtime.db().query(
+        "SELECT r.fill_limit_pct, l.path FROM StorageRoots r JOIN RootLocations l ON l.root_id = r.id "
+        "WHERE r.kind = 'archive' AND r.status = 'active' AND l.machine_id = ?", (storage.machine_id(),))
+    for r in rows:
+        try:
+            usage = shutil.disk_usage(r["path"])
+        except OSError:
+            continue
+        if usage.total and usage.used * 100 / usage.total < (r["fill_limit_pct"] or 90):
+            return True
+    return False
+
+
+def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
+    """Validate a request (the errors of start_import, except CONFLICT)."""
+    if not isinstance(request, dict):
+        raise invalid("request", "must be an object")
+    extra = set(request) - REQUEST_KEYS
+    if extra:
+        raise invalid("request", f"unknown keys: {', '.join(sorted(extra))}")
+    sources = request.get("sources")
+    if not isinstance(sources, list) or not sources:
+        raise invalid("sources", "choose at least one source")
+    originals = request.get("originals", "copy")
+    if originals not in ("copy", "move"):
+        raise invalid("originals", "must be copy or move")
+    speed = request.get("speed")
+    if speed is not None and speed not in ("background", "normal", "full"):
+        raise invalid("speed", "must be background, normal or full")
+    size = request.get("min_file_size")
+    if size is not None and (not isinstance(size, int) or isinstance(size, bool) or size < 0):
+        raise invalid("min_file_size", "must be a number of bytes, 0 or more")
+    names = request.get("skip_folder_names")
+    if names is not None and (not isinstance(names, list) or not all(isinstance(n, str) for n in names)):
+        raise invalid("skip_folder_names", "must be a list of folder names")
+    for key in ("skip_videos", "include_subfolders"):
+        if key in request and not isinstance(request[key], bool):  # type: ignore[literal-required]
+            raise invalid(key, "must be true or false")
+    review_on = review_default()
+    out: list[dict[str, Any]] = []
+    for choice in sources:
+        if not isinstance(choice, dict) or set(choice) - {"root_id", "review_first"}:
+            raise invalid("sources", "each source is {root_id, review_first}")
+        rid = choice.get("root_id")
+        if any(c["root_id"] == rid for c in out):
+            raise invalid("sources", f"source {rid} is given twice")
+        row = _source_row(rid) if isinstance(rid, int) else None
+        if row is None:
+            raise not_found("import source", rid)
+        review = choice.get("review_first", review_on)
+        if review and not review_on:
+            raise feature_off("review_before_archive")
+        if not is_reachable(rid):
+            raise ServiceError(ErrorCode.PRECONDITION_FAILED, f"{row['name']} is not connected to this machine",
+                               {"root_id": rid})
+        out.append({"root_id": rid, "review_first": bool(review)})
+    if not exiftool.available():
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
+    if not _archive_has_room():
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no archive disk with room is connected to this machine")
+    return Choices(out, originals, bool(request.get("skip_videos", False)),
+                   bool(request.get("include_subfolders", True)), names, size, speed)
+
+
+# -- preview ----------------------------------------------------------------------
+
+
+def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
+    """Counts from a quick walk: nothing is read with ExifTool or hashed."""
+    root = location(root_id)
+    assert root is not None
+    seen = seen_paths(root_id)
+    c = {"photos": 0, "videos": 0, "sidecars": 0, "unpaired": 0, "skipped": 0, "already": 0, "tree": False}
+    for f in _scan.walk(root, opts):
+        if f.status == "Unpaired":
+            c["unpaired"] += 1
+        elif f.status == "Skipped":
+            c["skipped"] += 1
+        elif str(f.path) in seen:
+            c["already"] += 1
+        else:
+            c["photos" if f.media_kind == "photo" else "videos"] += 1
+            c["tree"] = c["tree"] or f.path.parent != root
+        c["sidecars"] += len(f.sidecars)
+    return c
+
+
+def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
+    choices = check_request(ctx, request)
+    opts = _scan.WalkOptions.make(choices.skip_videos, choices.include_subfolders, choices.skip_folder_names)
+    per: list[SourcePreview] = []
+    for choice in choices.sources:
+        rid = choice["root_id"]
+        c = count_source(rid, opts)
+        to_import = c["photos"] + c["videos"]
+        row = _source_row(rid)
+        assert row is not None
+        per.append({"root_id": rid, "name": row["name"], "photos": c["photos"], "videos": c["videos"],
+                    "sidecars": c["sidecars"], "unpaired_sidecars": c["unpaired"], "skipped": c["skipped"],
+                    "already_imported": c["already"],
+                    "straight_to_archive": 0 if choice["review_first"] else to_import,
+                    "waiting_for_approval": to_import if choice["review_first"] else 0,
+                    "new_album": row["name"] if c["tree"] else None})
+    return {"sources": per, "straight_to_archive": sum(s["straight_to_archive"] for s in per),
+            "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
+            "already_imported": sum(s["already_imported"] for s in per),
+            "skipped": sum(s["skipped"] for s in per),
+            "to_import": sum(s["photos"] + s["videos"] for s in per)}

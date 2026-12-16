@@ -1,0 +1,10 @@
+"""C1's job handlers, registered at engine start (CC-002), so an import interrupted by a restart
+resumes before anyone calls the module again."""
+from __future__ import annotations
+
+from core.shared.jobs import JobRunner
+
+
+def register(runner: JobRunner) -> None:
+    from core.imports import _job
+    runner.register("import", _job.handle, resumable=True)
