@@ -1,0 +1,61 @@
+{
+  "name": "pyphotoorganizer-desktop",
+  "productName": "PyPhotoOrganizer",
+  "version": "2.0.0-alpha.1",
+  "description": "PyPhotoOrganizer version 2 desktop wrapper (C18): starts the engine and shows the screens in one window.",
+  "main": "src/main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "PyPhotoOrganizer",
+  "homepage": "https://github.com/m01bower/PyPhotoOrganizer",
+  "desktopName": "pyphotoorganizer.desktop",
+  "scripts": {
+    "postinstall": "node scripts/install-electron.js",
+    "start": "electron .",
+    "test": "node --test test/",
+    "check:security": "node scripts/check-security.js",
+    "smoke": "electron . --smoke-test --standins all",
+    "dist": "node scripts/check-security.js && electron-builder --linux AppImage deb",
+    "dist:dir": "node scripts/check-security.js && electron-builder --linux dir"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "org.pyphotoorganizer.desktop",
+    "productName": "PyPhotoOrganizer",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**",
+      "python/**",
+      "package.json",
+      "!**/__pycache__/**"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "python/**"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Graphics",
+      "maintainer": "PyPhotoOrganizer",
+      "synopsis": "Organise, de-duplicate and review a photo archive",
+      "executableName": "pyphotoorganizer",
+      "syncDesktopName": true
+    }
+  }
+}
