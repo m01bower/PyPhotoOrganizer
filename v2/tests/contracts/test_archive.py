@@ -109,6 +109,10 @@ def test_set_photo_owner(impl, ctx):
 
 def test_add_revision_gives_a_new_file_and_keeps_the_photo(impl, ctx):
     from core.filters import service as filters
+    if impl == "real":          # the checked-out copy came back edited (the stand-in needs no file)
+        from core.shared import storage
+        from tests.photo_factory import make_photo
+        make_photo(storage.resolve(runtime.db(), 14, "returned/photo-9.jpg"), seed="edited")
     before = filters.get_photo(ctx, 9)["summary"]
     new_hash = archive.run_add_revision(ctx, 9, 14, "returned/photo-9.jpg", "check_in")
     after = filters.get_photo(ctx, 9)["summary"]

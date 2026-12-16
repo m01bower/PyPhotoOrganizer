@@ -54,10 +54,10 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PersonId, PhotoId, PhotoSummary, RootId, SessionId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
 from core.contracts.shapes import BatchResult
-from core.archive import _filing, _names, _waiting
+from core.archive import _filing, _names, _revisions, _waiting
 
 
 class WaitingImport(TypedDict):
@@ -213,7 +213,7 @@ def set_photo_owner(ctx: RequestContext, photo_ids: list[PhotoId], person_id: Pe
     Errors: INVALID_INPUT (empty list, more than 10,000 photos), NOT_FOUND (no
     such person); per photo NOT_FOUND (unknown, or in the delete vault) in failed.
     """
-    raise NotBuilt("archive.set_photo_owner")
+    return _revisions.set_photo_owner(ctx, photo_ids, person_id)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -272,7 +272,7 @@ def run_add_revision(ctx: RequestContext, photo_id: PhotoId, root_id: RootId, re
     with no location on this machine), EXTERNAL_FAILED (the copy did not read
     back the same).
     """
-    raise NotBuilt("archive.run_add_revision")
+    return _revisions.add_revision(ctx, photo_id, root_id, relative_path, reason)
 
 
 @contract
@@ -288,4 +288,4 @@ def run_move_archive_files(ctx: RequestContext, moves: list[ArchiveMove]) -> Bat
     INVALID_INPUT (an absolute folder or one with '..'), CONFLICT (another
     file already has that name there) in failed.
     """
-    raise NotBuilt("archive.run_move_archive_files")
+    return _revisions.move_files(ctx, moves)

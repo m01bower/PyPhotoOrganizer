@@ -223,3 +223,48 @@ def test_upgrade_candidates(engine, ctx, tmp_path):
     [c] = merge.list_upgrade_candidates(ctx)["items"]
     assert (c["candidate_id"], c["current_score"], c["incoming_score"]) == (better, 95, 99)
     assert _err(merge.start_metadata_upgrades, ctx, []) is ErrorCode.INVALID_INPUT
+
+
+def test_keeping_another_copy_of_an_archived_photo_replaces_its_file(engine, ctx, tmp_path):
+    """CC-004: the archive writer files the chosen copy as a new revision (replace_copy)."""
+    import hashlib
+
+    from core.db.connection import utc_now
+    from core.shared import storage
+    from tests.photo_factory import make_photo
+    root, _ = _data.roots(tmp_path)
+    pid = _data.archived(tmp_path, root, "A.jpg")
+    old = _data.rows("SELECT file_hash, relative_path FROM UniquePhotos WHERE photo_id = ?", (pid,))[0]
+
+    def located(kind: str) -> int:
+        (tmp_path / kind).mkdir(exist_ok=True)
+
+        def add(c):  # type: ignore[no-untyped-def]
+            rid = c.execute("INSERT INTO StorageRoots (kind, name, created_timestamp) VALUES (?, ?, ?)",
+                            (kind, kind, utc_now())).lastrowid
+            c.execute("INSERT INTO RootLocations (root_id, machine_id, path) VALUES (?, ?, ?)",
+                      (rid, storage.machine_id(), str(tmp_path / kind)))
+            return rid
+        return engine.write(add)
+    located("prior_revision")
+    card = located("source")
+    s = _data.session()
+    kept = _data.copy(s, tmp_path / "archive" / old["relative_path"], pid=pid, group="g", score=95, kept=True,
+                      status="Archived", step="filed")
+    better = make_photo(tmp_path / "source" / "DCIM/IMG_1.JPG", size=(1600, 1200), seed="A.jpg")
+    other = _data.copy(s, better, pid=pid, group="g", score=60, status="NotKept", step="filed")
+    engine.write(lambda c: c.execute("UPDATE ImportStaging SET source_root_id = ?, source_relative_path = ? "
+                                     "WHERE id = ?", (card, "DCIM/IMG_1.JPG", other)))
+    source_bytes = better.read_bytes()
+
+    after = merge.set_kept_copy(ctx, pid, other)
+    assert [(c["copy_id"], c["kept"], c["keep_reason"]) for c in after][:2] == [(other, True, "operator"),
+                                                                              (kept, False, None)]
+    new = _data.rows("SELECT * FROM UniquePhotos u WHERE photo_id = ? AND NOT EXISTS "
+                     "(SELECT 1 FROM UniquePhotos n WHERE n.revised_photo = u.file_hash)", (pid,))[0]
+    assert (new["file_hash"], new["revised_photo"], new["revision_reason"]) == \
+        (hashlib.sha256(source_bytes).hexdigest(), old["file_hash"], "replace_copy")
+    assert (tmp_path / "archive" / old["relative_path"]).read_bytes() == source_bytes
+    assert (tmp_path / "prior_revision" / old["relative_path"]).is_file()
+    assert better.read_bytes() == source_bytes                               # the source is only read
+    assert _data.rows("SELECT COUNT(*) FROM DeletedFiles")[0][0] == 0

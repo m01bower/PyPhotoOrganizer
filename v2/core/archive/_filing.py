@@ -19,11 +19,14 @@ Rules:
 """
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 import core.albums.service as albums
+import core.places.service as places
+import core.similar.service as similar
 from core.archive import _naming, _records, _store
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, not_found
@@ -32,6 +35,10 @@ from core.db.connection import utc_now
 import core.filewriter.service as filewriter
 import core.images.service as images
 from core.shared import audit_route, features, runtime, storage
+from core.shared.runtime import NotBuilt
+
+log = logging.getLogger(__name__)
+SIMILAR_BATCH = 10_000          # start_find_similar takes at most this many photos
 
 
 def session_row(session_id: str) -> Any:
@@ -219,6 +226,34 @@ def _totals(session_id: str) -> dict[str, int]:
             "rejected": counts.get("Rejected", 0), "failed": one[1] or 0, "originals_deleted": one[2] or 0}
 
 
+def _after_import(ctx: RequestContext, session: Any) -> list[Failure]:
+    """Hand the import to places (camera GPS, place names) and, when the after-import setting is on and
+    review is off, to similar photos. Their refusals are reported, never undo the import."""
+    db, sid = runtime.db(), session["session_id"]
+    failed: list[Failure] = []
+    try:
+        places.run_record_import_places(ctx, sid)
+    except NotBuilt as exc:     # CC-004: remove the NotBuilt guard once places.run_record_import_places is built
+        log.info("import places not recorded: %s", exc)
+    except ServiceError as exc:
+        failed.append({"id": sid, "code": str(exc.code), "reason": f"places: {exc.message}"})
+    on = db.query_one("SELECT similar_on_import FROM DatabaseMetadata WHERE id = 1")
+    if review_on(session) or not (on and on[0]) or not features.is_on(db, "similar_photos"):
+        return failed
+    ids = [r[0] for r in db.query("SELECT DISTINCT photo_id FROM ImportStaging WHERE session_id = ? AND is_kept = 1 "
+                                  "AND status = 'Archived' AND photo_id IS NOT NULL ORDER BY photo_id", (sid,))]
+    for start in range(0, len(ids), SIMILAR_BATCH):
+        try:
+            similar.start_find_similar(ctx, scope="photos", photo_ids=ids[start:start + SIMILAR_BATCH])
+        except NotBuilt as exc:  # CC-004: remove the NotBuilt guard once similar.start_find_similar is built
+            log.info("similar photos not looked for: %s", exc)
+            break
+        except ServiceError as exc:
+            failed.append({"id": sid, "code": str(exc.code), "reason": f"similar photos: {exc.message}"})
+            break
+    return failed
+
+
 def finish_step(ctx: RequestContext, session_id: str) -> StepProgress:
     db = runtime.db()
     session = session_row(session_id)
@@ -246,6 +281,7 @@ def finish_step(ctx: RequestContext, session_id: str) -> StepProgress:
         else:
             deleted, bad = _delete_originals(session_id)
             failed += bad
+    failed += _after_import(ctx, session)
     totals: dict[str, Any] = {**_totals(session_id), "album_id": album_id}
     db.write(lambda c: audit_route.record_import(ctx, c, session_id, totals))
     return {"done": deleted, "remaining": 0, "failed": failed}

@@ -112,7 +112,7 @@ class StraightenAngle(TypedDict):
 class RotationPreview(TypedDict):
     """What Apply rotations would do."""
     files: int                     # files that would be rewritten
-    quarter_turns: int             # of them, files turned losslessly
+    quarter_turns: int             # of them, files turned (JPEGs re-encoded at quality 100)
     straightens: int               # of them, files straightened and saved at maximum quality
     sample: list[PhotoSummary]     # up to 20 of the photos
 
@@ -287,8 +287,8 @@ def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
 
     Why: some people want the files fixed for viewers that ignore the flag.
     Outcome: a job (type apply_rotations, can pause and resume) that turns
-    quarter turns losslessly and saves straightenings at maximum quality,
-    keeping each prior file in the Prior Revision Archive and logging each
+    the pixels and straightens them into a new revision (JPEGs re-encoded at
+    quality 100), keeping each original in the Prior Revision Archive and logging each
     change so it can be undone. Applied instructions and turns are then
     cleared from the photos. Its result is a BatchResult with files that
     could not be written in failed.

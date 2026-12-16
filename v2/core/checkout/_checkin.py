@@ -3,8 +3,8 @@
 Each copy is read from where it was written (root + relative path) with the sidecars that
 went out with it, and compared with what went out (the check-out's audit entry):
 - image and sidecars byte for byte the same: Returned unchanged
-- the picture itself changed (decoded pixels differ): pixels_changed, In review; adding
-  it as a new revision needs a C5 call that does not exist yet (see the report)
+- the picture itself changed (decoded pixels differ): pixels_changed, In review; approving
+  it files the copy as a new revision (archive.run_add_revision, reason check_in)
 - the archive picture was replaced while the copy was out: conflict, In review
 - Date, Keywords, Rating or Place changed: metadata_changed. A new value that disagrees
   with an approved archive value is a conflict. With a conflict, or with Review before
@@ -226,13 +226,22 @@ def decide(ctx: RequestContext, check_out_ids: Any, approve: bool) -> BatchResul
             rec = c.record(db, co["photo_id"], "check_in", cid) or {}
             if approve:
                 if rec.get("pixels_changed"):
-                    raise c.ItemFailed(ErrorCode.CONFLICT, "an edited picture cannot be added to the archive yet")
+                    _add_revision(ctx, co)
                 apply(ctx, co["photo_id"], [ch for ch in rec.get("changes", []) if ch["field"] != PICTURE])
             _set_status(ctx, db, co, "Accepted" if approve else "Returned changed")
             changed += 1
         except c.ItemFailed as e:
             failed.append(e.failure(cid))
     return {"changed": changed, "failed": failed}  # type: ignore[typeddict-item]
+
+
+def _add_revision(ctx: RequestContext, co: sqlite3.Row) -> None:
+    """The edited copy becomes the photo's new archive file; the old one goes to the Prior Revision Archive."""
+    import core.archive.service as archive
+    try:
+        archive.run_add_revision(ctx, co["photo_id"], co["root_id"], co["relative_path"], "check_in")
+    except ServiceError as e:
+        raise c.ItemFailed(e.code, e.message) from e
 
 
 def _set_status(ctx: RequestContext, db: Database, co: sqlite3.Row, status: str) -> None:

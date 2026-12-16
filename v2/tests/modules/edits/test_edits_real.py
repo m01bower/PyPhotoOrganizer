@@ -280,21 +280,75 @@ def test_level_and_featureless_photos(archive, ctx):
 
 # -- Apply rotations -------------------------------------------------------
 
-def test_apply_rotations_writes_flags_and_reports_straightenings(archive, ctx):
+def _prior_root(db, tmp_path):  # type: ignore[no-untyped-def]
+    (tmp_path / "prior").mkdir()
+
+    def add(c):  # type: ignore[no-untyped-def]
+        rid = c.execute("INSERT INTO StorageRoots (kind, name, created_timestamp) VALUES ('prior_revision', 'Prior', ?)",
+                        (utc_now(),)).lastrowid
+        c.execute("INSERT INTO RootLocations (root_id, machine_id, path) VALUES (?, ?, ?)",
+                  (rid, storage.machine_id(), str(tmp_path / "prior")))
+    db.write(add)
+
+
+def _current(db, pid):  # type: ignore[no-untyped-def]
+    return db.query_one("SELECT * FROM UniquePhotos u WHERE photo_id = ? AND NOT EXISTS "
+                        "(SELECT 1 FROM UniquePhotos n WHERE n.revised_photo = u.file_hash)", (pid,))
+
+
+def test_apply_rotations_turns_and_straightens_the_pixels_of_a_new_revision(archive, ctx, tmp_path):
     a, b, c = (archive(f"{n}.jpg", size=(200, 150)) for n in "abc")
+    _prior_root(archive.db, tmp_path)
     edits.update_orientation(ctx, [a], 1)
     edits.add_edit(ctx, [b], {"kind": "straighten", "params": {"angle": 1.5}})
+    edits.add_edit(ctx, [b], BRIGHT)
     p = edits.preview_apply_rotations(ctx, ["quarter_turns", "straighten"])
     assert (p["files"], p["quarter_turns"], p["straightens"]) == (2, 1, 1)
     assert [s["file_name"] for s in p["sample"]] == ["a.jpg", "b.jpg"]
     assert edits.preview_apply_rotations(ctx, ["straighten"], [a, c])["files"] == 0
-    archive.db.write(lambda conn: conn.execute("DELETE FROM PendingFileWrites"))
+    old_a, old_b = _current(archive.db, a), _current(archive.db, b)
     job = edits.start_apply_rotations(ctx, ["quarter_turns", "straighten"])
     assert runtime.jobs().wait(job) == "succeeded"
+    assert runtime.jobs().get_job(ctx, job)["result"] == {"changed": 2, "failed": []}
+    new_a, new_b = _current(archive.db, a), _current(archive.db, b)
+    assert (new_a["revised_photo"], new_a["revision_reason"]) == (old_a["file_hash"], "apply_rotations")
+    assert new_b["revised_photo"] == old_b["file_hash"]
+    with Image.open(tmp_path / "archive" / "a.jpg") as img:
+        assert img.size == (150, 200) and int(img.getexif().get(0x0112) or 1) == 1      # pixels turned for real
+    with Image.open(tmp_path / "archive" / "b.jpg") as img:
+        assert img.size[0] < 200                                                    # straightened (edges cut)
+    assert (tmp_path / "prior" / "a.jpg").is_file()                                # the old file is kept
+    assert not (tmp_path / "archive" / "_Work").exists()                          # no work file left
+    assert _rows(archive.db, "SELECT orientation FROM PhotoFields WHERE photo_id IN (?, ?) ORDER BY photo_id", a, b) \
+        == [(1,), (1,)]
+    assert [e["kind"] for e in edits.get_edits(ctx, b)["edits"]] == ["brightness"]
+    assert edits.preview_apply_rotations(ctx, ["quarter_turns", "straighten"])["files"] == 0
+    edits.update_orientation(ctx, [a], 1)                                    # a new turn after the Apply counts
+    assert edits.preview_apply_rotations(ctx, ["quarter_turns"])["files"] == 1
+
+
+def test_apply_rotations_with_only_straighten_keeps_the_turn_as_a_flag(archive, ctx, tmp_path):
+    pid = archive("a.jpg", size=(200, 150))
+    _prior_root(archive.db, tmp_path)
+    edits.update_orientation(ctx, [pid], 1)
+    edits.add_edit(ctx, [pid], {"kind": "straighten", "params": {"angle": 2}})
+    job = edits.start_apply_rotations(ctx, ["straighten"])
+    assert runtime.jobs().wait(job) == "succeeded"
+    with Image.open(tmp_path / "archive" / "a.jpg") as img:
+        assert img.size[0] > img.size[1]                                     # still lying down
+    assert _rows(archive.db, "SELECT orientation FROM PhotoFields WHERE photo_id = ?", pid) == [(6,)]
+
+
+def test_apply_rotations_without_a_prior_archive_fails_and_keeps_everything(archive, ctx, tmp_path):
+    pid = archive("a.jpg", size=(200, 150))
+    edits.update_orientation(ctx, [pid], 1)
+    before = (tmp_path / "archive" / "a.jpg").read_bytes()
+    job = edits.start_apply_rotations(ctx, ["quarter_turns"])
+    assert runtime.jobs().wait(job) == "succeeded"
     result = runtime.jobs().get_job(ctx, job)["result"]
-    assert result["changed"] == 1
-    assert [(f["id"], f["code"]) for f in result["failed"]] == [(b, "PRECONDITION_FAILED")]
-    assert ("orientation",) in _rows(archive.db, "SELECT field FROM PendingFileWrites WHERE photo_id = ?", a)
+    assert [(f["id"], f["code"]) for f in result["failed"]] == [(pid, "PRECONDITION_FAILED")]
+    assert (tmp_path / "archive" / "a.jpg").read_bytes() == before
+    assert _rows(archive.db, "SELECT orientation FROM PhotoFields WHERE photo_id = ?", pid) == [(6,)]
 
 
 def test_run_set_underwater_keeps_the_instruction_with_the_others(archive, ctx):

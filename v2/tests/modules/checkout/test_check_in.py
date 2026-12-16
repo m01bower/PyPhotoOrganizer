@@ -100,7 +100,11 @@ def test_review_before_archive_holds_every_change(lib, ctx, tmp_path):
     assert co["status"] == "In review" and not co["has_conflict"] and lib.calls == []
 
 
-def test_an_edited_picture_waits_and_cannot_be_approved_yet(lib, ctx, tmp_path):
+def test_an_edited_picture_waits_and_approving_files_it_as_a_revision(lib, ctx, tmp_path, monkeypatch):
+    from core.archive import standin as archive
+    revisions = []
+    monkeypatch.setattr(archive, "run_add_revision",
+                        lambda ctx, pid, root, rel, reason: revisions.append((pid, root, rel, reason)) or "h")
     pid = lib.photo()
     cid, copy = _check_out(ctx, lib, tmp_path, pid)
     with Image.open(copy) as img:
@@ -109,8 +113,9 @@ def test_an_edited_picture_waits_and_cannot_be_approved_yet(lib, ctx, tmp_path):
         img.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(copy, "JPEG", exif=exif)
     _, co = _check_in(ctx, cid)
     assert co["status"] == "In review" and co["outcome"] == "pixels_changed"
-    result = checkout.approve_check_in(ctx, [cid])
-    assert result["failed"][0]["code"] == "CONFLICT"
+    assert checkout.approve_check_in(ctx, [cid]) == {"changed": 1, "failed": []}
+    row = lib.db.query_one("SELECT root_id, relative_path, status FROM CheckOuts WHERE id = ?", (cid,))
+    assert revisions == [(pid, row["root_id"], row["relative_path"], "check_in")] and row["status"] == "Accepted"
 
 
 def test_the_archive_picture_changing_while_out_is_a_conflict(lib, ctx, tmp_path):

@@ -50,6 +50,7 @@ CAMERAS = {"Canon EOS 80D": ("Canon", "EOS 80D"), "iPhone 13": ("Apple", "iPhone
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
 SIZE_OF = {8: (80, 60), 28: (120, 80)}   # merge stand-in: photo 8 is 2000 x 1500, photo 28 is 3000 x 2000
+COPY_FILES = {38: (200, 150)}            # staging id -> size: photo 1's Phone copy has a file (set_kept_copy)
 
 # Storage roots on this machine: root ID -> folder under root_dir. Roots 2 (Archive disk B),
 # 3 (Video disk) and 13 (Old laptop) have no location here, as in the stand-ins.
@@ -74,7 +75,7 @@ NOT_STORED = [
     "vault: deleted photos keep their UniquePhotos row (DeletedFiles needs it) with the archive path as history",
     "imports: a filtered file's filter_reason is in FileProcessingLog (no ImportStaging column)",
     "imports: sidecar sha256 is the real hash of placeholder content, not the stand-in's made-up hash",
-    "copies: photo 2's second copy and the Phone copy of photo 1 have no file of their own",
+    "copies: photo 2's second copy has no file of its own",
     "merge: sharpness has no column; photo 8's copyright is a MetadataEvidence row of its kept copy",
     "merge: copies 101 and 104 are not stored (photos 1 and 19 keep their imports copies); 102 and 103 are new "
     "ImportStaging rows of photo 1; 103 can no longer be read because its original was deleted",
@@ -427,6 +428,9 @@ class _Loader:
             size = f["file_size"]
             if root_id in LOCATIONS and not gone and (f["status"] == "Filtered" or f["problem"]):
                 size = self._source_file(root_id, rel, f)   # still on the card: Try again and Import anyway read it
+            elif fid in COPY_FILES and root_id in LOCATIONS:  # a copy the operator can keep instead (merge)
+                made = self.make_file(root_id, rel, lib.photos[pid], size=COPY_FILES[fid])
+                size, file_hash = made.stat().st_size, _sha(made)
             self.ins("ImportStaging", id=fid, session_id=f["session_id"],
                      source_path=f"{f['original_folder']}/{f['file_name']}", original_filename=f["file_name"],
                      source_root_id=root_id, source_relative_path=rel,

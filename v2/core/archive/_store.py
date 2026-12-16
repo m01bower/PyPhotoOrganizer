@@ -70,12 +70,12 @@ def choose_root(db: Database, kind: str, year: str, size: int) -> int:
 
 
 def used_names(db: Database, root_id: int, folder: str) -> set[str]:
-    """Names (lower case) taken in a folder: files on disk plus archive records pointing there."""
+    """Names (lower case) taken in a folder ("" for the root's top): files on disk plus archive records there."""
     names: set[str] = set()
-    path = storage.resolve(db, root_id, folder)
+    path = storage.resolve(db, root_id, folder) if folder else storage.root_location(db, root_id)
     if path.is_dir():
         names |= {n.lower() for n in os.listdir(path)}
-    prefix = folder + "/"
+    prefix = folder + "/" if folder else ""
     for r in db.query("SELECT relative_path FROM UniquePhotos WHERE root_id = ? AND substr(relative_path, 1, ?) = ?",
                       (root_id, len(prefix), prefix)):
         rest = r[0][len(prefix):]

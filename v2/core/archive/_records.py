@@ -110,7 +110,8 @@ def _fields(conn: sqlite3.Connection, row: Any) -> dict[str, Any]:
 
 
 def write_photo_info(conn: sqlite3.Connection, row: Any, source_device: str | None) -> None:
-    """PhotoFields (if the photo has none yet) and the kept copy's folder in PhotoFolders."""
+    """PhotoFields and the source's owner (if the photo has no PhotoFields yet) and the kept copy's folder
+    in PhotoFolders."""
     if conn.execute("SELECT 1 FROM PhotoFields WHERE photo_id = ?", (row["photo_id"],)).fetchone() is None:
         f = _fields(conn, row)
         conn.execute(
@@ -120,6 +121,10 @@ def write_photo_info(conn: sqlite3.Connection, row: Any, source_device: str | No
             (row["photo_id"], row["media_kind"] or "photo", f["title"], f["caption"], f["camera_make"],
              f["camera_model"], f["lens"], f["width"], f["height"], f["software"], f["orientation"],
              f["duration_seconds"], row["suggested_date"], f["taken_utc_offset"]))
+        owner = conn.execute("SELECT owner_id FROM SourceDirectories WHERE root_id = ?",
+                             (row["source_root_id"],)).fetchone() if row["source_root_id"] is not None else None
+        if owner is not None:      # a new photo belongs to its source's owner (CC-004, D-39)
+            conn.execute("UPDATE PhotoIds SET owner_id = ? WHERE photo_id = ?", (owner[0], row["photo_id"]))
     add_folder(conn, row, source_device, original=True)
 
 
@@ -168,6 +173,9 @@ def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, k
          "metadata_upgrade" if previous else None, now, value, year, month, day, row["content_hash"], rel, kind,
          family, 0 if look else 1, row["photo_id"], root_id, row["date_score"], row["date_level"],
          row["date_precision"], row["perceptual_hash"], row["session_id"]))
+    # A favourite or red X given while the photo waited has no file yet (CC-004 item 16): it gets this one.
+    conn.execute("UPDATE TriageActions SET file_hash = ? WHERE photo_id = ? AND file_hash IS NULL",
+                 (row["file_hash"], row["photo_id"]))
     if not flag:
         return
     if look:
