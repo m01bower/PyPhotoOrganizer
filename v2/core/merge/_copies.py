@@ -35,6 +35,15 @@ def _cursor_before(cursor: str | None) -> int:
         raise ServiceError(ErrorCode.INVALID_INPUT, "the page cursor is not valid", {"field": "cursor"}) from None
 
 
+def _readable(row) -> bool:  # type: ignore[no-untyped-def]
+    """False when the original can no longer be read: deleted after a Move, or missing from its folder.
+    A source that is not connected here (its folder is absent) still counts as readable."""
+    if row["original_deleted"]:
+        return False
+    path = Path(row["source_path"])
+    return path.is_file() or not path.parent.is_dir()
+
+
 def list_copies(photo_id: int) -> list[dict[str, Any]]:
     _photo_exists(photo_id)
     conn = runtime.db().connection()
@@ -48,7 +57,7 @@ def list_copies(photo_id: int) -> list[dict[str, Any]]:
                     "original_filename": r["original_filename"], "session_id": r["session_id"],
                     "kept": bool(r["is_kept"]), "keep_reason": r["keep_reason"] if r["is_kept"] else None,
                     "own_date_score": r["own_date_score"], "width": size[0], "height": size[1],
-                    "file_bytes": r["file_size"], "available": Path(r["source_path"]).is_file()})
+                    "file_bytes": r["file_size"], "available": _readable(r)})
     return out
 
 
