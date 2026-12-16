@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core.db.connection import BATCH_SIZE, utc_now
 from core.imports import _settings
-from core.shared import runtime
+from core.shared import runtime, storage
 
 PICASA_NAMES = ("picasa.ini", ".picasa.ini")
 CAPTURE_ONE_FOLDER = "captureone"
@@ -201,16 +201,26 @@ def _os_times(st: os.stat_result) -> tuple[str, str]:
     return _file_time(created), _file_time(st.st_mtime)
 
 
-def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: str) -> int | None:
+def has_source_columns(conn: sqlite3.Connection) -> bool:
+    """ImportStaging.source_root_id and source_relative_path (architect's ruling for C1/C2/C5); until the
+    schema has them, files are found by source_path alone."""
+    return "source_relative_path" in {r[1] for r in conn.execute("PRAGMA table_info(ImportStaging)")}
+
+
+def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: str,
+                    place: tuple[int, str] | None) -> int | None:
     try:
         st = f.path.stat()
     except OSError:
         return None                       # gone between the walk and now: it was never really found
     created, modified = _os_times(st)
-    return int(conn.execute(
-        "INSERT INTO ImportStaging (session_id, source_path, original_filename, media_kind, file_size, os_created, "
-        "os_modified, status, status_timestamp) VALUES (?,?,?,?,?,?,?,?,?)",
-        (session_id, str(f.path), f.path.name, f.media_kind, st.st_size, created, modified, f.status, now)).lastrowid)
+    cols = {"session_id": session_id, "source_path": str(f.path), "original_filename": f.path.name,
+            "media_kind": f.media_kind, "file_size": st.st_size, "os_created": created, "os_modified": modified,
+            "status": f.status, "status_timestamp": now}
+    if place is not None:
+        cols.update(source_root_id=place[0], source_relative_path=place[1])
+    return int(conn.execute(f"INSERT INTO ImportStaging ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                            tuple(cols.values())).lastrowid)
 
 
 def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, path: Path, kind: str,
@@ -228,17 +238,20 @@ def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, 
          len(content), now))
 
 
-def write_plan(session_id: str, files: Iterator[Found]) -> int:
-    """Record every file found (ImportStaging) and every pairing (Sidecars) in batches. Files the
-    session already has (a resumed scan) are skipped. Returns how many rows were added."""
+def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]) -> int:
+    """Record every file found (ImportStaging, with its place in the source root) and every pairing
+    (Sidecars) in batches. Files the session already has (a resumed scan) are skipped. Returns how many
+    rows were added."""
     db = runtime.db()
     seen = {r[0] for r in db.query("SELECT source_path FROM ImportStaging WHERE session_id = ?", (session_id,))}
     cache: dict[Path, bytes] = {}
 
     def write(conn: sqlite3.Connection, batch: list[Found]) -> None:
         now = utc_now()
+        with_place = has_source_columns(conn)
         for f in batch:
-            staging_id = _insert_staging(conn, session_id, f, now)
+            place = (root_id, storage.check_relative_path(f.path.relative_to(root).as_posix())) if with_place else None
+            staging_id = _insert_staging(conn, session_id, f, now, place)
             if staging_id is None:
                 continue
             if f.status == "Unpaired":

@@ -82,7 +82,7 @@ def seen_paths(root_id: int) -> set[str]:
     marks = ",".join("?" * len(SEEN_STATUSES))
     rows = runtime.db().query(
         f"SELECT s.source_path FROM ImportStaging s JOIN ImportSession i ON i.session_id = s.session_id "
-        f"WHERE json_extract(i.source_directories, '$.root_id') = ? AND s.status IN ({marks})",
+        f"WHERE json_extract(i.source_directories, '$[0]') = ? AND s.status IN ({marks})",
         (root_id, *SEEN_STATUSES))
     return {r[0] for r in rows}
 
@@ -146,8 +146,8 @@ def add_source(ctx: RequestContext, folder: str, name: str | None, kind: str) ->
             other = Path(os.path.realpath(r["path"]))
             if r["kind"] == "source" and other == real:
                 raise ServiceError(ErrorCode.CONFLICT, "this folder is already a source", {"root_id": r["id"]})
-            if _inside(real, other) or _inside(other, real):
-                raise ServiceError(ErrorCode.CONFLICT, f"this folder overlaps a storage root ({r['kind']})",
+            if _inside(real, other):
+                raise ServiceError(ErrorCode.CONFLICT, f"this folder is inside a storage root ({r['kind']})",
                                    {"root_id": r["id"]})
         now = utc_now()
         rid = int(conn.execute("INSERT INTO StorageRoots (kind, name, status, created_timestamp) "
@@ -172,7 +172,7 @@ def remove_source(ctx: RequestContext, root_id: int) -> None:
     if row is None:
         raise not_found("import source", root_id)
     running = runtime.db().query_one(
-        "SELECT 1 FROM ImportSession WHERE status = 'running' AND json_extract(source_directories, '$.root_id') = ?",
+        "SELECT 1 FROM ImportSession WHERE status = 'running' AND json_extract(source_directories, '$[0]') = ?",
         (root_id,))
     if running:
         raise ServiceError(ErrorCode.CONFLICT, "an import from this source is running", {"root_id": root_id})

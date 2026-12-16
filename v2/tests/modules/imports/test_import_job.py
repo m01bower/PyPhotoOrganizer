@@ -125,7 +125,7 @@ def _code(fn, *args, **kw):  # type: ignore[no-untyped-def]
     return e.value.code
 
 
-def test_start_import_refuses(engine, source, ctx, tmp_path, monkeypatch):
+def test_start_import_refuses(engine, source, card, ctx, tmp_path, monkeypatch):
     ok = {"sources": [{"root_id": source}]}
     assert _code(imports.start_import, ctx, {**ok, "extra": 1}) is ErrorCode.INVALID_INPUT
     assert _code(imports.start_import, ctx, {**ok, "min_file_size": -1}) is ErrorCode.INVALID_INPUT
@@ -133,7 +133,7 @@ def test_start_import_refuses(engine, source, ctx, tmp_path, monkeypatch):
     assert _code(imports.start_import, ctx, {"sources": [{"root_id": source, "review_first": True}]}) \
         is ErrorCode.NOT_AVAILABLE
     assert _code(imports.add_import_source, ctx, str(tmp_path / "archive")) is ErrorCode.CONFLICT
-    assert _code(imports.add_import_source, ctx, str(tmp_path)) is ErrorCode.CONFLICT       # holds the card
+    assert _code(imports.add_import_source, ctx, str(card / "Backup")) is ErrorCode.CONFLICT  # inside the card
     (tmp_path / "usb").mkdir()
     usb = imports.add_import_source(ctx, str(tmp_path / "usb"), kind="phone")
     assert usb["kind"] == "phone" and usb["name"] == "usb"
@@ -162,3 +162,18 @@ def test_sources_settings_are_audited(engine, source, ctx):
     imports.remove_import_source(ctx, source)
     assert imports.list_import_sources(ctx)["items"] == []
     assert engine.query_one("SELECT status FROM StorageRoots WHERE id = ?", (source,))[0] == "retired"
+
+
+def test_files_get_their_place_in_the_source_root(engine, source, card, ctx):
+    """The architect's ruling: ImportStaging gains source_root_id and source_relative_path."""
+    if "source_relative_path" not in {r[1] for r in engine.query("PRAGMA table_info(ImportStaging)")}:
+        engine.write(lambda c: c.execute("ALTER TABLE ImportStaging ADD COLUMN source_root_id INTEGER "
+                                         "REFERENCES StorageRoots(id)"))
+        engine.write(lambda c: c.execute("ALTER TABLE ImportStaging ADD COLUMN source_relative_path TEXT"))
+    job = _run(ctx, {"sources": [{"root_id": source}], "skip_folder_names": ["@eaDir"]})
+    [sid] = job["result"]["session_ids"]
+    rows = engine.query("SELECT source_root_id, source_relative_path, step, status FROM ImportStaging "
+                        "WHERE session_id = ?", (sid,))
+    assert {r["source_root_id"] for r in rows} == {source}
+    assert "2019-06-14 Beach day/IMG_0001.jpg" in {r["source_relative_path"] for r in rows}
+    assert all(r["step"] == "read" for r in rows if r["status"] == "Staged")

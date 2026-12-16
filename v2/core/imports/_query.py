@@ -49,7 +49,7 @@ def create_session(ctx: RequestContext, session_id: str, root_id: int, job_id: i
             "INSERT INTO ImportSession (session_id, start_timestamp, status, source_directories, operation_mode, "
             "notes, source_device, review_before_archive, originals_mode, import_speed, skip_videos, job_id) "
             "VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (session_id, started, json.dumps({"root_id": root_id}), originals, json.dumps(notes), name,
+            (session_id, started, json.dumps([root_id]), originals, json.dumps(notes), name,
              int(review), originals, speed, int(skip_videos), job_id))
         conn.execute("UPDATE SourceDirectories SET last_scanned = ? WHERE root_id = ?", (started, root_id))
     runtime.db().write(write)
@@ -63,7 +63,16 @@ def session_row(session_id: str) -> sqlite3.Row:
 
 
 def session_root(session_id: str) -> int:
-    return int(json.loads(session_row(session_id)["source_directories"])["root_id"])
+    root_id = _root_of(session_row(session_id))
+    if root_id is None:
+        raise not_found("import source of session", session_id)
+    return root_id
+
+
+def _root_of(row: sqlite3.Row) -> int | None:
+    """source_directories holds [root_id] (the schema has no source root column)."""
+    roots = json.loads(row["source_directories"] or "[]")
+    return int(roots[0]) if roots else None
 
 
 def session_name(session_id: str) -> str:
@@ -137,7 +146,7 @@ def _shape(row: sqlite3.Row) -> ImportSession:
     state = _state(row, t["waiting"])
     staged = runtime.db().query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged'",
                                     (sid,))[0]
-    root_id = json.loads(row["source_directories"] or "{}").get("root_id")
+    root_id = _root_of(row)
     album = runtime.db().query_one("SELECT album_id FROM SourceDirectories WHERE root_id = ?", (root_id,))
     recent = [r[0] for r in runtime.db().query(
         "SELECT photo_id FROM ImportStaging WHERE session_id = ? AND is_kept = 1 AND photo_id IS NOT NULL "
@@ -166,7 +175,7 @@ def list_sessions(ctx: RequestContext, state: str | None, source_root_id: int | 
     pos = decode_cursor(cursor)
     sql, args = "SELECT * FROM ImportSession WHERE 1 = 1", []
     if source_root_id is not None:
-        sql += " AND json_extract(source_directories, '$.root_id') = ?"
+        sql += " AND json_extract(source_directories, '$[0]') = ?"
         args.append(source_root_id)
     if pos:
         sql += " AND (start_timestamp, session_id) < (?, ?)"

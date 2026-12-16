@@ -134,8 +134,8 @@ def test_try_again_after_a_file_went_missing(engine, source, card, ctx, monkeypa
     victim = card / "2019-06-14 Beach day" / "IMG_0002.jpg"
     original = _scan.write_plan
 
-    def write_plan(session_id, files):  # type: ignore[no-untyped-def]
-        n = original(session_id, files)
+    def write_plan(session_id, root_id, root, files):  # type: ignore[no-untyped-def]
+        n = original(session_id, root_id, root, files)
         victim.rename(victim.with_suffix(".away"))            # the card is pulled before step 2
         return n
     monkeypatch.setattr(_scan, "write_plan", write_plan)

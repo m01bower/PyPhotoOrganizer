@@ -32,7 +32,7 @@ from core.db.connection import BATCH_SIZE, utc_now
 from core.imports import _query, _read, _scan, _settings, _sources, _workers
 from core.imports.service import ImportRequest
 import core.merge.service as merge
-from core.shared import audit_route, exiftool, runtime
+from core.shared import audit_route, exiftool, runtime, storage
 from core.shared.jobs import JobHandle
 
 STEPS: tuple[tuple[str, Any, str], ...] = (
@@ -121,7 +121,7 @@ class _Run:
         self.job.progress(0, None, f"{_query.session_name(session_id)}: {STAGE_LABELS['scan']}")
         opts = _scan.WalkOptions.make(params["skip_videos"], params["include_subfolders"],
                                       params["skip_folder_names"])
-        _scan.write_plan(session_id, _scan.walk(root, opts))
+        _scan.write_plan(session_id, _query.session_root(session_id), root, _scan.walk(root, opts))
         return True
 
     def read(self, session_id: str, params: dict[str, Any]) -> bool:
@@ -198,7 +198,7 @@ def _close_exiftool(pool: ThreadPoolExecutor, workers: int) -> None:
 
 def _files_to_read(session_id: str, root: Path, limit: int) -> list[_read.FileToRead]:
     db = runtime.db()
-    rows = db.query("SELECT id, source_path, os_created, os_modified, file_size FROM ImportStaging "
+    rows = db.query("SELECT * FROM ImportStaging "
                     "WHERE session_id = ? AND status = 'Staged' AND step = 'found' ORDER BY id LIMIT ?",
                     (session_id, limit))
     if not rows:
@@ -210,7 +210,7 @@ def _files_to_read(session_id: str, root: Path, limit: int) -> list[_read.FileTo
         sidecars.setdefault(s["staging_id"], []).append((s["id"], s["kind"], Path(s["source_path"]), s["content"]))
     out = []
     for r in rows:
-        path = Path(r["source_path"])
+        path = _source_file(r)
         try:
             folders = [root.name, *path.parent.relative_to(root).parts]
         except ValueError:
@@ -218,6 +218,16 @@ def _files_to_read(session_id: str, root: Path, limit: int) -> list[_read.FileTo
         out.append(_read.FileToRead(r["id"], path, [f for f in folders if f], r["os_created"], r["os_modified"],
                                     r["file_size"], sidecars.get(r["id"], [])))
     return out
+
+
+def _source_file(row: sqlite3.Row) -> Path:
+    """Where a found file is on this machine: its source root and relative path, else source_path."""
+    if "source_relative_path" in row.keys() and row["source_relative_path"]:
+        try:
+            return storage.resolve(runtime.db(), row["source_root_id"], row["source_relative_path"])
+        except ServiceError:
+            pass
+    return Path(row["source_path"])
 
 
 def _create_sessions(job: JobHandle) -> list[str]:

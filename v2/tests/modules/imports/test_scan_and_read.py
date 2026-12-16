@@ -126,6 +126,6 @@ def test_a_scan_run_again_adds_nothing(engine, tmp_path):
     now = utc_now()
     engine.write(lambda c: c.execute("INSERT INTO ImportSession (session_id, start_timestamp) VALUES ('s', ?)", (now,)))
     opts = _opts()
-    assert _scan.write_plan("s", _scan.walk(tmp_path / "src", opts)) == 1
-    assert _scan.write_plan("s", _scan.walk(tmp_path / "src", opts)) == 0
+    assert _scan.write_plan("s", 1, tmp_path / "src", _scan.walk(tmp_path / "src", opts)) == 1
+    assert _scan.write_plan("s", 1, tmp_path / "src", _scan.walk(tmp_path / "src", opts)) == 0
     assert runtime.db().query_one("SELECT COUNT(*) FROM Sidecars")[0] == 1
