@@ -81,6 +81,8 @@ def stop_engine() -> None:
         _engine.jobs.shutdown(wait=True)
         _engine.db.close()
     _engine = None
+    from core.shared import exiftool
+    exiftool.close_all()
 
 
 def engine() -> Engine:

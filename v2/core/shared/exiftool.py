@@ -9,9 +9,12 @@ file in place (never call it on a source file: sources are read-only).
 """
 from __future__ import annotations
 
+import atexit
 import json
 import shutil
+import signal
 import subprocess
+import sys
 import threading
 from collections.abc import Sequence
 from pathlib import Path
@@ -23,6 +26,8 @@ CONFIG = Path(__file__).with_name("exiftool.config")
 """The app's ExifTool config: the private XMP section (photo ID, original folder, edits)."""
 _SENTINEL = "{ready}"
 _local = threading.local()
+_open: set[_Process] = set()
+_open_lock = threading.Lock()
 READ_ARGS = ("-json", "-G1", "-n", "-a", "-u", "-charset", "filename=utf8", "-api", "LargeFileSupport=1")
 
 
@@ -36,11 +41,24 @@ class _Process:
         if exe is None:
             raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
         # -config must come first: it defines the app's private XMP section (CC-002)
+        # ExifTool in -stay_open mode does not exit when its parent goes away, so every process is
+        # closed when its thread ends (watcher below), at interpreter exit (close_all), and on Linux
+        # the kernel ends it if the thread that started it dies, even on a hard kill.
         self.proc = subprocess.Popen([exe, "-config", str(CONFIG), "-stay_open", "True", "-@", "-", "-common_args",
                                       "-charset", "utf8"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     preexec_fn=_die_with_parent if sys.platform == "linux" else None)
         self._err: list[str] = []
+        with _open_lock:
+            _open.add(self)
         threading.Thread(target=self._drain_errors, daemon=True).start()
+        owner = threading.current_thread()
+        if owner is not threading.main_thread():
+            threading.Thread(target=self._close_after, args=(owner,), daemon=True).start()
+
+    def _close_after(self, owner: threading.Thread) -> None:
+        owner.join()
+        self.close()
 
     def _drain_errors(self) -> None:
         assert self.proc.stderr
@@ -64,6 +82,10 @@ class _Process:
         return b"".join(out).decode("utf-8", "replace"), list(self._err)
 
     def close(self) -> None:
+        with _open_lock:
+            if self not in _open:
+                return
+            _open.discard(self)
         try:
             assert self.proc.stdin
             self.proc.stdin.write(b"-stay_open\nFalse\n")
@@ -71,6 +93,13 @@ class _Process:
             self.proc.wait(timeout=5)
         except Exception:
             self.proc.kill()
+            self.proc.wait(timeout=5)
+
+
+def _die_with_parent() -> None:
+    """In the child, before exec (Linux): ask the kernel to end it when the starting thread dies."""
+    import ctypes
+    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)    # PR_SET_PDEATHSIG
 
 
 def _process() -> _Process:
@@ -115,7 +144,19 @@ def write_tags(path: Path, tags: dict[str, Any], *, keep_modified_time: bool = T
 
 
 def close() -> None:
+    """Close this thread's ExifTool process."""
     p = getattr(_local, "proc", None)
     if p is not None:
         p.close()
         _local.proc = None
+
+
+def close_all() -> None:
+    """Close every ExifTool process this program started (engine stop, interpreter exit)."""
+    with _open_lock:
+        procs = list(_open)
+    for p in procs:
+        p.close()
+
+
+atexit.register(close_all)

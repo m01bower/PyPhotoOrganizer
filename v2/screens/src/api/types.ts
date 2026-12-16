@@ -70,6 +70,7 @@ export type TargetType = "folder" | "meural" | "google_photos";
 export type TreeName = "library" | "needs_review" | "archive_folders" | "places" | "original_folders" | "ratings_colours" | "import_sessions";
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup";
 export type UtilityKey = "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
+export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
 
@@ -496,7 +497,7 @@ export interface DeletedPhoto {
   deleted_id: number;
   photo: PhotoSummary;
   deleted: string;
-  reason: "deleted" | "red_x" | "rejected" | "duplicate" | "other";
+  reason: VaultReason;
   file_size: number;
   purged: string | null;
 }
