@@ -32,7 +32,9 @@ from core.shared import audit_route, exiftool, features, runtime, storage
 REQUEST_KEYS = frozenset({"sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names",
                           "min_file_size", "speed"})
 SOURCE_KINDS = ("card", "folder", "phone")
-SEEN_STATUSES = ("NotKept", "Queued", "Approved", "Archived", "Rejected")
+SEEN_STATUSES = ("Filtered", "NotKept", "Queued", "Approved", "Archived", "Rejected")
+"""Files found here before with one of these statuses are not counted as new: they were brought in,
+or the photo filter left them out (the same file is left out again)."""
 
 
 @dataclass(frozen=True)
@@ -77,14 +79,16 @@ def review_default() -> bool:
     return features.is_on(runtime.db(), "review_before_archive")
 
 
-def seen_paths(root_id: int) -> set[str]:
-    """Files imported from this source before (estimate for preview and new counts)."""
+def seen_places(root_id: int) -> set[str]:
+    """Files found in this source before (an estimate for preview and new counts): each by its
+    place in the source root, or by the path as read for rows from before that column (CC-002)."""
     marks = ",".join("?" * len(SEEN_STATUSES))
     rows = runtime.db().query(
-        f"SELECT s.source_path FROM ImportStaging s JOIN ImportSession i ON i.session_id = s.session_id "
-        f"WHERE json_extract(i.source_directories, '$[0]') = ? AND s.status IN ({marks})",
-        (root_id, *SEEN_STATUSES))
-    return {r[0] for r in rows}
+        f"SELECT s.source_relative_path, s.source_path FROM ImportStaging s "
+        f"JOIN ImportSession i ON i.session_id = s.session_id "
+        f"WHERE COALESCE(s.source_root_id, json_extract(i.source_directories, '$[0]')) = ? "
+        f"AND s.status IN ({marks})", (root_id, *SEEN_STATUSES))
+    return {r[0] or r[1] for r in rows}
 
 
 def _source_shape(row: sqlite3.Row) -> ImportSource:
@@ -260,14 +264,14 @@ def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
     """Counts from a quick walk: nothing is read with ExifTool or hashed."""
     root = location(root_id)
     assert root is not None
-    seen = seen_paths(root_id)
+    seen = seen_places(root_id)
     c = {"photos": 0, "videos": 0, "sidecars": 0, "unpaired": 0, "skipped": 0, "already": 0, "tree": False}
     for f in _scan.walk(root, opts):
         if f.status == "Unpaired":
             c["unpaired"] += 1
         elif f.status == "Skipped":
             c["skipped"] += 1
-        elif str(f.path) in seen:
+        elif f.path.relative_to(root).as_posix() in seen or str(f.path) in seen:
             c["already"] += 1
         else:
             c["photos" if f.media_kind == "photo" else "videos"] += 1
