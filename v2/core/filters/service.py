@@ -55,7 +55,7 @@ from typing import Literal, NotRequired, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import (AlbumId, ColourLabel, FilterId, JobId, Page, PhotoDetail, PhotoId,
                                    PhotoSummary, ReviewStatus, SessionId)
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 # --- The filter shape (stored as SavedQueries.query_json) -----------------------------------
 
@@ -407,7 +407,8 @@ def list_photos(ctx: RequestContext, filter: Filter | None = None, group_by: lis
     group_keys without group_by; more than 3 group levels or sort keys; bad
     cursor or page size), NOT_AVAILABLE (a rule of a switched-off feature).
     """
-    raise NotBuilt("list_photos")
+    from core.filters import _photos
+    return _photos.list_photos(filter, group_by, group_keys, sort, cursor, page_size)
 
 
 @contract
@@ -425,7 +426,8 @@ def list_photo_groups(ctx: RequestContext, filter: Filter | None, group_by: list
     twice, a bad filter), NOT_AVAILABLE (holiday or tag grouping, or a rule, of
     a switched-off feature).
     """
-    raise NotBuilt("list_photo_groups")
+    from core.filters import _photos
+    return _photos.list_photo_groups(ctx, filter, group_by, newest_first, cursor, page_size)
 
 
 @contract
@@ -440,7 +442,8 @@ def list_group_photo_ids(ctx: RequestContext, filter: Filter | None, group_by: l
     Errors: INVALID_INPUT (no groups, a key list longer than group_by, a bad
     filter), NOT_AVAILABLE as list_photos.
     """
-    raise NotBuilt("list_group_photo_ids")
+    from core.filters import _photos
+    return _photos.list_group_photo_ids(filter, group_by, groups, cursor, page_size)
 
 
 @contract
@@ -452,7 +455,8 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
     caption, edits, copies and issues. Photos waiting for approval are found too.
     Errors: NOT_FOUND (unknown, or in the delete vault).
     """
-    raise NotBuilt("get_photo")
+    from core.filters import _photos
+    return _photos.get_photo(photo_id)
 
 
 @contract
@@ -464,7 +468,8 @@ def preview_filter(ctx: RequestContext, filter: Filter) -> FilterPreview:
     Errors: INVALID_INPUT (bad filter tree, details name the node),
     NOT_AVAILABLE (a rule of a switched-off feature).
     """
-    raise NotBuilt("preview_filter")
+    from core.filters import _photos
+    return _photos.preview_filter(filter)
 
 
 @contract
@@ -481,7 +486,8 @@ def find_photos(ctx: RequestContext, text: str, cursor: str | None = None,
     removed, the filter window opened, or Save as filter used.
     Errors: INVALID_INPUT (empty text).
     """
-    raise NotBuilt("find_photos")
+    from core.filters import _search
+    return _search.find_photos(ctx, text, cursor, page_size)
 
 
 @contract
@@ -493,7 +499,8 @@ def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None =
     Why: phone and tablet search offer matches before the search is run.
     Errors: INVALID_INPUT (empty text).
     """
-    raise NotBuilt("find_search_suggestions")
+    from core.filters import _search
+    return _search.find_search_suggestions(ctx, text, cursor, page_size)
 
 
 # --- Sidebar trees ---------------------------------------------------------------------------
@@ -515,7 +522,8 @@ def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None 
     Errors: INVALID_INPUT (unknown tree, a parent_ref from another tree),
     NOT_FOUND (unknown parent_ref).
     """
-    raise NotBuilt("list_tree_nodes")
+    from core.filters import _trees
+    return _trees.list_tree_nodes(ctx, tree, parent_ref, cursor, page_size)
 
 
 @contract
@@ -525,7 +533,8 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
     Errors: INVALID_INPUT (not a node reference), NOT_FOUND (a saved filter or
     session that no longer exists).
     """
-    raise NotBuilt("get_node_filter")
+    from core.filters import _trees
+    return _trees.get_node_filter(ctx, node_ref)
 
 
 # --- Saved filters ---------------------------------------------------------------------------
@@ -537,7 +546,8 @@ def list_saved_filters(ctx: RequestContext, cursor: str | None = None,
 
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_saved_filters")
+    from core.filters import _saved
+    return _saved.list_saved_filters(ctx, cursor, page_size)
 
 
 @contract
@@ -546,7 +556,8 @@ def get_saved_filter(ctx: RequestContext, filter_id: FilterId) -> SavedFilter:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_saved_filter")
+    from core.filters import _saved
+    return _saved.get_saved_filter(ctx, filter_id)
 
 
 @contract
@@ -560,7 +571,8 @@ def create_saved_filter(ctx: RequestContext, name: str, filter: Filter, descript
     Errors: INVALID_INPUT (empty name, a name over 100 characters, a bad filter,
     more than 2 group levels), CONFLICT (another saved filter has the name).
     """
-    raise NotBuilt("create_saved_filter")
+    from core.filters import _saved
+    return _saved.create_saved_filter(ctx, name, filter, description, group_by, sort)
 
 
 @contract
@@ -572,7 +584,8 @@ def create_saved_filter_copy(ctx: RequestContext, filter_id: FilterId, name: str
     Outcome: an unlocked copy of the tree, grouping and sort.
     Errors: NOT_FOUND, INVALID_INPUT (empty name), CONFLICT (name in use).
     """
-    raise NotBuilt("create_saved_filter_copy")
+    from core.filters import _saved
+    return _saved.create_saved_filter_copy(ctx, filter_id, name)
 
 
 @contract
@@ -584,7 +597,8 @@ def preview_update_saved_filter(ctx: RequestContext, filter_id: FilterId,
     Outcome: one line per filter album using it; nothing changes.
     Errors: NOT_FOUND, INVALID_INPUT (bad filter), CONFLICT (a system filter).
     """
-    raise NotBuilt("preview_update_saved_filter")
+    from core.filters import _saved
+    return _saved.preview_update_saved_filter(ctx, filter_id, filter)
 
 
 @contract
@@ -601,7 +615,8 @@ def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | No
     filter; the name is taken; the new tree makes an album refer to itself
     through in_album).
     """
-    raise NotBuilt("update_saved_filter")
+    from core.filters import _saved
+    return _saved.update_saved_filter(ctx, filter_id, name, filter, description, group_by, sort)
 
 
 @contract
@@ -615,7 +630,8 @@ def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
     filter or suggestion filter: details["albums"] lists their IDs, to change
     them first).
     """
-    raise NotBuilt("delete_saved_filter")
+    from core.filters import _saved
+    _saved.delete_saved_filter(ctx, filter_id)
 
 
 @contract
@@ -625,7 +641,8 @@ def list_filter_usage(ctx: RequestContext, filter_id: FilterId, cursor: str | No
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("list_filter_usage")
+    from core.filters import _saved
+    return _saved.list_filter_usage(ctx, filter_id, cursor, page_size)
 
 
 # --- Filter bar settings ---------------------------------------------------------------------
@@ -633,7 +650,8 @@ def list_filter_usage(ctx: RequestContext, filter_id: FilterId, cursor: str | No
 @contract
 def get_filter_bar_shortcuts(ctx: RequestContext) -> FilterBarShortcuts:
     """The shortcuts on the filter bar, in order (the default five until changed)."""
-    raise NotBuilt("get_filter_bar_shortcuts")
+    from core.filters import _saved
+    return _saved.get_filter_bar_shortcuts(ctx)
 
 
 @contract
@@ -645,13 +663,15 @@ def set_filter_bar_shortcuts(ctx: RequestContext, shortcuts: list[str] | None) -
     Errors: INVALID_INPUT (an unknown section or rule kind, a shortcut twice),
     NOT_FOUND (a saved filter that does not exist).
     """
-    raise NotBuilt("set_filter_bar_shortcuts")
+    from core.filters import _saved
+    return _saved.set_filter_bar_shortcuts(ctx, shortcuts)
 
 
 @contract
 def get_filter_defaults(ctx: RequestContext) -> FilterDefaults:
     """The filter defaults: radius, holidays, grouping, and the immediate write limit (200)."""
-    raise NotBuilt("get_filter_defaults")
+    from core.filters import _saved
+    return _saved.get_filter_defaults(ctx)
 
 
 @contract
@@ -661,7 +681,8 @@ def set_filter_defaults(ctx: RequestContext, changes: FilterDefaultsChange) -> F
     Errors: INVALID_INPUT (radius outside 1 m to 100 km, write limit outside 0 to
     10,000, more than 2 group levels, unknown key), NOT_FOUND (a holiday).
     """
-    raise NotBuilt("set_filter_defaults")
+    from core.filters import _saved
+    return _saved.set_filter_defaults(ctx, changes)
 
 
 # --- Holiday calendar ------------------------------------------------------------------------
@@ -673,7 +694,8 @@ def find_library_holidays(ctx: RequestContext, text: str, cursor: str | None = N
 
     Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("find_library_holidays")
+    from core.filters import _holidays
+    return _holidays.find_library_holidays(ctx, text, cursor, page_size)
 
 
 @contract
@@ -683,7 +705,8 @@ def list_holidays(ctx: RequestContext, cursor: str | None = None,
 
     Errors: NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("list_holidays")
+    from core.filters import _holidays
+    return _holidays.list_holidays(ctx, cursor, page_size)
 
 
 @contract
@@ -695,7 +718,8 @@ def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
     Errors: NOT_FOUND (unknown key), CONFLICT (already in the calendar),
     NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("add_holiday_from_library")
+    from core.filters import _holidays
+    return _holidays.add_holiday_from_library(ctx, library_key)
 
 
 @contract
@@ -707,7 +731,8 @@ def create_holiday(ctx: RequestContext, holiday: NewHoliday) -> Holiday:
     Errors: INVALID_INPUT (empty name, no such day, negative window, start_time
     not HH:MM, a template without {name} or {year}), NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("create_holiday")
+    from core.filters import _holidays
+    return _holidays.create_holiday(ctx, holiday)
 
 
 @contract
@@ -719,7 +744,8 @@ def update_holiday(ctx: RequestContext, holiday_id: int, changes: HolidayChange)
     Errors: NOT_FOUND, INVALID_INPUT (as create_holiday; name or day of a library
     holiday), NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("update_holiday")
+    from core.filters import _holidays
+    return _holidays.update_holiday(ctx, holiday_id, changes)
 
 
 @contract
@@ -729,7 +755,8 @@ def delete_holiday(ctx: RequestContext, holiday_id: int) -> None:
     Errors: NOT_FOUND, CONFLICT (a saved filter uses it: details["filters"]
     lists them), NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("delete_holiday")
+    from core.filters import _holidays, _saved
+    _holidays.delete_holiday(ctx, holiday_id, _saved.drop_default_holiday(ctx))
 
 
 @contract
@@ -739,7 +766,8 @@ def list_holiday_dates(ctx: RequestContext, year: int, cursor: str | None = None
 
     Errors: INVALID_INPUT (year outside 1800 to 2200), NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("list_holiday_dates")
+    from core.filters import _holidays
+    return _holidays.list_holiday_dates(ctx, year, cursor, page_size)
 
 
 @contract
@@ -750,7 +778,8 @@ def check_holiday_dates(ctx: RequestContext) -> int:
     filing). Nothing to add is not an error.
     Errors: NOT_AVAILABLE (holidays off).
     """
-    raise NotBuilt("check_holiday_dates")
+    from core.filters import _holidays
+    return _holidays.check_holiday_dates(ctx)
 
 
 # --- Viewer tabs -----------------------------------------------------------------------------
@@ -759,7 +788,8 @@ def check_holiday_dates(ctx: RequestContext) -> int:
 def list_viewer_tabs(ctx: RequestContext, cursor: str | None = None,
                      page_size: int | None = None) -> Page[ViewerTab]:
     """The open tabs, pinned first, then in tab order, as left at the end of the last session."""
-    raise NotBuilt("list_viewer_tabs")
+    from core.filters import _tabs
+    return _tabs.list_viewer_tabs(ctx, cursor, page_size)
 
 
 @contract
@@ -768,7 +798,8 @@ def create_viewer_tab(ctx: RequestContext, tab: NewViewerTab, position: int | No
 
     Errors: INVALID_INPUT (empty title, bad filter, more than 2 group levels).
     """
-    raise NotBuilt("create_viewer_tab")
+    from core.filters import _tabs
+    return _tabs.create_viewer_tab(ctx, tab, position)
 
 
 @contract
@@ -779,7 +810,8 @@ def update_viewer_tab(ctx: RequestContext, tab_id: int, changes: ViewerTabChange
     Errors: NOT_FOUND, INVALID_INPUT (empty title, bad filter, a selection over
     10,000 photos, unknown key).
     """
-    raise NotBuilt("update_viewer_tab")
+    from core.filters import _tabs
+    return _tabs.update_viewer_tab(ctx, tab_id, changes)
 
 
 @contract
@@ -788,4 +820,5 @@ def delete_viewer_tab(ctx: RequestContext, tab_id: int) -> None:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("delete_viewer_tab")
+    from core.filters import _tabs
+    _tabs.delete_viewer_tab(ctx, tab_id)

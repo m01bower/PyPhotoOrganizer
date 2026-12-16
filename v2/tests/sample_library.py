@@ -72,10 +72,14 @@ NOT_STORED = [
     "imports: a filtered file's filter_reason is in FileProcessingLog (no ImportStaging column)",
     "imports: sidecar sha256 is the real hash of placeholder content, not the stand-in's made-up hash",
     "copies: photo 2's second copy and the Phone copy of photo 1 have no file of their own",
-    "merge: copyright (photo 8), sharpness and the per-copy list (copy IDs 101-104) have no columns",
-    "merge: upgrade candidates 1 and 2 are not stored (no incoming files)",
+    "merge: sharpness has no column; photo 8's copyright is a MetadataEvidence row of its kept copy",
+    "merge: copies 101 and 104 are not stored (photos 1 and 19 keep their imports copies); 102 and 103 are new "
+    "ImportStaging rows of photo 1; 103 can no longer be read because its original was deleted",
+    "merge: upgrade candidates 1 and 2 are NotKept ImportStaging rows of photos 10 and 31 (no incoming files)",
     "merge: photos 21 and 22 get 3 and 5 stars (merge stand-in) where fakes has none",
-    "merge: photo 8's and 25's other folders and photo 25's extra tag 'Boats' are not stored",
+    "merge: in each duplicate group the second photo takes the first's taken date and position (copies share "
+    "one moment and place); photos 8, 25 and 28 take the merge stand-in's original folder; photo 25's extra "
+    "tag 'Boats' is not stored",
     "storage: used bytes and disk sizes come from the disk, not the stand-in's figures",
     "storage: the photos' file_hash is the real SHA-256 of the sample file, not fakes' made-up hash",
     "places: map area 'world' is built in (no row); 'tuscany' is MapAreas row 1 with made-up bounds",
@@ -179,6 +183,7 @@ class _Loader:
         self.underwater()
         self.checkout()
         self.audit()
+        self.merge_details()
 
     def storage(self) -> None:
         roots = _standin("storage")._roots
@@ -472,6 +477,60 @@ class _Loader:
         for pid, kinds in sorted(issues.items()):
             for kind in sorted(kinds):
                 self.ins("PhotoIssues", photo_id=pid, issue=kind, created_timestamp=STAMP)
+
+    def merge_details(self) -> None:
+        """The merge stand-in's own sample details, where fakes and the other stand-ins differ."""
+        mg = _standin("merge")._st
+        lib = fakes.library()
+        bits = {"exact": 0, "normal": 4, "loose": 20}       # core.merge's steps: exact <= 2, normal <= 6 bits
+        for gid, g in sorted(mg["groups"].items()):
+            if g["kind"] != "duplicate":
+                continue
+            self.c.execute("UPDATE SimilarGroupMembers SET closeness_bits = ? WHERE group_id = ?", (bits[g["step"]], gid))
+            a, b = g["members"]
+            self.c.execute("UPDATE PhotoFields SET taken_local = (SELECT taken_local FROM PhotoFields WHERE photo_id = ?) "
+                           "WHERE photo_id = ?", (a, b))
+            pos = self.c.execute("SELECT latitude, longitude, country, region, city FROM PhotoGPS "
+                                 "WHERE photo_id = ? AND status = 'approved'", (a,)).fetchone()
+            if pos is not None:
+                self.c.execute("UPDATE PhotoGPS SET latitude = ?, longitude = ?, country = ?, region = ?, city = ? "
+                               "WHERE photo_id = ? AND status = 'approved'", (*tuple(pos), b))
+        for pid, m in sorted(mg["meta"].items()):
+            p = lib.photos[pid]
+            if m["folder"] != p.folder:
+                self.c.execute("UPDATE PhotoFolders SET folder_path = ? WHERE photo_id = ? AND is_original = 1",
+                               (m["folder"], pid))
+            kept = self.c.execute("SELECT id, session_id, source_path FROM ImportStaging WHERE photo_id = ? "
+                                  "AND is_kept = 1", (pid,)).fetchone()
+            if m.get("copyright") and kept is not None:
+                self.ins("MetadataEvidence", session_id=kept[1], staging_id=kept[0], photo_id=pid, source_path=kept[2],
+                         file_hash=self.hash[pid], origin="file", tag_group="IFD0", tag_name="Copyright",
+                         value=m["copyright"], read_timestamp=STAMP)
+        for pid, sc in sorted(mg["sidecars"].items()):
+            kept = self.c.execute("SELECT session_id FROM ImportStaging WHERE photo_id = ? AND is_kept = 1",
+                                  (pid,)).fetchone()
+            for name, value in sorted(sc["meta"].items()):
+                if value is not None:
+                    tag = {"caption": "Description", "title": "Title", "rating": "Rating"}[name]
+                    self.ins("MetadataEvidence", session_id=kept[0], photo_id=pid, origin="sidecar",
+                             sidecar_id=sc["sidecar_id"], source_path=sc["file_name"], tag_group="XMP-dc",
+                             tag_name=tag, value=str(value), read_timestamp="2022-05-10T18:30:00Z")
+        for c in mg["copies"].get(1, []):
+            if c["kept"]:
+                continue                                   # photo 1 keeps its imports copy
+            self.ins("ImportStaging", session_id="2024-03-02T12:00:00-laptop",
+                     source_path=f"{c['original_folder']}/{c['original_filename']}", original_deleted=int(not c["available"]),
+                     original_filename=c["original_filename"], media_kind="photo", file_size=c["file_bytes"],
+                     file_hash=hashlib.sha256(f"merge copy {c['copy_id']}".encode()).hexdigest(),
+                     group_key=self.hash[1], photo_id=1, own_date_score=c["own_date_score"], status="NotKept",
+                     status_timestamp=STAMP, step="merged")
+        for cid, u in sorted(mg["upgrades"].items()):
+            self.ins("ImportStaging", session_id="2024-03-02T12:00:00-laptop",
+                     source_path=f"{u['incoming_folder']}/{u['incoming_file_name']}",
+                     original_filename=u["incoming_file_name"], media_kind="photo",
+                     file_hash=hashlib.sha256(f"upgrade candidate {cid}".encode()).hexdigest(),
+                     group_key=self.hash[u["photo_id"]], photo_id=u["photo_id"], own_date_score=u["incoming_score"],
+                     status="NotKept", status_timestamp=STAMP, step="merged")
 
     def _group(self, gid: int, kind: str, session: str | None, pick: int | None, status: str,
                members: dict[int, tuple[int, str | None]]) -> None:
