@@ -1,0 +1,90 @@
+# Desktop wrapper (C18, bare version)
+
+The Electron app that starts the engine, shows the screens in one native window and stops
+the engine again. This is the bare wrapper and first Linux installer from Spec 5 ("a bare
+Electron wrapper and a working installer are built in the first weeks").
+
+## Running it
+
+```bash
+cd v2/desktop
+npm ci                     # once; also fetches the Electron runtime (scripts/install-electron.js)
+npm start                  # default database in the app's user-data folder
+npm start -- --db /path/to/archive.db --standins all
+npm test                   # engine launcher against the real engine + security check + menu
+npm run check:security     # the security build check on its own
+npm run smoke              # opens a hidden window, checks the page and the lock-down, quits
+npm run dist               # security check, then dist/*.AppImage and dist/*.deb
+```
+
+Tooling runs on Node 18. Electron 40 and later download their runtime with an ESM-only
+package their own `install.js` cannot load on Node 18; `postinstall` runs
+`scripts/install-electron.js`, which does the same download with a dynamic import. On Node 22
+it finds the runtime already there and does nothing.
+
+### Options (flag, or environment variable)
+
+| Flag | Environment | Default |
+|------|-------------|---------|
+| `--db FILE` | `PYPHOTO_DB` | `<user data>/PyPhotoOrganizer.pyphoto.db` (`~/.config/PyPhotoOrganizer/` on Linux), created with `core.db.create_database` if missing |
+| `--python PATH` | `PYPHOTO_PYTHON` | the nearest `.venv/bin/python` above `v2/`, else `python3` |
+| `--engine-dir DIR` | `PYPHOTO_ENGINE_DIR` | this repository's `v2/` (required for the installed app, see below) |
+| `--screens DIR` | `PYPHOTO_SCREENS` | `v2/screens/dist` when it has an `index.html` |
+| `--standins LIST` | `PYPHOTO_DESKTOP_STANDINS` | none (`all` serves every module from its stand-in) |
+
+## How it works
+
+- `src/engine.js` (plain Node, tested without Electron) runs
+  `python python/engine_launcher.py --watch-stdin --create-db -- --db <file> --port 0 [...]`
+  from `v2/`. The launcher creates the database if it is missing, then runs `python -m api`'s
+  `main` in-process, so the output is the engine's one ready line
+  `{"event":"ready","url","port","key","launch_url"}`. The wrapper never edits `v2/api` or `core`.
+- The window opens `launch_url`, which hands it the key cookie and redirects to `/`. When the
+  screens are not built, the engine's `/` only answers JSON, so the window shows a bundled
+  placeholder page instead (`src/placeholder/`, served on the app's own `pyphoto-app://` scheme).
+- Stopping: the wrapper closes the engine's standard input; the launcher then sends itself
+  SIGINT (Ctrl+C), so uvicorn shuts down and `runtime.stop_engine()` runs. SIGINT again after
+  5 s, SIGKILL after 10 s. Never SIGTERM: uvicorn re-raises it after shutdown with the default
+  action, which ends the process before `stop_engine()`. Because the engine watches its stdin,
+  it also stops when the wrapper is killed outright (tested). Only the child the wrapper started
+  is ever signalled.
+- The engine is stopped when the app quits, the window closes, or the window's renderer
+  crashes; if the engine itself stops, the app shows the reason and quits.
+
+## Security (locked down, with a build check)
+
+`src/security.js` holds the one set of `webPreferences` (contextIsolation on, nodeIntegration
+off everywhere, sandbox on, webSecurity on, no webview, no insecure content), the address rule
+(navigation, redirects and every request only to the engine's `http://127.0.0.1:<port>` origin
+and the placeholder's own files; new windows and webviews refused; all permission requests
+refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
+`NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
+The preload exposes exactly one function, `window.pyphotoDesktop.pickFolder({title,
+defaultPath})`, and passes menu commands to the page as a `pyphoto:menu` DOM event.
+
+`scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
+every `npm run dist`.
+
+## Menu bar
+
+`src/menu.js` follows Spec 7's Menu bar table (File, Filter, View, Actions, Albums, Help). Each
+item sends its command (for example `file.import`, `actions.compare`) to the page as
+`window.addEventListener('pyphoto:menu', e => e.detail)`. Only Quit works in the wrapper itself,
+plus Reload and Toggle Developer Tools when not packaged. Single-letter keys (Space, M, E, C, U,
+A, ?) are shown but not registered, so typing in a field never triggers them; the screens handle
+those keys. The design-canvas-only items (Light mode, Tablet layout, Phone layout) are left out.
+
+## What is left (later C18 work)
+
+- **Frozen engine and ExifTool in the installer.** The installer bundles the wrapper only. The
+  installed app needs `PYPHOTO_ENGINE_DIR` pointing at a `v2/` checkout and `PYPHOTO_PYTHON` at
+  a Python with the engine's packages. Next: a frozen engine (PyInstaller or similar) and
+  ExifTool in `extraResources`, found by `resolveEngineDir`/`resolvePython` when packaged.
+- **First-run database choice** (today: flag, environment or the default file).
+- **Windows and Mac installers**, signing, GitHub Actions release builds, the auto-updater, the
+  Docker image for server mode. On Windows the stop path needs a replacement for SIGINT
+  (the launcher's stdin watch works, the signal fallbacks do not).
+- Drag and drop, browser-key clashes, the thumbnail file channel.
+- An app icon and `.desktop` details; the default Electron icon is used.
+- The installed AppImage/deb's Chromium sandbox depends on the distribution's user-namespace
+  policy (Ubuntu 24.04+ AppArmor); electron-builder ships an AppArmor profile in the deb.

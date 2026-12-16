@@ -1,0 +1,100 @@
+/*
+ * The engine launcher against the real engine (C18): start with --standins all on a temp
+ * database, parse the ready line, call /api/v1/jobs/list_jobs with the key, stop it.
+ */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const engine = require('../src/engine');
+
+const engineDir = engine.resolveEngineDir([], {});
+const python = engine.resolvePython(engineDir, [], process.env);
+
+test('parseReadyLine reads the ready event and ignores other lines', () => {
+  assert.strictEqual(engine.parseReadyLine('INFO: started'), null);
+  assert.strictEqual(engine.parseReadyLine('{"event": "other"}'), null);
+  assert.strictEqual(engine.parseReadyLine('{not json'), null);
+  const r = engine.parseReadyLine(JSON.stringify({ event: 'ready', url: 'http://127.0.0.1:5000/', port: 5000,
+    key: 'k', launch_url: 'http://127.0.0.1:5000/launch/t' }));
+  assert.deepStrictEqual(r, { url: 'http://127.0.0.1:5000/', port: 5000, key: 'k',
+    launchUrl: 'http://127.0.0.1:5000/launch/t', origin: 'http://127.0.0.1:5000' });
+  assert.throws(() => engine.parseReadyLine('{"event":"ready","url":"http://127.0.0.1:1/","port":1}'), /missing/);
+  assert.throws(() => engine.parseReadyLine(JSON.stringify({ event: 'ready', url: 'http://evil.example/', port: 1,
+    key: 'k', launch_url: 'http://evil.example/launch/t' })), /not this computer/);
+});
+
+test('database, python and screens are found from flags, environment, then defaults', () => {
+  assert.strictEqual(engine.resolveDbPath(['--db', '/x/a.db'], {}, '/u'), path.resolve('/x/a.db'));
+  assert.strictEqual(engine.resolveDbPath(['--db=/x/b.db'], { PYPHOTO_DB: '/y.db' }, '/u'), path.resolve('/x/b.db'));
+  assert.strictEqual(engine.resolveDbPath([], { PYPHOTO_DB: '/y.db' }, '/u'), path.resolve('/y.db'));
+  assert.strictEqual(engine.resolveDbPath([], {}, '/u'), path.join('/u', engine.DEFAULT_DB_NAME));
+  assert.strictEqual(engine.resolvePython(engineDir, ['--python', '/p/py'], {}), '/p/py');
+  assert.strictEqual(engine.resolvePython(engineDir, [], { PYPHOTO_PYTHON: '/q/py' }), '/q/py');
+  assert.strictEqual(engine.resolveScreensDir(engineDir, ['--screens', os.tmpdir() + '/no-such-screens'], {}), null);
+});
+
+test('the real engine starts, answers with its key, and stops', { timeout: 120_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-desktop-'));
+  const dbPath = path.join(dir, 'sub', 'test.db');
+  try {
+    const started = await engine.startEngine({ python, engineDir, dbPath, createDb: true, standins: 'all' });
+    try {
+      const { ready } = started;
+      assert.match(ready.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+      assert.ok(ready.port > 0);
+      assert.ok(ready.key.length >= 20);
+      assert.ok(ready.launchUrl.startsWith(ready.origin + '/launch/'));
+      assert.ok(fs.existsSync(dbPath), 'the database was created');
+
+      const call = (headers) => fetch(`${ready.origin}/api/v1/jobs/list_jobs`, {
+        method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' });
+      const ok = await call({ 'X-PyPhoto-Key': ready.key });
+      assert.strictEqual(ok.status, 200);
+      const body = await ok.json();
+      assert.ok(Array.isArray(body.items), 'list_jobs answers with items');
+      const refused = await call({});
+      assert.strictEqual(refused.status, 403, 'no key, no answer');
+    } finally {
+      const result = await started.stop();
+      assert.notStrictEqual(result.signal, 'SIGKILL', 'the engine stopped cleanly, not killed');
+      assert.ok(started.child.exitCode !== null || started.child.signalCode !== null);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an existing database is opened, not replaced; a bad python fails clearly', { timeout: 120_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-desktop-'));
+  const dbPath = path.join(dir, 'test.db');
+  try {
+    const a = await engine.startEngine({ python, engineDir, dbPath, createDb: true, standins: 'all' });
+    await a.stop();
+    const size = fs.statSync(dbPath).size;
+    const b = await engine.startEngine({ python, engineDir, dbPath, createDb: true, standins: 'all' });
+    await b.stop();
+    assert.ok(fs.statSync(dbPath).size >= size);
+    await assert.rejects(engine.startEngine({ python: path.join(dir, 'no-python'), engineDir, dbPath }),
+                         /cannot run|stopped before/);
+    await assert.rejects(engine.startEngine({ python, engineDir, dbPath: path.join(dir, 'missing.db') }),
+                         /stopped before it was ready/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('closing the wrapper side of stdin stops the engine (no orphan when the wrapper dies)', { timeout: 120_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-desktop-'));
+  try {
+    const s = await engine.startEngine({ python, engineDir, dbPath: path.join(dir, 't.db'), createDb: true, standins: 'all' });
+    s.child.stdin.end();
+    const result = await Promise.race([s.exited, new Promise((r) => setTimeout(() => r('timeout'), 15_000))]);
+    assert.notStrictEqual(result, 'timeout');
+    assert.strictEqual(result.code, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

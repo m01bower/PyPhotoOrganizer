@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+/*
+ * The security build check (Spec 5, C18: "locked-down security settings with a build check").
+ *
+ * What: fails (exit 1) if the wrapper's locked-down settings change: the webPreferences in
+ * src/security.js, every BrowserWindow using them, the navigation and new-window guards, the
+ * permission refusals, the preload exposing only the folder picker, and the Electron fuses in
+ * the electron-builder config.
+ * Why: these settings are what keep a local web page from becoming a way into the computer;
+ * loosening one must be a deliberate change to this check, never an accident.
+ * Outcome: run by `npm run check:security`, `npm test` and before every `npm run dist`.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+/** Settings the check insists on; a change here is a security decision. */
+const EXPECTED_WEB_PREFERENCES = {
+  contextIsolation: true,
+  nodeIntegration: false,
+  nodeIntegrationInWorker: false,
+  nodeIntegrationInSubFrames: false,
+  sandbox: true,
+  webSecurity: true,
+  allowRunningInsecureContent: false,
+  experimentalFeatures: false,
+  webviewTag: false,
+  navigateOnDragDrop: false,
+  spellcheck: false,
+  safeDialogs: true,
+};
+const EXPECTED_FUSES = {
+  runAsNode: false,
+  enableNodeOptionsEnvironmentVariable: false,
+  enableNodeCliInspectArguments: false,
+  enableEmbeddedAsarIntegrityValidation: true,
+  onlyLoadAppFromAsar: true,
+  grantFileProtocolExtraPrivileges: false,
+};
+const LOOSENING = [
+  [/nodeIntegration\w*\s*:\s*true/, 'turns on Node in a page'],
+  [/contextIsolation\s*:\s*false/, 'turns off context isolation'],
+  [/sandbox\s*:\s*false/, 'turns off the sandbox'],
+  [/webSecurity\s*:\s*false/, 'turns off web security'],
+  [/allowRunningInsecureContent\s*:\s*true/, 'allows insecure content'],
+  [/webviewTag\s*:\s*true/, 'allows <webview>'],
+  [/enableRemoteModule/, 'uses the remote module'],
+  [/--no-sandbox|no-sandbox/, 'turns off the sandbox from the command line'],
+  [/disable-web-security/, 'turns off web security from the command line'],
+  [/action\s*:\s*['"]allow['"]/, 'allows a new window'],
+  [/\bshell\.openExternal\b/, 'opens outside addresses (needs its own check first)'],
+  [/exposeInMainWorld\(\s*['"](?!pyphotoDesktop['"])/, 'exposes another bridge to the page'],
+];
+
+function checkSecurity() {
+  const problems = [];
+  const security = require(path.join(ROOT, 'src', 'security.js'));
+
+  // 1. The settings themselves.
+  const prefs = security.webPreferences();
+  for (const [k, v] of Object.entries(EXPECTED_WEB_PREFERENCES)) {
+    if (prefs[k] !== v) problems.push(`webPreferences.${k} is ${prefs[k]}, must be ${v}`);
+  }
+  if (prefs.preload !== security.PRELOAD) problems.push('webPreferences.preload is not src/preload.js');
+  for (const k of Object.keys(prefs)) {
+    if (!(k in EXPECTED_WEB_PREFERENCES) && k !== 'preload') problems.push(`webPreferences has an unchecked setting: ${k}`);
+  }
+  if (!Object.isFrozen(security.REQUIRED_WEB_PREFERENCES)) problems.push('REQUIRED_WEB_PREFERENCES is not frozen');
+
+  // 2. The address rule: only the engine's 127.0.0.1 origin and the placeholder.
+  const origin = 'http://127.0.0.1:41234';
+  const allowed = [`${origin}/`, `${origin}/launch/x`, `${origin}/api/v1/jobs/list_jobs`, security.placeholderUrl()];
+  const refused = ['https://example.com/', 'http://localhost:41234/', 'http://127.0.0.1:41235/',
+                   `https://127.0.0.1:41234/`, 'file:///etc/passwd', 'javascript:alert(1)', 'about:blank',
+                   'http://127.0.0.1.example.com:41234/', 'pyphoto-app://placeholder/../main.js',
+                   'pyphoto-app://placeholder/main.js', 'pyphoto-app://other/index.html',
+                   'file:///home/', 'ws://example.com/'];
+  for (const u of allowed) if (!security.isAllowedUrl(u, origin)) problems.push(`isAllowedUrl refuses ${u}`);
+  for (const u of refused) {
+    if (security.isAllowedUrl(u, origin)) problems.push(`isAllowedUrl allows ${u}`);
+    if (u !== 'about:blank' && security.isAllowedRequest(u, origin)) problems.push(`isAllowedRequest allows ${u}`);
+  }
+  if (security.isAllowedUrl(`${origin}/`, null)) problems.push('isAllowedUrl allows an engine address before the engine started');
+
+  // 3. The source: every window uses the settings, the guards are installed, nothing loosens them.
+  const srcDir = path.join(ROOT, 'src');
+  const sources = fs.readdirSync(srcDir).filter((f) => f.endsWith('.js'));
+  for (const f of sources) {
+    const text = read(path.join('src', f));
+    const windows = text.match(/new BrowserWindow\(/g) || [];
+    const secured = text.match(/webPreferences:\s*security\.webPreferences\(\)/g) || [];
+    if (windows.length !== secured.length) problems.push(`src/${f}: a BrowserWindow without security.webPreferences()`);
+    if (/new BrowserView\(|new WebContentsView\(/.test(text)) problems.push(`src/${f}: creates a view outside the check`);
+    for (const [re, why] of LOOSENING) if (re.test(text)) problems.push(`src/${f} ${why}`);
+  }
+  const main = read('src/main.js');
+  const mustHave = [
+    ['app.enableSandbox()', 'sandbox for every renderer'],
+    ["contents.on('will-navigate'", 'navigation guard'],
+    ["contents.on('will-redirect'", 'redirect guard'],
+    ["contents.on('will-attach-webview'", 'webview refusal'],
+    ["setWindowOpenHandler", 'new-window refusal'],
+    ["action: 'deny'", 'new windows denied'],
+    ['setPermissionRequestHandler', 'permission refusal'],
+    ['webRequest.onBeforeRequest', 'request filter (no remote content)'],
+    ['senderFrame.url', 'folder picker checks the caller'],
+    ['security.placeholderFile(request.url)', 'app scheme serving only the placeholder files'],
+  ];
+  for (const [needle, what] of mustHave) if (!main.includes(needle)) problems.push(`src/main.js lost its ${what} (${needle})`);
+
+  // 4. The preload exposes the folder picker and nothing else.
+  const preload = read('src/preload.js');
+  const exposed = preload.match(/exposeInMainWorld\(/g) || [];
+  if (exposed.length !== 1 || !/exposeInMainWorld\('pyphotoDesktop'/.test(preload)) {
+    problems.push('src/preload.js must expose exactly one bridge, pyphotoDesktop');
+  }
+  const bridgeFns = (preload.match(/^\s{2}(\w+)\s*:/gm) || []).map((s) => s.trim().replace(/\s*:$/, ''));
+  if (bridgeFns.join(',') !== 'pickFolder') problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder only`);
+  if (/ipcRenderer\.(send|sendSync)\(/.test(preload)) problems.push('src/preload.js sends raw IPC');
+
+  // 5. The packaged app's fuses.
+  const pkg = JSON.parse(read('package.json'));
+  const fuses = (pkg.build && pkg.build.electronFuses) || {};
+  for (const [k, v] of Object.entries(EXPECTED_FUSES)) {
+    if (fuses[k] !== v) problems.push(`build.electronFuses.${k} is ${fuses[k]}, must be ${v}`);
+    if (security.REQUIRED_FUSES[k] !== v) problems.push(`security.REQUIRED_FUSES.${k} is ${security.REQUIRED_FUSES[k]}, must be ${v}`);
+  }
+  return problems;
+}
+
+module.exports = { checkSecurity };
+
+if (require.main === module) {
+  const problems = checkSecurity();
+  if (problems.length) {
+    console.error('Security check FAILED:\n  ' + problems.join('\n  '));
+    process.exit(1);
+  }
+  console.log('Security check passed.');
+}
