@@ -1,0 +1,120 @@
+/*
+ * Theme tokens (Spec 7, Rules for every screen and Light mode).
+ * Dark is the app's own look; Light is a full tuned theme, not a filter over the dark one.
+ * Badges on photos keep a dark backing in both themes, and behind photos stays dark grey
+ * in the large view (--photo-backdrop).
+ */
+:root,
+[data-theme="dark"] {
+  --bg: #141518;
+  --surface: #1b1c20;
+  --surface-2: #22242a;
+  --surface-3: #2a2d33;
+  --heading: #25272d;
+  --grid-bg: #141518;
+  --line: #2f3238;
+  --line-strong: #3c4048;
+  --text: #e4e5e8;
+  --text-2: #b4b7bd;
+  --muted: #8a8e96;
+  --accent: #8fbfd1;
+  --accent-text: #0f1a1f;
+  --accent-soft: rgba(143, 191, 209, 0.16);
+  --amber: #e0b54a;
+  --amber-soft: rgba(224, 181, 74, 0.14);
+  --orange: #e8934a;
+  --red: #e8665a;
+  --red-soft: rgba(232, 102, 90, 0.14);
+  --green: #66b67a;
+  --green-soft: rgba(102, 182, 122, 0.14);
+  --focus: #8fbfd1;
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  --photo-backdrop: #121316;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #f1f3f5;
+  --surface-3: #e7eaee;
+  --heading: #eef0f3;
+  --grid-bg: #eceef1;
+  --line: #d9dde2;
+  --line-strong: #c3c9d0;
+  --text: #1c1f24;
+  --text-2: #3d434b;
+  --muted: #66707b;
+  --accent: #2b7a96;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(43, 122, 150, 0.12);
+  --amber: #a8770c;
+  --amber-soft: rgba(168, 119, 12, 0.12);
+  --orange: #b85d12;
+  --red: #c23a2e;
+  --red-soft: rgba(194, 58, 46, 0.1);
+  --green: #2e7d45;
+  --green-soft: rgba(46, 125, 69, 0.1);
+  --focus: #2b7a96;
+  --shadow: 0 12px 40px rgba(20, 30, 40, 0.18);
+  --photo-backdrop: #1e1f22;
+  color-scheme: light;
+}
+
+/* Badge backing on photos: dark in every theme, so it reads on any picture. */
+:root {
+  --badge-bg: rgba(20, 21, 24, 0.78);
+  --badge-text: #f2f2f2;
+  --font: Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --radius: 6px;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.btn {
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--surface-3); }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn.ghost:hover { background: var(--surface-3); color: var(--text); }
+.btn.danger { color: var(--red); }
+.btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.kbd {
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.input {
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 4px 8px;
+}
+.muted { color: var(--muted); }
+.link { background: none; border: none; color: var(--accent); padding: 0; }
+.link:hover { text-decoration: underline; }
+.not { color: var(--red); }
