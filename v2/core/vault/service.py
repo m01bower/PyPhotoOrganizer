@@ -32,7 +32,8 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
+from core.vault import _purge, _vault
 
 
 class DeletedPhoto(TypedDict):
@@ -63,7 +64,7 @@ def list_deleted_photos(ctx: RequestContext, purged: bool | None = None, cursor:
     only those whose file was erased.
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_deleted_photos")
+    return _vault.list_deleted(ctx, purged, cursor, page_size)
 
 
 @contract
@@ -78,7 +79,7 @@ def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> Bat
     NOT_FOUND (not in the vault), CONFLICT (its file was erased), EXTERNAL_FAILED
     (the disk failed) in failed.
     """
-    raise NotBuilt("restore_deleted_photos")
+    return _vault.restore(ctx, photo_ids)
 
 
 @contract
@@ -87,7 +88,7 @@ def preview_purge_vault(ctx: RequestContext) -> VaultPurgePreview:
 
     Why: the first of the two confirmations shows what will go.
     """
-    raise NotBuilt("preview_purge_vault")
+    return _vault.preview_purge(ctx)  # type: ignore[return-value]
 
 
 @contract
@@ -101,7 +102,7 @@ def start_purge_vault(ctx: RequestContext) -> JobId:
     and stays restorable.
     Errors: CONFLICT (a vault purge is already running).
     """
-    raise NotBuilt("start_purge_vault")
+    return _purge.start_all(ctx)
 
 
 @contract
@@ -114,4 +115,4 @@ def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) ->
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs), CONFLICT (a vault
     purge is already running).
     """
-    raise NotBuilt("start_purge_deleted_photos")
+    return _purge.start_selected(ctx, photo_ids)
