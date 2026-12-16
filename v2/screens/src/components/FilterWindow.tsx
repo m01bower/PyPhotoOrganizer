@@ -257,12 +257,13 @@ export function FilterWindow({ initial, base, onShow, onClose }: Props) {
   );
 }
 
-function GroupView({ group, path, target, setTarget, onChange, top = false }: {
+function GroupView({ group, path, target, setTarget, onChange, onRemove, top = false }: {
   group: FilterGroup;
   path: Path;
   target: Path;
   setTarget: (p: Path) => void;
   onChange: (g: FilterGroup) => void;
+  onRemove?: () => void;
   top?: boolean;
 }) {
   const isTarget = JSON.stringify(path) === JSON.stringify(target);
@@ -296,6 +297,10 @@ function GroupView({ group, path, target, setTarget, onChange, top = false }: {
                 target={target}
                 setTarget={setTarget}
                 onChange={(g) => onChange({ ...group, items: group.items.map((x, j) => (j === i ? { ...x, node: g } : x)) })}
+                onRemove={() => {
+                  remove();
+                  setTarget([]);
+                }}
                 key={n}
               />
             </div>
@@ -333,9 +338,14 @@ function GroupView({ group, path, target, setTarget, onChange, top = false }: {
             Add here
           </button>
         )}
-        <button className="link small" onClick={() => onChange({ ...group, negate: !group.negate })}>
+        <button className="link small" title="Switch between is and is not" onClick={() => onChange({ ...group, negate: !group.negate })}>
           {group.negate ? <span className="not">is not</span> : "is"}
         </button>
+        {onRemove && (
+          <button className="chip-x" aria-label="Remove this group" onClick={onRemove}>
+            ×
+          </button>
+        )}
       </div>
       {body}
     </div>

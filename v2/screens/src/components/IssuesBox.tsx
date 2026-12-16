@@ -19,7 +19,9 @@ const DATE_ISSUES = new Set([
 export function takenWords(t: TakenDate | null | undefined): string {
   if (!t) return "No date";
   const day = plainDate(t.value.slice(0, t.precision === "year" ? 4 : t.precision === "month" ? 7 : 10));
-  if (t.precision !== "time") return t.precision === "day" ? day : `${day}, day not known`;
+  if (t.precision === "year") return `${day}, month not known`;
+  if (t.precision === "month") return `${day}, day not known`;
+  if (t.precision === "day") return day;
   return `${day}, ${t.value.slice(11, 16)}`;
 }
 

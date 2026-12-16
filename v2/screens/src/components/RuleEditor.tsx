@@ -77,12 +77,12 @@ export function RuleEditor({ kind, rule, onChange }: Props) {
           </button>
         )}
       </div>
-      <Body kind={kind} rule={base} set={set} />
+      <Body kind={kind} rule={base} set={set} isSet={!!rule} />
     </div>
   );
 }
 
-function Body({ kind, rule, set }: { kind: RuleKind; rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
+function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; set: (p: Partial<FilterRule>) => void; isSet: boolean }) {
   switch (kind) {
     case "date_window":
       return <DateEditor rule={rule} set={set} />;
@@ -131,10 +131,10 @@ function Body({ kind, rule, set }: { kind: RuleKind; rule: FilterRule; set: (p: 
     case "red_x":
       return (
         <div className="pills">
-          <button className={`pill${!rule.negate ? " on" : ""}`} onClick={() => set({ negate: false })}>
+          <button className={`pill${isSet && !rule.negate ? " on" : ""}`} aria-pressed={isSet && !rule.negate} onClick={() => set({ negate: false })}>
             Yes
           </button>
-          <button className={`pill${rule.negate ? " on" : ""}`} onClick={() => set({ negate: true })}>
+          <button className={`pill${isSet && rule.negate ? " on" : ""}`} aria-pressed={isSet && !!rule.negate} onClick={() => set({ negate: true })}>
             No
           </button>
         </div>
