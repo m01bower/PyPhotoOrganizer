@@ -56,7 +56,7 @@ from typing import Any, Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 EditKind = Literal["quick_fix", "auto_enhance", "red_eye", "straighten", "crop", "brightness", "contrast",
                    "saturation", "underwater"]
@@ -314,4 +314,5 @@ def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: di
     Engine-only. Errors: INVALID_INPUT (empty list, params not an object);
     per photo NOT_FOUND, INVALID_INPUT (a video) in failed.
     """
-    raise NotBuilt("edits.run_set_underwater")
+    from core.edits import _edits
+    return _edits.set_underwater(ctx, photo_ids, params)

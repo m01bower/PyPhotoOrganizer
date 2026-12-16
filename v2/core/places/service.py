@@ -47,7 +47,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary, SessionId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 Precision = Literal["exact", "estimated", "area", "operator"]
 Method = Literal["camera", "neighbour", "track", "place_name", "saved_place", "area", "operator"]
@@ -521,4 +521,5 @@ def run_record_import_places(ctx: RequestContext, session_id: SessionId) -> Batc
     Engine-only. Errors: NOT_FOUND (no such import session); per photo
     failures in failed.
     """
-    raise NotBuilt("places.run_record_import_places")
+    from core.places import _suggest
+    return _suggest.record_import(ctx, session_id)

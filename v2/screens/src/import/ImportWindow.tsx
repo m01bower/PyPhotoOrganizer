@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
-import { useNotices } from "../state/notices";
 import { POLL_MS } from "./engine";
 import { History } from "./History";
 import { isActive, importProgress } from "./progress";
@@ -24,10 +23,11 @@ interface Props {
   onClose: () => void;
   /** Show these photos in Photo Review (the window closes). */
   onShowPhotos: (filter: Filter, title: string) => void;
+  /** Open the Utilities window (the window closes; CC-004 item 30). */
+  onOpenUtilities: () => void;
 }
 
-export function ImportWindow({ initial = "start", onClose, onShowPhotos }: Props) {
-  const { notify } = useNotices();
+export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenUtilities }: Props) {
   const [view, setView] = useState<ImportView>(initial);
   const [job, setJob] = useState<JobStatus | null>(null);
   const [waiting, setWaiting] = useState<number | null>(null);
@@ -125,7 +125,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos }: Props
         <span className="spacer" />
         <div className="iw-utilities">
           Archive location, disks, the folder layout and repair tools are in Utilities.
-          <button className="link" onClick={() => notify("The Utilities window is not built in the screens yet.")}>
+          <button className="link" onClick={onOpenUtilities}>
             ✱ Open Utilities
           </button>
         </div>

@@ -47,6 +47,9 @@ SETTING_COLUMNS = {
     "sync_deletions": "sync_deletions"}
 UNDO_COLUMNS = set(SETTING_COLUMNS.values()) | {"parent_id", "sort_order", "membership", "is_protected",
                                                 "is_pinned", "holiday_key", "is_folder_tree"}
+EXPORT_KEYS = {"export_enabled", "export_shape", "target_type", "export_root_id", "target_ref", "copy_name_mode",
+               "copy_name_template", "sync_deletions"}
+"""Export settings: they may change on a protected album too (CC-004 item 14)."""
 JSON_COLUMNS = {"group_by", "sort_json"}
 BOOL_KEYS = {"write_tags", "export_enabled", "sync_deletions"}
 CHOICES = {"tag_mode": ("album_path", "custom"), "export_shape": ("one_folder", "tree"),
@@ -335,7 +338,8 @@ def _check_change(ctx: RequestContext, a: dict[str, Any], changes: Any) -> dict[
             raise not_found("storage root", changes["export_root_id"])
     if "export_root_id" in changes:
         cols["storage_root_id"] = changes["export_root_id"]
-    st.check_not_protected(a["id"])
+    if set(changes) - EXPORT_KEYS:
+        st.check_not_protected(a["id"])
     if "album_name" in cols:
         st.check_name(cols["album_name"], other_than=a["id"])
     if kind == "filter" and {"filter_id", "scope"} & set(changes) and mem.refers_to_itself(

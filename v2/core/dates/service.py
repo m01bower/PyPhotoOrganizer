@@ -41,7 +41,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import DateFound, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
 from core.contracts.errors import invalid
 from core.shared import runtime
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
 
 
@@ -281,7 +281,8 @@ def start_check_archive(ctx: RequestContext) -> JobId:
     totals checked, missing, changed and unreachable.
     Errors: CONFLICT (a check is already running).
     """
-    raise NotBuilt("dates.start_check_archive")
+    from core.dates import _check
+    return _check.start(ctx)
 
 
 @contract

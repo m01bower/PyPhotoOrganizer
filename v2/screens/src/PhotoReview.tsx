@@ -755,6 +755,10 @@ export function PhotoReview() {
             setSelection(EMPTY_SELECTION);
             setImportView(null);
           }}
+          onOpenUtilities={() => {
+            setImportView(null);
+            utilitiesScreens.open();
+          }}
         />
       )}
       {dialog === "appearance" && <Appearance choice={theme.choice} onChoose={theme.setChoice} onClose={() => setDialog(null)} />}

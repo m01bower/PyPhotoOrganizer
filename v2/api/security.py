@@ -57,10 +57,16 @@ class Guard:
             return True
 
     def refusal(self, host: str | None, origin: str | None, fetch_site: str | None,
-                key: str | None, needs_key: bool) -> str | None:
-        """Why a request is refused, or None to let it through."""
+                key: str | None, needs_key: bool, sign_in_return: bool = False) -> str | None:
+        """Why a request is refused, or None to let it through.
+
+        sign_in_return: Google's redirect back after sign-in (GET /oauth/google). It comes from
+        Google's page without the key; the sign-in's one-time state is its proof instead.
+        """
         if host not in self.allowed_hosts:
             return "this engine does not answer to that address"
+        if sign_in_return:
+            return None
         if origin is not None and origin not in self.allowed_origins:
             return "requests from other web pages are refused"
         if origin is None and fetch_site == "cross-site":

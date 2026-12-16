@@ -24,11 +24,11 @@ from typing import Any
 
 from core.contracts.context import RequestContext
 from core.contracts.errors import invalid, not_found
-from core.contracts.shapes import Page
+from core.contracts.shapes import BatchResult, Page
 from core.db.connection import utc_now
 from core.places import _common, _names, _positions, _tracks
 from core.places.service import LocationGroup, LocationSuggestion
-from core.shared import runtime
+from core.shared import features, runtime
 from core.shared.audit_route import record_change
 from core.shared.jobs import JobHandle
 
@@ -61,6 +61,30 @@ def run(job: JobHandle) -> dict[str, Any]:
         if job.should_stop():
             break
     return {"changed": added, "failed": [], "suggested": added, "camera_positions": camera}
+
+
+def record_import(ctx: RequestContext, session_id: Any) -> BatchResult:
+    """run_record_import_places: an import's camera GPS approved, and its photos with only place
+    words in their metadata offered a place-name suggestion. Nothing while map_places is off."""
+    db = runtime.db()
+    if not isinstance(session_id, str) or db.query_one("SELECT 1 FROM ImportSession WHERE session_id = ?",
+                                                       (session_id,)) is None:
+        raise not_found("import session", session_id)
+    if "map_places" not in features.enabled_features(db):
+        return {"changed": 0, "failed": []}
+    ids = [r[0] for r in db.query("SELECT DISTINCT photo_id FROM ImportStaging WHERE session_id = ? "
+                                  "AND photo_id IS NOT NULL ORDER BY photo_id", (session_id,))]
+    if not ids:
+        return {"changed": 0, "failed": []}
+    placed = _positions.record_camera_positions(ctx, ids)
+    targets = _targets(ids)
+    suggested = 0
+    if targets:
+        s = _Suggester()
+        for i in range(0, len(targets), BATCH):
+            chunk = targets[i:i + BATCH]
+            suggested += db.write(lambda conn: sum(s.offer(ctx, conn, pid, words_only=True) for pid in chunk))
+    return {"changed": placed + suggested, "failed": []}
 
 
 def _targets(ids: list[int] | None) -> list[int]:
@@ -117,12 +141,15 @@ class _Suggester:
                     self.known.setdefault(name.lower(), (r["country"], r["region"] if level != "country" else None,
                                                          r["city"] if level == "city" else None))
 
-    def offer(self, ctx: RequestContext, conn: sqlite3.Connection, pid: int) -> int:
+    def offer(self, ctx: RequestContext, conn: sqlite3.Connection, pid: int, words_only: bool = False) -> int:
+        """Offer the photo its first suggestion; words_only: place words only (at import)."""
         f = conn.execute("SELECT taken_local, taken_utc_offset FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
         taken = _local(f["taken_local"]) if f else None
         offered = conn.execute("SELECT method, latitude, longitude, country, region, city FROM PhotoGPS "
                                "WHERE photo_id = ? AND status IN ('suggested', 'rejected')", (pid,)).fetchall()
-        for found in (self._track(f, taken), self._neighbour(taken), self._place_word(conn, pid)):
+        ways = (self._place_word(conn, pid),) if words_only else \
+            (self._track(f, taken), self._neighbour(taken), self._place_word(conn, pid))
+        for found in ways:
             if found is None:
                 continue
             if any(_same(found, o) for o in offered):

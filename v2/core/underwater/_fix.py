@@ -7,7 +7,8 @@ Why/Outcome: see service.py.
 
 Rules kept here:
 - Every write goes through the audit route in the same transaction; a batch is one
-  transaction under the caller's request ID, so it is one Undo.
+  transaction under the caller's request ID. The instruction itself is set afterwards by
+  edits.run_set_underwater (CC-004 item 18), which records it for Undo.
 - UnderwaterState rows start at their defaults (not recognised, not touched, no check);
   a photo without a row reads as those defaults.
 - The 'underwater_check' PhotoIssues row (this module's own issue kind) follows needs_check.
@@ -27,8 +28,6 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, Page, PhotoId, PhotoSummary
 from core.db.connection import utc_now
-import core.filewriter.service as filewriter
-import core.images.service as images
 from core.shared import audit_route, features, runtime
 from core.shared.jobs import JobHandle
 from core.underwater import _instruction, _model, _pixels
@@ -226,12 +225,14 @@ def _batch(ctx: RequestContext, ids: list[PhotoId],
     return changed, failed
 
 
-def _after_edit(ctx: RequestContext, ids: list[int]) -> None:
-    """What every edit change does once saved: rebuild the thumbnails and queue the instruction
-    for the photo's file (as core.edits does for its own instructions)."""
-    if ids:
-        images.run_make_thumbnails(ctx, ids)
-        filewriter.run_queue_writes(ctx, ids, ["edits"])
+def _hand_over(ctx: RequestContext, wanted: dict[int, dict[str, Any] | None], changed: list[int],
+               failed: list[Failure]) -> list[int]:
+    """Once the state is saved, edits set the instructions (and make thumbnails, queue the files).
+    Returns the changed photos, less any edits refused."""
+    refused = _instruction.hand_over(ctx, wanted) if wanted else []
+    failed += refused
+    bad = {f["id"] for f in refused}
+    return [pid for pid in changed if pid not in bad]
 
 
 def add_fix(ctx: RequestContext, photo_ids: list[PhotoId]) -> dict[str, Any]:
@@ -252,6 +253,7 @@ def add_fix(ctx: RequestContext, photo_ids: list[PhotoId]) -> dict[str, Any]:
                 read_failed.append(Failure(id=pid, code=str(exc.code), reason=exc.message))
     unreadable = {f["id"] for f in read_failed}
     valid: list[int] = []
+    wanted: dict[int, dict[str, Any] | None] = {}
     newly_recognised = False
 
     def change(c: sqlite3.Connection, pid: int) -> Outcome:
@@ -272,13 +274,13 @@ def add_fix(ctx: RequestContext, photo_ids: list[PhotoId]) -> dict[str, Any]:
                        check_reason=reason)
         else:
             values = st["measured"]  # type: ignore[index]
-        _instruction.add(ctx, c, pid, values)
+        wanted[pid] = values
         return True
 
     changed, failed = _batch(ctx, ids, change)
     if newly_recognised:
         db.write(lambda c: _refresh_dive_keys(ctx, c))
-    _after_edit(ctx, changed)
+    changed = _hand_over(ctx, wanted, changed, failed)
     missing = [pid for pid in valid if not _pixels.depth_ready(_pixels.pixels_key(db, pid))]
     job_id = runtime.jobs().submit(ctx, DEPTH_JOB, {"photo_ids": missing}) if missing else None
     return {"changed": len(changed), "failed": failed + read_failed, "job_id": job_id}
@@ -328,6 +330,7 @@ _NOT_ON = (ErrorCode.CONFLICT, "the underwater fix is not on this photo")
 
 def apply_touchups(ctx: RequestContext, ids: list[PhotoId], values: dict[str, Any], single: bool) -> dict[str, Any]:
     kept = 0
+    wanted: dict[int, dict[str, Any] | None] = {}
 
     def change(c: sqlite3.Connection, pid: int) -> Outcome:
         nonlocal kept
@@ -340,10 +343,14 @@ def apply_touchups(ctx: RequestContext, ids: list[PhotoId], values: dict[str, An
             return False
         if single:
             _put_state(ctx, c, pid, touched_by_operator=1)
-        return _instruction.change(ctx, c, pid, ins[0], ins[1], {**ins[1], **values})
+        new = {**ins[1], **values}
+        if new == ins[1]:
+            return False
+        wanted[pid] = new
+        return True
 
     changed, failed = _batch(ctx, ids, change)
-    _after_edit(ctx, changed)
+    changed = _hand_over(ctx, wanted, changed, failed)
     return {"changed": len(changed), "failed": failed, "kept_own": kept}
 
 
@@ -369,6 +376,7 @@ def set_touchups_for_dive(ctx: RequestContext, photo_id: PhotoId) -> dict[str, A
 
 def restore_touchups(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     ids = check_ids(photo_ids)
+    wanted: dict[int, dict[str, Any] | None] = {}
 
     def change(c: sqlite3.Connection, pid: int) -> Outcome:
         ins = _instruction.active(c, pid)
@@ -376,27 +384,30 @@ def restore_touchups(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResu
             return _NOT_ON
         st = _state(c, pid) or DEFAULTS
         untouched = _put_state(ctx, c, pid, touched_by_operator=0)
-        reset = st["measured"] is not None and _instruction.change(ctx, c, pid, ins[0], ins[1], st["measured"])
+        reset = st["measured"] is not None and st["measured"] != ins[1]
+        if reset:
+            wanted[pid] = st["measured"]
         return untouched or reset
 
     changed, failed = _batch(ctx, ids, change)
-    _after_edit(ctx, changed)
+    changed = _hand_over(ctx, wanted, changed, failed)
     return {"changed": len(changed), "failed": failed}
 
 
 def remove_fix(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     ids = check_ids(photo_ids)
 
+    wanted: dict[int, dict[str, Any] | None] = {}
+
     def change(c: sqlite3.Connection, pid: int) -> Outcome:
-        ins = _instruction.active(c, pid)
-        if ins is None:
+        if _instruction.active(c, pid) is None:
             return False
-        _instruction.drop(ctx, c, pid, ins[0], ins[1])
+        wanted[pid] = None
         _put_state(ctx, c, pid, touched_by_operator=0)
         return True
 
     changed, failed = _batch(ctx, ids, change)
-    _after_edit(ctx, changed)
+    changed = _hand_over(ctx, wanted, changed, failed)
     return {"changed": len(changed), "failed": failed}
 
 

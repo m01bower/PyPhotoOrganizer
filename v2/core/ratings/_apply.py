@@ -7,7 +7,8 @@ writing ratings, colours and tags).
 Outcome: every call that changes something leaves in the ChangeLog an 'apply' row (the
 Undo step) followed by one row per value changed:
 - field 'rating' (0..5) and 'colour_label' (a colour or null) in PhotoMarks;
-- field 'tag': old null and new the tag path for a tag added, the reverse for one removed.
+- field 'tag': old null and new the tag path for a tag added, the reverse for one removed;
+- field 'title' and 'caption' (text or null) in PhotoFields (set_photo_text, CC-004 item 17).
 undo_last() reverses the rows after the user's newest 'apply' row that is not undone yet,
 up to the next 'apply' or 'merge' row of the same request. A request ID may carry several
 calls (a screen may reuse one), so the 'apply' row, not the request, marks the step.
@@ -29,7 +30,9 @@ from core.shared import audit_route, runtime
 
 Change = tuple[str, Any, Any]          # (field, old, new)
 Plan = Callable[[sqlite3.Connection, int], list[Change]]
-WRITE_FIELD = {"rating": "rating", "colour_label": "colour_label", "tag": "tags"}
+WRITE_FIELD = {"rating": "rating", "colour_label": "colour_label", "tag": "tags", "title": "title",
+               "caption": "caption"}
+TEXT_FIELDS = {"title": 200, "caption": 2000}           # PhotoFields text and its longest length
 
 
 # -- writing one value ---------------------------------------------------------------------
@@ -59,6 +62,8 @@ def _write(conn: sqlite3.Connection, pid: int, field: str, new: Any, old: Any, n
         _set_mark(conn, pid, "rating", new, now)
     elif field == "colour_label":
         _set_mark(conn, pid, "color_label", new, now)
+    elif field in TEXT_FIELDS:
+        conn.execute(f"UPDATE PhotoFields SET {field} = ? WHERE photo_id = ?", (new, pid))
     elif new is not None:
         _add_tag(conn, pid, new, now, revive)
     else:                                  # removal keeps the row until the file is written
@@ -70,6 +75,9 @@ def _current(conn: sqlite3.Connection, pid: int, field: str, tag: str | None = N
     if field == "tag":
         return conn.execute("SELECT 1 FROM PhotoTags WHERE photo_id = ? AND tag_path = ? "
                             "AND removed_timestamp IS NULL", (pid, tag)).fetchone() is not None
+    if field in TEXT_FIELDS:
+        row = conn.execute(f"SELECT {field} FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
+        return row[0] if row else None
     row = conn.execute("SELECT rating, color_label FROM PhotoMarks WHERE photo_id = ?", (pid,)).fetchone()
     if field == "rating":
         return row["rating"] if row else 0
@@ -118,6 +126,17 @@ def mark_plan(field: str, value: Any) -> Plan:
     return plan
 
 
+def text_plan(values: dict[str, str | None]) -> Plan:
+    """Title and caption: values maps field to its new text (None clears it)."""
+    def plan(conn: sqlite3.Connection, pid: int) -> list[Change]:
+        row = conn.execute("SELECT title, caption FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
+        if row is None:        # archive makes the row when it files the photo; its text comes from the file
+            raise ServiceError(ErrorCode.CONFLICT, "the photo's details are not recorded yet; try again after "
+                               "the import has filed it")
+        return [(f, row[f], v) for f, v in values.items() if row[f] != v]
+    return plan
+
+
 def check_tag(path: Any, adding: bool = True) -> str:
     """A tag path with each level trimmed. INVALID_INPUT for an empty tag or level, or (adding) the Albums root."""
     if not isinstance(path, str):
@@ -160,7 +179,7 @@ def remove_plan(ctx: RequestContext, tags: list[str]) -> Plan:
 
 
 # -- undo ----------------------------------------------------------------------------------
-_VALUE_FIELDS = ("rating", "colour_label", "tag")
+_VALUE_FIELDS = ("rating", "colour_label", "tag", *TEXT_FIELDS)
 
 
 def undo_last(ctx: RequestContext) -> BatchResult:

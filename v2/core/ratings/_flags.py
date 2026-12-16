@@ -5,9 +5,9 @@ X; moving the chosen ones to the delete vault.
 Why: F and D act on a whole selection the same way everywhere (Spec 7, Keys); nothing is
 deleted until Delete marked photos.
 Outcome: as today, setting a flag inserts a TriageActions row (action_type 'favorite' or
-'delete') and clearing it sets unmarked_timestamp, so the history stays. A row needs the
-photo's current file hash, so a photo still waiting for approval and not yet recorded in
-UniquePhotos cannot be flagged (CONFLICT in failed).
+'delete') and clearing it sets unmarked_timestamp, so the history stays. Rows are found by
+photo_id; a photo still waiting for approval, not yet in UniquePhotos, gets a row with
+file_hash NULL (CC-004 item 16).
 Delete marked photos checks the red X, then hands the photos to the vault
 (vault.run_send_to_vault, reason red_x), which moves the files and keeps every record.
 """
@@ -57,12 +57,9 @@ def toggle(ctx: RequestContext, photo_ids: list[Any], flag: Literal["favourite",
                 continue
             if value:
                 cur = _common.current_revision(conn, pid)
-                if cur is None:
-                    failed.append(_common.failure(pid, ErrorCode.CONFLICT,
-                                                  "the photo is not recorded yet; use the approval screen"))
-                    continue
                 conn.execute("INSERT INTO TriageActions (file_hash, action_type, marked_timestamp, photo_id, origin) "
-                             "VALUES (?, ?, ?, ?, 'operator')", (cur["file_hash"], action, now, pid))
+                             "VALUES (?, ?, ?, ?, 'operator')",
+                             (cur["file_hash"] if cur is not None else None, action, now, pid))
             else:
                 conn.execute("UPDATE TriageActions SET unmarked_timestamp = ? WHERE photo_id = ? AND action_type = ? "
                              "AND unmarked_timestamp IS NULL", (now, pid, action))

@@ -18,6 +18,7 @@ from core.db.connection import utc_now
 from core.shared import fakes, runtime, storage
 from core.underwater import _model
 from core.underwater import service as underwater
+import core.edits.service as edits
 
 
 @pytest.fixture
@@ -138,13 +139,16 @@ def test_add_measures_and_writes_the_instruction(engine, ctx):
     rows = engine.db.query("SELECT photo_id, kind, params, request_id, state FROM PhotoEdits ORDER BY photo_id")
     assert [(x["photo_id"], x["kind"], x["state"]) for x in rows] == [(water, "underwater", "active"),
                                                                       (land, "underwater", "active")]
-    assert {x["request_id"] for x in rows} == {ctx.request_id}            # one Undo step
+    # edits write the rows (CC-004 item 18); each photo's own measured values are one Undo step
+    assert all(x["request_id"].startswith(ctx.request_id) for x in rows)
     assert json.loads(rows[0]["params"]) == f["measured"]
     logged = engine.db.query("SELECT DISTINCT request_id FROM ChangeLog WHERE field LIKE 'underwater.%' "
-                             "OR field = 'edits.underwater'")
-    assert [x[0] for x in logged] == [ctx.request_id]
+                             "OR field = 'edits'")
+    assert all(x[0].startswith(ctx.request_id) for x in logged)
     again = underwater.add_underwater_fix(ctx, [water])
     assert again == {"changed": 0, "failed": [], "job_id": None}         # already on, depth map ready
+    assert edits.undo_edit(ctx, water)["changed"] == 1                  # Undo takes the fix back
+    assert not underwater.get_underwater_fix(ctx, water)["on"]
 
 
 def test_open_water_is_checked_and_looks_right_clears_it(engine, ctx):

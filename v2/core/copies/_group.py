@@ -24,7 +24,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError
 from core.contracts.shapes import SessionId, StepProgress
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, log_file, require_session, source_file
-from core.copies._hashing import sharpness, to_unsigned
+from core.shared.image_hash import sharpness, to_unsigned
 from core.db.connection import Database, utc_now
 from core.shared import features, storage
 
