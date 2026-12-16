@@ -30,6 +30,7 @@ import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
+import { useReviewScreens } from "./review/useReviewScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -563,6 +564,8 @@ export function PhotoReview() {
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
   // The Settings window: File › Settings…, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme);
+  // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
+  const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review") });
 
   const menus: Menus = (menusRef.current = {
     File: [
@@ -590,10 +593,10 @@ export function PhotoReview() {
       { label: "Add to album…", keys: "A", run: () => notBuilt("Add to album") },
       ...peopleScreens.actionItems,
       "-",
-      { label: "Needs review", run: () => notBuilt("The Needs review window") },
-      { label: "Duplicates", run: () => notBuilt("Duplicates") },
+      { label: "Needs review", run: reviewScreens.openNeedsReview },
+      { label: "Duplicates", run: reviewScreens.openDuplicates },
       { label: "Similar photos", run: similar.openList },
-      { label: "Duplicate rules…", run: () => notBuilt("Duplicate rules") },
+      { label: "Duplicate rules…", run: reviewScreens.openRules },
       { label: "Location review", run: () => setMapScreen("review") },
       { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => notBuilt("Delete marked photos") },
     ],
@@ -868,6 +871,7 @@ export function PhotoReview() {
       {migrationScreen.element}
       {peopleScreens.element}
       {settingsScreens.element}
+      {reviewScreens.element}
       <NoticeArea />
     </div>
   );
