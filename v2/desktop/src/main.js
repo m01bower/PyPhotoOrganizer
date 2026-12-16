@@ -2,7 +2,7 @@
  * The Electron main process (C18, bare wrapper).
  *
  * What: starts the engine (src/engine.js), opens one locked-down window at the engine's launch
- * address (which hands the window the key cookie), adds the native menu bar, and stops the
+ * address (which hands the window the key cookie), with no menu of its own (D-41), and stops the
  * engine when the app quits, the window crashes or the window closes.
  * Why: the desktop app is the same web UI as a browser, in a native window, with the engine
  * started and stopped for the user (Spec 5, C18; Stack decisions SD-15).
@@ -27,7 +27,7 @@ const path = require('path');
 const engineLauncher = require('./engine');
 const { createLog } = require('./log');
 const security = require('./security');
-const { buildMenuTemplate } = require('./menu');
+const { appKey, macAppMenu } = require('./menu');
 
 const argv = process.argv.slice(app.isPackaged ? 1 : 2);
 const isDev = !app.isPackaged;
@@ -148,14 +148,8 @@ async function start() {
     if (security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return showLogFolder();
     return undefined;
   });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({
-    send: (command) => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('pyphoto:menu', command);
-    },
-    quit: () => app.quit(),
-    isDev,
-    showLogFolder,
-  })));
+  // D-41: the page's menu bar is the only one; a Mac keeps its app menu (Quit, Edit roles).
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macAppMenu()) : null);
 
   engine = await engineLauncher.startEngine({
     python: found.python, exe: found.kind === 'frozen' ? found.exe : undefined, engineDir: found.engineDir,
@@ -177,6 +171,7 @@ async function start() {
     height: 900,
     show: false,
     backgroundColor: '#1e1f22',
+    autoHideMenuBar: true,
     title: `PyPhotoOrganizer - ${dbPath}`,
     webPreferences: security.webPreferences(),
   });
@@ -202,6 +197,15 @@ async function start() {
     }
   });
   mainWindow.on('closed', () => { mainWindow = null; });
+  // With no native menu, the wrapper keeps Ctrl+Q (and in development Reload and Developer Tools).
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const key = appKey(input, isDev);
+    if (!key) return;
+    event.preventDefault();
+    if (key === 'quit') app.quit();
+    else if (key === 'reload') mainWindow.webContents.reload();
+    else mainWindow.webContents.toggleDevTools();
+  });
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     fatal('The window stopped unexpectedly', new Error(`${details.reason} (exit ${details.exitCode})`));
   });
@@ -218,7 +222,7 @@ async function start() {
     const title = await mainWindow.webContents.executeJavaScript('document.title + " | " + document.body.innerText.slice(0, 60)');
     const locked = await mainWindow.webContents.executeJavaScript(
       'typeof require === "undefined" && typeof process === "undefined" && ' +
-      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder"');
+      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder"');
     console.log(`SMOKE page: ${title}`);
     console.log(`SMOKE title: ${mainWindow.getTitle()}`);
     console.log(`SMOKE locked: ${locked}`);

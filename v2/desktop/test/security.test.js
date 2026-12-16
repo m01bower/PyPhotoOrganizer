@@ -1,31 +1,36 @@
-/* The security build check and the menu skeleton (C18). */
+/* The security build check and the window's own menu: none (C18, D-41). */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
 const { checkSecurity } = require('../scripts/check-security');
-const { MENU, buildMenuTemplate } = require('../src/menu');
+const fs = require('fs');
+const path = require('path');
+const { appKey, macAppMenu } = require('../src/menu');
 
 test('the locked-down security settings are unchanged', () => {
   assert.deepStrictEqual(checkSecurity(), []);
 });
 
-test('the menu bar has Spec 7 menus and every item sends its command', () => {
-  assert.deepStrictEqual(MENU.map(([label]) => label), ['File', 'Filter', 'View', 'Actions', 'Albums', 'Help']);
-  const sent = [];
-  let quit = 0;
-  let logs = 0;
-  const template = buildMenuTemplate({ send: (c) => sent.push(c), quit: () => quit++, showLogFolder: () => logs++,
-                                       isDev: false, platform: 'linux' });
-  const items = template.flatMap((m) => m.submenu).filter((i) => i.click);
-  items.forEach((i) => i.click());
-  const commands = MENU.flatMap(([, list]) => list.map(([, c]) => c));
-  assert.deepStrictEqual(sent, commands);
-  assert.strictEqual(quit, 1);
-  assert.strictEqual(logs, 1, 'Help > Show log folder opens the log folder');
-  assert.ok(template.find((m) => m.label === '&Help').submenu.some((i) => i.id === 'app.show-log-folder'));
-  assert.ok(!items.some((i) => i.role), 'no developer items outside development');
-  const dev = buildMenuTemplate({ send() {}, quit() {}, isDev: true, platform: 'linux' }).flatMap((m) => m.submenu);
-  assert.deepStrictEqual(dev.filter((i) => i.role).map((i) => i.role), ['reload', 'toggleDevTools']);
-  const single = items.filter((i) => i.accelerator && !/CmdOrCtrl|F1/.test(i.accelerator));
-  assert.ok(single.every((i) => i.registerAccelerator === false), 'single keys never steal typing');
+test('no native menu bar on Linux and Windows; a Mac keeps Quit and Edit (D-41)', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  assert.match(main, /setApplicationMenu\(process\.platform === 'darwin' \? Menu\.buildFromTemplate\(macAppMenu\(\)\) : null\)/);
+  assert.match(main, /autoHideMenuBar: true/);
+  const mac = macAppMenu();
+  assert.deepStrictEqual(mac.map((m) => m.label), ['PyPhotoOrganizer', 'Edit']);
+  assert.deepStrictEqual(mac[0].submenu.map((i) => i.role), ['quit']);
+  assert.ok(['copy', 'paste', 'cut', 'selectAll'].every((r) => mac[1].submenu.some((i) => i.role === r)));
+  assert.ok(!mac.flatMap((m) => m.submenu).some((i) => i.click), 'no item sends commands to the page');
+});
+
+test('the wrapper keeps only Ctrl+Q, and Reload and Developer Tools in development', () => {
+  const down = (key, mods = {}) => ({ type: 'keyDown', key, control: false, meta: false, shift: false, alt: false, ...mods });
+  assert.strictEqual(appKey(down('q', { control: true }), false, 'linux'), 'quit');
+  assert.strictEqual(appKey(down('Q', { control: true }), false, 'win32'), 'quit');
+  assert.strictEqual(appKey(down('q', { meta: true }), false, 'darwin'), null, 'the Mac app menu has Cmd+Q');
+  assert.strictEqual(appKey({ ...down('q', { control: true }), type: 'keyUp' }), null);
+  assert.strictEqual(appKey(down('q'), false, 'linux'), null, 'typing q is the page\'s');
+  for (const k of ['i', ',', 'f', 'Delete', 'F1']) assert.strictEqual(appKey(down(k, { control: true }), false, 'linux'), null, `Ctrl+${k} is the page's`);
+  assert.strictEqual(appKey(down('r', { control: true }), false, 'linux'), null);
+  assert.strictEqual(appKey(down('r', { control: true }), true, 'linux'), 'reload');
+  assert.strictEqual(appKey(down('I', { control: true, shift: true }), true, 'linux'), 'devtools');
 });

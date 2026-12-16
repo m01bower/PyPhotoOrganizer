@@ -345,14 +345,14 @@ describe("Duplicates window", () => {
 });
 
 describe("Photo Review menu", () => {
-  it("Actions › Needs review, Duplicates and Duplicate rules… open their windows; the grid keys wait", async () => {
+  it("Review › Needs review, Duplicates and Duplicate rules… open their windows; the grid keys wait", async () => {
     reviewEngine(engine);
     engine.on("merge/list_duplicate_groups", () => page([]));
     engine.on("merge/get_duplicate_rules", () => RULES);
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     const menu = (item: string) => {
-      fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
       fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${item}`) }));
     };
     menu("Needs review");

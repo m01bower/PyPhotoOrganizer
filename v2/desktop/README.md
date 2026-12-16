@@ -11,7 +11,7 @@ cd v2/desktop
 npm ci                     # once; also fetches the Electron runtime (scripts/install-electron.js)
 npm start                  # default database in the app's user-data folder
 npm start -- --db /path/to/archive.db --standins all
-npm test                   # engine launcher against the real engine + security check + menu
+npm test                   # engine launcher against the real engine + security check + no native menu
 npm run check:security     # the security build check on its own
 npm run smoke              # opens a hidden window, checks the page and the lock-down, quits
 npm run dist               # security + bundle checks, then dist/*.AppImage and dist/*.deb
@@ -71,20 +71,20 @@ off everywhere, sandbox on, webSecurity on, no webview, no insecure content), th
 and the placeholder's own files; new windows and webviews refused; all permission requests
 refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
 `NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
-The preload exposes exactly one function, `window.pyphotoDesktop.pickFolder({title,
-defaultPath})`, and passes menu commands to the page as a `pyphoto:menu` DOM event.
+The preload exposes exactly two functions, `window.pyphotoDesktop.pickFolder({title,
+defaultPath})` and `showLogFolder()`.
 
 `scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
 every `npm run dist`.
 
 ## Menu bar
 
-`src/menu.js` follows Spec 7's Menu bar table (File, Filter, View, Actions, Albums, Help). Each
-item sends its command (for example `file.import`, `actions.compare`) to the page as
-`window.addEventListener('pyphoto:menu', e => e.detail)`. Only Quit and Help › Show log folder
-work in the wrapper itself, plus Reload and Toggle Developer Tools when not packaged. Single-letter keys (Space, M, E, C, U,
-A, ?) are shown but not registered, so typing in a field never triggers them; the screens handle
-those keys. The design-canvas-only items (Light mode, Tablet layout, Phone layout) are left out.
+One menu bar (D-41): the page's (Import, Review, Albums, Settings, Help). The window has no menu
+of its own on Linux and Windows (`Menu.setApplicationMenu(null)`, `autoHideMenuBar`); a Mac keeps
+its app menu with Quit and the standard Edit roles (`src/menu.js`). The page handles every key
+(Ctrl+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1, the single letters); the wrapper keeps only Ctrl+Q
+(Quit), plus Ctrl+R (Reload) and Ctrl+Shift+I (Developer Tools) when not packaged, through the
+window's `before-input-event`.
 
 ## Log and crash dumps
 

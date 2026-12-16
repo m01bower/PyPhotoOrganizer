@@ -1,93 +1,40 @@
 /*
- * The native menu bar skeleton (C18), as in Spec 7, Menu bar (approved 15 December 2026).
+ * The window's own menu (C18): none, as decided in D-41 (one menu bar, five menus).
  *
- * What: a menu template whose items send a command name to the page (the screens act on it);
- * the wrapper itself only does Quit, Help > Show log folder, and Reload and Toggle Developer Tools
- * in development.
- * Why: the screens own every action and key; the native menu only names them and passes them on.
- * Outcome: buildMenuTemplate() for Menu.buildFromTemplate; MENU lists every command.
- *
- * Single-letter keys (Space, M, E, C, U, A, ?) are shown but not registered with the system
- * (registerAccelerator: false), so typing in a text field never fires a menu item; the screens
- * handle those keys themselves. The design-canvas-only View items (Light mode, Tablet layout,
- * Phone layout) are left out: Spec 7 says they exist only on the design canvas.
+ * What: the page's menu bar (Import, Review, Albums, Settings, Help) is the app's only menu bar.
+ * Linux and Windows get no application menu; a Mac keeps its minimal app menu with Quit and the
+ * standard Edit roles, so copy and paste work in text fields. The keys the old native menu
+ * handled are the page's (Ctrl+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1); the wrapper keeps only
+ * Ctrl+Q (Quit) and, in development, Reload and Toggle Developer Tools.
+ * Why: the packaged app showed two menu bars; the page owns every action and key.
+ * Outcome: macAppMenu() for Menu.buildFromTemplate on a Mac; appKey(input, isDev) names the
+ * wrapper's own key, if any, for a webContents 'before-input-event'.
  */
 'use strict';
 
-/** [label, command, accelerator?, registered?] per menu, in Spec 7 order. */
-const MENU = Object.freeze([
-  ['File', [
-    ['Import…', 'file.import', 'CmdOrCtrl+I'],
-    ['Waiting for approval', 'file.waiting-for-approval'],
-    ['Import history', 'file.import-history'],
-    ['Utilities…', 'file.utilities'],
-    ['Delete vault', 'file.delete-vault'],
-    ['Settings…', 'file.settings', 'CmdOrCtrl+,'],
-  ]],
-  ['Filter', [
-    ['Filter window…', 'filter.window', 'CmdOrCtrl+F'],
-    ['Saved filters…', 'filter.saved'],
-    ['Save as album…', 'filter.save-as-album'],
-  ]],
-  ['View', [
-    ['Photo grid', 'view.grid'],
-    ['Group by place then day', 'view.group-place-day'],
-    ['Large photo', 'view.large-photo', 'Space', false],
-    ['Map', 'view.map', 'M', false],
-  ]],
-  ['Actions', [
-    ['Edit', 'actions.edit', 'E', false],
-    ['Compare side by side', 'actions.compare', 'C', false],
-    ['Underwater fix', 'actions.underwater-fix', 'U', false],
-    ['Add to album…', 'actions.add-to-album', 'A', false],
-    ['Needs review', 'actions.needs-review'],
-    ['Duplicates', 'actions.duplicates'],
-    ['Duplicate rules…', 'actions.duplicate-rules'],
-    ['Location review', 'actions.location-review'],
-    ['Delete marked photos…', 'actions.delete-marked', 'CmdOrCtrl+Delete'],
-  ]],
-  ['Albums', [
-    ['Album editor…', 'albums.editor'],
-    ['New album…', 'albums.new'],
-    ['Export to a photo frame…', 'albums.export-frame'],
-  ]],
-  ['Help', [
-    ['Help', 'help.help', 'F1'],
-    ['Keyboard shortcuts', 'help.shortcuts', 'Shift+/', false],
-    ['Copy or Move: your originals', 'help.copy-or-move'],
-  ]],
-]);
-
-/**
- * The template. send(command) passes a command to the page; quit() ends the app;
- * showLogFolder() opens the app's log folder (Help); isDev adds Reload and Toggle Developer Tools.
- */
-function buildMenuTemplate({ send, quit, showLogFolder = () => {}, isDev = false, platform = process.platform }) {
-  const template = MENU.map(([label, items]) => ({
-    label: platform === 'darwin' ? label : `&${label}`,
-    submenu: items.map(([itemLabel, command, accelerator, registered = true]) => ({
-      label: itemLabel,
-      id: command,
-      ...(accelerator ? { accelerator, registerAccelerator: registered } : {}),
-      click: () => send(command),
-    })),
-  }));
-  const help = template.find((m) => m.label.replace('&', '') === 'Help');
-  help.submenu.push({ type: 'separator' },
-    { label: 'Show log folder', id: 'app.show-log-folder', click: () => showLogFolder() });
-  const quitItem = { label: 'Quit', id: 'app.quit', accelerator: 'CmdOrCtrl+Q', click: () => quit() };
-  if (platform === 'darwin') {
-    template.unshift({ label: 'PyPhotoOrganizer', submenu: [quitItem] });
-  } else {
-    template[0].submenu.push({ type: 'separator' }, quitItem);
-  }
-  if (isDev) {
-    const view = template.find((m) => m.label.replace('&', '') === 'View');
-    view.submenu.push({ type: 'separator' },
-      { label: 'Reload', id: 'dev.reload', role: 'reload' },
-      { label: 'Toggle Developer Tools', id: 'dev.devtools', role: 'toggleDevTools' });
-  }
-  return template;
+/** The Mac's app menu: Quit, and Edit with the standard roles. */
+function macAppMenu() {
+  return [
+    { label: 'PyPhotoOrganizer', submenu: [{ role: 'quit', id: 'app.quit' }] },
+    { label: 'Edit', submenu: [
+      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+    ] },
+  ];
 }
 
-module.exports = { MENU, buildMenuTemplate };
+/**
+ * The wrapper's own key for a keyDown input ('quit', 'reload', 'devtools'), or null when the
+ * page handles it. On a Mac the app menu's Quit already has Cmd+Q.
+ */
+function appKey(input, isDev = false, platform = process.platform) {
+  if (!input || input.type !== 'keyDown') return null;
+  const ctrl = platform === 'darwin' ? input.meta : input.control;
+  const key = String(input.key || '').toLowerCase();
+  if (ctrl && !input.shift && !input.alt && key === 'q' && platform !== 'darwin') return 'quit';
+  if (isDev && ctrl && !input.alt && key === 'r' && !input.shift) return 'reload';
+  if (isDev && ctrl && input.shift && !input.alt && key === 'i') return 'devtools';
+  return null;
+}
+
+module.exports = { macAppMenu, appKey };

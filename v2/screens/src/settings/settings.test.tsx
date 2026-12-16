@@ -203,12 +203,18 @@ describe("the Import window offers the page", () => {
     expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
   });
 
-  it("File › Settings… and the desktop menu open Settings at Appearance", async () => {
+  it("the Settings menu opens each page; file.settings opens Appearance", async () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
-    fireEvent.click(screen.getByRole("button", { name: "File" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Settings…/ }));
-    const win = await screen.findByRole("dialog", { name: "Settings" });
+    const bar = screen.getByRole("navigation", { name: "Menu bar" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Archive and disks/ }));
+    let win = await screen.findByRole("dialog", { name: "Settings" });
+    expect(within(win).getByRole("button", { name: "Archive and disks" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(within(win).getByRole("button", { name: "Close Settings" }));
+    fireEvent.click(within(bar).getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Appearance/ }));
+    win = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(win).getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
     fireEvent.click(within(win).getByRole("button", { name: "Close Settings" }));
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();

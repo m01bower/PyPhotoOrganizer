@@ -100,16 +100,16 @@ describe("the preview list", () => {
 });
 
 describe("Edit view", () => {
-  it("opens from Actions › Edit and from the E key, and asks for a photo first", async () => {
+  it("opens from Review › Edit and from the E key, and asks for a photo first", async () => {
     editsEngine();
     await start();
-    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Edit/ }));
     expect(await screen.findByText(/Select a photo first, then press E/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Edit view" })).toBeNull();
 
     fireEvent.click(cell(2));
-    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Edit/ }));
     const view = await screen.findByRole("dialog", { name: "Edit view" });
     expect(within(view).getByText("Edit IMG_1002.jpg")).toBeInTheDocument();
@@ -256,7 +256,7 @@ describe("Underwater fix", () => {
     expect(await screen.findByText(/Select a photo first, then press U/)).toBeInTheDocument();
 
     fireEvent.click(cell(1));
-    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Underwater fix/ }));
     const view = await screen.findByRole("dialog", { name: "Underwater fix" });
     await within(view).findByRole("img", { name: "IMG_1001.jpg, with the underwater fix" });

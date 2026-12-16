@@ -11,7 +11,8 @@ import "./settings.css";
 export type SettingsPage =
   | "general" | "appearance" | "disks" | "import" | "map" | "features" | "keys" | "accounts" | "backup" | "advanced";
 
-const PAGES: { key: SettingsPage; label: string }[] = [
+/** The pages, in order; Photo Review's Settings menu opens each one (D-41). */
+export const SETTINGS_PAGES: { key: SettingsPage; label: string }[] = [
   { key: "general", label: "General" },
   { key: "appearance", label: "Appearance" },
   { key: "disks", label: "Archive and disks" },
@@ -43,7 +44,7 @@ export function SettingsWindow({ page, onPage, theme, onClose }: Props) {
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
 
-  const label = PAGES.find((p) => p.key === page)?.label ?? "";
+  const label = SETTINGS_PAGES.find((p) => p.key === page)?.label ?? "";
   return (
     <div className="st-window" role="dialog" aria-label="Settings">
       <header className="st-head">
@@ -55,7 +56,7 @@ export function SettingsWindow({ page, onPage, theme, onClose }: Props) {
       </header>
       <div className="st-body">
         <nav className="st-nav" aria-label="Settings pages">
-          {PAGES.map((p) => (
+          {SETTINGS_PAGES.map((p) => (
             <button key={p.key} className={`st-nav-item${page === p.key ? " on" : ""}`} aria-current={page === p.key ? "page" : undefined} onClick={() => onPage(p.key)}>
               {p.label}
             </button>
