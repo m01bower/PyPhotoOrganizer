@@ -150,3 +150,18 @@ module. Contracts, stand-ins and the schema change first (one architect pass), t
     depth until an ONNX runtime is approved. Duplicate pHash and sharpness code moves to
     `core/shared/image_hash.py`.
 - Status: decided; contracts, stand-ins and schema next, then the owners build.
+
+**CC-004 additions (Utilities L2 and installer, decided 2026-12-16)**
+25. Start calls for utilities. `imports.start_watched_folders`, `dates.start_check_archive` and the
+    architect's `shared` database backup (`utilities` hands over to `core.shared.backup.start_backup`)
+    each return a JobId. albums: `start_refresh_filter_albums(ctx) -> JobId` covers every filter album.
+    UtilityKey gains `import` (Run overnight), handed to `imports.start_import` with the saved sources.
+26. The engine starts the in-engine scheduler from `api/__main__` and stops it at shutdown.
+27. Two engines on one database: each job records the process that runs it
+    (`Jobs.runner_id` = machine_id + process start). `mark_interrupted` marks only jobs whose runner
+    is gone. The scheduler heartbeat moves into DatabaseMetadata.
+28. `core/shared/exiftool.py` honours a `PYPHOTO_EXIFTOOL` override before PATH. `keyring` joins
+    the dependencies (also item 23).
+29. Module discovery uses a fixed list in `core/__init__.py` (checked against the folders by an
+    architecture test), so the frozen engine need not ship core and api as loose files.
+30. The Import window's "Open Utilities" link opens the Utilities window.
