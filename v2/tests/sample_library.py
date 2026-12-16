@@ -88,7 +88,6 @@ NOT_STORED = [
     "places: map area 'world' is built in (no row); 'tuscany' is MapAreas row 1 with made-up bounds",
     "places: scans 33-36 have a place but no position; their place is XMP-photoshop City, State and Country "
     "evidence (place words to suggest)",
-    "checkout: the date change found at check-in (check-out 1) is not stored",
     "albumexport: the Google sign-in state is not stored",
     "albums: album tags (origin album) are not written for album 2's members",
     "review: photo 20 is Pending in UnreliableDates (review stand-in) though fakes has no review status",
@@ -697,6 +696,13 @@ class _Loader:
                      root_id=EXPORT_ROOT, relative_path=lib.photos[pid].file_name, export_mode=co["mode"],
                      checksum_out=self.hash[pid], checked_out_timestamp=co["checked_out"],
                      checked_in_timestamp=co["checked_in"], status=co["status"])
+            if co["checked_in"]:               # what came back: L5 keeps it in the check-in's audit entry
+                self.ins("ChangeLog", id=90_000 + cid, changed_timestamp=co["checked_in"], user_id=1, source="test",
+                         request_id=f"sample-check-in-{cid}", target_type="photo", target_id=str(pid),
+                         field="check_in", new_value=_j({"check_out_id": cid, "status": co["status"],
+                                                         "outcome": co["outcome"], "changes": co["changes"],
+                                                         "pixels_changed": False,
+                                                         "returned_checksum": self.hash[pid]}))
 
     def audit(self) -> None:
         audit = _standin("audit")

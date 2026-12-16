@@ -23,6 +23,7 @@ import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Se
 import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
 import { useTheme } from "./theme/useTheme";
+import { useExportScreens } from "./export/useExportScreens";
 import type { MapScreen } from "./map/MapWindow";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
@@ -484,11 +485,15 @@ export function PhotoReview() {
     { label: "Theme: Light", checked: theme.choice === "light", run: () => theme.setChoice("light") },
   ];
 
+  // L5 export and check-out: File menu items and their window (src/export).
+  const exportScreens = useExportScreens(targetIds(selection));
+
   const menus: Menus = {
     File: [
       { label: "Import…", keys: "Ctrl+I", run: () => setImportView("start") },
       { label: "Waiting for approval", run: () => setImportView("waiting") },
       { label: "Import history", run: () => setImportView("history") },
+      ...exportScreens.menuItems,
       { label: "Utilities…", run: () => notBuilt("The Utilities window") },
       { label: "Delete vault", run: () => notBuilt("The delete vault") },
       "-",
@@ -765,6 +770,7 @@ export function PhotoReview() {
           />
         </Suspense>
       )}
+      {exportScreens.element}
       <NoticeArea />
     </div>
   );
