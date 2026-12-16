@@ -14,6 +14,7 @@ import { photoStore } from "../state/photoStore";
 import { editWords, isNeutral, proposed, signed } from "./engine";
 import { Slider } from "./Slider";
 import { usePreview } from "./usePreview";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 type Look = "edited" | "original" | "side";
 type Shape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
@@ -438,9 +439,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   return (
     <div className="ed-view" role="dialog" aria-label="Edit view">
       <header className="ed-top">
-        <button className="btn primary" onClick={close}>
-          Done <span className="kbd">Esc</span>
-        </button>
+        <BackToPhotos onBack={close} escHint />
         <strong className="ed-title">Edit {name}</strong>
         <span className="muted">
           {index + 1} of {ids.length}

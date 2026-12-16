@@ -49,7 +49,7 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="Settings › People" onClose={onClose} className="people-window">
+    <Modal title="Settings › People" onClose={onClose} className="people-window" back>
       <p className="muted small">
         Whose photos the archive keeps. Each import source has an owner, and its photos are theirs from the moment they are filed. A later version lets
         each person sign in and see their own photos or shared albums.

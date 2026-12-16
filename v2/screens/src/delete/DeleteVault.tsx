@@ -198,7 +198,7 @@ export function DeleteVault({ onClose, onChanged }: { onClose: () => void; onCha
   );
 
   return (
-    <Modal title="Delete vault" onClose={onClose} className="dl-window" foot={foot}>
+    <Modal title="Delete vault" onClose={onClose} className="dl-window" foot={foot} back>
       <p className="dl-sub muted">
         {rows
           ? `${photoWords(restorable.length)} can be restored · ${sizeWords(restorableBytes)}. Deleted photos wait here until you erase them; erasing removes the file for good but keeps its record and history.`

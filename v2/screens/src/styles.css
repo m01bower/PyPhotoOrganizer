@@ -206,8 +206,9 @@
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
 .seg button { background: var(--surface-2); border: none; padding: 3px 10px; color: var(--text-2); }
 .seg button + button { border-left: 1px solid var(--line-strong); }
-.seg button.on { background: var(--accent-soft); color: var(--accent); }
-.seg button.on.not { background: var(--red-soft); color: var(--red); }
+/* Segmented: the chosen segment is filled with the accent (one look with switches; theme.css). */
+.seg button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.seg button.on.not { background: var(--red); color: var(--accent-text); }
 .sizes button { padding: 3px 7px; }
 .size-icon { display: inline-block; border: 1.5px solid currentColor; border-radius: 2px; vertical-align: middle; }
 .size-icon.s-small { width: 8px; height: 6px; }
@@ -368,7 +369,7 @@
 .rule-top { display: flex; align-items: center; gap: 10px; }
 .pills { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .pill { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 8px; }
-.pill.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.pill.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .input.num { width: 80px; }
 .input.wide { width: 100%; }
 .date-editor { display: flex; flex-direction: column; gap: 6px; }
@@ -410,7 +411,7 @@
   grid-template-rows: 44px minmax(0, 1fr) 70px 46px;
 }
 .large-view .btn { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.14); color: #e4e5e8; }
-.large-view .btn.on { color: #8fbfd1; border-color: #8fbfd1; }
+.large-view .btn.on { background: #8fbfd1; color: #0f1a1f; border-color: #8fbfd1; }
 .large-view .muted { color: #9a9ea6; }
 .large-view .star { color: #9a9ea6; }
 .large-view .star.on { color: #f2f2f2; }
@@ -485,3 +486,48 @@
   .btn, .shortcut, .pill, .menu-item, .node-label, .tab-btn { min-height: 40px; }
   .red-x { opacity: 1 !important; }
 }
+
+/* --- One look for on and off (operator, 2026-12-16) ------------------------------------------ */
+
+/* Switch (components/Switch): on = accent-blue track, white knob on the right; off = grey track. */
+.switch-row { display: flex; gap: 10px; align-items: flex-start; }
+.switch-text { display: flex; flex-direction: column; gap: 2px; }
+.switch-label { color: var(--text); }
+.switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--switch-off);
+  padding: 0;
+  margin-top: 1px;
+  transition: background 0.12s;
+}
+.switch .switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--switch-knob);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: left 0.12s;
+}
+.switch.on { background: var(--switch-on); }
+.switch.on .switch-knob { left: 18px; }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Ticks and round choices take the same blue when on. */
+input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); width: 15px; height: 15px; margin: 0 4px 0 0; vertical-align: -2px; }
+
+/* A toggle button that is on is filled, not only outlined. */
+.btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.on.danger { background: var(--red); border-color: var(--red); color: var(--accent-text); }
+.btn.ghost.on { background: var(--accent); color: var(--accent-text); }
+
+/* Back to photos (components/BackToPhotos): the first thing at the top left of a window. */
+.btn.back-to-photos { font-weight: 600; color: var(--text); background: var(--surface-2); border-color: var(--line-strong); }
+.btn.back-to-photos:hover { background: var(--accent-soft); border-color: var(--accent); }

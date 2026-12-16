@@ -13,6 +13,7 @@ import { UTILITY_PANES, type Options } from "./panes";
 import { ScheduleDialog } from "./ScheduleDialog";
 import { ACTIVE_STATES, duration, resultWords, scheduleWords, schedulesLine, when } from "./words";
 import "./utilities.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and places", "Export and backup"];
 const POLL_MS = 1000;
@@ -94,6 +95,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
   return (
     <div className="ut-window" role="dialog" aria-label="Utilities" aria-modal="true">
       <header className="ut-head">
+        <BackToPhotos onBack={onClose} escHint />
         <strong>✱ Utilities</strong>
         <span className="muted">every tool that runs on the whole archive</span>
         <span className="spacer" />

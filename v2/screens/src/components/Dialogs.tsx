@@ -8,6 +8,7 @@ import { COLOURS } from "../api/filters";
 import type { ColourLabel, SavedFilterInfo, ViewerTab } from "../api/types";
 import { useNotices } from "../state/notices";
 import { COLOUR_HEX } from "./PhotoCell";
+import { BackToPhotos } from "./BackToPhotos";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   tabs: ViewerTab[];
@@ -36,7 +37,8 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   );
 }
 
-export function Modal({ title, onClose, children, foot, className }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string }) {
+/** A dialog. `back`: it is a window over the photo grid, so it shows Back to photos at the top left. */
+export function Modal({ title, onClose, children, foot, className, back = false }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -51,6 +53,7 @@ export function Modal({ title, onClose, children, foot, className }: { title: st
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${className ? ` ${className}` : ""}`} role="dialog" aria-label={title} aria-modal="true">
         <div className="modal-head">
+          {back && <BackToPhotos onBack={onClose} escHint />}
           <strong>{title}</strong>
           <span className="spacer" />
           <button className="btn ghost" aria-label="Close" onClick={onClose}>
@@ -83,7 +86,7 @@ export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilte
   const reload = () => setToken((t) => t + 1);
 
   return (
-    <Modal title="Saved filters" onClose={onClose} className="saved-window">
+    <Modal title="Saved filters" onClose={onClose} className="saved-window" back>
       {!list ? (
         <div className="muted">Loading…</div>
       ) : !list.length ? (

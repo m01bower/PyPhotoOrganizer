@@ -16,6 +16,7 @@ import { photoStore } from "../state/photoStore";
 import { STANDARD_TOUCHUPS, dropPicture, editWords, fetchPicture, proposed, signed, type Picture } from "./engine";
 import { Slider } from "./Slider";
 import { usePreview } from "./usePreview";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 type Phase =
   | { kind: "checking" }
@@ -499,9 +500,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   return (
     <div className="ed-view uw-view" role="dialog" aria-label="Underwater fix">
       <header className="ed-top">
-        <button className="btn primary" onClick={close}>
-          Done <span className="kbd">Esc</span>
-        </button>
+        <BackToPhotos onBack={close} escHint />
         <strong className="ed-title">{mode === "dive" ? "Whole dive" : `Edit ${name}`}</strong>
         <span className="muted">{mode === "dive" ? `${plural(dive.length, "photo")}${byHand ? ", chosen by you" : ""}` : `${dive.indexOf(photoId) + 1} of ${dive.length}`}</span>
         <span className="ed-spacer" />

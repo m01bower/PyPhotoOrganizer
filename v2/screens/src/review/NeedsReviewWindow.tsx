@@ -19,6 +19,7 @@ import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, plural, shiftWords } from "./words";
 import "./review.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 /** The other Needs review lists, by the name the engine gives them (Spec 3, System filters). */
 export type OtherList = "Places disagree" | "Notes files disagree" | "Duplicates" | "Similar photos" | "Underwater check";
@@ -315,6 +316,7 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
   return (
     <div className="rv-window" role="dialog" aria-label="Needs review">
       <header className="rv-top">
+        <BackToPhotos onBack={onClose} escHint />
         <strong>Needs review</strong>
         {counts && <span className="muted">{plural(counts.total, "photo")} waiting</span>}
         <span className="spacer" />

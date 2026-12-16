@@ -128,6 +128,7 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
       title="Checked-out photos"
       className="checkouts-window"
       onClose={onClose}
+      back
       foot={
         <>
           <span className="muted small">{busy ?? `${plural(total, "check-out")}${ticked.size ? `, ${ticked.size} ticked` : ""}`}</span>

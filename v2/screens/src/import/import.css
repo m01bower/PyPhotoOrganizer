@@ -113,7 +113,7 @@
 /* Waiting for approval */
 .iw-waiting { padding-bottom: 0; }
 .iw-pill { background: none; border: 1px solid var(--line-strong); border-radius: 14px; padding: 3px 12px; display: inline-flex; gap: 8px; }
-.iw-pill.on { border-color: var(--accent); background: var(--accent-soft); }
+.iw-pill.on { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
 .iw-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 4px 0 12px; border-top: 1px solid var(--line); }
 .iw-group { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
 .iw-foot { border-top: 1px solid var(--line); padding: 10px 0; }

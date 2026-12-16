@@ -70,6 +70,7 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
       title="Migrate from PyPhotoOrganizer 2.x"
       className="migration-window"
       onClose={onClose}
+      back
       foot={
         <>
           <span className="muted small">

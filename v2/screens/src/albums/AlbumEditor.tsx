@@ -17,6 +17,7 @@ import { makeFilter } from "../api/filters";
 import type { AlbumDraft, DraftPreview, Membership, NewDraftChange, PhotoSummary, Scope } from "../api/types";
 import { PhotoCell } from "../components/PhotoCell";
 import { useNotices } from "../state/notices";
+import { AlbumFilterBuilder } from "./AlbumFilterBuilder";
 import { SavedFilterPicker, ScopeChoice, Switch, useSavedFilter } from "./parts";
 import {
   MEMBERSHIP_WORDS,
@@ -34,6 +35,7 @@ import {
   visibleRows,
   type EdNode,
 } from "./tree";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 const ExportWindow = lazy(() => import("../albumexport/ExportWindow").then((m) => ({ default: m.ExportWindow })));
 
@@ -69,6 +71,9 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const [focusPhoto, setFocusPhoto] = useState<number | null>(null);
   const [exportFor, setExportFor] = useState<number | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
+  const [building, setBuilding] = useState(false);
+  /** Raised when the album's own saved filter is changed in place, so its counts and photos are asked again. */
+  const [filterTick, setFilterTick] = useState(0);
 
   const reloadBase = useCallback(async () => {
     try {
@@ -112,7 +117,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const shownMembership: Membership | undefined = pend ? "filter" : node?.membership;
   const shownFilterId = pend ? pend.filterId : (node?.filterId ?? null);
   const shownScope = pend ? pend.scope : (node?.scope ?? null);
-  const savedFilter = useSavedFilter(shownMembership === "filter" ? shownFilterId : null);
+  const savedFilter = useSavedFilter(shownMembership === "filter" ? shownFilterId : null, filterTick);
   const changes = draft?.changes ?? [];
 
   useEffect(() => {
@@ -144,7 +149,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     return () => {
       live = false;
     };
-  }, [draft, node?.ref, node?.deleted, fail]);
+  }, [draft, node?.ref, node?.deleted, fail, filterTick]);
 
   // --- changes ------------------------------------------------------------------------------
   const addChange = useCallback(
@@ -417,6 +422,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".large-view, .ae-window")) return;
       e.stopPropagation();
+      if (document.querySelector(".al-fb")) return; // the filter builder over the editor has its own keys
       const k = keyRef.current;
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && (e.key === "s" || e.key === "S")) {
@@ -527,6 +533,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   return (
     <div className="al-window" role="dialog" aria-label="Albums">
       <div className="al-top">
+        <BackToPhotos onBack={close} escHint />
         <strong>Albums</strong>
         <span className="muted">
           {liveCount} album{liveCount === 1 ? "" : "s"} · changes are kept as a draft until you press Write
@@ -618,7 +625,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
 
             {shownMembership === "filter" && (
               <>
-                <SavedFilterPicker value={shownFilterId} onChange={(id) => void chooseFilter(id)} />
+                <SavedFilterPicker value={shownFilterId} onChange={(id) => void chooseFilter(id)} onBuild={() => setBuilding(true)} />
                 <ScopeChoice
                   name="editor-scope"
                   filter={savedFilter}
@@ -785,6 +792,19 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
           {writeLabel} <span className="kbd">Ctrl+S</span>
         </button>
       </footer>
+
+      {building && node && (
+        <AlbumFilterBuilder
+          albumName={node.name}
+          filterId={shownFilterId}
+          onClose={() => setBuilding(false)}
+          onUse={(id, inPlace) => {
+            setBuilding(false);
+            if (inPlace) setFilterTick((t) => t + 1);
+            else void chooseFilter(id);
+          }}
+        />
+      )}
 
       {exportFor !== null && (
         <Suspense fallback={<div className="ae-window" />}>

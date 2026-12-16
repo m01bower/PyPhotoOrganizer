@@ -16,6 +16,7 @@ import { StartImport } from "./StartImport";
 import { Waiting } from "./Waiting";
 import { sizeWords } from "./words";
 import "./import.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 export type ImportView = "start" | "running" | "waiting" | "history";
 
@@ -98,6 +99,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
   return (
     <div className="import-window" role="dialog" aria-label="Import">
       <header className="iw-top">
+        <BackToPhotos onBack={onClose} />
         <strong>⤓ Import</strong>
         {archive && (
           <span className="muted">

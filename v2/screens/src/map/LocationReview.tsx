@@ -23,6 +23,7 @@ import type {
 } from "../api/types";
 import { useNotices } from "../state/notices";
 import { MapCanvas } from "./MapCanvas";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 const METHOD_WORDS: Record<Method, string> = {
   camera: "Camera GPS",
@@ -237,6 +238,7 @@ export function LocationReview({ onBack, onClose }: Props) {
   return (
     <div className="map-window" role="dialog" aria-label="Location review">
       <header className="map-head">
+        <BackToPhotos onBack={onClose} escHint />
         <strong>Location review</strong>
         <span className="muted">{groups ? `${groups.length} groups left` : "Loading…"}</span>
         <span className="spacer" />

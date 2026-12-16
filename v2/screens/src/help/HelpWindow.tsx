@@ -8,6 +8,7 @@ import { Markdown } from "./markdown";
 import { PAGES, TOPICS, pageById, type HelpPage } from "./pages";
 import { searchHelp } from "./search";
 import "./help.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 interface Props {
   /** null: the start page. */
@@ -58,6 +59,7 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props)
   return (
     <div className="hp-window" role="dialog" aria-label="Help">
       <header className="hp-head">
+        <BackToPhotos onBack={onClose} escHint />
         <strong>? Help</strong>
         <span className="muted small">works offline · F1 opens the page for the window you are in</span>
         <span className="spacer" />

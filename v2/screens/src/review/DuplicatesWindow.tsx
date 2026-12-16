@@ -16,6 +16,7 @@ import { useNotices } from "../state/notices";
 import { DuplicateRulesPanel } from "./DuplicateRules";
 import { differWords, fillWords, keepWords, plural } from "./words";
 import "./review.css";
+import { BackToPhotos } from "../components/BackToPhotos";
 
 interface Props {
   startWithRules?: boolean;
@@ -199,6 +200,7 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
   return (
     <div className="rv-window" role="dialog" aria-label="Duplicates">
       <header className="rv-top">
+        <BackToPhotos onBack={onClose} escHint />
         <strong>Duplicates</strong>
         <span className="muted">{groups ? `${plural(photoCount, "photo")} in ${plural(groups.length, "group")}` : "Loading…"}</span>
         <span className="spacer" />

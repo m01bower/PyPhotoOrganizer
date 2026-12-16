@@ -1,8 +1,8 @@
 /**
  * Pieces the album screens share: "Where its filter looks" with a photo count on every choice
- * (there is no default), "Put it in" (where in the tree), the saved filter picker and a switch.
+ * (there is no default), "Put it in" (where in the tree) and the saved filter picker.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { Filter, SavedFilterInfo, Scope } from "../api/types";
 import { scopeCounts, scopeOptions } from "./tree";
@@ -90,7 +90,12 @@ export function loadSavedFilters(fresh = false): Promise<SavedFilterInfo[]> {
   return savedCache;
 }
 
-export function SavedFilterPicker({ value, onChange }: { value: number | null; onChange: (id: number) => void }) {
+export function SavedFilterPicker({ value, onChange, onBuild }: {
+  value: number | null;
+  onChange: (id: number) => void;
+  /** Build or change the filter right here (the album editor); without it, Saved filters is named. */
+  onBuild?: () => void;
+}) {
   const [list, setList] = useState<SavedFilterInfo[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -100,7 +105,7 @@ export function SavedFilterPicker({ value, onChange }: { value: number | null; o
     return () => {
       live = false;
     };
-  }, []);
+  }, [value]);
   return (
     <div className="al-section">
       <div className="al-head">
@@ -116,13 +121,22 @@ export function SavedFilterPicker({ value, onChange }: { value: number | null; o
           </option>
         ))}
       </select>
-      <p className="muted small">Saved filters are made and changed in Filter › Saved filters….</p>
+      {onBuild ? (
+        <div className="row-gap">
+          <button className="btn" onClick={onBuild}>
+            {value === null ? "＋ Build its filter here…" : "Edit this filter…"}
+          </button>
+          <span className="muted small">{value === null ? "Start empty or from a saved filter." : "Change its rules, or start again."}</span>
+        </div>
+      ) : (
+        <p className="muted small">Saved filters are made and changed in Review › Saved filters….</p>
+      )}
     </div>
   );
 }
 
 /** The saved filter's rules, for counting where it looks. */
-export function useSavedFilter(filterId: number | null): Filter | null {
+export function useSavedFilter(filterId: number | null, version = 0): Filter | null {
   const [filter, setFilter] = useState<Filter | null>(null);
   useEffect(() => {
     let live = true;
@@ -134,20 +148,9 @@ export function useSavedFilter(filterId: number | null): Filter | null {
     return () => {
       live = false;
     };
-  }, [filterId]);
+  }, [filterId, version]);
   return filter;
 }
 
-export function Switch({ on, label, note, onToggle }: { on: boolean; label: ReactNode; note?: ReactNode; onToggle: () => void }) {
-  return (
-    <div className="al-switch-row">
-      <button role="switch" aria-checked={on} aria-label={typeof label === "string" ? label : undefined} className={`al-switch${on ? " on" : ""}`} onClick={onToggle}>
-        <span className="al-knob" />
-      </button>
-      <span className="al-switch-text">
-        <span>{label}</span>
-        {note && <span className="muted small">{note}</span>}
-      </span>
-    </div>
-  );
-}
+/** The app's one switch (components/Switch). */
+export { Switch } from "../components/Switch";
