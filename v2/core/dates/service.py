@@ -39,7 +39,9 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import DateFound, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
-from core.shared.runtime import NotBuilt, contract
+from core.contracts.errors import invalid
+from core.shared import runtime
+from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
 
 
@@ -168,13 +170,15 @@ def get_date_evidence(ctx: RequestContext, photo_id: PhotoId) -> DateEvidence:
     Outcome: the evidence as last scored, under the current rules version.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_date_evidence")
+    from core.dates import _query
+    return _query.get_date_evidence(photo_id)
 
 
 @contract
 def get_score_weights(ctx: RequestContext) -> ScoreWeights:
     """The score weights in use (the shipped defaults until the operator changes one)."""
-    raise NotBuilt("get_score_weights")
+    from core.dates import _weights
+    return _weights.current()
 
 
 @contract
@@ -186,7 +190,8 @@ def preview_score_weights(ctx: RequestContext, weights: ScoreWeights) -> Weights
     Errors: INVALID_INPUT (a key missing or unknown, a value out of range, level edges not in
     order auto_accept > level_2_min > level_3_min).
     """
-    raise NotBuilt("preview_score_weights")
+    from core.dates import _run, _weights
+    return _run.preview(ctx, _weights.check(weights))
 
 
 @contract
@@ -198,7 +203,11 @@ def set_score_weights(ctx: RequestContext, weights: ScoreWeights) -> ScoreWeight
     photos not yet approved. Saving the weights already in use changes nothing and starts no job.
     Errors: INVALID_INPUT (as preview_score_weights).
     """
-    raise NotBuilt("set_score_weights")
+    from core.dates import _run, _weights
+    new = _weights.check(weights)
+    if not runtime.db().write(lambda conn: _weights.save(ctx, conn, new)):
+        return {"weights": new, "rescore_job_id": None}
+    return {"weights": new, "rescore_job_id": _run.submit_rescore(ctx, None, None)}
 
 
 @contract
@@ -210,7 +219,8 @@ def list_score_profiles(ctx: RequestContext, cursor: str | None = None,
     with its weights.
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_score_profiles")
+    from core.dates import _query
+    return _query.list_profiles(cursor, page_size)
 
 
 @contract
@@ -220,7 +230,8 @@ def create_score_profile(ctx: RequestContext, name: str, weights: ScoreWeights |
     Errors: INVALID_INPUT (empty name, over 60 characters, bad weights), CONFLICT (the name is
     already used, case ignored).
     """
-    raise NotBuilt("create_score_profile")
+    from core.dates import _query
+    return _query.create_profile(ctx, name, weights)
 
 
 @contract
@@ -230,7 +241,8 @@ def delete_score_profile(ctx: RequestContext, name: str) -> ScoreProfile:
     Outcome: the deleted profile is returned.
     Errors: NOT_FOUND, CONFLICT (the standard profile).
     """
-    raise NotBuilt("delete_score_profile")
+    from core.dates import _query
+    return _query.delete_profile(ctx, name)
 
 
 @contract
@@ -244,7 +256,16 @@ def start_rescore(ctx: RequestContext, session_id: SessionId | None = None,
     counted in the result as skipped; unknown photos are in its failed list.
     Errors: INVALID_INPUT (both session_id and photo_ids, an empty list), NOT_FOUND (session).
     """
-    raise NotBuilt("start_rescore")
+    from core.dates import _run
+    if session_id is not None and photo_ids is not None:
+        raise invalid("session_id", "give a session or photos, not both")
+    if photo_ids is not None:
+        if not isinstance(photo_ids, list) or not photo_ids:
+            raise invalid("photo_ids", "at least one photo is needed")
+        photo_ids = list(dict.fromkeys(photo_ids))
+    if session_id is not None:
+        _run.check_session(session_id)
+    return _run.submit_rescore(ctx, session_id, photo_ids)
 
 
 @contract
@@ -258,7 +279,8 @@ def find_clock_shift_batches(ctx: RequestContext, session_id: SessionId | None =
     Outcome: batches with the shift that would correct them, largest first; nothing changes.
     Errors: NOT_FOUND (session), INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("find_clock_shift_batches")
+    from core.dates import _query
+    return _query.clock_batches(session_id, cursor, page_size)
 
 
 @contract
@@ -269,7 +291,8 @@ def get_review_accuracy(ctx: RequestContext) -> list[LevelAccuracy]:
     Why: shown beside the settings so the operator sees where the auto-accept line can safely move.
     Outcome: five entries, Level 1 first.
     """
-    raise NotBuilt("get_review_accuracy")
+    from core.dates import _query
+    return _query.review_accuracy()
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
@@ -286,4 +309,5 @@ def run_score_step(ctx: RequestContext, session_id: SessionId, limit: int = 100)
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
-    raise NotBuilt("run_score_step")
+    from core.dates import _run
+    return _run.run_score_step(ctx, session_id, limit)
