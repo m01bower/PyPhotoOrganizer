@@ -121,7 +121,7 @@ describe("the owner of each import source", () => {
     engine.on("jobs/list_jobs", () => page([]));
     engine.on("archive/list_waiting_imports", () => page([]));
     engine.on("imports/preview_import", () => ({ sources: [], straight_to_archive: 3, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 3 }));
-    shown(<ImportWindow initial="start" onClose={vi.fn()} onShowPhotos={vi.fn()} />);
+    shown(<ImportWindow initial="start" onClose={vi.fn()} onShowPhotos={vi.fn()} onOpenUtilities={vi.fn()} />);
     const picker = (await screen.findByLabelText("Whose photos Anna's phone holds")) as HTMLSelectElement;
     await waitFor(() => expect(within(picker).getByText("Anna")).toBeTruthy());
     expect(picker.value).toBe("1");
