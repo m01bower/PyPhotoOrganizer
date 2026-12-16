@@ -189,19 +189,20 @@ def update_orientation(ctx: RequestContext, photo_ids: list[PhotoId], quarter_tu
     return _batch(ctx, photo_ids, change, allow_video=True)
 
 
-def set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: Any) -> BatchResult:
-    """run_set_underwater: C16's touch-ups become the photo's one 'underwater' instruction (None removes it)."""
-    if params is not None and not isinstance(params, dict):
-        raise invalid("params", "must be an object or None")
+def set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: Any, params_by_photo: Any) -> BatchResult:
+    """run_set_underwater: C16's touch-ups become the photo's one 'underwater' instruction (None removes it).
+    params_by_photo gives a photo its own params instead of params, in the same Undo step."""
+    by_photo = _rules.check_underwater(photo_ids, params, params_by_photo)
 
     def change(step: RequestContext, conn: sqlite3.Connection, row: sqlite3.Row) -> set[str]:
+        wanted = by_photo.get(row["photo_id"], params)
         now = _store.active(conn, row["photo_id"])
         i = next((n for n, e in enumerate(now) if e["kind"] == "underwater"), None)
-        if params is None:
+        if wanted is None:
             target = now if i is None else now[:i] + now[i + 1:]
         elif i is None:
-            target = [*now, {"kind": "underwater", "params": dict(params)}]
+            target = [*now, {"kind": "underwater", "params": dict(wanted)}]
         else:
-            target = [*now[:i], {**now[i], "params": dict(params)}, *now[i + 1:]]
+            target = [*now[:i], {**now[i], "params": dict(wanted)}, *now[i + 1:]]
         return _store.change(step, conn, row["photo_id"], edits=target)
     return _batch(ctx, photo_ids, change)

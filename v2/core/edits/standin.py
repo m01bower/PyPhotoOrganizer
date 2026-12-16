@@ -345,24 +345,32 @@ def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
     return runtime.jobs().submit(ctx, "apply_rotations", {"kinds": list(kinds), "photo_ids": photo_ids})
 
 
-def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: dict[str, Any] | None) -> BatchResult:
-    if params is not None and not isinstance(params, dict):
+def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: dict[str, Any] | None,
+                       params_by_photo: dict[PhotoId, dict[str, Any] | None] | None = None) -> BatchResult:
+    _check_ids(photo_ids)
+    own = {} if params_by_photo is None else params_by_photo
+    if not isinstance(own, dict):
+        raise invalid("params_by_photo", "must be an object of photo ID to params")
+    if any(v is not None and not isinstance(v, dict) for v in [params, *own.values()]):
         raise invalid("params", "must be an object or None")
+    if not set(own) <= set(photo_ids):
+        raise invalid("params_by_photo", "names a photo that is not in photo_ids")
 
     def change(p):  # type: ignore[no-untyped-def]
+        wanted = own.get(p.photo_id, params)
         current = next((e for e in p.edits if e["kind"] == "underwater"), None)
-        if params is None:
+        if wanted is None:
             if current is None:
                 return False
             p.edits.remove(current)
             _renumber(p)
             return True
         if current is None:
-            p.edits.append({"edit_id": next(_edit_ids), "kind": "underwater", "name": _name("underwater", params),
-                            "position": len(p.edits) + 1, "params": dict(params)})
+            p.edits.append({"edit_id": next(_edit_ids), "kind": "underwater", "name": _name("underwater", wanted),
+                            "position": len(p.edits) + 1, "params": dict(wanted)})
             return True
-        if current["params"] == params:
+        if current["params"] == wanted:
             return False
-        current["params"] = dict(params)
+        current["params"] = dict(wanted)
         return True
     return _batch(photo_ids, change)

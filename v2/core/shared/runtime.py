@@ -37,6 +37,8 @@ class Engine:
     jobs: JobRunner
     standins: set[str] = field(default_factory=set)
     scheduler: Any = None          # the in-engine scheduler, when start_scheduler() started one
+    address: str | None = None     # the engine's own web address ("http://127.0.0.1:<port>"), set by the
+                                   # web layer once it listens; None when nothing serves it (CC-005 item 7)
 
 
 _engine: Engine | None = None

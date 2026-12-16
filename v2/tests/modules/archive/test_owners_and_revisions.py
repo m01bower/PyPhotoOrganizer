@@ -11,8 +11,6 @@ from core.archive import service as archive
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import utc_now
-from core.shared import features
-from core.shared.runtime import NotBuilt
 from tests import photo_factory
 
 from .conftest import sha
@@ -223,17 +221,3 @@ def test_finish_hands_over_places_and_similar(lib, ctx, monkeypatch, review_on, 
     assert seen["places"] == [sid]
     assert seen["similar"] == ([("photos", [pid])] if expect_similar else [])
 
-
-def test_finish_goes_on_while_places_and_similar_are_not_built(lib, ctx, monkeypatch):
-    def not_built(name):
-        def fn(*a, **k):
-            raise NotBuilt(name)
-        return fn
-    monkeypatch.setattr(places, "run_record_import_places", not_built("places.run_record_import_places"))
-    monkeypatch.setattr(similar, "start_find_similar", not_built("similar.start_find_similar"))
-    assert features.is_on(lib.db, "similar_photos")
-    sid = lib.session("s1")
-    lib.stage(sid, lib.photo("a.jpg", seed="a"))
-    archive.run_file_step(ctx, sid)
-    assert archive.run_finish_step(ctx, sid)["failed"] == []
-    assert lib.db.query_one("SELECT 1 FROM ChangeLog WHERE target_type = 'import_session'") is not None

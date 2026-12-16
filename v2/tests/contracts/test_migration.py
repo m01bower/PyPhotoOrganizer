@@ -49,6 +49,7 @@ def test_preview_counts_tables_and_hides_the_path(impl, ctx, old_db, tmp_path):
     tables = {t["table"]: t for t in c["tables"]}
     assert tables["UniquePhotos"]["action"] == "copy_with_photo_ids"
     assert tables["ThumbnailCache"]["action"] == "rebuilt"
+    assert tables["FavoritesArchive"]["action"] == "dropped"                            # CC-005 item 5
     assert tables["PendingOperations"]["action"] == "must_be_empty"
     assert c["revision_chains"] <= c["photos"]
 

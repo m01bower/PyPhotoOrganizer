@@ -301,7 +301,8 @@ def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
 # --- Engine-only functions (CC-004) --------------------------------------------------------------
 
 @contract
-def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: dict[str, Any] | None) -> BatchResult:
+def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: dict[str, Any] | None,
+                       params_by_photo: dict[PhotoId, dict[str, Any] | None] | None = None) -> BatchResult:
     """Set, change or remove the 'underwater' instruction of photos (called by core.underwater, C16).
 
     Why: edits own PhotoEdits; the underwater fix is one of its instructions,
@@ -309,10 +310,13 @@ def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: di
     over rather than writing the table itself (CC-004 item 18).
     Outcome: with params, each photo has one active 'underwater' instruction
     with those params (added at the end of its list when it had none); with
-    None, the instruction is removed. Each change raises the thumbnail
-    version; one call is one Undo step. Photos already so are not counted.
-    Engine-only. Errors: INVALID_INPUT (empty list, params not an object);
-    per photo NOT_FOUND, INVALID_INPUT (a video) in failed.
+    None, the instruction is removed. params_by_photo gives a photo its own
+    params (or None) instead of params, so a fix measured per photo is still
+    one call (CC-005 item 6). Each change raises the thumbnail version; one
+    call is one Undo step. Photos already so are not counted.
+    Engine-only. Errors: INVALID_INPUT (empty list, params not an object,
+    params_by_photo not an object of objects or naming a photo not in
+    photo_ids); per photo NOT_FOUND, INVALID_INPUT (a video) in failed.
     """
     from core.edits import _edits
-    return _edits.set_underwater(ctx, photo_ids, params)
+    return _edits.set_underwater(ctx, photo_ids, params, params_by_photo)

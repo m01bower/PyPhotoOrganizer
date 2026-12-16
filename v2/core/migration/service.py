@@ -21,7 +21,8 @@ Rules every function here follows:
   Albums, AlbumPhotos, UnreliableDates and DeletedFiles become storage roots
   for this machine plus relative paths; ThumbnailCache, HashCache,
   ProgressSessions, ScannedDirectories and ProcessingCheckpoints are not
-  copied (rebuilt); partial-hash columns are dropped.
+  copied (rebuilt); FavoritesArchive and tables version 2 does not know are
+  not carried over (dropped); partial-hash columns are dropped.
 - PendingOperations (unfinished crash recovery) and CloudUploadQueue
   (uploads waiting) must be empty: otherwise the migration stops before it
   starts (PRECONDITION_FAILED), naming them.
@@ -43,7 +44,9 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, JobState, PhotoId, RootId
 from core.shared.runtime import contract
 
-TableAction = Literal["copy", "copy_with_photo_ids", "convert_paths", "must_be_empty", "rebuilt"]
+TableAction = Literal["copy", "copy_with_photo_ids", "convert_paths", "must_be_empty", "rebuilt", "dropped"]
+"""rebuilt: version 2 makes it again; dropped: not carried over at all (FavoritesArchive, and tables
+version 2 does not know), CC-005 item 5."""
 
 
 class TableCount(TypedDict):
@@ -73,7 +76,7 @@ class TableReport(TypedDict):
     old_rows: int
     new_rows: int
     action: TableAction
-    matches: bool                  # the counts agree for this action (rebuilt tables: new_rows 0)
+    matches: bool                  # the counts agree for this action (rebuilt and dropped tables: new_rows 0)
 
 
 class SampleFile(TypedDict):

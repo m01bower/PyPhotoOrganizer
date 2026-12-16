@@ -22,7 +22,7 @@ from core.filters.service import (DEFAULT_SHORTCUTS, AlbumEffect, Filter, Filter
 from core.shared import runtime
 from core.shared.audit_route import record_change
 
-SECTIONS = ("when", "where", "what", "marks", "date_quality")
+SECTIONS = ("when", "where", "what", "marks", "date_quality", "whose")
 DEFAULTS: FilterDefaults = {"default_radius_m": 100, "default_holiday_ids": [], "default_group_by": [],
                             "immediate_write_limit": 200}
 

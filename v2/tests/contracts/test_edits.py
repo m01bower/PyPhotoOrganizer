@@ -157,3 +157,21 @@ def test_run_set_underwater_adds_changes_and_removes(impl, ctx):
     assert edits.run_set_underwater(ctx, [5], {**fix, "strength": 0.8})["changed"] == 1
     assert edits.run_set_underwater(ctx, [5, 7], None)["changed"] == 1                # 7 had none
     assert not [e for e in edits.get_edits(ctx, 5)["edits"] if e["kind"] == "underwater"]
+
+
+def test_run_set_underwater_params_by_photo_is_one_undo_step(impl, ctx):
+    fix = {"water": "blue_ocean", "strength": 0.6}
+    edits.run_set_underwater(ctx, [7], fix)
+    own = {5: {**fix, "strength": 0.3}, 7: None}
+    r = edits.run_set_underwater(ctx, [5, 6, 7], fix, params_by_photo=own)
+    assert r == {"changed": 3, "failed": []}
+
+    def under(pid):
+        return [e["params"] for e in edits.get_edits(ctx, pid)["edits"] if e["kind"] == "underwater"]
+    assert (under(5), under(6), under(7)) == ([own[5]], [fix], [])
+    assert edits.undo_edit(ctx, 6)["changed"] == 3                          # one step for the three
+    assert (under(5), under(6), under(7)) == ([], [], [fix])
+    for bad in ({8: fix}, {5: ["not", "an", "object"]}, ["not", "a", "dict"]):
+        with pytest.raises(ServiceError) as e:
+            edits.run_set_underwater(ctx, [5], None, params_by_photo=bad)   # type: ignore[arg-type]
+        assert e.value.code is ErrorCode.INVALID_INPUT

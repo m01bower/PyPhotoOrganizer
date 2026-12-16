@@ -22,8 +22,10 @@ REBUILT = {"ThumbnailCache": "thumbnails are made again",
            "HashCache": "import progress state; rebuilt",
            "ProgressSessions": "import progress state; rebuilt",
            "ScannedDirectories": "import progress state; rebuilt",
-           "ProcessingCheckpoints": "import progress state; rebuilt",
-           "FavoritesArchive": "not carried (D-19): an exported filter album does the favourites copy"}
+           "ProcessingCheckpoints": "import progress state; rebuilt"}
+NOT_CARRIED = {"FavoritesArchive": "not carried (D-19): an exported filter album does the favourites copy"}
+NOT_COPIED = ("rebuilt", "dropped", "must_be_empty")
+"""Actions that copy no rows: the report counts 0 new rows for them."""
 IGNORED = {"sqlite_sequence", "sqlite_stat1", "sqlite_stat4"}
 
 PROGRESS_FILES = "ProcessedFiles (import progress)"
@@ -94,4 +96,4 @@ def action_of(table: str) -> tuple[str, str]:
         return "must_be_empty", ""
     if table in REBUILT:
         return "rebuilt", REBUILT[table]
-    return "rebuilt", "not part of today's schema; not copied"
+    return "dropped", NOT_CARRIED.get(table, "not part of today's schema; not carried over")

@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../api/client";
-import { RULE_WORDS, SECTIONS, combineFilters, makeFilter, ruleValue, sectionPin } from "../api/filters";
+import { RULE_WORDS, SECTIONS, combineFilters, makeFilter, ruleValue } from "../api/filters";
 import type { Filter, FilterGroup, FilterItem, FilterRule, RuleKind } from "../api/types";
 import { useNotices } from "../state/notices";
 import { RuleEditor } from "./RuleEditor";
@@ -144,7 +144,7 @@ export function FilterWindow({ initial, base, onShow, onClose }: Props) {
             {SECTIONS.map((sec) => {
               const kinds = sec.kinds.filter((k) => !words || RULE_WORDS[k].toLowerCase().includes(words) || sec.title.toLowerCase().includes(words));
               if (!kinds.length) return null;
-              const pinId = sectionPin(sec);
+              const pinId = `section:${sec.key}`;
               return (
                 <section key={sec.key} className="box open">
                   <div className="box-head">

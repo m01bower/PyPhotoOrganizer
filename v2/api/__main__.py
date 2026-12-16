@@ -86,11 +86,12 @@ def main(argv: list[str] | None = None) -> int:
 
     guard = Guard.local(port, extra_hosts=args.allow_host, extra_origins=args.allow_origin,
                         secure_cookie=server_mode)
+    url = f"http://127.0.0.1:{port}" if not server_mode else f"https://{args.allow_host[0]}"
     runtime.start_engine(db, standins=_standins(args.standins), job_workers=args.job_workers)
+    runtime.engine().address = url                    # Google's sign-in comes back here (CC-005 item 7)
     try:
         runtime.start_scheduler()                     # scheduled utilities; stop_engine stops it
         app = build_app(guard, source="web" if server_mode else "screen", screens_dir=args.screens)
-        url = f"http://127.0.0.1:{port}" if not server_mode else f"https://{args.allow_host[0]}"
         launch_url = url + guard.launch_path
         print(json.dumps({"event": "ready", "url": url + "/", "port": port, "key": guard.key,
                           "launch_url": launch_url}), flush=True)

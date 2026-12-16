@@ -44,7 +44,7 @@ def test_refresh_preview_then_job_brings_copies_up_to_date(impl, ctx):
     plan = albumexport.preview_refresh_export(ctx, 2)
     assert plan == {"add": 2, "replace": 0, "remove": 0}
     job = _run(ctx, albumexport.start_refresh_export(ctx, 2))
-    assert job["state"] == "succeeded" and job["result"]["added"] == 2
+    assert job["state"] == "succeeded" and job["result"]["added"] == 2 and job["result"]["recognised"] == 0
     after = albumexport.get_album_export(ctx, 2)
     assert after["new"] == 0 and after["exported_count"] == 6 and after["last_refresh"]
 

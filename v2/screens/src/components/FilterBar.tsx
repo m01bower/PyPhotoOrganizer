@@ -88,7 +88,8 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
   };
 
   const allChoices: string[] = [
-    ...SECTIONS.flatMap((s) => (s.pin ? [s.pin] : [`section:${s.key}`, ...s.kinds.map((k) => `rule:${k}`)])),
+    // A section of one rule (Whose photos) is listed once, as the section.
+    ...SECTIONS.flatMap((s) => [`section:${s.key}`, ...(s.kinds.length > 1 ? s.kinds.map((k) => `rule:${k}`) : [])]),
     ...saved.map((f) => `filter:${f.filter_id}`),
   ];
 

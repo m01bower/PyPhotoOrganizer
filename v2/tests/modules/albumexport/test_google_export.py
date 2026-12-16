@@ -3,10 +3,11 @@ Secrets never reach a file or the database; no keyring means nothing is saved.""
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from core.albumexport import _secrets
+from core.albumexport import _google, _secrets
 from core.albumexport import service as albumexport
 from core.albums import service as albums
 from core.contracts.errors import ErrorCode, ServiceError
@@ -129,3 +130,17 @@ def test_revoked_sign_in_asks_to_sign_in_again(google, ctx, tmp_path):
         albumexport.start_refresh_export(ctx, 2)
     assert e.value.code is ErrorCode.PRECONDITION_FAILED and "again" in e.value.message
     assert _sign_in(ctx)["signed_in"] is True
+
+
+def test_google_comes_back_to_the_engines_own_address(engine, ctx, keyring_and_google):
+    # The real client builds the sign-in address; nothing here reaches Google (CC-005 item 7).
+    ring, _g = keyring_and_google
+    _google.use_client(None)
+    settings.set_feature(ctx, "google_photos_export", True)
+    ring.store[(_secrets.SERVICE, _secrets.CLIENT)] = json.dumps({"client_id": "id", "client_secret": "s"})
+    with pytest.raises(ServiceError) as e:
+        albumexport.create_google_sign_in(ctx)                 # nothing serves the engine yet
+    assert e.value.code is ErrorCode.PRECONDITION_FAILED and e.value.details["needs"] == "engine_address"
+    runtime.engine().address = "http://127.0.0.1:54321"
+    query = parse_qs(urlparse(albumexport.create_google_sign_in(ctx)["auth_url"]).query)
+    assert query["redirect_uri"] == ["http://127.0.0.1:54321/oauth/google"]

@@ -170,7 +170,11 @@ def start_refresh_export(ctx: RequestContext, album_id: AlbumId) -> JobId:
     Outcome: a job ("export_album") that copies new members, replaces revised
     ones and removes members that left when sync deletions is on, touching
     only the album's own copies; its result is a BatchResult plus added,
-    replaced and removed. Files that fail are listed in the job's failed.
+    replaced, removed and recognised. A new member whose copy is already
+    in the folder under its own name with the same size (version 1's
+    copies after a migration) is recorded as the album's copy, not copied
+    again, and counted in recognised (CC-005 item 5). Files that fail are
+    listed in the job's failed.
     Errors: NOT_FOUND, CONFLICT (export off, or a Refresh or Rebuild of this
     album is already running), PRECONDITION_FAILED (Google target and not
     signed in; the export root has no location on this computer),
@@ -237,8 +241,11 @@ def create_google_sign_in(ctx: RequestContext) -> GoogleSignInLink:
     Why: the app never sees the password; Google sends the operator back to
     the engine's own address, and C17 passes the code to set_google_sign_in_code.
     Outcome: the address to open and the state that will come back with the code.
+    The return address is the engine's own /oauth/google on the port it
+    listens on (CC-005 item 7).
     Errors: NOT_AVAILABLE (google_photos_export off), PRECONDITION_FAILED (no
-    system keyring to keep the tokens in).
+    system keyring to keep the tokens in, the app not registered with Google,
+    or no web address serves the engine).
     """
     _google_on()
     return _google.begin_sign_in()  # type: ignore[return-value]

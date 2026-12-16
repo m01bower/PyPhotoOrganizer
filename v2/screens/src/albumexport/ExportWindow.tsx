@@ -96,10 +96,11 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
   const follow = async (jobId: number, what: string) => {
     try {
       const done = await waitForJob(jobId, 500, setJob);
-      const r = (done.result ?? {}) as { added?: number; replaced?: number; removed?: number };
+      const r = (done.result ?? {}) as { added?: number; replaced?: number; removed?: number; recognised?: number };
       const problems = jobFailures(done);
       notify(
         `${what}: ${r.added ?? 0} copied, ${r.replaced ?? 0} replaced, ${r.removed ?? 0} removed` +
+          (r.recognised ? `, ${r.recognised} already there` : "") +
           (problems.length ? `; ${problems.length} could not be done` : ""),
         problems.length || done.state !== "succeeded" ? "warn" : "done",
       );
