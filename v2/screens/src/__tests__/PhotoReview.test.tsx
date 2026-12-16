@@ -165,9 +165,9 @@ describe("Photo Review", () => {
 
   it("menu items whose screen is not built say so when clicked", async () => {
     await start();
-    fireEvent.click(screen.getByRole("button", { name: "File" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Delete vault/ }));
-    expect(await screen.findByText(/delete vault is not built/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Copy or Move/ }));
+    expect(await screen.findByText(/Help is not built/i)).toBeInTheDocument();
   });
 
   it("the Issues box offers the suggested date and uses it", async () => {
