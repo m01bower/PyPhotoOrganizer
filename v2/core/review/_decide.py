@@ -1,0 +1,346 @@
+"""Review decisions: a date, No date, a time shift, a spot-check dismissal, closing a
+review, and Undo (Spec 3, Step 9; D-02, D-29).
+
+What: each decision turns photos' date snapshots into new ones (core.review._state),
+records each photo's change once in ChangeLog (field date_decision, old and new
+snapshot, the request ID), then queues the date to be written into the files
+(C6) and refiles the photos whose folder or name changes (C5).
+Why: the operator's word is final, one decision settles a whole group, and one
+request (or one time-shift job) is one Undo step.
+Outcome: BatchResult counts of photos that changed; photos that already had the
+decision are neither counted nor recorded; bad photos are listed in failed.
+
+Rules:
+- A typed date sets Corrected; a date already found (the suggestion or a date
+  found) sets Approved; a time shift sets Corrected.
+- Day or time precision: score 100, Level 1. Month or year (D-29): score 89, Level 2.
+- Only photos with an archive record can be decided; a photo still waiting for
+  approval in the import staging area is decided there (C5).
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Callable
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
+from core.contracts.shapes import BatchResult, Failure, JobId, PhotoId
+from core.db.connection import utc_now
+import core.archive.service as archive
+import core.dates.service as dates
+import core.filewriter.service as filewriter
+from core.review import _common as c
+from core.review import _state
+from core.shared import audit_route, runtime
+from core.shared.jobs import JobHandle
+
+TIME_SHIFT_JOB = "time_shift"
+CHUNK = 100
+
+Plan = Callable[[dict[str, Any], str], Any]
+"""Given a photo's snapshot and the decision time: its new snapshot, a failure, or None (nothing to do)."""
+
+
+def _missing_or_waiting(conn: Any, pid: int) -> Failure:
+    if conn.execute("SELECT 1 FROM PhotoIds WHERE photo_id = ?", (pid,)).fetchone() is None:
+        return c.fail(pid, ErrorCode.NOT_FOUND, "photo not found")
+    return c.fail(pid, ErrorCode.CONFLICT, "the photo is waiting for approval in the import; decide it there")
+
+
+def _apply(ctx: RequestContext, ids: list[int], kind: str, plan: Plan, extra: dict[str, Any] | None = None,
+           skip: set[int] | None = None) -> tuple[list[int], list[Failure], list[int]]:
+    """Decide a batch in one transaction. Returns (changed, failed, photos whose date changed)."""
+    changed: list[int] = []
+    failed: list[Failure] = []
+    moved: list[int] = []
+    now = utc_now()
+
+    def run(conn: Any) -> None:
+        for done in (changed, failed, moved):       # a busy retry runs the transaction again
+            done.clear()
+        for pid in ids:
+            if skip and pid in skip:
+                continue
+            old = _state.read(conn, pid)
+            if old is None:
+                failed.append(_missing_or_waiting(conn, pid))
+                continue
+            new = plan(old, now)
+            if new is None:
+                continue
+            if "code" in new:
+                failed.append(new)  # type: ignore[arg-type]
+                continue
+            if _state.same(old, new):
+                continue
+            _state.record(ctx, conn, pid, old, {**new, "kind": kind, **(extra or {})})
+            changed.append(pid)
+            if (old["taken"], old["precision"]) != (new["taken"], new["precision"]):
+                moved.append(pid)
+    runtime.db().write(run)
+    return changed, failed, moved
+
+
+def after_change(ctx: RequestContext, photo_ids: list[int]) -> None:
+    """Refile photos whose date folder or name changed, then queue their dates for writing into the files.
+    A refile that fails leaves the photo marked as needing reorganisation (UnreliableDates)."""
+    if not photo_ids:
+        return
+    result = archive.run_refile_photos(ctx, photo_ids)
+    stuck = [f["id"] for f in result["failed"] if f["code"] != str(ErrorCode.NOT_FOUND)]
+    if stuck:
+        def flag(conn: Any) -> None:
+            for pid in stuck:
+                ud = _state.review_row(conn, int(pid))
+                if ud is not None and not ud["needs_reorganization"]:
+                    conn.execute("UPDATE UnreliableDates SET needs_reorganization = 1 WHERE id = ?", (ud["id"],))
+                    audit_route.record_change(ctx, conn, "photo", pid, "needs_reorganization", 0, 1)
+        runtime.db().write(flag)
+    with_date = [r[0] for r in runtime.db().query(
+        "SELECT photo_id FROM PhotoFields WHERE taken_local IS NOT NULL AND photo_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(photo_ids),))]
+    if with_date:
+        filewriter.run_queue_writes(ctx, with_date, ["date"])
+
+
+# -- dates ---------------------------------------------------------------------------
+
+
+def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: Any, use_suggestion: bool,
+                   evidence_id: Any) -> BatchResult:
+    ids = c.check_ids(photo_ids)
+    if sum((date is not None, bool(use_suggestion), evidence_id is not None)) != 1:
+        raise invalid("date", "give exactly one of: a date, use_suggestion, or evidence_id")
+    if date is not None:
+        answer = c.check_answer(date)
+        result = _apply(ctx, ids, "date", lambda old, now: _state.dated(old, answer["value"], answer["precision"],
+                                                                         "Corrected", now))
+    elif evidence_id is not None:
+        if not isinstance(evidence_id, int) or isinstance(evidence_id, bool):
+            raise invalid("evidence_id", "an evidence ID is a whole number")
+        if len(ids) != 1:
+            raise invalid("evidence_id", "a date found can only be chosen for one photo")
+        row = next((r for r in dates.get_date_evidence(ctx, ids[0])["dates_found"]
+                    if r["evidence_id"] == evidence_id), None)
+        if row is None:
+            raise not_found("date found", evidence_id)
+        if row["role"] != "candidate":
+            raise invalid("evidence_id", "that date is only a limit or was ignored")
+        result = _apply(ctx, ids, "evidence", lambda old, now: _state.dated(old, row["value"], row["precision"],
+                                                                             "Approved", now))
+    else:
+        result = _apply(ctx, ids, "suggestion", _accept_suggestion)
+    changed, failed, moved = result
+    after_change(ctx, moved)
+    return {"changed": len(changed), "failed": failed}
+
+
+def _accept_suggestion(old: dict[str, Any], now: str) -> Any:
+    r = old["review"]
+    if r is not None:
+        value, precision, limit = r["suggested"], r["suggested_precision"], r["suggested_is_limit"]
+    else:       # never in review: its own date is the suggestion, unless the operator gave it
+        value = old["taken"] if old["source"] != "operator" else None
+        precision, limit = old["precision"], False
+    if not value:
+        return c.fail(old["photo_id"], ErrorCode.CONFLICT, "there is no suggested date")
+    if limit:
+        return c.fail(old["photo_id"], ErrorCode.CONFLICT, "the suggestion is only a 'before' limit")
+    return _state.dated(old, value, c.precision_of(value, precision) or "day", "Approved", now)
+
+
+def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    ids = c.check_ids(photo_ids)
+
+    def plan(old: dict[str, Any], now: str) -> Any:
+        if old["taken"] and old["source"] == "operator":
+            return c.fail(old["photo_id"], ErrorCode.CONFLICT,
+                          "the photo has a date you confirmed: use Undo or give another date")
+        if old["review"] is not None and old["review"]["status"] == "NoDate" and not old["taken"]:
+            return None
+        return _state.undated(old, now)
+    changed, failed, moved = _apply(ctx, ids, "no_date", plan)
+    after_change(ctx, moved)
+    return {"changed": len(changed), "failed": failed}
+
+
+# -- time shifts ---------------------------------------------------------------------
+
+
+def plan_shift(old: dict[str, Any], shift: dict[str, int]) -> str | Failure:
+    """The photo's shifted date, or a CONFLICT failure (no date, too coarse, off the calendar)."""
+    if not old["taken"]:
+        return c.fail(old["photo_id"], ErrorCode.CONFLICT, "the photo has no date to shift")
+    try:
+        return c.shift_value(old["taken"], c.precision_of(old["taken"], old["precision"]) or "day", shift)
+    except ValueError as exc:
+        return c.fail(old["photo_id"], ErrorCode.CONFLICT, str(exc))
+
+
+def preview_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: Any, cursor: str | None,
+                       page_size: int | None) -> dict[str, Any]:
+    ids = c.check_ids(photo_ids)
+    s = c.check_shift(shift)
+    rows: list[dict[str, Any]] = []
+    failed: list[Failure] = []
+    conn = runtime.db().connection()
+    for pid in ids:
+        old = _state.read(conn, pid)
+        if old is None:
+            failed.append(_missing_or_waiting(conn, pid))
+            continue
+        new = plan_shift(old, s)
+        if isinstance(new, dict):
+            failed.append(new)
+            continue
+        prec = c.precision_of(old["taken"], old["precision"])
+        rows.append({"photo_id": pid, "old": c.taken(old["taken"], prec, old["source"], offset=old["offset"]),
+                     "new": c.taken(new, prec, "operator", offset=old["offset"])})
+    return {"rows": c.page(rows, cursor, page_size), "count": len(rows), "failed": failed}
+
+
+def start_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: Any) -> JobId:
+    ids = c.check_ids(photo_ids)
+    s = c.check_shift(shift)
+    return runtime.jobs().submit(ctx, TIME_SHIFT_JOB, {"photo_ids": ids, "shift": s})
+
+
+def register(runner: Any) -> None:
+    runner.register(TIME_SHIFT_JOB, _time_shift_job, resumable=True)
+
+
+def _time_shift_job(handle: JobHandle) -> dict[str, Any]:
+    """Shift in chunks; a resumed run skips photos this request already shifted (one Undo step)."""
+    ctx = handle.ctx
+    ids, shift = handle.params["photo_ids"], handle.params["shift"]
+    cp = handle.checkpoint or {}
+    start, changed, failed = cp.get("next", 0), cp.get("changed", 0), list(cp.get("failed", []))
+    done = {int(r[0]) for r in runtime.db().query(
+        "SELECT target_id FROM ChangeLog WHERE request_id = ? AND field = ? AND target_type = 'photo'",
+        (ctx.request_id, _state.DECISION_FIELD))}
+
+    def plan(old: dict[str, Any], now: str) -> Any:
+        new = plan_shift(old, shift)
+        if isinstance(new, dict):
+            return new
+        return _state.dated(old, new, c.precision_of(old["taken"], old["precision"]) or "day", "Corrected", now,
+                            keep_offset=True)
+    for i in range(start, len(ids), CHUNK):
+        if handle.should_stop():
+            break
+        chunk = ids[i:i + CHUNK]
+        got, bad, moved = _apply(ctx, chunk, "time_shift", plan, {"shift": shift}, skip=done)
+        after_change(ctx, moved)
+        changed += len(got)
+        failed += bad
+        handle.save_checkpoint({"next": i + CHUNK, "changed": changed, "failed": failed})
+        handle.progress(min(i + CHUNK, len(ids)), len(ids))
+    return {"changed": changed, "failed": failed}
+
+
+# -- spot-check ------------------------------------------------------------------------
+
+
+def get_spot_check_rate() -> int:
+    return int(runtime.db().query_one("SELECT spot_check_rate FROM DatabaseMetadata WHERE id = 1")[0])
+
+
+def set_spot_check_rate(ctx: RequestContext, rate: Any) -> int:
+    if not isinstance(rate, int) or isinstance(rate, bool) or not 0 <= rate <= 100_000:
+        raise invalid("rate", "must be 0 (off) or a whole number up to 100,000")
+
+    def change(conn: Any) -> None:
+        old = conn.execute("SELECT spot_check_rate FROM DatabaseMetadata WHERE id = 1").fetchone()[0]
+        if old != rate:
+            conn.execute("UPDATE DatabaseMetadata SET spot_check_rate = ? WHERE id = 1", (rate,))
+            audit_route.record_change(ctx, conn, "setting", "spot_check_rate", "spot_check_rate", old, rate)
+    runtime.db().write(change)
+    return rate
+
+
+def remove_from_spot_check(ctx: RequestContext, photo_ids: list[PhotoId] | None) -> BatchResult:
+    if photo_ids is None:
+        ids = [r[0] for r in runtime.db().query(
+            "SELECT d.photo_id FROM UnreliableDates d WHERE d.flag_reason = 'spot_check' AND d.correction_timestamp "
+            "IS NULL AND d.id = (SELECT MAX(x.id) FROM UnreliableDates x WHERE x.photo_id = d.photo_id) "
+            "ORDER BY d.photo_id")]
+        if not ids:
+            return {"changed": 0, "failed": []}
+    else:
+        ids = c.check_ids(photo_ids)
+
+    def plan(old: dict[str, Any], now: str) -> Any:
+        return _state.dismissed(old, now) if _state.in_spot_check(old) else None
+    changed, failed, _ = _apply(ctx, ids, "spot_check", plan)
+    # a photo waiting in the import staging area is never in the spot-check: it is just not counted
+    failed = [f for f in failed if f["code"] == str(ErrorCode.NOT_FOUND)]
+    return {"changed": len(changed), "failed": failed}
+
+
+# -- closing a review (C5) ----------------------------------------------------------------
+
+
+def set_review_status(ctx: RequestContext, photo_ids: list[PhotoId], status: Any) -> BatchResult:
+    if status not in ("Reorganized", "Archived"):
+        raise invalid("status", "only Reorganized or Archived")
+    ids = c.check_ids(photo_ids)
+    changed, failed = 0, []
+
+    def run(conn: Any) -> None:
+        nonlocal changed
+        changed, failed[:] = 0, []
+        for pid in ids:
+            if conn.execute("SELECT 1 FROM PhotoIds WHERE photo_id = ?", (pid,)).fetchone() is None:
+                failed.append(c.fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
+                continue
+            ud = _state.review_row(conn, pid)
+            if ud is None or ud["review_status"] == "Pending":
+                failed.append(c.fail(pid, ErrorCode.CONFLICT, "the photo's review is not decided"))
+                continue
+            if ud["review_status"] == status:
+                continue
+            values: tuple[Any, ...] = (status, 0 if status == "Reorganized" else ud["needs_reorganization"], ud["id"])
+            conn.execute("UPDATE UnreliableDates SET review_status = ?, needs_reorganization = ? WHERE id = ?", values)
+            audit_route.record_change(ctx, conn, "photo", pid, "review_status", ud["review_status"], status)
+            changed += 1
+    runtime.db().write(run)
+    return {"changed": changed, "failed": failed}
+
+
+# -- Undo -----------------------------------------------------------------------------------
+
+
+def undo_last_decision(ctx: RequestContext) -> BatchResult:
+    db = runtime.db()
+    restored: list[int] = []
+    moved: list[int] = []
+
+    def run(conn: Any) -> None:
+        restored.clear()
+        moved.clear()
+        last = conn.execute(
+            "SELECT request_id FROM ChangeLog l WHERE l.user_id = ? AND l.target_type = 'photo' AND l.field = ? "
+            "AND l.undoes_change_id IS NULL AND NOT EXISTS (SELECT 1 FROM ChangeLog u WHERE u.undoes_change_id = l.id) "
+            "ORDER BY l.id DESC LIMIT 1", (ctx.user_id, _state.DECISION_FIELD)).fetchone()
+        if last is None:
+            raise ServiceError(ErrorCode.CONFLICT, "there is nothing to undo")
+        rows = conn.execute(
+            "SELECT * FROM ChangeLog l WHERE l.request_id = ? AND l.target_type = 'photo' AND l.field = ? "
+            "AND l.undoes_change_id IS NULL AND NOT EXISTS (SELECT 1 FROM ChangeLog u WHERE u.undoes_change_id = l.id) "
+            "ORDER BY l.id", (last[0], _state.DECISION_FIELD)).fetchall()
+        plans = []
+        for row in rows:
+            pid = int(row["target_id"])
+            now, then, old = _state.read(conn, pid), json.loads(row["new_value"]), json.loads(row["old_value"])
+            if now is None or not _state.same(now, then):
+                raise ServiceError(ErrorCode.CONFLICT, "a later change has touched this photo's date",
+                                   {"photo_id": pid})
+            plans.append((pid, now, old, row["id"]))
+        for pid, now, old, change_id in plans:
+            _state.record(ctx, conn, pid, now, old, undoes=change_id)
+            restored.append(pid)
+            if (now["taken"], now["precision"]) != (old["taken"], old["precision"]):
+                moved.append(pid)
+    db.write(run)
+    after_change(ctx, moved)
+    return {"changed": len(restored), "failed": []}

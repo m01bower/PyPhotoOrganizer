@@ -50,7 +50,8 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import (BatchResult, Failure, FilterId, JobId, Page, PhotoId, PhotoSummary,
                                    ReviewStatus, RootId, SessionId, TakenDate)
 from core.dates.service import DateEvidence, TimeShift
-from core.shared.runtime import NotBuilt, contract
+from core.review import _clues, _decide, _query
+from core.shared.runtime import contract
 
 ReviewQueue = Literal["quick_review", "needs_review", "problems", "no_idea", "before_1900", "spot_check"]
 """The Needs review sidebar lists: Levels 2 to 5 by name, before 1900 and the spot-check."""
@@ -202,7 +203,7 @@ def get_review_counts(ctx: RequestContext) -> ReviewCounts:
 
     Why: the operator sees at a glance what is left.
     """
-    raise NotBuilt("get_review_counts")
+    return _query.counts()  # type: ignore[return-value]
 
 
 @contract
@@ -217,7 +218,7 @@ def list_review_groups(ctx: RequestContext, filter: ReviewFilter | None = None, 
     or the most reliable folder first. Filtering and paging run in SQL.
     Errors: INVALID_INPUT (unknown filter key or value, bad cursor or page size).
     """
-    raise NotBuilt("list_review_groups")
+    return _query.list_groups(ctx, filter, group_by, sort, cursor, page_size)
 
 
 @contract
@@ -230,7 +231,7 @@ def list_review_photos(ctx: RequestContext, group_id: str | None = None, filter:
     Outcome: the open group's photos; the screen ticks them all and the operator unticks any.
     Errors: NOT_FOUND (group no longer exists), INVALID_INPUT (bad group ID, filter, cursor or page size).
     """
-    raise NotBuilt("list_review_photos")
+    return _query.list_photos(ctx, group_id, filter, sort, cursor, page_size)
 
 
 @contract
@@ -241,7 +242,7 @@ def get_date_review(ctx: RequestContext, photo_id: PhotoId) -> DateReview:
     Outcome: works for any photo, in Needs review or not.
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_date_review")
+    return _query.date_review(ctx, photo_id)  # type: ignore[return-value]
 
 
 @contract
@@ -261,7 +262,7 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: DateAnsw
     (evidence_id not one of the photo's dates); per photo NOT_FOUND, or CONFLICT (no suggestion,
     or the suggestion is only a "before" limit) in failed.
     """
-    raise NotBuilt("set_taken_date")
+    return _decide.set_taken_date(ctx, photo_ids, date, use_suggestion, evidence_id)
 
 
 @contract
@@ -273,7 +274,7 @@ def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     Errors: INVALID_INPUT (empty list); per photo NOT_FOUND, or CONFLICT (it has a date the operator
     confirmed: use Undo or give another date) in failed.
     """
-    raise NotBuilt("set_no_date")
+    return _decide.set_no_date(ctx, photo_ids)
 
 
 @contract
@@ -285,7 +286,7 @@ def preview_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: Tim
     date) or that has no date is in failed with CONFLICT.
     Errors: INVALID_INPUT (empty list, an all-zero or unknown shift part).
     """
-    raise NotBuilt("preview_time_shift")
+    return _decide.preview_time_shift(ctx, photo_ids, shift, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -298,7 +299,7 @@ def start_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: TimeS
     The whole run is one Undo step.
     Errors: INVALID_INPUT (as preview_time_shift).
     """
-    raise NotBuilt("start_time_shift")
+    return _decide.start_time_shift(ctx, photo_ids, shift)
 
 
 @contract
@@ -311,7 +312,7 @@ def find_related_photos(ctx: RequestContext, photo_id: PhotoId, cursor: str | No
     Outcome: groups to tick; nothing changes. Apply with set_taken_date or start_time_shift.
     Errors: NOT_FOUND, CONFLICT (the photo has no date decision yet).
     """
-    raise NotBuilt("find_related_photos")
+    return _clues.find_related(ctx, photo_id, cursor, page_size)
 
 
 @contract
@@ -324,13 +325,13 @@ def find_date_clues(ctx: RequestContext, photo_id: PhotoId, kind: ClueKind, curs
     Outcome: evidence only, never applied; a tag or album that recurs across years carries a warning.
     Errors: NOT_FOUND, INVALID_INPUT (unknown kind), NOT_AVAILABLE (gps_nearby with map_places off).
     """
-    raise NotBuilt("find_date_clues")
+    return _clues.find_clues(ctx, photo_id, kind, cursor, page_size)
 
 
 @contract
 def get_spot_check_rate(ctx: RequestContext) -> int:
     """The spot-check rate: 1 in N photos approved at import is sampled (200); 0 means off."""
-    raise NotBuilt("get_spot_check_rate")
+    return _decide.get_spot_check_rate()
 
 
 @contract
@@ -339,7 +340,7 @@ def set_spot_check_rate(ctx: RequestContext, rate: int) -> int:
 
     Errors: INVALID_INPUT (negative, over 100,000, not a whole number).
     """
-    raise NotBuilt("set_spot_check_rate")
+    return _decide.set_spot_check_rate(ctx, rate)
 
 
 @contract
@@ -350,7 +351,7 @@ def remove_from_spot_check(ctx: RequestContext, photo_ids: list[PhotoId] | None 
     Errors: INVALID_INPUT (an empty list); per photo NOT_FOUND in failed. A photo not in the queue is
     not counted.
     """
-    raise NotBuilt("remove_from_spot_check")
+    return _decide.remove_from_spot_check(ctx, photo_ids)
 
 
 @contract
@@ -363,7 +364,7 @@ def set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
     Errors: INVALID_INPUT (another status, empty list); per photo NOT_FOUND, or CONFLICT (still
     Pending: an undecided photo never becomes Archived, D-02) in failed.
     """
-    raise NotBuilt("set_review_status")
+    return _decide.set_review_status(ctx, photo_ids, status)
 
 
 @contract
@@ -374,4 +375,4 @@ def undo_last_decision(ctx: RequestContext) -> BatchResult:
     change that undoes it; "changed" counts the photos.
     Errors: CONFLICT (nothing to undo, or a later change has touched the same photos' dates).
     """
-    raise NotBuilt("undo_last_decision")
+    return _decide.undo_last_decision(ctx)
