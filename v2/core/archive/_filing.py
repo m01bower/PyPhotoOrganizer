@@ -20,6 +20,7 @@ Rules:
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ from core.contracts.shapes import Failure, StepProgress
 from core.db.connection import utc_now
 import core.filewriter.service as filewriter
 import core.images.service as images
-from core.shared import audit_route, features, runtime, storage
+from core.shared import audit_route, features, runtime, storage, workers
 
 SIMILAR_BATCH = 10_000          # start_find_similar takes at most this many photos
 
@@ -69,51 +70,121 @@ def _set_filed(conn: Any, row_id: int, status: str, **cols: Any) -> None:
                  "WHERE id = ?", (status, utc_now(), *cols.values(), row_id))
 
 
-def _file_one(row: Any, session: Any, review: bool, s: dict[str, Any]) -> str:
-    """File one kept copy. Returns its new status."""
+@dataclass
+class _Filing:
+    """One kept copy on its way into the archive: where it goes, and its checked temporary copies."""
+    row: Any
+    source: Path | None = None              # None: the same file is in the archive already
+    root_id: int = 0
+    kind: str = ""
+    folder: str = ""
+    stem: str = ""
+    ext: str = ""
+    photo_tmp: Path | None = None
+    sidecar_tmps: list[_sidecars.Copied] = field(default_factory=list)
+    problem: Exception | None = None
+
+    def drop(self) -> None:
+        """Remove temporary copies that were not given a name."""
+        if self.photo_tmp is not None:
+            self.photo_tmp.unlink(missing_ok=True)
+            self.photo_tmp = None
+        _sidecars.drop_copies(self.sidecar_tmps)
+        self.sidecar_tmps = []
+
+
+def _in_archive(db: Any, file_hash: str) -> Any:
+    return db.query_one("SELECT root_id, relative_path FROM UniquePhotos WHERE file_hash = ?", (file_hash,))
+
+
+def _plan(row: Any, review: bool, s: dict[str, Any], roots: dict[tuple[str, str], int]) -> _Filing:
+    """Where one kept copy goes (one file at a time, in order). roots: the disk each (kind, year)
+    went on earlier in this batch, as the database would show once those files are recorded."""
     db = runtime.db()
     if row["photo_id"] is None or not row["file_hash"]:
         raise ServiceError(ErrorCode.CONFLICT, "the file has no photo ID or hash yet")
-    device = session["source_device"]
-    there = db.query_one("SELECT root_id, relative_path FROM UniquePhotos WHERE file_hash = ?", (row["file_hash"],))
-    if there is not None:
-        placed = _sidecars.place(db, row["id"], there["root_id"], there["relative_path"]) \
-            if there["root_id"] is not None and there["relative_path"] else []
-
-        def already(conn: Any) -> None:     # the same file is in the archive: only its large sidecars to copy
-            _records.add_folder(conn, row, device, original=True)
-            _sidecars.record(conn, placed)
-            _set_filed(conn, row["id"], "Archived")
-        try:
-            db.write(already)
-        except BaseException:
-            _sidecars.discard(db, placed)
-            raise
-        return "Archived"
+    if _in_archive(db, row["file_hash"]) is not None:
+        return _Filing(row)
     source = _source(db, row)
     if not source.is_file():
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the original file could not be found")
     value = row["suggested_date"]
     folder = _naming.date_folder(value, s["layout"])
     kind = _store.root_kind(row["media_kind"], s)
-    root_id = _store.choose_root(db, kind, folder[:4], row["file_size"] or source.stat().st_size)
+    year = folder[:4]
+    root_id = roots.get((kind, year)) or _store.choose_root(db, kind, year, row["file_size"] or source.stat().st_size)
+    if year != "0000":
+        roots[(kind, year)] = root_id
     stem, ext = _naming.archive_name(s["template"] if s["names_on"] else None, value, row["original_filename"])
     if review:
         folder = storage.join_relative(staging_folder(row["session_id"]), folder)
-    rel = _store.copy_verified(db, source, root_id, folder, stem, ext, row["file_hash"])
+    return _Filing(row, source, root_id, kind, folder, stem, ext)
+
+
+def _copy(f: Any) -> Any:
+    """Copy and check a planned file and its large sidecars under temporary names (many at once)."""
+    if not isinstance(f, _Filing) or f.source is None:
+        return f
+    db = runtime.db()
     try:
-        placed = _sidecars.place(db, row["id"], root_id, rel)     # large sidecars go beside it (CC-006)
+        f.photo_tmp = _store.copy_to_part(db, f.source, f.root_id, f.folder, f.row["file_hash"])
+        f.sidecar_tmps = _sidecars.copy_beside(db, f.row["id"], f.root_id, f.folder)
+    except (ServiceError, OSError) as exc:
+        f.drop()
+        f.problem = exc
+    return f
+
+
+def _file_already(row: Any, session: Any, there: Any) -> str:
+    """The same file is in the archive: only its large sidecars to copy."""
+    db = runtime.db()
+    placed = _sidecars.place(db, row["id"], there["root_id"], there["relative_path"]) \
+        if there["root_id"] is not None and there["relative_path"] else []
+
+    def already(conn: Any) -> None:
+        _records.add_folder(conn, row, session["source_device"], original=True)
+        _sidecars.record(conn, placed)
+        _set_filed(conn, row["id"], "Archived")
+    try:
+        db.write(already)
+    except BaseException:
+        _sidecars.discard(db, placed)
+        raise
+    return "Archived"
+
+
+def _file_one(f: _Filing, session: Any, review: bool, s: dict[str, Any]) -> str:
+    """Name and record one copied file (one at a time, in order). Returns its new status."""
+    db, row = runtime.db(), f.row
+    if f.problem is not None:
+        raise f.problem
+    there = _in_archive(db, row["file_hash"])
+    if there is not None:          # filed earlier in this batch, or before it was planned
+        f.drop()
+        return _file_already(row, session, there)
+    if f.photo_tmp is None:        # was in the archive when planned, and is gone now
+        raise ServiceError(ErrorCode.CONFLICT, "the archive changed while filing; try again")
+    tmp, f.photo_tmp = f.photo_tmp, None
+    try:
+        rel = _store.claim_name(db, tmp, f.root_id, f.folder, f.stem, f.ext)
+    except BaseException:
+        f.drop()
+        raise
+    root_id = f.root_id
+    copies, f.sidecar_tmps = f.sidecar_tmps, []
+    try:
+        placed = _sidecars.name_copies(db, copies, root_id, rel)     # large sidecars go beside it (CC-006)
     except BaseException:
         storage.resolve(db, root_id, rel).unlink(missing_ok=True)
         raise
 
     def record(conn: Any) -> str:
-        _records.write_photo_info(conn, row, device)
+        _records.write_photo_info(conn, row, session["source_device"])
         _sidecars.record(conn, placed)
         if review:
             _set_filed(conn, row["id"], "Queued", staging_root_id=root_id, staging_relative_path=rel)
             return "Queued"
-        _records.write_archived(conn, row, root_id, rel, kind, s["spot_check_rate"])
+        _records.write_archived(conn, row, root_id, rel, f.kind, s["spot_check_rate"])
         _set_filed(conn, row["id"], "Archived", move_verified=1 if session["originals_mode"] == "move" else 0)
         return "Archived"
     try:
@@ -125,30 +196,47 @@ def _file_one(row: Any, session: Any, review: bool, s: dict[str, Any]) -> str:
 
 
 def file_step(ctx: RequestContext, session_id: str, limit: int) -> StepProgress:
+    """Plan each file in turn, copy and check them side by side on the import's workers
+    (core.shared.workers), then name and record them in turn, in the same order as one by one."""
     db = runtime.db()
     session = session_row(session_id)
     review = review_on(session)
     s = _store.settings(db)
     rows = db.query("SELECT * FROM ImportStaging WHERE session_id = ? AND step = 'merged' ORDER BY id LIMIT ?",
                     (session_id, max(1, limit)))
+    roots: dict[tuple[str, str], int] = {}
+    plans: list[Any] = []
+    for row in rows:
+        try:
+            plans.append(_plan(row, review, s, roots) if row["is_kept"] else None)
+        except (ServiceError, OSError) as exc:
+            plans.append(exc)
+    plans = workers.map(_copy, plans)
     failed: list[Failure] = []
     archived: list[int] = []
     queued: list[int] = []
     done = 0
-    for row in rows:
-        try:
-            if row["is_kept"]:
-                status = _file_one(row, session, review, s)
-                (queued if status == "Queued" else archived).append(row["photo_id"])
-            else:
-                def also_found(conn: Any, row: Any = row) -> None:
-                    if row["photo_id"] is not None:
-                        _records.add_folder(conn, row, session["source_device"], original=False)
-                    conn.execute("UPDATE ImportStaging SET step = 'filed' WHERE id = ?", (row["id"],))
-                db.write(also_found)
-            done += 1
-        except (ServiceError, OSError) as exc:
-            failed.append(_fail(row["id"], exc))
+    try:
+        for row, plan in zip(rows, plans):
+            try:
+                if isinstance(plan, Exception):
+                    raise plan
+                if plan is not None:
+                    status = _file_one(plan, session, review, s)
+                    (queued if status == "Queued" else archived).append(row["photo_id"])
+                else:
+                    def also_found(conn: Any, row: Any = row) -> None:
+                        if row["photo_id"] is not None:
+                            _records.add_folder(conn, row, session["source_device"], original=False)
+                        conn.execute("UPDATE ImportStaging SET step = 'filed' WHERE id = ?", (row["id"],))
+                    db.write(also_found)
+                done += 1
+            except (ServiceError, OSError) as exc:
+                failed.append(_fail(row["id"], exc))
+    finally:
+        for plan in plans:                 # stopped part way: no temporary copy is left behind
+            if isinstance(plan, _Filing):
+                plan.drop()
     after_filing(ctx, archived, queued)
     remaining = db.query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND step = 'merged'",
                              (session_id,))[0]

@@ -1,7 +1,8 @@
 """Step 4a: fingerprint every file that passed the filter (file, content and perceptual hash).
 
-Files are read outside the write transaction; one transaction per batch saves the hashes
-and sets step 'hashed'. A file that cannot be read fails alone.
+Files are read outside the write transaction, side by side on the import's worker pool
+(core.shared.workers); one transaction per batch saves the hashes and sets step 'hashed'.
+A file that cannot be read fails alone.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from core.contracts.shapes import Failure, SessionId, StepProgress
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, fail_file, require_session, source_file
 from core.copies._hashing import Fingerprints, fingerprint
 from core.db.connection import Database
-from core.shared import features
+from core.shared import features, workers
 
 _WAITING = f"session_id = ? AND step = 'filtered' AND status NOT IN {INACTIVE_SQL}"
 
@@ -22,12 +23,13 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
     want_perceptual = features.is_on(db, "similar_photos")
     rows = db.query(f"SELECT id, {SOURCE_COLUMNS}, media_kind FROM ImportStaging WHERE {_WAITING} ORDER BY id LIMIT ?",
                     (session_id, limit))
-    results: list[tuple[int, Fingerprints | OSError]] = []
-    for r in rows:
+
+    def one(r: sqlite3.Row) -> tuple[int, Fingerprints | OSError]:
         try:
-            results.append((r["id"], fingerprint(source_file(r), r["media_kind"] == "video", want_perceptual)))
+            return r["id"], fingerprint(source_file(r), r["media_kind"] == "video", want_perceptual)
         except OSError as e:
-            results.append((r["id"], e))
+            return r["id"], e
+    results = workers.map(one, rows)
 
     def write(conn: sqlite3.Connection) -> list[Failure]:
         failures: list[Failure] = []

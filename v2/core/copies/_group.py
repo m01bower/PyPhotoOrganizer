@@ -26,7 +26,7 @@ from core.contracts.shapes import SessionId, StepProgress
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, log_file, require_session, source_file
 from core.shared.image_hash import sharpness, to_unsigned
 from core.db.connection import Database, utc_now
-from core.shared import features, storage
+from core.shared import features, storage, workers
 
 _ACTIVE = f"session_id = ? AND status NOT IN {INACTIVE_SQL}"
 
@@ -184,8 +184,10 @@ def _form_similar_groups(conn: sqlite3.Connection, db: Database, session_id: str
     if not own:
         return
     now = utc_now()
-    for group in _clusters(own + _archive_shots(conn, db, own, window), window, threshold):
-        sharp = {s.photo_id: (sharpness(s.path) if s.path else None) or -1.0 for s in group}
+    groups = _clusters(own + _archive_shots(conn, db, own, window), window, threshold)
+    members = [s for g in groups for s in g]          # each photo's sharpness, side by side on the workers
+    sharp = {s.photo_id: v or -1.0 for s, v in zip(members, workers.map(lambda s: sharpness(s.path), members))}
+    for group in groups:
         pick = max(group, key=lambda s: (sharp[s.photo_id], not s.in_archive, -s.photo_id))
         gid = conn.execute("INSERT INTO SimilarGroups (kind, session_id, pick_photo_id, status, created_timestamp) "
                            "VALUES ('similar', ?, ?, 'open', ?)", (session_id, pick.photo_id, now)).lastrowid

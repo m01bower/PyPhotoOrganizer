@@ -97,6 +97,12 @@ def copy_verified(db: Database, source: Path, root_id: int, folder: str, stem: s
     """Copy a source file (only read) into root/folder under a free name; read the copy back and
     compare its SHA-256 with expected_hash. Returns the relative path. EXTERNAL_FAILED on a mismatch
     or a disk problem; nothing is left behind then."""
+    return claim_name(db, copy_to_part(db, source, root_id, folder, expected_hash), root_id, folder, stem, ext)
+
+
+def copy_to_part(db: Database, source: Path, root_id: int, folder: str, expected_hash: str | None) -> Path:
+    """The first half of copy_verified, safe to run for many files at once: copy the source into
+    root/folder under a hidden temporary name and check the copy read back. Returns the temporary file."""
     target_dir = storage.resolve(db, root_id, folder)
     tmp = target_dir / f".{uuid.uuid4().hex}.part"
     try:
@@ -106,8 +112,20 @@ def copy_verified(db: Database, source: Path, root_id: int, folder: str, stem: s
         if expected_hash and got != expected_hash.lower():
             raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the archive copy did not match the original",
                                {"expected": expected_hash, "found": got})
+    except BaseException as exc:
+        tmp.unlink(missing_ok=True)
+        if isinstance(exc, OSError):
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"the archive disk failed: {exc.strerror or exc}") from exc
+        raise
+    return tmp
+
+
+def claim_name(db: Database, tmp: Path, root_id: int, folder: str, stem: str, ext: str) -> str:
+    """The second half of copy_verified, one file at a time: give a checked temporary copy its free
+    name in the folder. Returns the relative path; the temporary file is gone either way."""
+    try:
         name = _naming.free_name(stem, ext, used_names(db, root_id, folder))
-        os.rename(tmp, target_dir / name)
+        os.rename(tmp, tmp.parent / name)
     except OSError as exc:
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"the archive disk failed: {exc.strerror or exc}") from exc
     finally:
