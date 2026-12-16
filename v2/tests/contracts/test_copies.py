@@ -54,7 +54,8 @@ def test_copy_groups_of_an_import(impl, ctx):
 def test_copies_of_archived_photos(impl, ctx):
     phone = copies.list_copy_groups(ctx, _sid(ctx, "Phone"), already_in_archive=True)["items"]
     g = next(x for x in phone if x["photo_id"] == 1)
-    assert g["already_in_archive"] and len({m["session_id"] for m in g["members"]}) == 2
+    sessions = {m["session_id"] for m in g["members"]}           # every import's copies, not only this one's
+    assert g["already_in_archive"] and {_sid(ctx, "Canon card"), _sid(ctx, "Phone")} <= sessions
     everywhere = {x["photo_id"] for x in copies.list_copy_groups(ctx)["items"]}
     assert {1, 2} <= everywhere
     assert _code(copies.list_copy_groups, ctx, "no-such-session") is ErrorCode.NOT_FOUND
