@@ -27,6 +27,7 @@ import { useExportScreens } from "./export/useExportScreens";
 import type { MapScreen } from "./map/MapWindow";
 import { useSimilar } from "./similar/useSimilar";
 import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
+import { useMigrationScreen } from "./migration/useMigrationScreen";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -496,6 +497,8 @@ export function PhotoReview() {
   const exportScreens = useExportScreens(targetIds(selection));
   // L2 Utilities window: File › Utilities…, and the scheduler notice at start (src/utilities).
   const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"));
+  // L9 Migration: File › Migrate from version 1… (src/migration).
+  const migrationScreen = useMigrationScreen();
 
   const menus: Menus = {
     File: [
@@ -504,6 +507,7 @@ export function PhotoReview() {
       { label: "Import history", run: () => setImportView("history") },
       ...exportScreens.menuItems,
       { label: "Utilities…", run: () => utilitiesScreens.open() },
+      ...migrationScreen.menuItems,
       { label: "Delete vault", run: () => notBuilt("The delete vault") },
       "-",
       { label: "Settings…", keys: "Ctrl+,", run: () => setDialog("appearance") },
@@ -788,6 +792,7 @@ export function PhotoReview() {
       )}
       {similar.element}
       {utilitiesScreens.element}
+      {migrationScreen.element}
       <NoticeArea />
     </div>
   );

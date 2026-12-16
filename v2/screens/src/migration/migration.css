@@ -1,0 +1,9 @@
+/* Migration window: the old database on top, then what will be copied or the report. */
+.modal.migration-window { width: min(820px, 94vw); max-height: 88vh; }
+.mg-tables { width: 100%; border-collapse: collapse; }
+.mg-tables th { text-align: left; font-weight: 600; color: var(--text-2); padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.mg-tables td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.mg-tables td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mg-list { overflow: auto; max-height: 48vh; }
+.mg-bad { color: var(--red); }
+.mg-blocker { color: var(--red); background: var(--surface-2); border-radius: var(--radius); padding: 4px 8px; margin: 4px 0; }

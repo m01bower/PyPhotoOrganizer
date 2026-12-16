@@ -1,27 +1,42 @@
 """Contract tests for L9 Migration. Both the stand-in and the real module must pass.
 
-The real module's run uses a version 1 database built by tests/contracts/sample_v1.py
-(to be written with the module); the stand-in accepts any existing .db file.
+The real module's run uses a version 1 database built by tests/contracts/sample_v1.py and
+migrates into a new, empty version 2 database; the stand-in accepts any existing .db file.
 """
 from __future__ import annotations
 
 import pytest
 
 from core.contracts.errors import ErrorCode, ServiceError
+from core.db import create_database
 from core.jobs import service as jobs
 from core.migration import service as migration
 from core.shared import runtime
+from tests.contracts import sample_v1
+
+
+def _empty_target(tmp_path):
+    """Real runs migrate into a new, empty version 2 database (the sample library already holds photos)."""
+    runtime.stop_engine()
+    (tmp_path / "target").mkdir()
+    runtime.start_engine(create_database(tmp_path / "target" / "v2.db"), standins=set())
 
 
 @pytest.fixture
-def old_db(tmp_path):
+def old_db(impl, tmp_path):
+    if impl == "real":
+        _empty_target(tmp_path)
+        return str(sample_v1.build(tmp_path / "old").db)
     p = tmp_path / "PhotoDB.db"
     p.write_bytes(b"SQLite format 3\x00")
     return str(p)
 
 
 @pytest.fixture
-def blocked_db(tmp_path):
+def blocked_db(impl, tmp_path):
+    if impl == "real":
+        _empty_target(tmp_path)
+        return str(sample_v1.build(tmp_path / "old", name="blocked_PhotoDB.db", blocked=True).db)
     p = tmp_path / "blocked_PhotoDB.db"
     p.write_bytes(b"SQLite format 3\x00")
     return str(p)
