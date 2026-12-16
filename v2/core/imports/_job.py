@@ -5,7 +5,9 @@ ImportSession per source, then for each session: scans (step 1), reads every
 value (step 2) on a pool of worker threads, and drives steps 3 to 10 by
 calling each engine-only run_ function of C2, C3, C4 and C5 until it reports
 nothing remaining. Retrying failed files and "Import anyway" run the same job
-for chosen files of a finished session.
+for chosen files of a finished session. Watched folders (CC-004 item 25) is
+an auto_import job: it picks every enabled, connected source with new files
+when it starts, then runs like an import with the saved settings.
 Why: one press imports every ticked source; Pause, Stop and a restart must
 never lose work or run a file twice.
 Outcome: between batches and step calls the job checks should_stop() and saves
@@ -54,12 +56,13 @@ def ensure_registered() -> None:
     """Register (again) on this engine's runner: engine start does it too (jobs.py), and a stand-in
     run may have put its own handler in place since."""
     runtime.jobs().register("import", handle, resumable=True)
+    runtime.jobs().register("auto_import", handle_watched, resumable=True)
 
 
 def import_running() -> bool:
     marks = ",".join("?" * len(ACTIVE_JOB_STATES))
-    return runtime.db().query_one(f"SELECT 1 FROM Jobs WHERE type = 'import' AND state IN ({marks})",
-                                  ACTIVE_JOB_STATES) is not None
+    return runtime.db().query_one(f"SELECT 1 FROM Jobs WHERE type IN ('import', 'auto_import') "
+                                  f"AND state IN ({marks})", ACTIVE_JOB_STATES) is not None
 
 
 # -- starting ----------------------------------------------------------------------
@@ -86,6 +89,34 @@ def start_retry(ctx: RequestContext, session_id: str, file_ids: list[int], which
     ensure_registered()
     return runtime.jobs().submit(ctx, "import", {"kind": "retry", "session_id": session_id,
                                                  "file_ids": list(dict.fromkeys(file_ids)), "which": which})
+
+
+def start_watched(ctx: RequestContext) -> JobId:
+    if import_running():
+        raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
+    ensure_registered()
+    return runtime.jobs().submit(ctx, "auto_import", {"kind": "watched"})
+
+
+def _watched_params() -> tuple[dict[str, Any], list[Failure]]:
+    """The import a Watched folders run makes: each enabled source that is connected and has new files."""
+    review = _sources.review_default()
+    opts = _scan.WalkOptions.make(False, True, None)
+    chosen: list[dict[str, Any]] = []
+    unreachable: list[Failure] = []
+    for r in runtime.db().query("SELECT d.root_id, r.name FROM SourceDirectories d JOIN StorageRoots r "
+                                "ON r.id = d.root_id WHERE COALESCE(d.enabled, 1) = 1 "
+                                "ORDER BY d.order_index, d.root_id"):
+        if not _sources.is_reachable(r["root_id"]):
+            unreachable.append(Failure(id=r["root_id"], code=str(ErrorCode.PRECONDITION_FAILED),
+                                       reason=f"{r['name']} is not connected to this machine"))
+            continue
+        counts = _sources.count_source(r["root_id"], opts)
+        if counts["photos"] + counts["videos"]:
+            chosen.append({"root_id": r["root_id"], "review_first": review})
+    return {"kind": "watched", "sources": chosen, "originals": "copy", "skip_videos": False,
+            "include_subfolders": True, "skip_folder_names": None, "min_file_size": None,
+            "speed": _settings.load().import_speed}, unreachable
 
 
 # -- the job ------------------------------------------------------------------------
@@ -232,8 +263,7 @@ def _source_file(row: sqlite3.Row) -> Path:
     return Path(row["source_path"])
 
 
-def _create_sessions(job: JobHandle) -> list[str]:
-    p = job.params
+def _create_sessions(job: JobHandle, p: dict[str, Any]) -> list[str]:
     now = utc_now()
     ids = []
     for choice in p["sources"]:
@@ -251,17 +281,28 @@ def _create_sessions(job: JobHandle) -> list[str]:
 def handle(job: JobHandle) -> dict[str, Any] | None:
     if job.params.get("kind") == "retry":
         return _handle_retry(job)
+    return _run_sessions(job, job.params)
+
+
+def handle_watched(job: JobHandle) -> dict[str, Any] | None:
+    if "params" not in (job.checkpoint or {}):
+        params, unreachable = _watched_params()
+        job.save_checkpoint({"params": params, "failed": unreachable})
+    return _run_sessions(job, (job.checkpoint or {})["params"])
+
+
+def _run_sessions(job: JobHandle, params: dict[str, Any]) -> dict[str, Any] | None:
     run = _Run(job)
     cp = job.checkpoint or {}
     sessions = cp.get("sessions")
     if sessions is None:
-        sessions = _create_sessions(job)
+        sessions = _create_sessions(job, params)
         run.checkpoint(sessions=sessions, index=0, stage="scan")
     index, stage = cp.get("index", 0), cp.get("stage", "scan")
     try:
         for i in range(index, len(sessions)):
             run.checkpoint(index=i, stage=stage)
-            if not run.session(sessions[i], stage, job.params):
+            if not run.session(sessions[i], stage, params):
                 return _stopped(job, run, sessions[i:], sessions)
             stage = "scan"
     except Exception:

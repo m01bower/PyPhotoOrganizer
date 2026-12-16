@@ -1,0 +1,64 @@
+/**
+ * Set owner… for the selected photos (CC-004 item 3): choose whose photos they are. Photos keep
+ * their owner when their import source changes owner later; this is how to change those already in
+ * the archive. Calls archive.set_photo_owner and reports what it could not change.
+ */
+import { useState } from "react";
+import { call } from "../api/client";
+import { Modal } from "../components/Dialogs";
+import { useNotices } from "../state/notices";
+import { usePeople } from "./people";
+
+export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone: () => void; onClose: () => void }) {
+  const { notify, fail } = useNotices();
+  const { people } = usePeople();
+  const [chosen, setChosen] = useState<number | null>(null);
+  const many = ids.length === 1 ? "this photo" : `these ${ids.length.toLocaleString()} photos`;
+
+  const apply = async () => {
+    if (chosen === null) {
+      notify("Choose whose photos they are first.");
+      return;
+    }
+    try {
+      const r = await call("archive/set_photo_owner", { photo_ids: ids, person_id: chosen });
+      const name = people.find((p) => p.person_id === chosen)?.name ?? "them";
+      const left = r.failed.length ? ` ${r.failed.length} could not be changed: ${r.failed[0].reason}` : "";
+      notify(`${r.changed.toLocaleString()} photo${r.changed === 1 ? "" : "s"} now belong to ${name}.${left}`, r.failed.length ? "warn" : "done");
+      onDone();
+      onClose();
+    } catch (e) {
+      fail(e, "Set owner");
+    }
+  };
+
+  return (
+    <Modal
+      title="Set owner"
+      onClose={onClose}
+      foot={
+        <>
+          <button className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => void apply()}>
+            Set owner
+          </button>
+        </>
+      }
+    >
+      <p>Whose photos are {many}?</p>
+      <div className="answers" role="radiogroup" aria-label="Owner">
+        {people.map((p) => (
+          <label key={p.person_id} className={`answer${chosen === p.person_id ? " picked" : ""}`}>
+            <input type="radio" name="owner" checked={chosen === p.person_id} onChange={() => setChosen(p.person_id)} />
+            <span className="answer-text">
+              <strong>{p.name}</strong>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="muted small">People are added and renamed in Settings › People.</p>
+    </Modal>
+  );
+}

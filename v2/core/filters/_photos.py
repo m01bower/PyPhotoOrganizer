@@ -41,11 +41,18 @@ def precision_of(value: str) -> str:
 
 # --- Summaries -------------------------------------------------------------------------------
 
+STACK = ("(SELECT m.group_id FROM SimilarGroupMembers m JOIN SimilarGroups g ON g.id = m.group_id "
+         "WHERE m.photo_id = p.photo_id AND g.kind = 'similar' AND g.status = 'open' "
+         "AND IFNULL(m.decision, '') != 'separate' ORDER BY g.id LIMIT 1)")
+"""The photo's open stack of similar photos (CC-004); a photo set apart from its stack is not in it."""
 _SUMMARY = (f"SELECT p.photo_id, p.media_kind, p.taken_local, p.taken_utc_offset, {q.RATING} AS rating, "
             f"{q.LABEL} AS label, {q.FAVOURITE} AS favourite, {q.RED_X} AS red_x, {q.REVIEW_STATUS} AS review, "
             f"{q.DATE_LEVEL} AS date_level, {q.ARCHIVED} AS archived, {q.FILE_NAME} AS file_name, "
             f"{q.FILE_HASH} AS file_hash, {q.current('date_source')} AS date_source, "
-            "(SELECT i.thumbnail_version FROM PhotoIds i WHERE i.photo_id = p.photo_id) AS thumbnail_version "
+            "(SELECT i.thumbnail_version FROM PhotoIds i WHERE i.photo_id = p.photo_id) AS thumbnail_version, "
+            "EXISTS (SELECT 1 FROM PhotoIssues pi WHERE pi.photo_id = p.photo_id) AS has_issue, "
+            "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
+            f"{STACK} AS stack_id "
             "FROM PhotoFields p WHERE p.photo_id IN ({ids})")
 
 
@@ -70,7 +77,17 @@ def _summary(r: Any) -> PhotoSummary:
             "taken": taken, "rating": r["rating"], "colour_label": r["label"], "favourite": bool(r["favourite"]),
             "red_x": bool(r["red_x"]), "review_status": r["review"], "date_level": r["date_level"],
             "stage": "archived" if r["archived"] else "queued", "thumbnail_version": r["thumbnail_version"] or 1,
-            "file_hash": r["file_hash"]}
+            "file_hash": r["file_hash"], "has_issue": bool(r["has_issue"]), "is_edited": bool(r["is_edited"]),
+            "stack_id": r["stack_id"]}
+
+
+def find_next_issue(after_photo_id: Any) -> PhotoSummary | None:
+    """The first photo after after_photo_id, in photo ID order, with an issue; archived or waiting, not in the vault."""
+    after = after_photo_id if isinstance(after_photo_id, int) and not isinstance(after_photo_id, bool) else 0
+    row = runtime.db().query_one(
+        f"SELECT p.photo_id FROM PhotoFields p WHERE p.photo_id IN (SELECT photo_id FROM PhotoIssues "
+        f"WHERE photo_id > ?) AND {q.SHOWN} ORDER BY p.photo_id LIMIT 1", (after,))
+    return summaries([row[0]])[0] if row else None
 
 
 # --- Sorting and keyset paging ---------------------------------------------------------------
@@ -485,6 +502,12 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
         return f"{no}taken with {_either(r['cameras'])}"
     if k == "import_session":
         return f"{no}imported in {_either([session_label(s) for s in r['session_ids']])}"
+    if k == "owner":
+        names = {row[0]: row[1] for row in runtime.db().query("SELECT person_id, name FROM People")}
+        whose = _either([names.get(i, f"person {i}") for i in r["person_ids"]])
+        return f"{no}owned by {whose}"
+    if k == "photo_ids":
+        return f"{no}one of {len(r['photo_ids'])} chosen photos"
     return f"{no}with words {r['text']!r} in tag or caption"
 
 

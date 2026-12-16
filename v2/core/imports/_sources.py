@@ -192,6 +192,24 @@ def remove_source(ctx: RequestContext, root_id: int) -> None:
     runtime.db().write(write)
 
 
+def set_owner(ctx: RequestContext, root_id: Any, person_id: Any) -> ImportSource:
+    """Whose photos a source holds (CC-004, D-39); archive files photos with it from now on."""
+    if _source_row(root_id) is None:
+        raise not_found("import source", root_id)
+
+    def write(conn: sqlite3.Connection) -> None:
+        if conn.execute("SELECT 1 FROM People WHERE person_id = ?", (person_id,)).fetchone() is None:
+            raise not_found("person", person_id)
+        old = conn.execute("SELECT owner_id FROM SourceDirectories WHERE root_id = ?", (root_id,)).fetchone()[0]
+        if old != person_id:
+            conn.execute("UPDATE SourceDirectories SET owner_id = ? WHERE root_id = ?", (person_id, root_id))
+            audit_route.record_change(ctx, conn, "storage_root", root_id, "owner_id", old, person_id)
+    runtime.db().write(write)
+    row = _source_row(root_id)
+    assert row is not None
+    return _source_shape(row)
+
+
 # -- checking a request ------------------------------------------------------------
 
 

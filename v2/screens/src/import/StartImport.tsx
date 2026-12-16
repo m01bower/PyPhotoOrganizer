@@ -1,6 +1,6 @@
 /**
  * Start an import (Spec 7, Import window): the sources with when each was last imported, how many
- * new photos it has and its Review first tick; What to skip in a box that folds away; and on the
+ * new photos it has, whose photos it holds (CC-004) and its Review first tick; What to skip in a box that folds away; and on the
  * right, Ready to import (imports.preview_import, updated as ticks change), Originals: Copy or Move,
  * Speed, and the one button "Import 272 photos" (Ctrl+Enter).
  */
@@ -9,6 +9,7 @@ import { ApiCallError, call, callAll } from "../api/client";
 import type { ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { Section } from "../components/Section";
+import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
 import { desktopFolderPicker } from "./engine";
 import { dayWords, plural, sizeWords } from "./words";
@@ -56,6 +57,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
   const [adding, setAdding] = useState<SourceKind | null>(null);
   const [removing, setRemoving] = useState<ImportSource | null>(null);
   const [starting, setStarting] = useState(false);
+  const { people } = usePeople();
 
   const loadSources = useCallback(async (tickRoot?: number) => {
     try {
@@ -235,6 +237,17 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
     }
   };
 
+  const setOwner = async (s: ImportSource, personId: number) => {
+    try {
+      const changed = await call("imports/set_source_owner", { root_id: s.root_id, person_id: personId });
+      setSources((list) => list?.map((x) => (x.root_id === s.root_id ? changed : x)) ?? null);
+      const name = people.find((p) => p.person_id === personId)?.name ?? "them";
+      notify(`Photos imported from ${s.name} from now on belong to ${name}. Photos already imported keep their owner.`, "done");
+    } catch (e) {
+      fail(e, `Owner of ${s.name}`);
+    }
+  };
+
   const remove = async (s: ImportSource) => {
     setRemoving(null);
     try {
@@ -283,6 +296,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
                 <th>Source</th>
                 <th>Last imported</th>
                 <th>New since then</th>
+                <th>Whose photos</th>
                 <th>Review first</th>
                 <th>Becomes an album</th>
                 <th aria-label="Remove" />
@@ -291,14 +305,14 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
             <tbody>
               {sources === null && (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={8} className="muted">
                     Looking for your sources…
                   </td>
                 </tr>
               )}
               {sources?.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={8} className="muted">
                     No sources yet. Add a folder, or a camera card or phone, to import from.
                   </td>
                 </tr>
@@ -332,6 +346,15 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
                         ) : (
                           <strong>{plural(s.new_photo_count, "new photo")}</strong>
                         )}
+                      </td>
+                      <td>
+                        <select className="input" aria-label={`Whose photos ${s.name} holds`} value={s.owner_id} onChange={(e) => void setOwner(s, Number(e.target.value))}>
+                          {(people.some((p) => p.person_id === s.owner_id) ? people : [...people, { person_id: s.owner_id, name: `Person ${s.owner_id}` }]).map((p) => (
+                            <option key={p.person_id} value={p.person_id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                       <td>
                         <input type="checkbox" checked={rf} aria-label={`Review first for ${s.name}`} onChange={() => tickReview(s)} />

@@ -4,6 +4,7 @@
  * The engine is the judge of a filter (preview_filter gives the count and the sentence); these
  * helpers only make the shapes and the short words on chips.
  */
+import { personName } from "../people/people";
 import type {
   ColourLabel,
   Filter,
@@ -139,13 +140,20 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   photo_ids: "Chosen photos",
 };
 
-export const SECTIONS: { key: string; title: string; kinds: RuleKind[] }[] = [
+/** The filter window's sections. pin: what its pin puts on the bar when the engine has no such section. */
+export const SECTIONS: { key: string; title: string; kinds: RuleKind[]; pin?: string }[] = [
   { key: "when", title: "When", kinds: ["date_window", "years", "holidays", "duration"] },
   { key: "where", title: "Where", kinds: ["gps_area", "original_folder", "camera", "import_session"] },
   { key: "what", title: "What", kinds: ["tag", "in_album", "text"] },
   { key: "marks", title: "Marks", kinds: ["rating", "colour_label", "favourite", "red_x"] },
   { key: "date_quality", title: "Date quality", kinds: ["issue", "date_level", "date_score", "review_status"] },
+  { key: "whose", title: "Whose photos", kinds: ["owner"], pin: "rule:owner" },
 ];
+
+/** The bar shortcut a section's pin stands for. */
+export function sectionPin(sec: { key: string; pin?: string }): string {
+  return sec.pin ?? `section:${sec.key}`;
+}
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -214,6 +222,10 @@ export function ruleValue(r: FilterRule): string {
       return (r.statuses ?? []).join(" or ");
     case "import_session":
       return `${r.session_ids?.length ?? 0} session(s)`;
+    case "owner":
+      return (r.person_ids ?? []).map(personName).join(" or ");
+    case "photo_ids":
+      return `${r.photo_ids?.length ?? 0} chosen photo${r.photo_ids?.length === 1 ? "" : "s"}`;
     default:
       return "set";
   }
