@@ -9,7 +9,7 @@ import { call, callAll } from "../api/client";
 import type { FileStatus, Filter, ImportFile, ImportSession, JobStatus } from "../api/types";
 import { useNotices } from "../state/notices";
 import { sessionFilter } from "./Running";
-import { plural, tookWords, whenWords } from "./words";
+import { plural, rateWords, tookWords, whenWords } from "./words";
 
 type Show = "all" | "added" | "waiting" | "copies" | "skipped" | "filtered" | "problems" | "rejected";
 
@@ -282,7 +282,8 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                 <h2 className="iw-title">{whenWords(session.started)}</h2>
                 <div className="muted">
                   {session.source_name}
-                  {session.finished ? ` · ${tookWords(session.started, session.finished)}` : ""} · {session.originals === "move" ? "Move" : "Copy"}
+                  {session.finished ? ` · ${tookWords(session.started, session.finished)}` : ""}
+                  {session.finished && rateWords(session.totals.found, session.started, session.finished) ? ` (${rateWords(session.totals.found, session.started, session.finished)})` : ""} · {session.originals === "move" ? "Move" : "Copy"}
                   {session.review_before_archive ? " · Review first" : ""}
                 </div>
               </div>

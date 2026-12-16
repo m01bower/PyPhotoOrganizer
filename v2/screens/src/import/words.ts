@@ -37,13 +37,29 @@ export function clockWords(iso: string | null | undefined): string {
 
 /** "took 6 minutes" between two ISO times. */
 export function tookWords(start: string, end: string | null): string {
-  if (!end) return "";
+  const secs = tookSeconds(start, end);
+  if (secs === null) return "";
+  const s = Math.round(secs);
+  if (s < 60) return `took ${s} s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rest = s % 60;
+  return h > 0 ? `took ${h} h ${m} min` : `took ${m} min ${rest} s`;
+}
+
+/** Whole seconds between two times, or null when unknown. */
+export function tookSeconds(start: string, end: string | null): number | null {
+  if (!end) return null;
   const ms = new Date(end).getTime() - new Date(start).getTime();
-  if (!Number.isFinite(ms) || ms < 0) return "";
-  const min = Math.round(ms / 60000);
-  if (min < 1) return "took less than a minute";
-  if (min < 90) return `took ${plural(min, "minute")}`;
-  return `took ${plural(Math.round(min / 60), "hour")}`;
+  return Number.isFinite(ms) && ms >= 0 ? ms / 1000 : null;
+}
+
+/** "12.4 files a second" over the whole import, for comparing runs. */
+export function rateWords(files: number, start: string, end: string | null): string {
+  const secs = tookSeconds(start, end);
+  if (secs === null || secs < 1 || files <= 0) return "";
+  const rate = files / secs;
+  return `${rate >= 10 ? Math.round(rate) : rate.toFixed(1)} files a second`;
 }
 
 export function sizeWords(bytes: number | null | undefined): string {
