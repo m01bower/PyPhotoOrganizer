@@ -17,7 +17,7 @@ from typing import Any, Literal
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, feature_off, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import Failure, JobId, Page, PhotoId, RootId, SessionId
+from core.contracts.shapes import Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId
 from core.db.connection import utc_now
 from core.imports.service import (ClueType, EventClue, EvidenceLine, EvidenceOrigin, FileId, FileStatus,
                                   ImportFile, ImportPreview, ImportRequest, ImportSession, ImportSettings,
@@ -102,11 +102,11 @@ def _reset() -> None:
         },
         "sources": {
             11: {"root_id": 11, "name": "Canon card", "kind": "card", "path": None, "reachable": True,
-                 "last_imported": "2019-06-20T09:15:00Z", "new": 4},
+                 "last_imported": "2019-06-20T09:15:00Z", "new": 4, "owner_id": 1},
             12: {"root_id": 12, "name": "Phone", "kind": "phone", "path": None, "reachable": True,
-                 "last_imported": "2022-05-10T18:00:00Z", "new": 4},
+                 "last_imported": "2022-05-10T18:00:00Z", "new": 4, "owner_id": 2},     # Anna's phone (CC-004)
             13: {"root_id": 13, "name": "Old laptop", "kind": "folder", "path": None, "reachable": False,
-                 "last_imported": "2024-03-02T12:00:00Z", "new": None},
+                 "last_imported": "2024-03-02T12:00:00Z", "new": None, "owner_id": 1},
         },
         "settings": {"file_endings": list(DEFAULT_ENDINGS), "sidecar_extensions": list(DEFAULT_SIDECARS),
                      "import_speed": "normal", "skipped_folder_names": []},
@@ -145,7 +145,8 @@ def _review_on() -> bool:
 
 
 def _import_running(ctx: RequestContext) -> bool:
-    jobs = runtime.jobs().list_jobs(ctx, job_type="import", page_size=50)["items"]
+    jobs = [*runtime.jobs().list_jobs(ctx, job_type="import", page_size=50)["items"],
+            *runtime.jobs().list_jobs(ctx, job_type="auto_import", page_size=50)["items"]]
     return any(j["state"] in ("queued", "running", "paused", "cancelling") for j in jobs)
 
 
@@ -181,7 +182,7 @@ def _source_shape(src: dict[str, Any]) -> ImportSource:
     reachable = src["reachable"] if src["path"] is None else os.path.isdir(src["path"])
     return {"root_id": src["root_id"], "name": src["name"], "kind": src["kind"], "is_reachable": reachable,
             "last_imported": src["last_imported"], "new_photo_count": src["new"] if reachable else None,
-            "review_first": _review_on()}
+            "review_first": _review_on(), "owner_id": src["owner_id"]}
 
 
 def _check_request(ctx: RequestContext, request: ImportRequest) -> list[dict[str, Any]]:
@@ -239,18 +240,20 @@ def _sample_counts(rid: int, skip_videos: bool, review: bool) -> dict[str, Any]:
             "new_album": src["name"] if to_import else None}
 
 
-def _new_photo(name: str, folder: str, kind: str, review: bool) -> int:
+def _new_photo(name: str, folder: str, kind: str, review: bool, owner_id: int) -> int:
     pid = fakes.next_id("photo")
     fakes.library().photos[pid] = fakes.FakePhoto(
         photo_id=pid, file_name=name, taken=None, precision=None, place=None, latlon=None, camera=None,
         folder=folder, media_kind=kind, date_level=5, date_score=12, review_status="Pending",
-        stage="queued" if review else "archived", file_hash=f"{pid:064x}")
+        stage="queued" if review else "archived", file_hash=f"{pid:064x}", owner_id=owner_id)
     return pid
 
 
 def _bring_in(f: dict[str, Any], review: bool) -> None:
     if f["photo_id"] is None:
-        f["photo_id"] = _new_photo(f["file_name"], f["original_folder"], f["media_kind"] or "photo", review)
+        session = _state["sessions"].get(f["session_id"], {})
+        owner = _state["sources"].get(session.get("source_root_id"), {}).get("owner_id", 1)   # CC-004 item 2
+        f["photo_id"] = _new_photo(f["file_name"], f["original_folder"], f["media_kind"] or "photo", review, owner)
     f.update(status="Queued" if review else "Archived", is_kept=True, keep_reason="only_copy", problem=None,
              filter_reason=None, own_date_score=12, status_time=utc_now())
 
@@ -317,9 +320,9 @@ def _handle_retry(job: JobHandle) -> dict[str, Any]:
     return {"changed": changed, "failed": failed}
 
 
-def _submit(ctx: RequestContext, params: dict[str, Any]) -> JobId:
-    runtime.jobs().register("import", _handle, resumable=True)
-    return runtime.jobs().submit(ctx, "import", params)
+def _submit(ctx: RequestContext, params: dict[str, Any], job_type: str = "import") -> JobId:
+    runtime.jobs().register(job_type, _handle, resumable=True)
+    return runtime.jobs().submit(ctx, job_type, params)
 
 
 # -- the import --------------------------------------------------------------------
@@ -409,8 +412,30 @@ def add_import_source(ctx: RequestContext, folder: str, name: str | None = None,
         rid = _state["next_root"]
         _state["next_root"] += 1
         _state["sources"][rid] = {"root_id": rid, "name": (name or os.path.basename(norm.rstrip(os.sep))).strip(),
-                                  "kind": kind, "path": folder, "reachable": True, "last_imported": None, "new": 4}
+                                  "kind": kind, "path": folder, "reachable": True, "last_imported": None, "new": 4,
+                                  "owner_id": 1}
         return _source_shape(_state["sources"][rid])
+
+
+def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) -> ImportSource:
+    with fakes.lock():
+        src = _state["sources"].get(root_id)
+        if src is None:
+            raise not_found("import source", root_id)
+        fakes.get_person(person_id)
+        src["owner_id"] = person_id
+        return _source_shape(src)
+
+
+def start_watched_folders(ctx: RequestContext) -> JobId:
+    if _import_running(ctx):
+        raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
+    review = _review_on()
+    with fakes.lock():
+        sources = [{"root_id": s["root_id"], "review_first": review} for _, s in sorted(_state["sources"].items())
+                   if _source_shape(s)["is_reachable"]]
+    return _submit(ctx, {"kind": "import", "sources": sources, "originals": "copy", "skip_videos": False,
+                         "speed": _state["settings"]["import_speed"]}, "auto_import")
 
 
 def remove_import_source(ctx: RequestContext, root_id: RootId) -> None:

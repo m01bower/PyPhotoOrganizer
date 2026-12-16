@@ -41,7 +41,7 @@ from core.shared.runtime import contract
 
 JsonValue = str | int | float | bool | list | dict | None
 TargetType = Literal["photo", "album", "saved_filter", "import_session", "storage_root", "setting", "holiday",
-                     "place", "schedule", "job"]
+                     "place", "schedule", "job", "person"]
 
 
 class Change(TypedDict):

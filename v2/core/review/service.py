@@ -355,14 +355,16 @@ def remove_from_spot_check(ctx: RequestContext, photo_ids: list[PhotoId] | None 
 
 
 @contract
-def set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
-                      status: Literal["Reorganized", "Archived"]) -> BatchResult:
-    """Close a decided review once the photo is filed (called by the archive writer, C5).
+def run_set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
+                          status: Literal["Reorganized", "Archived"]) -> BatchResult:
+    """Close a decided review once the photo is filed (called by the archive writer, C5, after a refile).
 
+    Why: only the archive writer knows when the file has moved; screens never set these statuses,
+    so this is engine-only (CC-004 item 7; it was set_review_status).
     Outcome: Reorganized when the file has moved to its new date folder; Archived when the review
     is closed and the file sits under its final date.
-    Errors: INVALID_INPUT (another status, empty list); per photo NOT_FOUND, or CONFLICT (still
-    Pending: an undecided photo never becomes Archived, D-02) in failed.
+    Engine-only. Errors: INVALID_INPUT (another status, empty list); per photo NOT_FOUND, or
+    CONFLICT (still Pending: an undecided photo never becomes Archived, D-02) in failed.
     """
     return _decide.set_review_status(ctx, photo_ids, status)
 

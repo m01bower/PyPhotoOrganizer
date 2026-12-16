@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
+from core import MODULES
 from core.db.connection import Database
 from core.shared.jobs import JobRunner
 
@@ -50,6 +51,8 @@ def start_engine(db: Database, *, standins: set[str] | None = None, job_workers:
         standins = {"all"} if raw.strip() == "all" else {s.strip() for s in raw.split(",") if s.strip()}
     _engine = Engine(db=db, jobs=JobRunner(db, workers=job_workers), standins=standins)
     _engine.jobs.mark_interrupted()
+    from core.shared import backup
+    backup.register(_engine.jobs)
     register_job_handlers(_engine)
     if resume:
         _engine.jobs.resume_interrupted()
@@ -65,13 +68,18 @@ def open_engine(path: str | os.PathLike[str], *, standins: set[str] | None = Non
 
 
 def register_job_handlers(e: Engine) -> list[str]:
-    """Call register(runner) in every core/<module>/jobs.py, so a job interrupted by a restart can
-    resume before anyone calls the module again (CC-002). Returns the modules registered."""
+    """Call register(runner) in every core/<module>/jobs.py of core.MODULES, so a job interrupted by a
+    restart can resume before anyone calls the module again (CC-002). Returns the modules registered."""
     done = []
-    for folder in sorted(Path(__file__).resolve().parents[1].iterdir()):
-        if (folder / "jobs.py").exists() and (folder / "service.py").exists():
-            importlib.import_module(f"core.{folder.name}.jobs").register(e.jobs)
-            done.append(folder.name)
+    for name in MODULES:
+        try:
+            jobs_module = importlib.import_module(f"core.{name}.jobs")
+        except ModuleNotFoundError as exc:
+            if exc.name != f"core.{name}.jobs":
+                raise
+            continue
+        jobs_module.register(e.jobs)
+        done.append(name)
     return done
 
 

@@ -40,6 +40,13 @@ def test_there_are_modules():
     assert MODULES, "no core/<module>/service.py found"
 
 
+def test_fixed_module_list_matches_the_folders():
+    """core.MODULES (CC-004 item 29) is what the web layer and the job runner use: it must name every module."""
+    import core
+    assert sorted(core.MODULES) == MODULES, "core.MODULES differs from the core/<module>/service.py folders"
+    assert len(set(core.MODULES)) == len(core.MODULES)
+
+
 @pytest.mark.parametrize("module", MODULES)
 def test_public_functions_are_contracts(module):
     svc = _service(module)

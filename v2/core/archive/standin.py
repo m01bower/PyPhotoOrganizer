@@ -4,18 +4,21 @@ Sample data: import 2024-07-01_090000 has six photos waiting (photo IDs
 9101-9106: four dated, one month-only, one with no date), and import
 2024-07-08_180000 has two. They are kept here until approved (then they join
 the shared sample library's archive) or rejected (then they move to its vault
-with the red X). Renames change the sample library's file names.
+with the red X). Renames change the sample library's file names. Revisions
+(CC-004) give a photo a made-up new hash; folder moves are kept here by photo.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
-from core.archive.service import FilenameTemplate, NamePreview, RenamePreview, WaitingImport, WaitingPhoto
+from core.archive.service import (ArchiveMove, FilenameTemplate, NamePreview, RenamePreview, RevisionReason,
+                                  WaitingImport, WaitingPhoto)
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import JobId, Page, PhotoId, SessionId
+from core.contracts.shapes import BatchResult, Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId
 from core.shared import fakes, runtime
 from core.contracts.shapes import StepProgress  # CC-001
 
@@ -34,6 +37,7 @@ def _reset() -> None:
     _sessions.clear()
     _state.clear()
     _state["template"] = DEFAULT_TEMPLATE
+    _state["folders"] = {}                   # photo_id -> archive folder after run_move_archive_files
     _sessions["2024-07-01_090000"] = {"started": "2024-07-01T09:00:00Z", "source_name": "Canon SD card"}
     _sessions["2024-07-08_180000"] = {"started": "2024-07-08T18:00:00Z", "source_name": "iPhone"}
     samples = [
@@ -262,3 +266,74 @@ def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
 
 def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     return {"changed": 0, "failed": []}  # type: ignore[return-value]
+
+
+def _fail(pid: Any, code: ErrorCode, reason: str) -> Failure:
+    return {"id": pid, "code": str(code), "reason": reason}
+
+
+def set_photo_owner(ctx: RequestContext, photo_ids: list[PhotoId], person_id: PersonId) -> BatchResult:
+    _check_ids(photo_ids)
+    changed, failed = 0, []
+    with fakes.lock():
+        fakes.get_person(person_id)
+        for pid in dict.fromkeys(photo_ids):
+            p = fakes.library().photos.get(pid) or (_waiting[pid]["photo"] if pid in _waiting else None)
+            if p is None:
+                failed.append(_fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
+            elif p.owner_id != person_id:
+                p.owner_id = person_id
+                changed += 1
+    return {"changed": changed, "failed": failed}
+
+
+def _relative(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip() or value.startswith(("/", "\\")) \
+            or re.match(r"^[A-Za-z]:", value) or ".." in re.split(r"[/\\]", value):
+        raise invalid(field, "must be a relative path without '..'")
+    return value
+
+
+def run_add_revision(ctx: RequestContext, photo_id: PhotoId, root_id: RootId, relative_path: str,
+                     reason: RevisionReason) -> str:
+    _relative(relative_path, "relative_path")
+    if reason not in ("check_in", "apply_rotations", "replace_copy"):
+        raise invalid("reason", "must be check_in, apply_rotations or replace_copy")
+    with fakes.lock():
+        if photo_id in _waiting:
+            raise ServiceError(ErrorCode.CONFLICT, "the photo is waiting for approval")
+        if photo_id in fakes.library().vault:
+            raise ServiceError(ErrorCode.CONFLICT, "the photo is in the delete vault")
+        p = fakes.get_photo(photo_id)
+        new = hashlib.sha256(f"{photo_id}:{root_id}:{relative_path}".encode()).hexdigest()
+        if new != p.file_hash:
+            p.file_hash = new
+            p.thumbnail_version += 1
+        return p.file_hash
+
+
+def run_move_archive_files(ctx: RequestContext, moves: list[ArchiveMove]) -> BatchResult:
+    if not moves:
+        raise invalid("moves", "at least one move is needed")
+    changed, failed = 0, []
+    with fakes.lock():
+        for m in moves:
+            pid = m.get("photo_id")
+            p = fakes.library().photos.get(pid)  # type: ignore[arg-type]
+            if p is None:
+                failed.append(_fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
+                continue
+            try:
+                folder = _relative(m.get("folder"), "folder").strip("/")
+            except ServiceError as e:
+                failed.append(_fail(pid, e.code, e.message))
+                continue
+            if _state["folders"].get(pid, _folder(p)) == folder:
+                continue
+            if any(f == folder and fakes.library().photos[o].file_name == p.file_name
+                   for o, f in _state["folders"].items() if o != pid):
+                failed.append(_fail(pid, ErrorCode.CONFLICT, "another file already has that name there"))
+                continue
+            _state["folders"][pid] = folder
+            changed += 1
+    return {"changed": changed, "failed": failed}

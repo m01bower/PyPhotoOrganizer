@@ -26,8 +26,11 @@ Rules every function here follows:
   (D-06), and are part of the same Undo steps. Small-angle straightening is
   an instruction (the angle).
 - The underwater fix is the 'underwater' instruction, added and changed only
-  through core.underwater; it shows in get_edits and Undo takes it back like
-  any other instruction.
+  through core.underwater, which calls run_set_underwater (CC-004: C16 no
+  longer writes PhotoEdits); it shows in get_edits and Undo takes it back
+  like any other instruction.
+- The drawing maths for Quick Fix, Auto Enhance, red-eye and the underwater
+  fix live in core/shared/edit_maths.py, so thumbnails (C7) match the preview.
 - Videos cannot be edited: per photo INVALID_INPUT in failed.
 - Batch calls never stop on one bad photo: each bad ID is returned in
   BatchResult.failed with its code (NOT_FOUND for an unknown photo).
@@ -53,7 +56,7 @@ from typing import Any, Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import contract
+from core.shared.runtime import NotBuilt, contract
 
 EditKind = Literal["quick_fix", "auto_enhance", "red_eye", "straighten", "crop", "brightness", "contrast",
                    "saturation", "underwater"]
@@ -293,3 +296,22 @@ def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
     """
     from core.edits import _rotations
     return _rotations.start_apply_rotations(ctx, kinds, photo_ids)
+
+
+# --- Engine-only functions (CC-004) --------------------------------------------------------------
+
+@contract
+def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: dict[str, Any] | None) -> BatchResult:
+    """Set, change or remove the 'underwater' instruction of photos (called by core.underwater, C16).
+
+    Why: edits own PhotoEdits; the underwater fix is one of its instructions,
+    so C16 hands its touch-ups (water type, strength, the touch-up settings)
+    over rather than writing the table itself (CC-004 item 18).
+    Outcome: with params, each photo has one active 'underwater' instruction
+    with those params (added at the end of its list when it had none); with
+    None, the instruction is removed. Each change raises the thumbnail
+    version; one call is one Undo step. Photos already so are not counted.
+    Engine-only. Errors: INVALID_INPUT (empty list, params not an object);
+    per photo NOT_FOUND, INVALID_INPUT (a video) in failed.
+    """
+    raise NotBuilt("edits.run_set_underwater")

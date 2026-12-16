@@ -39,6 +39,10 @@ Rules every function here follows:
   NOT_AVAILABLE.
 - Evidence is raw: written once at import and never changed.
 - Settings: setting a value it already has is not a change.
+- Owners (CC-004, D-39): each source records whose photos it holds (a
+  person from settings.list_people; the operator by default). The archive
+  gives each photo it files its source's owner; changing a source's owner
+  later changes only photos imported after that.
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
@@ -48,8 +52,8 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import JobId, MediaKind, Page, PhotoId, RootId, SessionId
-from core.shared.runtime import contract
+from core.contracts.shapes import JobId, MediaKind, Page, PersonId, PhotoId, RootId, SessionId
+from core.shared.runtime import NotBuilt, contract
 
 FileId = int
 """One file found by an import (an ImportStaging row)."""
@@ -77,6 +81,7 @@ class ImportSource(TypedDict):
     last_imported: str | None      # when the last import from it started
     new_photo_count: int | None    # files not seen before; None when not reachable
     review_first: bool             # the Review first tick's starting value (the Features page)
+    owner_id: PersonId             # whose photos it holds (CC-004); 1, the operator, by default
 
 
 class SourceChoice(TypedDict):
@@ -356,6 +361,35 @@ def remove_import_source(ctx: RequestContext, root_id: RootId) -> None:
     """
     from core.imports import _sources
     _sources.remove_source(ctx, root_id)
+
+
+@contract
+def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) -> ImportSource:
+    """Say whose photos a source holds, such as a partner's phone (CC-004, D-39).
+
+    Why: photos are owned by that person from the moment they are filed, so a
+    filter album of "her photos" stays right as imports go on.
+    Outcome: the source with its new owner, recorded through the audit route;
+    the same owner again records nothing. Photos already imported keep their
+    owner (archive.set_photo_owner changes those).
+    Errors: NOT_FOUND (no such source, or no such person).
+    """
+    raise NotBuilt("imports.set_source_owner")
+
+
+@contract
+def start_watched_folders(ctx: RequestContext) -> JobId:
+    """Import what is new in every enabled source that can be reached now (Watched folders utility).
+
+    Why: today's auto-import, run now or on a schedule from the Utilities
+    window (CC-004 item 25).
+    Outcome: an auto_import job; like start_import it makes one session per
+    source that has new files, with the saved import settings and the
+    Features page's review choice. Unreachable sources are skipped and listed
+    in the job result. Its result is a BatchResult plus session_ids.
+    Errors: CONFLICT (an import is already running).
+    """
+    raise NotBuilt("imports.start_watched_folders")
 
 
 # -- settings (Settings, Import page) -----------------------------------------

@@ -110,3 +110,11 @@ def test_review_accuracy_has_five_levels(impl, ctx):
     for a in acc:
         assert a["accepted_unchanged"] <= a["decided"]
         assert (a["rate"] is None) == (a["decided"] == 0)
+
+
+def test_check_archive_reads_every_file_and_changes_nothing(impl, ctx):
+    job_id = dates.start_check_archive(ctx)
+    assert runtime.jobs().wait(job_id) == "succeeded"
+    job = jobs.get_job(ctx, job_id)
+    assert job["type"] == "check_archive" and job["result"]["changed"] == 0
+    assert job["result"]["checked"] >= 40

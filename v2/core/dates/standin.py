@@ -283,3 +283,18 @@ def get_review_accuracy(ctx: RequestContext) -> list[LevelAccuracy]:
 
 def run_score_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
     return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def _check_archive_handler(handle) -> dict:  # type: ignore[no-untyped-def]
+    """Every sample file reads back as it was filed."""
+    total = len(fakes.library().photos)
+    handle.progress(total, total)
+    return {"changed": 0, "failed": [], "checked": total, "missing": 0, "changed_files": 0, "unreachable": 0}
+
+
+def start_check_archive(ctx: RequestContext) -> JobId:
+    running = runtime.jobs().list_jobs(ctx, job_type="check_archive", page_size=20)["items"]
+    if any(j["state"] in ("queued", "running", "paused", "cancelling") for j in running):
+        raise ServiceError(ErrorCode.CONFLICT, "a check of the archive is already running")
+    runtime.jobs().register("check_archive", _check_archive_handler, resumable=True)
+    return runtime.jobs().submit(ctx, "check_archive", {})

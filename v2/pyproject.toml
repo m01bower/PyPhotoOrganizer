@@ -7,7 +7,8 @@ name = "pyphotoorganizer-engine"
 version = "2.0.0.dev0"
 description = "PyPhotoOrganizer version 2 engine: import, archive, review, albums and the service layer"
 requires-python = ">=3.12"
-dependencies = ["Pillow>=10", "pillow-heif>=0.16", "numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29"]
+dependencies = ["Pillow>=10", "pillow-heif>=0.16", "numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29",
+                "keyring>=24"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "httpx>=0.27"]

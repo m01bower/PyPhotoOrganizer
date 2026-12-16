@@ -1,7 +1,8 @@
 """L8 Features page and settings: the contract.
 
-What: the Features page (one switch per optional feature) and the general
-archive settings that no other module owns: the archive's folder layout, the
+What: the Features page (one switch per optional feature), the people whose
+photos the archive keeps (CC-004, D-39), and the general archive settings
+that no other module owns: the archive's folder layout, the
 two map storage settings, the time-neighbour window and distance, Rotate the
 pixels, and the two "Behaving like today's app" album settings.
 Why: an everyday user keeps the screens simple by switching off what they do
@@ -20,6 +21,10 @@ Rules every function here follows:
 - Review before archive is also kept as auto_approve_level: 0 when on, 5
   when off (D-16).
 - Setting a value a setting already has is not a change: nothing is recorded.
+- People (CC-004): person 1 is the operator and always exists. A name is
+  unique, ignoring case. No logins in version 2, and no one is deleted:
+  sources, photos and filters keep pointing at a person. Adding and renaming
+  go through the audit route (target "person").
 - Settings owned by other modules stay with them: similar photos (L4), dive
   gap (C16), duplicate rules (C4), colour label names (C10), storage roots
   (L7), sidecar formats (L5), thumbnail cache (C7). The theme is kept by each
@@ -33,8 +38,9 @@ from __future__ import annotations
 from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import Feature, FeatureState
-from core.shared.runtime import contract
+from core.contracts.shapes import Feature, FeatureState, Person, PersonId
+from core.shared import runtime
+from core.shared.runtime import NotBuilt, contract
 from core.settings import _settings
 
 
@@ -115,3 +121,41 @@ def update_archive_settings(ctx: RequestContext, changes: ArchiveSettingsChange)
     or '..' part, album_copies_mode other than live or snapshot).
     """
     return _settings.update_archive_settings(ctx, changes)
+
+
+# --- People (CC-004, D-39) --------------------------------------------------------------------
+
+@contract
+def list_people(ctx: RequestContext) -> list[Person]:
+    """Everyone whose photos the archive keeps: the operator first, then the others by name.
+
+    Why: Settings › People, the owner choice on each import source, and the
+    filter window's "whose photos" rule list the same people.
+    Outcome: every person (a short list; not paged).
+    """
+    rows = runtime.db().query("SELECT person_id, name, is_operator, created_timestamp FROM People "
+                              "ORDER BY is_operator DESC, name COLLATE NOCASE, person_id")
+    return [{"person_id": r[0], "name": r[1], "is_operator": bool(r[2]), "created": r[3]} for r in rows]
+
+
+@contract
+def add_person(ctx: RequestContext, name: str) -> Person:
+    """Add someone whose photos the archive keeps, such as a partner whose phone is imported.
+
+    Why: an import source records whose photos it holds, so they are owned by
+    that person from the start and a filter album can gather them (D-39).
+    Outcome: the new person, recorded through the audit route.
+    Errors: INVALID_INPUT (an empty name, or more than 100 characters),
+    CONFLICT (someone already has that name, ignoring case).
+    """
+    raise NotBuilt("settings.add_person")
+
+
+@contract
+def update_person(ctx: RequestContext, person_id: PersonId, name: str) -> Person:
+    """Rename a person (the operator too).
+
+    Outcome: the person with the new name; the same name again records nothing.
+    Errors: NOT_FOUND, INVALID_INPUT and CONFLICT as add_person.
+    """
+    raise NotBuilt("settings.update_person")

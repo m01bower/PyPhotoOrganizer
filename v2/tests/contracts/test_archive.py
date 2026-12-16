@@ -94,3 +94,35 @@ def test_rename_archive_files(impl, ctx):
     result = _finish(ctx, archive.start_rename_archive_files(ctx))
     assert result["changed"] == p["files_to_rename"] and result["failed"] == []
     assert archive.preview_rename_archive_files(ctx)["files_to_rename"] == 0
+
+
+# --- CC-004 -----------------------------------------------------------------------------------
+
+def test_set_photo_owner(impl, ctx):
+    r = archive.set_photo_owner(ctx, [1, 2, 999_999], 2)
+    assert r["changed"] == 2 and [f["id"] for f in r["failed"]] == [999_999]
+    assert r["failed"][0]["code"] == "NOT_FOUND"
+    assert archive.set_photo_owner(ctx, [1], 2) == {"changed": 0, "failed": []}       # already hers
+    assert _code(archive.set_photo_owner, ctx, [1], 999) is ErrorCode.NOT_FOUND
+    assert _code(archive.set_photo_owner, ctx, [], 1) is ErrorCode.INVALID_INPUT
+
+
+def test_add_revision_gives_a_new_file_and_keeps_the_photo(impl, ctx):
+    from core.filters import service as filters
+    before = filters.get_photo(ctx, 9)["summary"]
+    new_hash = archive.run_add_revision(ctx, 9, 14, "returned/photo-9.jpg", "check_in")
+    after = filters.get_photo(ctx, 9)["summary"]
+    assert new_hash == after["file_hash"] != before["file_hash"]
+    assert after["thumbnail_version"] > before["thumbnail_version"]
+    assert _code(archive.run_add_revision, ctx, 9101, 14, "x.jpg", "check_in") is ErrorCode.CONFLICT   # waiting
+    assert _code(archive.run_add_revision, ctx, 9, 14, "../x.jpg", "check_in") is ErrorCode.INVALID_INPUT
+
+
+def test_move_archive_files_keeps_names(impl, ctx):
+    r = archive.run_move_archive_files(ctx, [{"photo_id": 1, "folder": "2019/06/00"},
+                                             {"photo_id": 999_999, "folder": "2019/06/14"},
+                                             {"photo_id": 2, "folder": "../outside"}])
+    assert r["changed"] == 1
+    assert {f["id"]: f["code"] for f in r["failed"]} == {999_999: "NOT_FOUND", 2: "INVALID_INPUT"}
+    assert archive.run_move_archive_files(ctx, [{"photo_id": 1, "folder": "2019/06/00"}])["changed"] == 0
+    assert _code(archive.run_move_archive_files, ctx, []) is ErrorCode.INVALID_INPUT

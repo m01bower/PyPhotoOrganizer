@@ -62,7 +62,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PhotoId, PhotoSummary,
                                    RootId, SessionId)
 from core.filters.service import Filter, GroupLevel, SortKey
-from core.shared.runtime import contract
+from core.shared.runtime import NotBuilt, contract
 
 Membership = Literal["hand_picked", "filter", "none"]
 Scope = Literal["parent", "album", "archive"]
@@ -676,6 +676,21 @@ def start_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> JobId:
     """
     _refresh.filter_album(album_id)
     return _refresh.submit(ctx, [album_id])
+
+
+@contract
+def start_refresh_filter_albums(ctx: RequestContext) -> JobId:
+    """Refresh every filter album at once (Refresh filter albums utility, CC-004 item 25).
+
+    Why: filters based on the passing of time ("last 30 days") drift; the
+    Utilities window runs this now or on a schedule.
+    Outcome: one refresh_album job over every filter album; its result is
+    {changed (albums), failed, joined, left} and each album's last_refresh is
+    set. Write-as-tags albums queue tag changes. With no filter albums the
+    job finishes at once with changed 0.
+    Errors: none.
+    """
+    raise NotBuilt("albums.start_refresh_filter_albums")
 
 
 @contract

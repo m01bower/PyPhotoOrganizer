@@ -109,3 +109,35 @@ def test_scheduler_status_shape(impl, ctx):
     st = utilities.get_scheduler_status(ctx)
     assert isinstance(st["running"], bool)
     assert all({"utility", "count"} <= set(w) for w in st["waiting"])
+
+
+# --- CC-004: Run overnight and the new hand-overs -------------------------------------------------
+
+def test_import_runs_the_saved_request(impl, ctx):
+    from core.imports import service as imports
+    card = next(s for s in imports.list_import_sources(ctx)["items"] if s["name"] == "Canon card")
+    job_id = utilities.start_utility(ctx, "import", {"sources": [{"root_id": card["root_id"]}]})
+    assert runtime.jobs().wait(job_id) == "succeeded"
+    assert jobs.get_job(ctx, job_id)["type"] == "import"
+    assert utilities.get_utility(ctx, "import")["group"] == "Import"
+
+
+@pytest.mark.parametrize("utility, job_type", [("watched_folders", "auto_import"), ("check_archive", "check_archive"),
+                                               ("refresh_filter_albums", "refresh_album"),
+                                               ("backup_database", "backup_database")])
+def test_utilities_hand_over_to_their_start_function(impl, ctx, utility, job_type, tmp_path):
+    db = runtime.db()
+    if utility == "backup_database" and not db.query_one("SELECT 1 FROM StorageRoots WHERE kind = 'backup'"):
+        from core.shared.storage import machine_id          # the stand-ins' empty database has no backup disk
+        db.write(lambda c: c.execute("INSERT INTO StorageRoots (id, kind, name, created_timestamp) "
+                                     "VALUES (16, 'backup', 'Backup disk', 'x')"))
+        db.write(lambda c: c.execute("INSERT INTO RootLocations (root_id, machine_id, path) VALUES (16, ?, ?)",
+                                     (machine_id(), str(tmp_path))))
+    try:
+        job_id = utilities.start_utility(ctx, utility)
+    except ServiceError as e:
+        if e.details.get("reason") == "owner_not_built":               # the hand-over is not wired yet
+            raise runtime.NotBuilt(f"utilities hand-over for {utility}") from e
+        raise
+    assert runtime.jobs().wait(job_id) == "succeeded"
+    assert jobs.get_job(ctx, job_id)["type"] == job_type

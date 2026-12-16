@@ -189,6 +189,17 @@ def test_refresh_filter_album_job(impl, ctx):
     assert code_of(lambda: albums.start_refresh_filter_album(ctx, 2)) is ErrorCode.CONFLICT
 
 
+def test_refresh_every_filter_album(impl, ctx):
+    assert albums.preview_refresh_filter_album(ctx, 4)["join"] == 0
+    ratings.set_rating(ctx, [1], 5)                       # joins "Four stars and up" (album 4)
+    job_id = albums.start_refresh_filter_albums(ctx)
+    runtime.jobs().wait(job_id)
+    status = jobs.get_job(ctx, job_id)
+    assert status["state"] == "succeeded" and status["type"] == "refresh_album"
+    assert status["result"]["joined"] >= 1
+    assert albums.preview_refresh_filter_album(ctx, 4)["join"] == 0
+
+
 def test_drafts_write_all_or_nothing(impl, ctx):
     d = albums.create_album_draft(ctx)
     d = albums.add_album_draft_change(ctx, d["draft_id"], {"change_type": "create", "album_ref": None,

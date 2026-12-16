@@ -90,8 +90,25 @@ CREATE TABLE DatabaseMetadata (
     dive_gap_minutes INTEGER NOT NULL DEFAULT 45,
     audit_reminder_years INTEGER NOT NULL DEFAULT 2,
     new_album_export_default INTEGER NOT NULL DEFAULT 0 CHECK (new_album_export_default IN (0, 1)),  -- "Behaving like today's app"; migration sets 1
-    album_copies_mode TEXT NOT NULL DEFAULT 'live' CHECK (album_copies_mode IN ('live', 'snapshot'))  -- migration sets 'snapshot'
+    album_copies_mode TEXT NOT NULL DEFAULT 'live' CHECK (album_copies_mode IN ('live', 'snapshot')),  -- migration sets 'snapshot'
+    -- the scheduler's heartbeat (CC-004 item 27; written only by core.utilities' scheduler)
+    scheduler_runner_id TEXT,                 -- machine_id + process start of the running scheduler
+    scheduler_last_seen TEXT,                 -- ISO 8601 UTC of its last tick
+    scheduler_interval_seconds REAL,          -- seconds between its ticks
+    scheduler_running_job_id INTEGER          -- the job it started and is waiting for, if any
 );
+
+-- People: new (CC-004 item 1, D-39). Whose photos are whose. Row 1 is the
+-- operator, written by core.db.create_database. No logins in version 2: a
+-- person is a name that sources, photos and filters can point at. Owned by
+-- core.settings (L8).
+CREATE TABLE People (
+    person_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_operator INTEGER NOT NULL DEFAULT 0 CHECK (is_operator IN (0, 1)),
+    created_timestamp TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_people_one_operator ON People(is_operator) WHERE is_operator = 1;
 
 -- StorageRoots: new. Every place the app keeps or reads files (Spec 2 change 3,
 -- Spec 3 several disks). A file is found by root + relative path.
@@ -129,7 +146,7 @@ CREATE TABLE RootLocations (
 CREATE TABLE PhotoIds (
     photo_id INTEGER PRIMARY KEY AUTOINCREMENT,
     first_hash TEXT NOT NULL UNIQUE,       -- the file_hash the chain started with
-    owner_id INTEGER NOT NULL DEFAULT 1,   -- version 3 sharing; always the operator in version 2 [D-11]
+    owner_id INTEGER NOT NULL DEFAULT 1 REFERENCES People(person_id),  -- whose photo (D-39): set from the source's owner at filing [D-11]
     thumbnail_version INTEGER NOT NULL DEFAULT 1,  -- raised by every edit or turn; part of the thumbnail address [D-12]
     created_timestamp TEXT NOT NULL
 );
@@ -637,6 +654,7 @@ CREATE TABLE SourceDirectories (
     enabled INTEGER DEFAULT 1,
     album_id INTEGER,
     enable_sub_albums INTEGER DEFAULT 0,
+    owner_id INTEGER NOT NULL DEFAULT 1 REFERENCES People(person_id),  -- whose photos the source holds (CC-004, D-39)
     FOREIGN KEY (album_id) REFERENCES Albums(id) ON DELETE SET NULL
 );
 
@@ -765,9 +783,11 @@ CREATE INDEX idx_marks_pending ON PhotoMarks(photo_id) WHERE written_to_file = 0
 -- TriageActions: carried. Holds favourite, red X ('delete') and fix date.
 -- action_type values as today: 'delete', 'favorite', 'date_correction'.
 -- New columns link by photo ID and record where a favourite came from.
+-- file_hash is NULL for a photo still waiting for approval (CC-004 item 16):
+-- such a photo has a photo_id but no UniquePhotos row yet.
 CREATE TABLE TriageActions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    file_hash TEXT NOT NULL,
+    file_hash TEXT,
     action_type TEXT NOT NULL,
     marked_timestamp TEXT NOT NULL,
     unmarked_timestamp TEXT,               -- NULL while set
@@ -1056,7 +1076,8 @@ CREATE TABLE ExportLog (
     export_mode TEXT NOT NULL CHECK (export_mode IN ('enriched', 'original')),
     sidecar_format TEXT,
     sidecar_document_id TEXT,
-    exported_checksum TEXT NOT NULL
+    exported_checksum TEXT NOT NULL,
+    pixel_hash TEXT                        -- hash of the decoded pixels, to tell a metadata-only change on check-in (CC-004 item 13)
 );
 CREATE INDEX idx_exportlog_photo ON ExportLog(photo_id);
 CREATE INDEX idx_exportlog_checksum ON ExportLog(exported_checksum);
@@ -1073,11 +1094,25 @@ CREATE TABLE CheckOuts (
     checked_out_timestamp TEXT NOT NULL,
     checked_in_timestamp TEXT,
     status TEXT NOT NULL DEFAULT 'Out'
-        CHECK (status IN ('Out', 'Returned unchanged', 'Returned changed', 'In review', 'Accepted'))
+        CHECK (status IN ('Out', 'Returned unchanged', 'Returned changed', 'In review', 'Accepted')),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('unchanged', 'metadata_only', 'new_revision', 'rejected')),  -- CC-004 item 13
+    returned_checksum TEXT                 -- SHA-256 of the file that came back (CC-004 item 13)
 );
 CREATE INDEX idx_checkouts_photo ON CheckOuts(photo_id);
 CREATE INDEX idx_checkouts_status ON CheckOuts(status);
 CREATE INDEX idx_checkouts_checksum ON CheckOuts(checksum_out);
+
+-- CheckOutFields: new (CC-004 item 13). Per check-out, each compared field
+-- (date, place, rating, tags, title, caption, ...) as sent, as returned, and
+-- whether the archive changed it meanwhile. Values are JSON.
+CREATE TABLE CheckOutFields (
+    check_out_id INTEGER NOT NULL REFERENCES CheckOuts(id) ON DELETE CASCADE,
+    field TEXT NOT NULL,
+    sent TEXT,
+    returned TEXT,
+    conflict INTEGER NOT NULL DEFAULT 0 CHECK (conflict IN (0, 1)),
+    PRIMARY KEY (check_out_id, field)
+);
 
 -- DeletedFiles: carried. Full-path columns dropped (change 5); purge keeps the
 -- row and sets purged_timestamp (change 8). Roots name where each path lives.
@@ -1231,7 +1266,8 @@ CREATE TABLE Jobs (
     schedule_id INTEGER REFERENCES Schedules(id),
     created_timestamp TEXT NOT NULL,
     started_timestamp TEXT,
-    finished_timestamp TEXT
+    finished_timestamp TEXT,
+    runner_id TEXT                         -- machine_id + process start of the engine running it (CC-004 item 27)
 );
 CREATE INDEX idx_jobs_state ON Jobs(state);
 CREATE INDEX idx_jobs_type_state ON Jobs(type, state);
@@ -1260,7 +1296,8 @@ CREATE TABLE ChangeLog (
     request_id TEXT NOT NULL,              -- one request = one Undo
     job_id INTEGER REFERENCES Jobs(id),
     target_type TEXT NOT NULL CHECK (target_type IN ('photo', 'album', 'saved_filter', 'import_session',
-                                                      'storage_root', 'setting', 'holiday', 'place', 'schedule', 'job')),
+                                                      'storage_root', 'setting', 'holiday', 'place', 'schedule', 'job',
+                                                      'person')),  -- person: CC-004
     target_id TEXT NOT NULL,
     field TEXT NOT NULL,
     old_value TEXT,                        -- JSON; NULL when added

@@ -151,6 +151,6 @@ def test_spot_check(impl, ctx):
 
 def test_review_status_only_closes_decided_reviews(impl, ctx):
     review.set_taken_date(ctx, [37], use_suggestion=True)
-    r = review.set_review_status(ctx, [37, 38], "Archived")
+    r = review.run_set_review_status(ctx, [37, 38], "Archived")
     assert r["changed"] == 1 and [(f["id"], f["code"]) for f in r["failed"]] == [(38, "CONFLICT")]
-    assert _err(review.set_review_status, ctx, [37], "Pending") is ErrorCode.INVALID_INPUT
+    assert _err(review.run_set_review_status, ctx, [37], "Pending") is ErrorCode.INVALID_INPUT

@@ -28,6 +28,8 @@ from typing import Any, TypeVar
 from core.contracts.errors import ErrorCode, ServiceError
 
 SCHEMA_VERSION = 1
+OPERATOR_NAME = "Me"
+"""People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version."""
 
 BATCH_SIZE = 100
@@ -178,7 +180,7 @@ def create_database(path: str | os.PathLike[str], *, database_name: str = "Photo
 
     Refuses a file that already exists (INVALID_INPUT) and a network share
     (INVALID_INPUT). Writes the single DatabaseMetadata row with every
-    setting at its default.
+    setting at its default, and People row 1, the operator (CC-004).
     """
     p = Path(path)
     if _looks_like_network_share(p):
@@ -191,9 +193,12 @@ def create_database(path: str | os.PathLike[str], *, database_name: str = "Photo
     conn.executescript(_schema_sql())
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     now = utc_now()
-    db.write(lambda c: c.execute(
-        "INSERT INTO DatabaseMetadata (id, database_name, created_date, last_used_date, schema_version) "
-        "VALUES (1, ?, ?, ?, ?)", (database_name, now, now, SCHEMA_VERSION)))
+    def first_rows(c: sqlite3.Connection) -> None:
+        c.execute("INSERT INTO DatabaseMetadata (id, database_name, created_date, last_used_date, schema_version) "
+                  "VALUES (1, ?, ?, ?, ?)", (database_name, now, now, SCHEMA_VERSION))
+        c.execute("INSERT INTO People (person_id, name, is_operator, created_timestamp) VALUES (1, ?, 1, ?)",
+                  (OPERATOR_NAME, now))
+    db.write(first_rows)
     return db
 
 

@@ -38,6 +38,9 @@ export function photo(id: number, extra: Partial<PhotoSummary> = {}): PhotoSumma
     stage: "archived",
     thumbnail_version: 1,
     file_hash: `hash${id}`,
+    has_issue: false,
+    is_edited: false,
+    stack_id: null,
     ...extra,
   };
 }

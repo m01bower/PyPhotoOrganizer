@@ -20,7 +20,6 @@ import configparser
 import hashlib
 import json
 import re
-import shutil
 import sqlite3
 import subprocess
 from dataclasses import dataclass, field
@@ -110,7 +109,7 @@ def binary_hashes(tags_by_path: dict[str, dict[str, Any]]) -> dict[str, dict[str
     those tags (read_tags only reports their length)."""
     wanted = {p: _binary_keys(t) for p, t in tags_by_path.items()}
     wanted = {p: keys for p, keys in wanted.items() if keys}
-    exe = shutil.which("exiftool")
+    exe = exiftool.executable()
     if exe is None or not wanted:
         return {}
     keys = sorted({k for ks in wanted.values() for k in ks})

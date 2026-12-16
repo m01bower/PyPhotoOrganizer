@@ -50,6 +50,12 @@ def _not_startable(name: str, owner: str) -> Start:
 
 # --- hand-overs to the owners ----------------------------------------------------------------
 
+def _import(ctx: RequestContext, o: dict[str, Any]) -> int:
+    """Run overnight (CC-004): the import request saved with the schedule."""
+    import core.imports.service as imports
+    return imports.start_import(ctx, o)  # type: ignore[arg-type]
+
+
 def _find_similar(ctx: RequestContext, o: dict[str, Any]) -> int:
     import core.similar.service as similar
     return similar.start_find_similar(ctx, **o)
@@ -119,6 +125,9 @@ def _exports(ctx: RequestContext, o: dict[str, Any]) -> int:
 # --- the registry, in the window's order -------------------------------------------------------
 
 CATALOGUE: tuple[UtilityDef, ...] = (
+    UtilityDef("import", "Import", "Import", "C1 Import",
+               "Imports from the sources chosen in the Import window; Run overnight schedules it.",
+               _import, ("sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names", "min_file_size", "speed"), ("import",)),
     UtilityDef("watched_folders", "Watched folders", "Import", "C1 Import",
                "Imports new files from watched folders, as today's auto-import does.",
                _not_startable("Watched folders", "C1 Import"), job_types=("auto_import",)),

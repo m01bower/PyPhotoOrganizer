@@ -12,7 +12,7 @@ let engine: FakeEngine;
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
 function source(root_id: number, name: string, extra: Partial<ImportSource> = {}): ImportSource {
-  return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, ...extra };
+  return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, owner_id: 1, ...extra };
 }
 
 function job(extra: Partial<JobStatus> = {}): JobStatus {

@@ -54,10 +54,11 @@ export type ReviewIssue = "dates_disagree" | "clues_only" | "quick_look" | "befo
 export type ReviewQueue = "quick_review" | "needs_review" | "problems" | "no_idea" | "before_1900" | "spot_check";
 export type ReviewSort = "lowest_score" | "most_reliable_folder";
 export type ReviewStatus = "Pending" | "Corrected" | "Reorganized" | "Approved" | "NoDate" | "Archived";
+export type RevisionReason = "check_in" | "apply_rotations" | "replace_copy";
 export type RootKind = "archive" | "video" | "prior_revision" | "delete_vault" | "album" | "export" | "source" | "backup";
 export type RootStatus = "active" | "full" | "retired";
 export type RotationKind = "quarter_turns" | "straighten";
-export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text";
+export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids";
 export type SameStep = "exact" | "normal" | "loose";
 export type Scope = "parent" | "album" | "archive";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
@@ -69,7 +70,7 @@ export type TableAction = "copy" | "copy_with_photo_ids" | "convert_paths" | "mu
 export type TargetType = "folder" | "meural" | "google_photos";
 export type TreeName = "library" | "needs_review" | "archive_folders" | "places" | "original_folders" | "ratings_colours" | "import_sessions";
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup";
-export type UtilityKey = "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
+export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
@@ -299,7 +300,7 @@ export interface Change {
   source: Source;
   request_id: string;
   job_id: number | null;
-  target_type: "photo" | "album" | "saved_filter" | "import_session" | "storage_root" | "setting" | "holiday" | "place" | "schedule" | "job";
+  target_type: "photo" | "album" | "saved_filter" | "import_session" | "storage_root" | "setting" | "holiday" | "place" | "schedule" | "job" | "person";
   target_id: string;
   field: string;
   old_value: string | number | boolean | unknown[] | Record<string, unknown> | null;
@@ -783,6 +784,8 @@ export interface FilterRule {
   cameras?: string[];
   session_ids?: string[];
   text?: string;
+  person_ids?: number[];
+  photo_ids?: number[];
 }
 
 export interface FilterUsage {
@@ -988,6 +991,7 @@ export interface ImportSource {
   last_imported: string | null;
   new_photo_count: number | null;
   review_first: boolean;
+  owner_id: number;
 }
 
 /** The totals of an import, as Running and Import history show them. */
@@ -1305,6 +1309,14 @@ export interface PendingWriteSummary {
   by_kind: Record<string, number>;
 }
 
+/** Someone whose photos the archive keeps (CC-004, D-39). No logins in version 2: a person is a name that import sources, photos and the filters' owner rule point at. */
+export interface Person {
+  person_id: number;
+  name: string;
+  is_operator: boolean;
+  created: string;
+}
+
 /** Why a photo is in an album, for the details panel. */
 export interface PhotoAlbum {
   album_id: number;
@@ -1333,7 +1345,7 @@ export interface PhotoDetail {
   caption: string | null;
   edits: string[];
   copies: CopyInfo[];
-  issues: string[];
+  issues: IssueKind[];
 }
 
 /** Any of the filter settings to change; keys left out keep their value. */
@@ -1393,6 +1405,9 @@ export interface PhotoSummary {
   stage: PhotoStage;
   thumbnail_version: number;
   file_hash: string;
+  has_issue: boolean;
+  is_edited: boolean;
+  stack_id: number | null;
 }
 
 export interface PhotoTag {
@@ -2241,6 +2256,8 @@ export interface ApiFunctions {
   "albums/set_album_protected": { params: { album_id: number; protected: boolean }; result: AlbumDetail };
   /** Refresh: re-run a filter album by hand (filters based on the passing of time, or repair). */
   "albums/start_refresh_filter_album": { params: { album_id: number }; result: number };
+  /** Refresh every filter album at once (Refresh filter albums utility, CC-004 item 25). */
+  "albums/start_refresh_filter_albums": { params: {  }; result: number };
   /** Apply a changed saved filter to every album that uses it (called by C8 update_saved_filter after its preview). */
   "albums/start_update_filter_albums": { params: { filter_id: number }; result: number };
   /** Ctrl+Z in the album tree editor: reverse the newest tree change (move, rename, convert, protect, merge or delete) made by this user. */
@@ -2265,6 +2282,8 @@ export interface ApiFunctions {
   "archive/reject_waiting_photos": { params: { photo_ids: number[] }; result: number };
   /** Change the archive file name template. */
   "archive/set_filename_template": { params: { template: string }; result: FilenameTemplate };
+  /** Say whose photos these are, for photos already in the archive or waiting for approval (CC-004). */
+  "archive/set_photo_owner": { params: { photo_ids: number[]; person_id: number }; result: BatchResult };
   /** Rename every archive file to the current template (Rename archive files utility). */
   "archive/start_rename_archive_files": { params: {  }; result: number };
   /** Whether audit entries older than the threshold have built up. */
@@ -2335,6 +2354,8 @@ export interface ApiFunctions {
   "dates/preview_score_weights": { params: { weights: ScoreWeights }; result: WeightsPreview };
   /** Save new score weights (the whole set, as get_score_weights returns it) and rescore. */
   "dates/set_score_weights": { params: { weights: ScoreWeights }; result: ScoreWeightsSaved };
+  /** Read every archive file and compare it with the fingerprint taken at import (Check the archive utility). */
+  "dates/start_check_archive": { params: {  }; result: number };
   /** Score photos again under the current weights and rules: every photo not yet approved, or only one import session's, or only the photos given. */
   "dates/start_rescore": { params: { session_id?: string | null; photo_ids?: number[] | null }; result: number };
   /** Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view). */
@@ -2395,6 +2416,8 @@ export interface ApiFunctions {
   "filters/delete_viewer_tab": { params: { tab_id: number }; result: null };
   /** Search the holidays library by name, country or religion ("Hanukkah", "Sweden", "Islamic"). */
   "filters/find_library_holidays": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: Page<LibraryHoliday> };
+  /** The next photo with an issue, for the Next issue button (CC-004). */
+  "filters/find_next_issue": { params: { after_photo_id?: number | null }; result: PhotoSummary | null };
   /** Tablet and phone search: read plain words into filter chips and find the photos. */
   "filters/find_photos": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: FoundPhotos };
   /** Suggestions as the operator types: places, years, tags, albums, cameras, original folders and saved filters, each with its photo count. */
@@ -2483,10 +2506,14 @@ export interface ApiFunctions {
   "imports/set_sidecar_extensions": { params: { endings: string[] }; result: string[] };
   /** Folder names the walk never goes into (What to skip). Blank names are dropped. */
   "imports/set_skipped_folder_names": { params: { names: string[] }; result: string[] };
+  /** Say whose photos a source holds, such as a partner's phone (CC-004, D-39). */
+  "imports/set_source_owner": { params: { root_id: number; person_id: number }; result: ImportSource };
   /** Start an import from one or more sources (Import 272 photos, Ctrl+Enter). */
   "imports/start_import": { params: { request: ImportRequest }; result: number };
   /** Run the import again for failed files of a session (Try again in Import history). */
   "imports/start_retry_import_files": { params: { session_id: string; file_ids: number[]; which?: "failed" | "filtered" }; result: number };
+  /** Import what is new in every enabled source that can be reached now (Watched folders utility). */
+  "imports/start_watched_folders": { params: {  }; result: number };
   /** Stop a job. A queued or paused job stops at once; a running one after its current batch, keeping everything already saved. */
   "jobs/cancel_job": { params: { job_id: number }; result: JobStatus };
   /** One job's state, progress and result. */
@@ -2595,6 +2622,8 @@ export interface ApiFunctions {
   "ratings/set_colour_label": { params: { photo_ids: number[]; label: ColourLabel | null }; result: BatchResult };
   /** Name the colour labels. An empty name removes it. */
   "ratings/set_colour_label_names": { params: { names: Record<string, string> }; result: Record<string, string> };
+  /** Give photos a title, a caption or both (CC-004 item 17). */
+  "ratings/set_photo_text": { params: { photo_ids: number[]; title?: string | null; caption?: string | null }; result: BatchResult };
   /** Give photos a star rating, 1 to 5, or 0 to remove the stars. */
   "ratings/set_rating": { params: { photo_ids: number[]; rating: number }; result: BatchResult };
   /** Turn favourite on or off for photos, by the selection toggle rule (key F). */
@@ -2623,8 +2652,6 @@ export interface ApiFunctions {
   "review/remove_from_spot_check": { params: { photo_ids?: number[] | null }; result: BatchResult };
   /** Say there is no date to find (a scan with nothing written on it, a web image, a graphic). */
   "review/set_no_date": { params: { photo_ids: number[] }; result: BatchResult };
-  /** Close a decided review once the photo is filed (called by the archive writer, C5). */
-  "review/set_review_status": { params: { photo_ids: number[]; status: "Reorganized" | "Archived" }; result: BatchResult };
   /** Set the spot-check rate (1 in N; 0 switches it off). Photos already in the queue stay. */
   "review/set_spot_check_rate": { params: { rate: number }; result: number };
   /** Give photos their taken date: a typed date (day, month or year), each photo's own suggestion, or one of the dates found for a single photo (evidence_id). Exactly one of the three. */
@@ -2633,14 +2660,20 @@ export interface ApiFunctions {
   "review/start_time_shift": { params: { photo_ids: number[]; shift: TimeShift }; result: number };
   /** Undo this user's newest review decision (a date, No date, a time shift or a spot-check dismissal). */
   "review/undo_last_decision": { params: {  }; result: BatchResult };
+  /** Add someone whose photos the archive keeps, such as a partner whose phone is imported. */
+  "settings/add_person": { params: { name: string }; result: Person };
   /** The general archive settings no other module owns. */
   "settings/get_archive_settings": { params: {  }; result: ArchiveSettings };
   /** Every optional feature with its switch, in the Features page's order. */
   "settings/get_features": { params: {  }; result: FeatureInfo[] };
+  /** Everyone whose photos the archive keeps: the operator first, then the others by name. */
+  "settings/list_people": { params: {  }; result: Person[] };
   /** Switch one optional feature on or off. */
   "settings/set_feature": { params: { feature: Feature; on: boolean }; result: FeatureInfo[] };
   /** Change some of the general archive settings; keys left out stay as they are. */
   "settings/update_archive_settings": { params: { changes: ArchiveSettingsChange }; result: ArchiveSettings };
+  /** Rename a person (the operator too). */
+  "settings/update_person": { params: { person_id: number; name: string }; result: Person };
   /** Photos that look like one photo: shots taken within the time window, or the whole library. */
   "similar/find_similar": { params: { photo_id: number; scope?: "time_window" | "whole_library"; cursor?: string | null; page_size?: number | null }; result: Page<SimilarPhoto> };
   /** One stack with its members, each with its closeness and decision, and the suggested pick. */
@@ -2781,6 +2814,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "filewriter/list_write_errors",
   "filewriter/list_write_runs",
   "filters/find_library_holidays",
+  "filters/find_next_issue",
   "filters/find_photos",
   "filters/find_search_suggestions",
   "filters/get_filter_bar_shortcuts",
@@ -2831,6 +2865,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "review/get_spot_check_rate",
   "settings/get_archive_settings",
   "settings/get_features",
+  "settings/list_people",
   "similar/find_similar",
   "similar/get_similar_group",
   "similar/get_similar_settings",

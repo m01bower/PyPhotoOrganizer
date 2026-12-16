@@ -1,9 +1,9 @@
 """L2 stand-in: the utilities list, Run now and schedules, kept in memory.
 
-Run now hands over to the owner's service function where this phase has one
-(similar, edits, places, albumexport, images); for owners not written yet it
-runs a fake job of the owner's job type ("test" where the type is still
-requested). Schedules live in module state; nothing is audited.
+Run now hands over to the owner's service function where there is one
+(imports, dates, albums, similar, edits, places, albumexport, images, and the
+shared database backup); for the others it runs a fake job of the owner's job
+type. Schedules live in module state; nothing is audited.
 """
 from __future__ import annotations
 
@@ -24,6 +24,9 @@ GROUPS = ("Import", "Archive maintenance", "Dates and places", "Export and backu
 
 # key: (name, group, owner, description, feature, can_schedule, has_preview, option names, job type)
 CATALOGUE: dict[str, tuple[str, str, str, str, str | None, bool, bool, tuple[str, ...], str | None]] = {
+    "import": ("Import", "Import", "C1 Import",
+               "Imports from the sources chosen in the Import window; Run overnight schedules it.",
+               None, True, False, ("sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names", "min_file_size", "speed"), None),
     "watched_folders": ("Watched folders", "Import", "C1 Import",
                         "Imports new files from watched folders, as today's auto-import does.",
                         None, True, False, (), "auto_import"),
@@ -148,7 +151,22 @@ def start_utility(ctx: RequestContext, utility: UtilityKey, options: dict[str, A
     if utility == "import_logs":
         raise invalid("utility", "Import logs is a view; there is nothing to run")
     opts = _check_options(utility, options)
-    if utility == "find_similar":
+    if utility == "import":
+        import core.imports.service as imports
+        job_id = imports.start_import(ctx, opts)  # type: ignore[arg-type]
+    elif utility == "watched_folders":
+        import core.imports.service as imports
+        job_id = imports.start_watched_folders(ctx)
+    elif utility == "check_archive":
+        import core.dates.service as dates
+        job_id = dates.start_check_archive(ctx)
+    elif utility == "refresh_filter_albums":
+        import core.albums.service as albums
+        job_id = albums.start_refresh_filter_albums(ctx)
+    elif utility == "backup_database":
+        from core.shared import backup
+        job_id = backup.start_backup(ctx)
+    elif utility == "find_similar":
         import core.similar.service as similar
         job_id = similar.start_find_similar(ctx, **opts)
     elif utility == "apply_rotations":

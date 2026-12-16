@@ -189,3 +189,26 @@ def test_event_clues(impl, ctx):
     assert keywords and all(c["clue_type"] == "keyword" for c in keywords)
     assert _code(imports.list_event_clues, ctx) is ErrorCode.INVALID_INPUT
     assert _code(imports.list_event_clues, ctx, photo_id=1, session_id=sid) is ErrorCode.INVALID_INPUT
+
+
+# --- CC-004: owners and watched folders ---------------------------------------------------------
+
+def test_each_source_shows_its_owner(impl, ctx):
+    assert _source(ctx, "Phone")["owner_id"] == 2              # Anna's phone
+    assert _source(ctx, "Canon card")["owner_id"] == 1
+
+
+def test_set_source_owner(impl, ctx):
+    card = _source(ctx, "Canon card")
+    assert imports.set_source_owner(ctx, card["root_id"], 2)["owner_id"] == 2
+    assert _source(ctx, "Canon card")["owner_id"] == 2
+    assert imports.set_source_owner(ctx, card["root_id"], 2)["owner_id"] == 2     # the same again: no change
+    assert _code(imports.set_source_owner, ctx, card["root_id"], 999) is ErrorCode.NOT_FOUND
+    assert _code(imports.set_source_owner, ctx, 999, 1) is ErrorCode.NOT_FOUND
+
+
+def test_watched_folders_import_every_reachable_source(impl, ctx):
+    job = _finish(ctx, imports.start_watched_folders(ctx))
+    assert job["type"] == "auto_import"
+    names = {imports.get_import_session(ctx, sid)["source_name"] for sid in job["result"]["session_ids"]}
+    assert "Old laptop" not in names and names                 # not connected: skipped

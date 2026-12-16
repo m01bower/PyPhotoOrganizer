@@ -14,6 +14,8 @@ without the operator.
 Rules every function here follows:
 - Every function needs the map_places feature (NOT_AVAILABLE when off),
   including Map storage. The data stays when the feature is off.
+  The one exception is the engine-only run_record_import_places, which an
+  import calls whatever the switch: with the feature off it does nothing.
 - A photo has at most one approved position (D-24); suggestions and rejected
   suggestions are kept beside it.
 - Every position has a precision (exact from the camera, estimated from a
@@ -44,8 +46,8 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import contract
+from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary, SessionId
+from core.shared.runtime import NotBuilt, contract
 
 Precision = Literal["exact", "estimated", "area", "operator"]
 Method = Literal["camera", "neighbour", "track", "place_name", "saved_place", "area", "operator"]
@@ -503,3 +505,20 @@ def get_map_file(ctx: RequestContext, relative: str) -> MapFile:
         raise not_found("map file", relative)
     return {"path": str(path), "size": path.stat().st_size}
 
+
+
+@contract
+def run_record_import_places(ctx: RequestContext, session_id: SessionId) -> BatchResult:
+    """Record the places of an import's photos: camera GPS positions and the place names read at import (CC-004).
+
+    Why: the archive writer's finish step (C5) hands each import over, so the
+    map and the place filters know the new photos at once.
+    Outcome: each photo of the session with camera GPS gets its exact position
+    (method camera) and the place names looked up for it; a photo with only
+    place words in its metadata becomes a place-name suggestion. changed
+    counts the photos given a position or a suggestion; photos already placed
+    are not counted. With map_places off nothing is done (changed 0).
+    Engine-only. Errors: NOT_FOUND (no such import session); per photo
+    failures in failed.
+    """
+    raise NotBuilt("places.run_record_import_places")

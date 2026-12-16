@@ -237,3 +237,30 @@ def delete_red_x_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchR
                 lib.vault[pid] = lib.photos.pop(pid)
                 changed += 1
     return {"changed": changed, "failed": failed}
+
+
+def set_photo_text(ctx: RequestContext, photo_ids: list[PhotoId], title: str | None = None,
+                   caption: str | None = None) -> BatchResult:
+    if title is None and caption is None:
+        raise invalid("title", "give a title, a caption or both")
+    for field, value, most in (("title", title, 200), ("caption", caption, 2000)):
+        if value is not None and (not isinstance(value, str) or len(value.strip()) > most):
+            raise invalid(field, f"text of at most {most} characters")
+    _check_ids(photo_ids)
+    new = {k: (v.strip() or None) for k, v in (("title", title), ("caption", caption)) if v is not None}
+    changed, failed, undo = 0, [], []
+    with fakes.lock():
+        for pid in dict.fromkeys(photo_ids):
+            p = fakes.library().photos.get(pid)
+            if p is None:
+                failed.append(Failure(id=pid, code=str(ErrorCode.NOT_FOUND), reason="photo not found"))
+                continue
+            before = [(pid, k, getattr(p, k)) for k, v in new.items() if getattr(p, k) != v]
+            for _, k, _ in before:
+                setattr(p, k, new[k])
+            if before:
+                changed += 1
+                undo += before
+        if undo:
+            fakes.library().applies.append({"undo": undo})
+    return {"changed": changed, "failed": failed}

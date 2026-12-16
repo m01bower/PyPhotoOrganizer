@@ -612,8 +612,8 @@ def remove_from_spot_check(ctx: RequestContext, photo_ids: list[PhotoId] | None 
     return {"changed": changed, "failed": failed}
 
 
-def set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
-                      status: Literal["Reorganized", "Archived"]) -> BatchResult:
+def run_set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
+                          status: Literal["Reorganized", "Archived"]) -> BatchResult:
     if status not in ("Reorganized", "Archived"):
         raise invalid("status", "only Reorganized or Archived")
     ids = _check_ids(photo_ids)

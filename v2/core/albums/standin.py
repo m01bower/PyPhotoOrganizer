@@ -1095,6 +1095,13 @@ def start_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> JobId:
     return _submit_refresh(ctx, [album_id])
 
 
+def start_refresh_filter_albums(ctx: RequestContext) -> JobId:
+    ids = sorted(a["album_id"] for a in _albums().values() if _membership(a) == "filter")
+    for i in ids:
+        _last(ctx, i)
+    return _submit_refresh(ctx, ids)
+
+
 def start_update_filter_albums(ctx: RequestContext, filter_id: FilterId) -> JobId:
     filters.get_saved_filter(ctx, filter_id)
     ids = sorted(a["album_id"] for a in _albums().values()
