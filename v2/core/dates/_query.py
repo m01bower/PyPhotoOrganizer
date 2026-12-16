@@ -82,6 +82,12 @@ def get_date_evidence(photo_id: PhotoId) -> DateEvidence:
         if limit:
             suggested["is_limit"] = True
             reasons.append(f"Only a limit: the photo was taken before {st['suggested_date']}: {st['date_score']}")
+    elif up is not None and (up["taken_local"] or up["create_datetime"]):
+        # filed with no import staging left (an older import, or migrated): the archive's own date
+        base = next((r for r in found if r["role"] == "candidate" and r["points"] is not None), None)
+        suggested = {"value": up["taken_local"] or up["create_datetime"], "precision": up["date_precision"] or "day",
+                     "source": base["family"] if base else (up["date_source"] or "os"),
+                     "utc_offset": up["taken_utc_offset"]}
     first = True
     for r in found:
         if r["points"] is None:
