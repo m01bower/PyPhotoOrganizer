@@ -120,8 +120,7 @@ def test_resume_after_a_restart(engine, source, ctx, gate, monkeypatch, tmp_path
     runtime.start_engine(open_database(tmp_path / "c1.db"), standins=set(OTHER_MODULES))
     assert jobs.get_job(ctx, job_id)["state"] == "interrupted"
     assert imports.get_import_session(ctx, sid)["state"] == "interrupted"
-    _job.ensure_registered()
-    assert runtime.jobs().resume_interrupted() == [job_id]
+    assert runtime.jobs().resume_interrupted() == [job_id]          # registered at engine start
     assert runtime.jobs().wait(job_id) == "succeeded"
     assert _steps(sid) == {"read": 7}
     once = runtime.db().query("SELECT COUNT(*) FROM MetadataEvidence WHERE session_id = ? AND tag_name = 'FileName' "

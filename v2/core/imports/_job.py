@@ -51,6 +51,8 @@ class StepStalled(RuntimeError):
 
 
 def ensure_registered() -> None:
+    """Register (again) on this engine's runner: engine start does it too (jobs.py), and a stand-in
+    run may have put its own handler in place since."""
     runtime.jobs().register("import", handle, resumable=True)
 
 
