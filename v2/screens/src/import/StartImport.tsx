@@ -37,9 +37,11 @@ interface Props {
   running: JobStatus | null;
   onStarted: (job: JobStatus) => void;
   onShowRunning: () => void;
+  /** Open Settings › Archive and disks, offered when there is no archive disk to import into. */
+  onOpenDisks?: () => void;
 }
 
-export function StartImport({ archive, running, onStarted, onShowRunning }: Props) {
+export function StartImport({ archive, running, onStarted, onShowRunning, onOpenDisks }: Props) {
   const { notify, fail } = useNotices();
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
@@ -147,11 +149,16 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
       const jobId = await call("imports/start_import", { request });
       onStarted(await call("jobs/get_job", { job_id: jobId }));
     } catch (e) {
-      fail(e, "The import did not start");
+      if (onOpenDisks && e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" && /archive disk/i.test(e.message)) {
+        notify(`The import did not start: ${e.plain}. Add an archive disk, or say where it is on this computer.`, "error", {
+          label: "Open Settings › Archive and disks",
+          run: onOpenDisks,
+        });
+      } else fail(e, "The import did not start");
     } finally {
       setStarting(false);
     }
-  }, [request, running, starting, notify, fail, onStarted, onShowRunning]);
+  }, [request, running, starting, notify, fail, onStarted, onShowRunning, onOpenDisks]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -445,7 +452,19 @@ export function StartImport({ archive, running, onStarted, onShowRunning }: Prop
           <div className="muted">
             {preview ? `new photos from ${plural(tickedCount, "source")}` : tickedCount ? "Counting…" : "Tick a source to see what it holds"}
           </div>
-          {previewError && <p className="iw-error">{previewError}</p>}
+          {previewError && (
+            <p className="iw-error">
+              {previewError}
+              {onOpenDisks && /archive disk/i.test(previewError) && (
+                <>
+                  {" "}
+                  <button className="link" onClick={onOpenDisks}>
+                    Open Settings › Archive and disks
+                  </button>
+                </>
+              )}
+            </p>
+          )}
           {preview && (
             <ul className="iw-bullets">
               <li>

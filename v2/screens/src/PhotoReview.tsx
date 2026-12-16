@@ -8,7 +8,7 @@ import { ApiCallError, call } from "./api/client";
 import { GROUP_LEVEL_WORDS, GROUP_SECTIONS, combineFilters, makeFilter } from "./api/filters";
 import type { ColourLabel, Filter, GroupLevel, SavedFilterInfo, ViewerTab } from "./api/types";
 import { DetailsPanel, type Staged } from "./components/DetailsPanel";
-import { Appearance, KeysHelp, PhotoMenu, SavedFiltersWindow, TabsBar } from "./components/Dialogs";
+import { KeysHelp, PhotoMenu, SavedFiltersWindow, TabsBar } from "./components/Dialogs";
 import { FilterBar } from "./components/FilterBar";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
@@ -29,6 +29,7 @@ import { useSimilar } from "./similar/useSimilar";
 import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
+import { useSettingsScreens } from "./settings/useSettingsScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -83,7 +84,7 @@ export function PhotoReview() {
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [large, setLarge] = useState<{ ids: number[]; start: number } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
-  const [dialog, setDialog] = useState<null | "saved" | "keys" | "appearance">(null);
+  const [dialog, setDialog] = useState<null | "saved" | "keys">(null);
   const [importView, setImportView] = useState<ImportView | null>(null);
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -386,7 +387,7 @@ export function PhotoReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover, .map-overlay, .ae-window")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover, .map-overlay, .ae-window, .st-window")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const ids = targetIds(st.selection);
       const many = st.selection.ids.size > 1;
@@ -398,7 +399,7 @@ export function PhotoReview() {
         else if (e.key === "-" || e.key === "_") changeSize(-1);
         else if (e.key === "0") changeSize(0);
         else if (e.key === "z" || e.key === "Z") void marks.undo();
-        else if (e.key === ",") setDialog("appearance");
+        else if (e.key === ",") settingsScreens.open();
         else if (e.key === "a" || e.key === "A") setSelection(selectMany(order()));
         else if (e.key === "i" || e.key === "I") setImportView("start");
         else handled = false;
@@ -435,8 +436,10 @@ export function PhotoReview() {
   useEffect(() => {
     const views: Record<string, ImportView> = { "file.import": "start", "file.waiting-for-approval": "waiting", "file.import-history": "history" };
     const onMenu = (e: Event) => {
-      const v = views[(e as CustomEvent<string>).detail];
+      const command = (e as CustomEvent<string>).detail;
+      const v = views[command];
       if (v) setImportView(v);
+      else if (command === "file.settings") settingsScreens.open();
     };
     window.addEventListener("pyphoto:menu", onMenu);
     return () => window.removeEventListener("pyphoto:menu", onMenu);
@@ -502,6 +505,8 @@ export function PhotoReview() {
   const migrationScreen = useMigrationScreen();
   // CC-004 People: File › People… (Settings › People) and Actions › Set owner… (src/people).
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
+  // The Settings window: File › Settings…, Ctrl+, and links from other windows (src/settings).
+  const settingsScreens = useSettingsScreens(theme);
 
   const menus: Menus = {
     File: [
@@ -513,7 +518,7 @@ export function PhotoReview() {
       ...migrationScreen.menuItems,
       { label: "Delete vault", run: () => notBuilt("The delete vault") },
       "-",
-      { label: "Settings…", keys: "Ctrl+,", run: () => setDialog("appearance") },
+      { label: "Settings…", keys: "Ctrl+,", run: () => settingsScreens.open() },
       ...peopleScreens.settingsItems,
     ],
     Filter: [
@@ -759,9 +764,12 @@ export function PhotoReview() {
             setImportView(null);
             utilitiesScreens.open();
           }}
+          onOpenSettings={(page) => {
+            setImportView(null);
+            settingsScreens.open(page);
+          }}
         />
       )}
-      {dialog === "appearance" && <Appearance choice={theme.choice} onChoose={theme.setChoice} onClose={() => setDialog(null)} />}
       {menu && (
         <PhotoMenu
           x={menu.x}
@@ -803,6 +811,7 @@ export function PhotoReview() {
       {utilitiesScreens.element}
       {migrationScreen.element}
       {peopleScreens.element}
+      {settingsScreens.element}
       <NoticeArea />
     </div>
   );

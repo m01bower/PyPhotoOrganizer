@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
+import type { SettingsPage } from "../settings/SettingsWindow";
 import { POLL_MS } from "./engine";
 import { History } from "./History";
 import { isActive, importProgress } from "./progress";
@@ -25,9 +26,11 @@ interface Props {
   onShowPhotos: (filter: Filter, title: string) => void;
   /** Open the Utilities window (the window closes; CC-004 item 30). */
   onOpenUtilities: () => void;
+  /** Open the Settings window at a page (the window closes). */
+  onOpenSettings?: (page: SettingsPage) => void;
 }
 
-export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenUtilities }: Props) {
+export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenUtilities, onOpenSettings }: Props) {
   const [view, setView] = useState<ImportView>(initial);
   const [job, setJob] = useState<JobStatus | null>(null);
   const [waiting, setWaiting] = useState<number | null>(null);
@@ -124,14 +127,28 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
         ))}
         <span className="spacer" />
         <div className="iw-utilities">
-          Archive location, disks, the folder layout and repair tools are in Utilities.
+          Where the archive goes and its disks are in Settings.
+          {onOpenSettings && (
+            <button className="link" onClick={() => onOpenSettings("disks")}>
+              ⚙ Open Settings › Archive and disks
+            </button>
+          )}
+          The folder layout and repair tools are in Utilities.
           <button className="link" onClick={onOpenUtilities}>
             ✱ Open Utilities
           </button>
         </div>
       </nav>
       <div className="iw-body">
-        {view === "start" && <StartImport archive={archive} running={running ? job : null} onStarted={started} onShowRunning={() => setView("running")} />}
+        {view === "start" && (
+          <StartImport
+            archive={archive}
+            running={running ? job : null}
+            onStarted={started}
+            onShowRunning={() => setView("running")}
+            onOpenDisks={onOpenSettings && (() => onOpenSettings("disks"))}
+          />
+        )}
         {view === "running" && (
           <Running
             job={job}

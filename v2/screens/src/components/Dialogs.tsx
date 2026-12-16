@@ -1,13 +1,12 @@
 /**
  * Smaller windows of Photo Review: the tabs row, the Saved filters window, the keyboard
- * shortcuts list (?), Appearance (theme), and the right-click menu on photos.
+ * shortcuts list (?), and the right-click menu on photos.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api/client";
 import { COLOURS } from "../api/filters";
 import type { ColourLabel, SavedFilterInfo, ViewerTab } from "../api/types";
 import { useNotices } from "../state/notices";
-import type { ThemeChoice } from "../theme/useTheme";
 import { COLOUR_HEX } from "./PhotoCell";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
@@ -215,30 +214,6 @@ export function KeysHelp({ onClose }: { onClose: () => void }) {
           ))}
         </tbody>
       </table>
-    </Modal>
-  );
-}
-
-export function Appearance({ choice, onChoose, onClose }: { choice: ThemeChoice; onChoose: (c: ThemeChoice) => void; onClose: () => void }) {
-  const options: [ThemeChoice, string, string][] = [
-    ["system", "Match the system", "Follows this computer's light or dark setting"],
-    ["dark", "Dark", "The app's own look"],
-    ["light", "Light", "A full light theme"],
-  ];
-  return (
-    <Modal title="Settings › Appearance" onClose={onClose}>
-      <div className="muted small">Saved as you change it, on this device only.</div>
-      <div className="answers" role="radiogroup" aria-label="Theme">
-        {options.map(([v, label, why]) => (
-          <label key={v} className={`answer${choice === v ? " picked" : ""}`}>
-            <input type="radio" name="theme" checked={choice === v} onChange={() => onChoose(v)} />
-            <span className="answer-text">
-              <strong>{label}</strong>
-              <span className="muted">{why}</span>
-            </span>
-          </label>
-        ))}
-      </div>
     </Modal>
   );
 }
