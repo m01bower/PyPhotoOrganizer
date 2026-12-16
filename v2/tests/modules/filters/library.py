@@ -1,9 +1,6 @@
-"""Builds a photo library directly in the database for the filter engine's tests.
-
-sample(db) writes the shared sample library (core.shared.fakes: 48 photos, three albums with a
-parent, three saved filters) as the real tables hold it, so the contract tests' expectations
-can be checked against the real engine. add_photo() writes one photo with any facts, for the
-rule tests and the speed test.
+"""Builds a photo library directly in the database for the filter engine's tests: add_photo() writes one
+photo with any facts, for the rule tests and the speed test. (The shared sample library comes from
+tests/sample_library.py.)
 """
 from __future__ import annotations
 
@@ -11,17 +8,7 @@ import json
 import sqlite3
 from typing import Any
 
-from core.shared import fakes
-
 NOW = "2026-12-16T10:00:00Z"
-SESSIONS = {   # the stand-in's sessions, by original folder
-    "D:/Cards/2019 Tuscany": ("2019-06-20T18:00:00_card", "2019-06-20T18:00:00Z"),
-    "Phone/DCIM/100APPLE": ("2022-05-10T08:00:00_phone", "2022-05-10T08:00:00Z"),
-    "E:/Scans/Lake house 87": ("2024-01-05T10:00:00_scans", "2024-01-05T10:00:00Z"),
-    "F:/Old laptop/Pictures": ("2025-11-30T20:00:00_laptop", "2025-11-30T20:00:00Z"),
-}
-
-
 def add_session(conn: sqlite3.Connection, session_id: str, start: str, device: str | None = None) -> None:
     conn.execute("INSERT OR IGNORE INTO ImportSession (session_id, start_timestamp, status, source_device) "
                  "VALUES (?, ?, 'completed', ?)", (session_id, start, device))
@@ -100,36 +87,3 @@ def add_saved_filter(conn: sqlite3.Connection, filter_id: int, name: str, f: dic
                      is_system: bool = False) -> None:
     conn.execute("INSERT INTO SavedQueries (id, name, query_json, is_system, created_date) VALUES (?, ?, ?, ?, ?)",
                  (filter_id, name, json.dumps(f), int(is_system), NOW))
-
-
-def _issues_of(p: fakes.FakePhoto) -> tuple[str, ...]:
-    if not p.taken:
-        return ("no_date",)
-    if p.precision in ("year", "month"):
-        return ("partial_date",)
-    if p.red_x and p.media_kind == "photo" and p.folder.startswith("Phone"):
-        return ("likely_duplicate",)
-    return ()
-
-
-def sample(db: Any) -> None:
-    """Write the shared sample library into the database."""
-    from core.filters.standin import SAMPLE_QUERIES
-    lib = fakes.library()
-
-    def write(conn: sqlite3.Connection) -> None:
-        for folder, (sid, start) in SESSIONS.items():
-            add_session(conn, sid, start, folder.split("/")[-1])
-        for p in lib.photos.values():
-            add_photo(conn, p.photo_id, taken=p.taken, media_kind=p.media_kind, camera=p.camera, folder=p.folder,
-                      session=SESSIONS[p.folder][0], rating=p.rating, label=p.colour_label, favourite=p.favourite,
-                      red_x=p.red_x, tags=tuple(sorted(p.tags)), place=p.place, latlon=p.latlon,
-                      date_level=p.date_level, date_score=p.date_score, review=p.review_status,
-                      issues=_issues_of(p), file_name=p.file_name)
-        for fid, sf in lib.saved_filters.items():
-            add_saved_filter(conn, fid, sf["name"], SAMPLE_QUERIES[fid], sf["is_system"])
-        for a in sorted(lib.albums.values(), key=lambda a: a["album_id"]):
-            add_album(conn, a["album_id"], a["name"], parent_id=a.get("parent_id"), membership=a["membership"],
-                      filter_id=a.get("filter_id"), scope="archive" if a["membership"] == "filter" else None,
-                      members=tuple(lib.album_members.get(a["album_id"], [])))
-    db.write(write)

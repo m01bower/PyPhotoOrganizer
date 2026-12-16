@@ -13,8 +13,9 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import FilterId, JobId, Page
 from core.db.connection import utc_now
 from core.filters import _query as q
-from core.filters._check import KINDS, check_filter, check_levels, check_sort, make_filter, rule, small_page, walk_rules
+from core.filters._check import KINDS, check_filter, check_levels, check_sort, small_page, walk_rules
 from core.filters._photos import count
+from core.filters._system import SYSTEM_FILTERS
 from core.filters.service import (DEFAULT_SHORTCUTS, AlbumEffect, Filter, FilterBarShortcuts, FilterDefaults,
                                   FilterDefaultsChange, FilterUsage, SavedFilter, SavedFilterInfo, SavedFilterSaved,
                                   SortKey)
@@ -26,33 +27,6 @@ DEFAULTS: FilterDefaults = {"default_radius_m": 100, "default_holiday_ids": [], 
                             "immediate_write_limit": 200}
 
 
-def _issues(*issues: str) -> Filter:
-    return make_filter(rule("issue", issues=list(issues)), include_in_review=True)
-
-
-def _pending_level(level: int) -> Filter:
-    return make_filter(rule("review_status", statuses=["Pending"]), rule("date_level", levels=[level]),
-                       include_in_review=True)
-
-
-SYSTEM_FILTERS: list[tuple[str, str, Filter]] = [
-    ("Needs a date", "Photos with no date, or only a month or year", _issues("no_date", "partial_date")),
-    ("Level 2 dates", "Waiting for review: probably right", _pending_level(2)),
-    ("Level 3 dates", "Waiting for review: a fair guess", _pending_level(3)),
-    ("Level 4 dates", "Waiting for review: weak clues", _pending_level(4)),
-    ("Level 5 dates", "Waiting for review: no real clue", _pending_level(5)),
-    ("Before 1900", "Dates before 1900", _issues("before_1900")),
-    ("Problems", "Dates that disagree or look wrong",
-     _issues("dates_disagree", "midnight", "lone_date", "batch_stamped_time", "unset_clock", "impossible_date",
-             "outlier", "sidecar_date_from_modified")),
-    ("Places disagree", "Positions that disagree", _issues("places_disagree")),
-    ("Notes files disagree", "Sidecar files that disagree with the photo",
-     _issues("sidecar_conflict", "stale_sidecar", "metadata_conflict")),
-    ("Duplicates", "Likely duplicates", _issues("likely_duplicate")),
-    ("Similar photos", "Similar-photo stacks", _issues("similar_stack")),
-    ("Underwater check", "Underwater photos to check", _issues("underwater_check")),
-]
-"""The Needs review lists, shipped as locked saved filters (Spec 3, System filters)."""
 
 
 def _db() -> Any:

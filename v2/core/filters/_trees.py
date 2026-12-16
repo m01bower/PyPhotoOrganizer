@@ -84,8 +84,8 @@ def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None,
     elif tree == "needs_review":
         if parent_ref is not None:
             raise not_found("node", parent_ref)
-        ensure_system_filters(ctx)
-        for r in runtime.db().query("SELECT id, name FROM SavedQueries WHERE is_system = 1 ORDER BY name COLLATE NOCASE"):
+        ensure_system_filters(ctx)        # shown in the order they are shipped in
+        for r in runtime.db().query("SELECT id, name FROM SavedQueries WHERE is_system = 1 ORDER BY id"):
             rows.append(_node(f"filter:{r['id']}", r["name"], _count_of(ctx, f"filter:{r['id']}"), False))
     elif tree == "archive_folders":
         rows = _dates(parent_ref)
