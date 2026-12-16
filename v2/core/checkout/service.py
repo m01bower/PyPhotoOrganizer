@@ -47,7 +47,8 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared import runtime
+from core.shared.runtime import contract
 
 ExportMode = Literal["enriched", "original"]
 CheckOutStatus = Literal["Out", "Returned unchanged", "Returned changed", "In review", "Accepted"]
@@ -116,7 +117,8 @@ def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMo
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown mode or
     sidecar format); unknown photos are left out and named in warnings.
     """
-    raise NotBuilt("preview_export")
+    from core.checkout import _export
+    return _export.preview(ctx, photo_ids, mode, sidecar_formats)  # type: ignore[return-value]
 
 
 @contract
@@ -134,7 +136,8 @@ def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str
     that is empty or not absolute, unknown mode or sidecar format),
     EXTERNAL_FAILED (the folder cannot be reached or written).
     """
-    raise NotBuilt("start_export")
+    from core.checkout import _export
+    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats)
 
 
 @contract
@@ -152,7 +155,8 @@ def start_check_in(ctx: RequestContext, check_out_ids: list[int]) -> JobId:
     cannot be read with EXTERNAL_FAILED.
     Errors: INVALID_INPUT (empty list).
     """
-    raise NotBuilt("start_check_in")
+    from core.checkout import _checkin
+    return _checkin.start(ctx, check_out_ids)
 
 
 @contract
@@ -162,7 +166,8 @@ def list_check_outs(ctx: RequestContext, status: CheckOutStatus | None = None, p
 
     Errors: INVALID_INPUT (unknown status, bad cursor or page size).
     """
-    raise NotBuilt("list_check_outs")
+    from core.checkout import _query
+    return _query.list_check_outs(ctx, status, photo_id, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -171,7 +176,8 @@ def get_check_out(ctx: RequestContext, check_out_id: int) -> CheckOut:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("get_check_out")
+    from core.checkout import _query
+    return _query.get_check_out(ctx, check_out_id)  # type: ignore[return-value]
 
 
 @contract
@@ -181,7 +187,8 @@ def list_check_in_changes(ctx: RequestContext, check_out_id: int, cursor: str | 
 
     Errors: NOT_FOUND, INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_check_in_changes")
+    from core.checkout import _query
+    return _query.list_check_in_changes(ctx, check_out_id, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -193,7 +200,8 @@ def approve_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResu
     Errors: INVALID_INPUT (empty list); per item NOT_FOUND, or CONFLICT when
     it is not In review.
     """
-    raise NotBuilt("approve_check_in")
+    from core.checkout import _checkin
+    return _checkin.decide(ctx, check_out_ids, approve=True)
 
 
 @contract
@@ -205,7 +213,8 @@ def reject_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResul
     Errors: INVALID_INPUT (empty list); per item NOT_FOUND, or CONFLICT when
     it is not In review.
     """
-    raise NotBuilt("reject_check_in")
+    from core.checkout import _checkin
+    return _checkin.decide(ctx, check_out_ids, approve=False)
 
 
 @contract
@@ -215,13 +224,15 @@ def list_export_log(ctx: RequestContext, photo_id: PhotoId | None = None, cursor
 
     Errors: INVALID_INPUT (bad cursor or page size).
     """
-    raise NotBuilt("list_export_log")
+    from core.checkout import _query
+    return _query.list_export_log(ctx, photo_id, cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
 def get_sidecar_formats(ctx: RequestContext) -> list[str]:
     """The sidecar types written on export (standard XMP by default)."""
-    raise NotBuilt("get_sidecar_formats")
+    from core.checkout import _common
+    return _common.get_formats(runtime.db())
 
 
 @contract
@@ -231,4 +242,5 @@ def set_sidecar_formats(ctx: RequestContext, formats: list[str]) -> list[str]:
     Errors: INVALID_INPUT (empty list, an unknown format, or a read-only
     format: Google Takeout json and picasa.ini are never exported).
     """
-    raise NotBuilt("set_sidecar_formats")
+    from core.checkout import _common
+    return _common.set_formats(ctx, runtime.db(), formats)
