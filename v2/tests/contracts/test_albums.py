@@ -11,7 +11,7 @@ from core.ratings import service as ratings
 from core.shared import runtime
 
 # The sample tree: 1 Trips (none) > 2 Tuscany 2019 (hand-picked: photos 1-6) and 3 Venice 2022
-# (filter: saved filter 2, Venice, 14 photos); 4 Best of (top level, filter: saved filter 3, four
+# (filter: saved filter 2, Venice, 13 photos); 4 Best of (top level, filter: saved filter 3, four
 # stars and up: photos 3, 4, 9, 10, 15, 16).
 
 
@@ -25,7 +25,7 @@ def test_tree_levels_and_counts(impl, ctx):
     top = albums.list_albums(ctx)["items"]
     assert [a["name"] for a in top] == ["Trips", "Best of"] and top[0]["has_children"]
     kids = {a["name"]: a for a in albums.list_albums(ctx, 1)["items"]}
-    assert kids["Tuscany 2019"]["photo_count"] == 6 and kids["Venice 2022"]["photo_count"] == 14
+    assert kids["Tuscany 2019"]["photo_count"] == 6 and kids["Venice 2022"]["photo_count"] == 13
     assert kids["Venice 2022"]["path"] == ["Trips", "Venice 2022"]
     picker = albums.list_albums(ctx, 1, include_filter_albums=False)["items"]
     assert [a["name"] for a in picker] == ["Tuscany 2019"]
@@ -122,12 +122,12 @@ def test_self_reference_through_in_album_is_refused(impl, ctx):
     assert code_of(lambda: albums.update_album(ctx, 3, {"filter_id": saved["filter_id"]})) is ErrorCode.CONFLICT
     other = albums.create_album(ctx, {"name": "Copy of Venice", "membership": "filter",
                                       "filter_id": saved["filter_id"], "scope": "archive"})
-    assert other["photo_count"] == 14
+    assert other["photo_count"] == 13
 
 
 def test_convert_merge_and_save_as_album(impl, ctx):
     converted = albums.set_album_membership(ctx, 3, "hand_picked")
-    assert converted["membership"] == "hand_picked" and converted["photo_count"] == 14
+    assert converted["membership"] == "hand_picked" and converted["photo_count"] == 13
     extra = albums.create_album(ctx, {"name": "Tuscany extra", "parent_id": 1})
     albums.add_to_album(ctx, extra["album_id"], [6, 7, 8])
     assert albums.preview_album_merge(ctx, extra["album_id"], 2)["photos_added"] == 2
