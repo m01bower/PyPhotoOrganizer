@@ -26,6 +26,7 @@ import { useTheme } from "./theme/useTheme";
 import { useExportScreens } from "./export/useExportScreens";
 import type { MapScreen } from "./map/MapWindow";
 import { useSimilar } from "./similar/useSimilar";
+import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: Albums › Export to a photo frame…
@@ -493,6 +494,8 @@ export function PhotoReview() {
 
   // L5 export and check-out: File menu items and their window (src/export).
   const exportScreens = useExportScreens(targetIds(selection));
+  // L2 Utilities window: File › Utilities…, and the scheduler notice at start (src/utilities).
+  const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"));
 
   const menus: Menus = {
     File: [
@@ -500,7 +503,7 @@ export function PhotoReview() {
       { label: "Waiting for approval", run: () => setImportView("waiting") },
       { label: "Import history", run: () => setImportView("history") },
       ...exportScreens.menuItems,
-      { label: "Utilities…", run: () => notBuilt("The Utilities window") },
+      { label: "Utilities…", run: () => utilitiesScreens.open() },
       { label: "Delete vault", run: () => notBuilt("The delete vault") },
       "-",
       { label: "Settings…", keys: "Ctrl+,", run: () => setDialog("appearance") },
@@ -784,6 +787,7 @@ export function PhotoReview() {
         </Suspense>
       )}
       {similar.element}
+      {utilitiesScreens.element}
       <NoticeArea />
     </div>
   );

@@ -1,0 +1,179 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JobStatus, Schedule, Utility } from "../api/types";
+import { NoticeArea, NoticeProvider } from "../state/notices";
+import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { UtilitiesWindow } from "./UtilitiesWindow";
+import { useUtilitiesScreens } from "./useUtilitiesScreens";
+import { scheduleWords } from "./words";
+
+const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
+
+function util(key: Utility["utility"], name: string, group: Utility["group"], extra: Partial<Utility> = {}): Utility {
+  return {
+    utility: key, name, group, description: `${name} does its work.`, owner: "test", can_run: key !== "import_logs",
+    can_schedule: !["import_logs", "purge_audit", "refresh_all_exports"].includes(key), has_preview: false, feature: null,
+    last_job_id: null, last_run: null, last_state: null, found_problems: false, ...extra,
+  };
+}
+
+function job(id: number, extra: Partial<JobStatus> = {}): JobStatus {
+  return {
+    job_id: id, type: "check_archive", state: "succeeded", progress_done: 10, progress_total: 10, message: null,
+    result: { changed: 10, failed: [] }, errors: [], created: "2026-12-08T02:00:00Z", started: "2026-12-08T02:00:00Z",
+    finished: "2026-12-08T05:12:00Z", ...extra,
+  };
+}
+
+let engine: FakeEngine;
+let schedules: Schedule[];
+let utilities: Utility[];
+
+beforeEach(() => {
+  engine = fakeEngine();
+  schedules = [];
+  utilities = [
+    util("import_logs", "Import logs", "Import"),
+    util("check_archive", "Check the archive", "Archive maintenance", {
+      last_job_id: 7, last_run: "2026-12-08T02:00:00Z", last_state: "succeeded", found_problems: true,
+    }),
+    util("rename_archive_files", "Rename archive files", "Archive maintenance", { has_preview: true }),
+    util("purge_audit", "Purge audit history", "Archive maintenance"),
+    util("write_to_files", "Write changes to files", "Dates and places"),
+    util("refresh_all_exports", "Refresh all exports", "Export and backup"),
+  ];
+  engine.on("utilities/list_utilities", () => page(utilities));
+  engine.on("utilities/list_schedules", () => page(schedules));
+  engine.on("jobs/get_job", (p) =>
+    p.job_id === 7
+      ? job(7, { errors: [{ id: 41, code: "EXTERNAL_FAILED", reason: "Missing: the file is not on disk Photos A any more." }] })
+      : job(p.job_id as number, { type: "write_to_files", state: "running", progress_done: 42, progress_total: 100, message: "Writing" }),
+  );
+  engine.on("archive/preview_rename_archive_files", () => ({
+    files_to_rename: 2, files_unchanged: 3, sample: [{ photo_id: 1, old_name: "IMG_4471.JPG", new_name: "2019-06-16_18-42-07.jpg" }],
+  }));
+  engine.on("filewriter/preview_write_to_files", () => ({ files: 12, videos: 0, sidecars: 0, by_kind: { rating: 12 } }));
+  engine.on("utilities/get_scheduler_status", () => ({ running: false, last_seen: null, running_job_id: null, waiting: [] }));
+});
+
+afterEach(() => engine.restore());
+
+function show(extra: { start?: Utility["utility"]; onOpenImportHistory?: () => void } = {}) {
+  render(
+    <NoticeProvider>
+      <UtilitiesWindow start={extra.start} onOpenImportHistory={extra.onOpenImportHistory ?? (() => undefined)} onClose={() => undefined} />
+      <NoticeArea />
+    </NoticeProvider>,
+  );
+}
+
+describe("Utilities window", () => {
+  it("lists the utilities in their groups, with the warning mark and the last run's problems", async () => {
+    show({ start: "check_archive" });
+    const list = await screen.findByRole("navigation", { name: "Utilities list" });
+    expect(within(list).getByText("Archive maintenance")).toBeInTheDocument();
+    expect(within(list).getByLabelText("The last run found problems")).toBeInTheDocument();
+    expect(await screen.findByText(/Missing: the file is not on disk/)).toBeInTheDocument();
+    expect(screen.getByText(/10 done, 1 problem/)).toBeInTheDocument();
+    expect(screen.getByText("Only when you run it")).toBeInTheDocument();
+  });
+
+  it("Run now hands over and follows the run", async () => {
+    engine.on("utilities/start_utility", () => 9);
+    show({ start: "write_to_files" });
+    expect(await screen.findByText(/12 files waiting to be written/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
+    await waitFor(() => expect(engine.callsTo("utilities/start_utility")).toEqual([{ utility: "write_to_files", options: {} }]));
+    expect(await screen.findByRole("region", { name: "Running" })).toBeInTheDocument();
+    expect(screen.getByText(/42 of 100/)).toBeInTheDocument();
+    expect(await screen.findByText("Running 42%")).toBeInTheDocument();
+  });
+
+  it("controls that cannot act explain why when clicked", async () => {
+    show({ start: "purge_audit" });
+    await screen.findByRole("heading", { name: "Purge audit history" });
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
+    expect(await screen.findByText(/Choose the day/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Schedule…/ }));
+    expect(await screen.findByText(/is never scheduled; it runs only/)).toBeInTheDocument();
+    expect(engine.callsTo("utilities/start_utility")).toEqual([]);
+  });
+
+  it("the rename preview shows a sample", async () => {
+    show({ start: "rename_archive_files" });
+    expect(await screen.findByText("IMG_4471.JPG")).toBeInTheDocument();
+    expect(screen.getByText(/2 of 5 files change name/)).toBeInTheDocument();
+  });
+
+  it("a failed start is explained in plain words", async () => {
+    engine.on("utilities/start_utility", () => {
+      throw new FakeError(412, "PRECONDITION_FAILED", "Check the archive cannot be started from here yet");
+    });
+    show({ start: "check_archive" });
+    await screen.findByRole("heading", { name: "Check the archive" });
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
+    expect(await screen.findByText(/cannot be started from here yet/)).toBeInTheDocument();
+  });
+
+  it("Schedule… saves every Sunday at 02:00 and the list shows it", async () => {
+    engine.on("utilities/create_schedule", (p) => {
+      const spec = p.spec as Schedule;
+      schedules = [{ ...spec, schedule_id: 1, next_run: "2026-12-20T02:00:00Z", last_run: null, last_job_id: null, last_state: null }];
+      return schedules[0];
+    });
+    show({ start: "rename_archive_files" });
+    await screen.findByRole("heading", { name: "Rename archive files" });
+    fireEvent.click(screen.getByRole("button", { name: /Schedule…/ }));
+    const dialog = await screen.findByRole("dialog", { name: /Schedule Rename archive files/ });
+    fireEvent.click(within(dialog).getByLabelText(/On these days/));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(engine.callsTo("utilities/create_schedule")).toHaveLength(1));
+    expect(engine.callsTo("utilities/create_schedule")[0].spec).toMatchObject({
+      utility: "rename_archive_files", days: [6], day_of_month: null, time_of_day: "02:00", enabled: true,
+    });
+    expect(await screen.findAllByText("Every Sunday at 02:00")).not.toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Schedules/ }));
+    expect(await screen.findByText(/scheduler service is not running/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn off" })).toBeInTheDocument();
+  });
+
+  it("Import logs opens Import history", async () => {
+    const open = vi.fn();
+    show({ start: "import_logs", onOpenImportHistory: open });
+    fireEvent.click(await screen.findByRole("button", { name: "Open Import history" }));
+    expect(open).toHaveBeenCalled();
+  });
+});
+
+describe("the scheduler notice at start", () => {
+  function Host() {
+    const u = useUtilitiesScreens([], () => undefined);
+    return <>{u.element}</>;
+  }
+
+  it("says when the service is not running and work waits, with Run now", async () => {
+    engine.on("utilities/get_scheduler_status", () => ({
+      running: false, last_seen: null, running_job_id: null, waiting: [{ utility: "write_to_files", count: 1240 }],
+    }));
+    engine.on("utilities/start_utility", () => 3);
+    render(
+      <NoticeProvider>
+        <Host />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText(/not running: 1,240 photos wait to be written/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(engine.callsTo("utilities/start_utility")).toHaveLength(1));
+  });
+});
+
+describe("schedule words", () => {
+  it("reads like the board", () => {
+    const base = { time_of_day: "02:00", enabled: true, day_of_month: null };
+    expect(scheduleWords({ ...base, days: [0, 1, 2, 3, 4, 5, 6] })).toBe("Every night at 02:00");
+    expect(scheduleWords({ ...base, days: [6] })).toBe("Every Sunday at 02:00");
+    expect(scheduleWords({ ...base, days: [0, 2] })).toBe("Mon and Wed at 02:00");
+    expect(scheduleWords({ ...base, days: [], day_of_month: 1 })).toBe("The 1st of each month at 02:00");
+  });
+});
