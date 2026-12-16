@@ -81,10 +81,20 @@ every `npm run dist`.
 
 `src/menu.js` follows Spec 7's Menu bar table (File, Filter, View, Actions, Albums, Help). Each
 item sends its command (for example `file.import`, `actions.compare`) to the page as
-`window.addEventListener('pyphoto:menu', e => e.detail)`. Only Quit works in the wrapper itself,
-plus Reload and Toggle Developer Tools when not packaged. Single-letter keys (Space, M, E, C, U,
+`window.addEventListener('pyphoto:menu', e => e.detail)`. Only Quit and Help › Show log folder
+work in the wrapper itself, plus Reload and Toggle Developer Tools when not packaged. Single-letter keys (Space, M, E, C, U,
 A, ?) are shown but not registered, so typing in a field never triggers them; the screens handle
 those keys. The design-canvas-only items (Light mode, Tablet layout, Phone layout) are left out.
+
+## Log and crash dumps
+
+The app always keeps `main.log` in its logs folder (`app.getPath('logs')`, on Linux
+`~/.config/PyPhotoOrganizer/logs/`; `--log-dir` or `PYPHOTO_LOG_DIR` to change it): every
+main-process message, every engine output line, window and helper-process crashes
+(`render-process-gone`, `child-process-gone`), uncaught errors and the engine's exit code.
+Lines are written straight to disk, so a crash cannot lose them. It rotates at about 5 MB and
+keeps three files (`main.log`, `.1`, `.2`; `src/log.js`). A crash of Electron itself also leaves
+a minidump in `app.getPath('crashDumps')` (never uploaded). Help › Show log folder opens it.
 
 ## Installers (Linux)
 

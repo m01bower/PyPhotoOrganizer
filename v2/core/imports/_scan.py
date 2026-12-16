@@ -5,7 +5,8 @@ video), sidecar or skipped, and pairs each sidecar with its photo, in order:
 same base name; full name plus ending; Google Takeout's shortened names by
 prefix; .picasa.ini to every photo in its folder; Capture One's settings
 subfolder to the photos above it. Then the scan writes one ImportStaging row
-per file found, and one Sidecars row per pairing, byte for byte.
+per file found, and one Sidecars row per pairing: its bytes up to the inline limit,
+else its place in the source root (CC-006).
 Why: sidecars must be matched in place, before anything moves, and every file
 found must be listed in Import history whatever became of it.
 Outcome: walk() is pure (a plan, no database); write_plan() stores it and is
@@ -13,7 +14,6 @@ safe to run again after an interruption (files already recorded are skipped).
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core.db.connection import BATCH_SIZE, utc_now
 from core.imports import _settings
-from core.shared import runtime, storage
+from core.shared import runtime, sidecars, storage
 
 PICASA_NAMES = ("picasa.ini", ".picasa.ini")
 CAPTURE_ONE_FOLDER = "captureone"
@@ -224,18 +224,21 @@ def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: st
 
 
 def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, path: Path, kind: str,
-                    strength: str, now: str, cache: dict[Path, bytes]) -> None:
+                    strength: str, now: str, place: tuple[int, str],
+                    cache: dict[Path, tuple[bytes | None, str, int]]) -> None:
+    """One Sidecars row. A sidecar over sidecars.INLINE_LIMIT is hashed in chunks and recorded by its
+    place in the source root, never read into memory (CC-006)."""
     if path not in cache:
         try:
-            cache[path] = path.read_bytes()
+            cache[path] = sidecars.measure(path)
         except OSError:
             return
-    content = cache[path]
+    content, sha, size = cache[path]
     conn.execute(
         "INSERT INTO Sidecars (session_id, staging_id, source_path, kind, link_strength, content, sha256, size, "
-        "read_timestamp) VALUES (?,?,?,?,?,?,?,?,?)",
-        (session_id, staging_id, str(path), kind, strength, content, hashlib.sha256(content).hexdigest(),
-         len(content), now))
+        "read_timestamp, root_id, relative_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (session_id, staging_id, str(path), kind, strength, content, sha, size, now,
+         *((None, None) if content is not None else place)))
 
 
 def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]) -> int:
@@ -244,21 +247,23 @@ def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]
     rows were added."""
     db = runtime.db()
     seen = {r[0] for r in db.query("SELECT source_path FROM ImportStaging WHERE session_id = ?", (session_id,))}
-    cache: dict[Path, bytes] = {}
 
     def write(conn: sqlite3.Connection, batch: list[Found]) -> None:
         now = utc_now()
         with_place = has_source_columns(conn)
+        cache: dict[Path, tuple[bytes | None, str, int]] = {}     # one batch only (a .picasa.ini pairs many)
+
+        def where(path: Path) -> tuple[int, str]:
+            return root_id, storage.check_relative_path(path.relative_to(root).as_posix())
         for f in batch:
-            place = (root_id, storage.check_relative_path(f.path.relative_to(root).as_posix())) if with_place else None
+            place = where(f.path) if with_place else None
             staging_id = _insert_staging(conn, session_id, f, now, place)
             if staging_id is None:
                 continue
             if f.status == "Unpaired":
-                _insert_sidecar(conn, session_id, staging_id, f.path, f.sidecar_kind or "other", "none", now, cache)
+                _insert_sidecar(conn, session_id, staging_id, f.path, f.sidecar_kind or "other", "none", now,
+                                where(f.path), cache)
             for s in f.sidecars:
-                _insert_sidecar(conn, session_id, staging_id, s.path, s.kind, s.strength, now, cache)
-        if len(cache) > 500:
-            cache.clear()
+                _insert_sidecar(conn, session_id, staging_id, s.path, s.kind, s.strength, now, where(s.path), cache)
 
     return db.write_batches((f for f in files if str(f.path) not in seen), write, size=BATCH_SIZE)

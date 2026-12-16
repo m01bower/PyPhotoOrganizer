@@ -2,7 +2,7 @@
 
 What: run_file_step copies each kept copy into its date folder (review off)
 or into the import staging area (review on), verified by reading the copy
-back; run_finish_step makes the folder-tree album, deletes Move originals
+back, with its large sidecars beside it (CC-006); run_finish_step makes the folder-tree album, deletes Move originals
 whose copies were verified, and records the import's one audit entry.
 Why: the moment an import finishes the app holds a checked copy of every
 file, and nothing reaches the date folders unapproved when review is on
@@ -26,7 +26,7 @@ from typing import Any
 import core.albums.service as albums
 import core.places.service as places
 import core.similar.service as similar
-from core.archive import _naming, _records, _store
+from core.archive import _naming, _records, _sidecars, _store
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, not_found
 from core.contracts.shapes import Failure, StepProgress
@@ -75,11 +75,20 @@ def _file_one(row: Any, session: Any, review: bool, s: dict[str, Any]) -> str:
     if row["photo_id"] is None or not row["file_hash"]:
         raise ServiceError(ErrorCode.CONFLICT, "the file has no photo ID or hash yet")
     device = session["source_device"]
-    if db.query_one("SELECT 1 FROM UniquePhotos WHERE file_hash = ?", (row["file_hash"],)) is not None:
-        def already(conn: Any) -> None:     # the same file is in the archive: nothing to copy
+    there = db.query_one("SELECT root_id, relative_path FROM UniquePhotos WHERE file_hash = ?", (row["file_hash"],))
+    if there is not None:
+        placed = _sidecars.place(db, row["id"], there["root_id"], there["relative_path"]) \
+            if there["root_id"] is not None and there["relative_path"] else []
+
+        def already(conn: Any) -> None:     # the same file is in the archive: only its large sidecars to copy
             _records.add_folder(conn, row, device, original=True)
+            _sidecars.record(conn, placed)
             _set_filed(conn, row["id"], "Archived")
-        db.write(already)
+        try:
+            db.write(already)
+        except BaseException:
+            _sidecars.discard(db, placed)
+            raise
         return "Archived"
     source = _source(db, row)
     if not source.is_file():
@@ -92,9 +101,15 @@ def _file_one(row: Any, session: Any, review: bool, s: dict[str, Any]) -> str:
     if review:
         folder = storage.join_relative(staging_folder(row["session_id"]), folder)
     rel = _store.copy_verified(db, source, root_id, folder, stem, ext, row["file_hash"])
+    try:
+        placed = _sidecars.place(db, row["id"], root_id, rel)     # large sidecars go beside it (CC-006)
+    except BaseException:
+        storage.resolve(db, root_id, rel).unlink(missing_ok=True)
+        raise
 
     def record(conn: Any) -> str:
         _records.write_photo_info(conn, row, device)
+        _sidecars.record(conn, placed)
         if review:
             _set_filed(conn, row["id"], "Queued", staging_root_id=root_id, staging_relative_path=rel)
             return "Queued"
@@ -105,6 +120,7 @@ def _file_one(row: Any, session: Any, review: bool, s: dict[str, Any]) -> str:
         return db.write(record)
     except BaseException:
         storage.resolve(db, root_id, rel).unlink(missing_ok=True)
+        _sidecars.discard(db, placed)
         raise
 
 
