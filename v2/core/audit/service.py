@@ -34,9 +34,10 @@ from __future__ import annotations
 
 from typing import Literal, TypedDict
 
+from core.audit import _purge, _read
 from core.contracts.context import RequestContext, Source
 from core.contracts.shapes import AlbumId, JobId, Page, PhotoId, SessionId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 JsonValue = str | int | float | bool | list | dict | None
 TargetType = Literal["photo", "album", "saved_filter", "import_session", "storage_root", "setting", "holiday",
@@ -99,7 +100,7 @@ def list_changes(ctx: RequestContext, photo_id: PhotoId | None = None, album_id:
     Errors: INVALID_INPUT (both photo_id and album_id, a date that is not ISO
     8601, date_from after date_to, unknown source, bad cursor or page size).
     """
-    raise NotBuilt("list_changes")
+    return _read.list_changes(ctx, photo_id, album_id, field, source, date_from, date_to, cursor, page_size)
 
 
 @contract
@@ -108,7 +109,7 @@ def get_change(ctx: RequestContext, change_id: int) -> Change:
 
     Errors: NOT_FOUND (no such entry, purged, or another user's).
     """
-    raise NotBuilt("get_change")
+    return _read.get_change(ctx, change_id)
 
 
 @contract
@@ -123,7 +124,7 @@ def list_import_log(ctx: RequestContext, session_id: SessionId,
     Errors: NOT_FOUND (no such import), INVALID_INPUT (unknown outcome, bad
     cursor or page size).
     """
-    raise NotBuilt("list_import_log")
+    return _read.list_import_log(ctx, session_id, outcome, cursor, page_size)
 
 
 @contract
@@ -133,7 +134,7 @@ def preview_purge_audit(ctx: RequestContext, cutoff: str) -> AuditPurgePreview:
     Why: the Purge audit history utility shows what will go before anything goes.
     Errors: INVALID_INPUT (not an ISO date, or a day after today).
     """
-    raise NotBuilt("preview_purge_audit")
+    return _purge.preview(ctx, cutoff)
 
 
 @contract
@@ -148,7 +149,7 @@ def start_export_audit(ctx: RequestContext, cutoff: str) -> JobId:
     (no backup root located on this machine); the job fails with
     EXTERNAL_FAILED when the file cannot be written.
     """
-    raise NotBuilt("start_export_audit")
+    return _purge.start_export(ctx, cutoff)
 
 
 @contract
@@ -160,7 +161,7 @@ def start_purge_audit(ctx: RequestContext, cutoff: str, export_job_id: JobId) ->
     Errors: INVALID_INPUT (not an ISO date, or after today), PRECONDITION_FAILED
     (export_job_id is not a finished export of this same cutoff).
     """
-    raise NotBuilt("start_purge_audit")
+    return _purge.start_purge(ctx, cutoff, export_job_id)
 
 
 @contract
@@ -170,7 +171,7 @@ def get_audit_reminder(ctx: RequestContext) -> AuditReminder:
     Why: the scheduled check and the Utilities window remind the operator;
     nothing is purged by itself.
     """
-    raise NotBuilt("get_audit_reminder")
+    return _purge.get_reminder(ctx)
 
 
 @contract
@@ -179,4 +180,5 @@ def set_audit_reminder_years(ctx: RequestContext, years: int) -> AuditReminder:
 
     Errors: INVALID_INPUT (outside 1..50).
     """
-    raise NotBuilt("set_audit_reminder_years")
+    return _purge.set_reminder_years(ctx, years)
+
