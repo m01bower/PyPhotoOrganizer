@@ -57,7 +57,7 @@ describe("Photo Review", () => {
     expect(cell(1)).toHaveTextContent("♥");
     expect(cell(2).querySelector(".red-x")).not.toBeNull();
     const bar = screen.getByRole("navigation", { name: "Menu bar" });
-    for (const m of ["File", "Filter", "View", "Actions", "Albums", "Help"]) expect(within(bar).getByRole("button", { name: m })).toBeInTheDocument();
+    for (const m of ["Import", "Review", "Albums", "Settings", "Help"]) expect(within(bar).getByRole("button", { name: m })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Favourite/ })).toBeInTheDocument();
   });
 
@@ -223,10 +223,27 @@ describe("Photo Review", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filter" })).toBeNull());
   });
 
+  it("the view buttons above the grid set grouping, order, size, sidebar and details (D-41)", async () => {
+    await start();
+    const bar = screen.getByRole("toolbar", { name: "View" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Newest first" }));
+    expect(within(bar).getByRole("button", { name: "Newest first" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(bar).getByRole("button", { name: /^▤ / }));
+    fireEvent.click(screen.getByRole("button", { name: "Group by place then day" }));
+    expect(within(bar).getByRole("button", { name: "▤ By location, then day ⌄" })).toBeInTheDocument();
+    fireEvent.click(within(bar).getByRole("button", { name: "large thumbnails" }));
+    expect(localStorage.getItem("pyphoto.gridSize")).toBe("large");
+    expect(within(bar).getByRole("button", { name: "large thumbnails" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(bar).getByRole("button", { name: "Show or hide the sidebar" }));
+    expect(document.querySelector(".app.no-sidebar")).not.toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "Show or hide the details" }));
+    expect(document.querySelector(".app.no-details")).not.toBeNull();
+  });
+
   it("the theme follows the choice and is kept on this device", async () => {
     await start();
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Theme: Light/ }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "View" })).getByRole("button", { name: /Theme/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Light/ }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
     expect(localStorage.getItem("pyphoto.theme")).toBe("light");
   });

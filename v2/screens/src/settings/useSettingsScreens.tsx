@@ -1,5 +1,5 @@
 /**
- * Photo Review's hook into the Settings window: File › Settings… and Ctrl+, open it at
+ * Photo Review's hook into the Settings window: the Settings menu opens it at each page; Ctrl+, opens it at
  * Appearance; other windows open it at a page, such as the Import window's "Open Settings ›
  * Archive and disks".
  */

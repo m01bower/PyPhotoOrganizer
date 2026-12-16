@@ -201,6 +201,8 @@
 
 .grid-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 6px; }
 .grid-title { font-size: 14px; }
+.view-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.view-bar .btn { padding: 3px 8px; white-space: nowrap; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
 .seg button { background: var(--surface-2); border: none; padding: 3px 10px; color: var(--text-2); }
 .seg button + button { border-left: 1px solid var(--line-strong); }

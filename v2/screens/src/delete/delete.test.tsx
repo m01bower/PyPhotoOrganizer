@@ -195,7 +195,7 @@ describe("in Photo Review", () => {
     expect(await screen.findByText(/No photo has the red X\. Press/)).toBeInTheDocument();
   });
 
-  it("File › Delete vault and Actions › Delete marked photos… open their windows", async () => {
+  it("Review › Delete vault and Delete marked photos… open their windows", async () => {
     engine.on("vault/list_deleted_photos", () => page([]));
     marked([]);
     await start();
@@ -203,10 +203,10 @@ describe("in Photo Review", () => {
       fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: m }));
       fireEvent.click(screen.getByRole("menuitem", { name: item }));
     };
-    menu("File", /Delete vault/);
+    menu("Review", /Delete vault/);
     expect(await screen.findByText(/The delete vault is empty/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    menu("Actions", /Delete marked photos/);
+    menu("Review", /Delete marked photos/);
     expect(await screen.findByRole("dialog", { name: "Delete marked photos" })).toBeInTheDocument();
   });
 

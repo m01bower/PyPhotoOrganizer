@@ -1,8 +1,8 @@
 /**
- * The menu bar (Spec 7, Menu bar): File, Filter, View, Actions, Albums, Help, and the search
- * field (Ctrl+K). Every item is always clickable; an item whose screen is not built yet says so.
+ * The menu bar (D-41): Import, Review, Albums, Settings, Help, and the search field (Ctrl+K).
+ * It is the app's only menu bar; the desktop window has no menu of its own. Every item is always clickable; an item whose screen is not built yet says so.
  */
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Popover } from "./Popover";
 
 export interface MenuItem {
@@ -20,10 +20,9 @@ export type Menus = Record<string, (MenuItem | "-")[]>;
 interface Props {
   menus: Menus;
   onSearch: (text: string) => void;
-  right?: ReactNode;
 }
 
-export function MenuBar({ menus, onSearch, right }: Props) {
+export function MenuBar({ menus, onSearch }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const [text, setText] = useState("");
   return (
@@ -71,8 +70,6 @@ export function MenuBar({ menus, onSearch, right }: Props) {
         />
         <span className="kbd">Ctrl+K</span>
       </form>
-      <span className="spacer" />
-      {right}
     </header>
   );
 }

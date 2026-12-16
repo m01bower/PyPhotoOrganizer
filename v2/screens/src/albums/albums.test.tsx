@@ -375,10 +375,10 @@ describe("in Photo Review", () => {
     expect(engine.callsTo("ratings/toggle_red_x")).toEqual([]);
   });
 
-  it("Actions › Add to album…, Albums › Album editor… and New album… open their windows", async () => {
+  it("Albums › Add to album…, Album editor… and New album… open their windows", async () => {
     await start();
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1001/ }));
-    menu("Actions", /Add to album/);
+    menu("Albums", /Add to album/);
     expect(await screen.findByRole("dialog", { name: "Add 1 photo to an album" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     menu("Albums", /New album/);
@@ -389,16 +389,16 @@ describe("in Photo Review", () => {
     expect(await screen.findByRole("tree", { name: "Album tree" })).toBeInTheDocument();
   });
 
-  it("Filter › Save as album… asks for a filter first", async () => {
+  it("Albums › Save as album… asks for a filter first", async () => {
     await start();
-    menu("Filter", /Save as album/);
+    menu("Albums", /Save as album/);
     expect(await screen.findByText(/Set a filter first/)).toBeInTheDocument();
   });
 
-  it("Filter › Save as album… saves the filter in use", async () => {
+  it("Albums › Save as album… saves the filter in use", async () => {
     engine.on("filters/get_node_filter", () => makeFilter([{ type: "rule", kind: "favourite" }]));
     await start();
-    menu("Filter", /Save as album/);
+    menu("Albums", /Save as album/);
     expect(await screen.findByRole("dialog", { name: "Save as album" })).toBeInTheDocument();
     await waitFor(() => expect(engine.callsTo("filters/preview_filter").at(-1)).toEqual({ filter: makeFilter([{ type: "rule", kind: "favourite" }]) }));
   });

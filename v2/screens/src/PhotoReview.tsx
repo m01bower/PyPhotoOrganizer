@@ -1,5 +1,5 @@
 /**
- * Photo Review (Spec 7): menu bar on top; sidebar on the left; tabs, filter bar and grid in the
+ * Photo Review (Spec 7): menu bar on top (D-41); sidebar on the left; tabs, filter bar, view buttons and grid in the
  * middle; the details panel on the right (what you have chosen goes on the right).
  * Each tab keeps its sidebar node, filter bar, grouping, order and selection (filters viewer tabs).
  */
@@ -31,6 +31,7 @@ import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
+import { SETTINGS_PAGES } from "./settings/SettingsWindow";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
@@ -78,37 +79,26 @@ const ALL_ISSUES = [
   "unset_clock", "impossible_date", "outlier", "metadata_conflict",
 ] as const;
 
-/** Desktop menu command (v2/desktop/src/menu.js) to the in-page menu and item label it runs. */
-export const DESKTOP_COMMANDS: Record<string, [string, string]> = {
-  "file.import": ["File", "Import…"],
-  "file.waiting-for-approval": ["File", "Waiting for approval"],
-  "file.import-history": ["File", "Import history"],
-  "file.utilities": ["File", "Utilities…"],
-  "file.delete-vault": ["File", "Delete vault"],
-  "file.settings": ["File", "Settings…"],
-  "filter.window": ["Filter", "Filter window…"],
-  "filter.saved": ["Filter", "Saved filters…"],
-  "filter.save-as-album": ["Filter", "Save as album…"],
-  "view.grid": ["View", "Photo grid"],
-  "view.group-place-day": ["View", "Group by place then day"],
-  "view.large-photo": ["View", "Large photo"],
-  "view.map": ["View", "Map"],
-  "actions.edit": ["Actions", "Edit"],
-  "actions.compare": ["Actions", "Compare side by side"],
-  "actions.underwater-fix": ["Actions", "Underwater fix"],
-  "actions.add-to-album": ["Actions", "Add to album…"],
-  "actions.needs-review": ["Actions", "Needs review"],
-  "actions.duplicates": ["Actions", "Duplicates"],
-  "actions.duplicate-rules": ["Actions", "Duplicate rules…"],
-  "actions.location-review": ["Actions", "Location review"],
-  "actions.delete-marked": ["Actions", "Delete marked photos…"],
+/**
+ * Menu commands other windows send as pyphoto:menu events (Help pages' "Open …" buttons), to the
+ * menu and item label they run (D-41: the page's menu bar is the only one).
+ */
+export const MENU_COMMANDS: Record<string, [string, string]> = {
+  "file.import": ["Import", "Import…"],
+  "file.waiting-for-approval": ["Import", "Waiting for approval"],
+  "file.import-history": ["Import", "Import history"],
+  "file.utilities": ["Import", "Utilities…"],
+  "file.settings": ["Settings", "Appearance"],
+  "filter.window": ["Review", "Filter window…"],
+  "view.grid": ["Review", "Photo grid"],
+  "view.map": ["Review", "Map"],
+  "actions.needs-review": ["Review", "Needs review"],
+  "actions.duplicates": ["Review", "Duplicates"],
+  "file.delete-vault": ["Review", "Delete vault"],
   "albums.editor": ["Albums", "Album editor…"],
-  "albums.new": ["Albums", "New album…"],
-  "albums.export-frame": ["Albums", "Export to a photo frame…"],
-  "help.help": ["Help", "Help"],
-  "help.shortcuts": ["Help", "Keyboard shortcuts"],
-  "help.copy-or-move": ["Help", "Copy or Move: your originals"],
 };
+/** The old name, still imported by src/help's test. */
+export const DESKTOP_COMMANDS = MENU_COMMANDS;
 
 export function PhotoReview() {
   const { notify, fail } = useNotices();
@@ -131,6 +121,7 @@ export function PhotoReview() {
   const [showDetails, setShowDetails] = useState(true);
   const [showSidebar, setShowSidebar] = useState(true);
   const [groupPicker, setGroupPicker] = useState(false);
+  const [themePicker, setThemePicker] = useState(false);
   const cols = useRef(4);
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
@@ -151,7 +142,7 @@ export function PhotoReview() {
   const marks = useMarks(useCallback(() => data.reload(), [data]));
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
   const similar = useSimilar({ focusId: selection.focus, onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
-  // C12/C16 Edit view and Underwater fix: keys E and U, Actions › Edit and Underwater fix (src/edit).
+  // C12/C16 Edit view and Underwater fix: keys E and U, Review › Edit and Underwater fix (src/edit).
   const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: data.reload });
 
   // --- tabs -------------------------------------------------------------------------------
@@ -389,9 +380,10 @@ export function PhotoReview() {
     setStaged({});
   }, [selection.ids, staged, marks]);
 
-  const changeSize = useCallback((dir: 1 | -1 | 0) => {
+  /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
+  const changeSize = useCallback((dir: 1 | -1 | 0 | GridSize) => {
     setSize((s) => {
-      const next = dir === 0 ? "medium" : GRID_SIZES[Math.max(0, Math.min(2, GRID_SIZES.indexOf(s) + dir))];
+      const next = typeof dir === "string" ? dir : dir === 0 ? "medium" : GRID_SIZES[Math.max(0, Math.min(2, GRID_SIZES.indexOf(s) + dir))];
       try {
         localStorage.setItem(SIZE_KEY, next);
       } catch {
@@ -471,14 +463,13 @@ export function PhotoReview() {
     return () => window.removeEventListener("keydown", onKey);
   }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged, similar.compare]);
 
-  // The desktop menu bar sends its commands as pyphoto:menu events (v2/desktop preload). Each one
-  // runs the in-page menu item with the same label, so both menu bars always do the same thing.
+  // Other windows (Help pages) send menu commands as pyphoto:menu events; each runs its menu item.
   const menusRef = useRef<Menus>({});
   useEffect(() => {
     const onMenu = (e: Event) => {
       const command = (e as CustomEvent<string>).detail;
       if (command === "file.utilities") return; // the Utilities screens listen for it themselves
-      const target = DESKTOP_COMMANDS[command];
+      const target = MENU_COMMANDS[command];
       if (!target) return;
       const [menu, label] = target;
       const find = (items: (MenuItem | "-")[] | undefined): MenuItem | undefined => {
@@ -497,7 +488,7 @@ export function PhotoReview() {
     return () => window.removeEventListener("pyphoto:menu", onMenu);
   }, []);
 
-  /** View › Photo grid: close whatever covers the grid and go back to it. */
+  /** Review › Photo grid: close whatever covers the grid and go back to it. */
   const showGrid = useCallback(() => {
     setImportView(null);
     setMapScreen(null);
@@ -538,37 +529,15 @@ export function PhotoReview() {
     return items;
   };
 
-  const viewMenu: (MenuItem | "-")[] = [
-    { label: "Photo grid", checked: true, run: showGrid },
-    { label: "Group by place then day", run: () => setView((v) => ({ ...v, groupBy: ["city", "day"] })) },
-    { label: "Group by", run: () => setGroupPicker(true), children: groupItems(0) },
-    { label: "Then by", run: () => setGroupPicker(true), children: groupItems(1) },
-    { label: "Oldest first", checked: !view.newestFirst, run: () => setView((v) => ({ ...v, newestFirst: false })) },
-    { label: "Newest first", checked: view.newestFirst, run: () => setView((v) => ({ ...v, newestFirst: true })) },
-    "-",
-    { label: "Small thumbnails", checked: size === "small", run: () => setSize("small") },
-    { label: "Medium thumbnails", keys: "Ctrl 0", checked: size === "medium", run: () => setSize("medium") },
-    { label: "Large thumbnails", checked: size === "large", run: () => setSize("large") },
-    { label: "Large photo", keys: "Space", run: () => openLarge() },
-    { label: "Map", keys: "M", run: () => setMapScreen("map") },
-    "-",
-    { label: "Show sidebar", checked: showSidebar, run: () => setShowSidebar((s) => !s) },
-    { label: "Show details", checked: showDetails, run: () => setShowDetails((s) => !s) },
-    "-",
-    { label: "Theme: Match the system", checked: theme.choice === "system", run: () => theme.setChoice("system") },
-    { label: "Theme: Dark", checked: theme.choice === "dark", run: () => theme.setChoice("dark") },
-    { label: "Theme: Light", checked: theme.choice === "light", run: () => theme.setChoice("light") },
-  ];
-
-  // L5 export and check-out: File menu items and their window (src/export).
+  // L5 export and check-out: Albums › Export… and Checked-out photos (src/export).
   const exportScreens = useExportScreens(targetIds(selection));
-  // L2 Utilities window: File › Utilities…, and the scheduler notice at start (src/utilities).
+  // L2 Utilities window: Import › Utilities…, and the scheduler notice at start (src/utilities).
   const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"));
-  // L9 Migration: File › Migrate from version 1… (src/migration).
+  // L9 Migration: Import › Migrate from 2.x… (src/migration).
   const migrationScreen = useMigrationScreen();
-  // CC-004 People: File › People… (Settings › People) and Actions › Set owner… (src/people).
+  // CC-004 People: Settings › People… and Review › Set owner… (src/people).
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
-  // The Settings window: File › Settings…, Ctrl+, and links from other windows (src/settings).
+  // The Settings window: the Settings menu, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme);
   // C9 Albums: Album editor…, New album…, Add to album… (A) and Save as album… (src/albums).
   const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
@@ -578,43 +547,51 @@ export function PhotoReview() {
   // Help: F1 in any window, Help › Help, Copy or Move: your originals, Show log folder (src/help).
   const help = useHelp();
 
+  // D-41: one menu bar, five menus. View choices are the buttons above the grid.
   const menus: Menus = (menusRef.current = {
-    File: [
+    Import: [
       { label: "Import…", keys: "Ctrl+I", run: () => setImportView("start") },
       { label: "Waiting for approval", run: () => setImportView("waiting") },
       { label: "Import history", run: () => setImportView("history") },
-      ...exportScreens.menuItems,
+      "-",
       { label: "Utilities…", run: () => utilitiesScreens.open() },
       ...migrationScreen.menuItems,
-      { label: "Delete vault", run: deleteScreens.openVault },
-      "-",
-      { label: "Settings…", keys: "Ctrl+,", run: () => settingsScreens.open() },
-      ...peopleScreens.settingsItems,
     ],
-    Filter: [
-      { label: "Filter window…", keys: "Ctrl+F", run: () => setFilterWindow(true) },
-      { label: "Saved filters…", run: () => setDialog("saved") },
-      { label: "Save as album…", run: albumScreens.saveAsAlbum },
-    ],
-    View: viewMenu,
-    Actions: [
-      { label: "Edit", keys: "E", run: editScreens.openEdit },
-      { label: "Compare side by side", keys: "C", run: similar.compare },
-      { label: "Underwater fix", keys: "U", run: editScreens.openUnderwater },
-      { label: "Add to album…", keys: "A", run: albumScreens.addToAlbum },
-      ...peopleScreens.actionItems,
+    Review: [
+      { label: "Photo grid", run: showGrid },
+      { label: "Large photo", keys: "Space", run: () => openLarge() },
       "-",
       { label: "Needs review", run: reviewScreens.openNeedsReview },
       { label: "Duplicates", run: reviewScreens.openDuplicates },
-      { label: "Similar photos", run: similar.openList },
       { label: "Duplicate rules…", run: reviewScreens.openRules },
+      { label: "Similar photos", run: similar.openList },
       { label: "Location review", run: () => setMapScreen("review") },
+      "-",
+      { label: "Filter window…", keys: "Ctrl+F", run: () => setFilterWindow(true) },
+      { label: "Saved filters…", run: () => setDialog("saved") },
+      "-",
+      { label: "Edit", keys: "E", run: editScreens.openEdit },
+      { label: "Underwater fix", keys: "U", run: editScreens.openUnderwater },
+      { label: "Compare side by side", keys: "C", run: similar.compare },
+      ...peopleScreens.actionItems,
+      { label: "Map", keys: "M", run: () => setMapScreen("map") },
+      "-",
       { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => deleteScreens.openDeleteMarked() },
+      { label: "Delete vault", run: deleteScreens.openVault },
     ],
     Albums: [
       { label: "Album editor…", run: albumScreens.editor },
       { label: "New album…", run: albumScreens.newAlbum },
+      { label: "Add to album…", keys: "A", run: albumScreens.addToAlbum },
+      { label: "Save as album…", run: albumScreens.saveAsAlbum },
+      "-",
       { label: "Export to a photo frame…", run: () => setExportOpen(true) },
+      ...exportScreens.menuItems,
+    ],
+    Settings: [
+      ...SETTINGS_PAGES.map((p) => ({ label: p.label, keys: p.key === "appearance" ? "Ctrl+," : undefined, run: () => settingsScreens.open(p.key) })),
+      "-",
+      ...peopleScreens.settingsItems,
     ],
     Help: [
       { label: "Help", keys: "F1", run: () => help.open() },
@@ -631,20 +608,7 @@ export function PhotoReview() {
 
   return (
     <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`}>
-      <MenuBar
-        menus={menus}
-        onSearch={search}
-        right={
-          <div className="row-gap">
-            <button className={`btn ghost${showSidebar ? " on" : ""}`} aria-label="Show or hide the sidebar" aria-pressed={showSidebar} onClick={() => setShowSidebar((s) => !s)}>
-              ◧
-            </button>
-            <button className={`btn ghost${showDetails ? " on" : ""}`} aria-label="Show or hide the details" aria-pressed={showDetails} onClick={() => setShowDetails((s) => !s)}>
-              ◨
-            </button>
-          </div>
-        }
-      />
+      <MenuBar menus={menus} onSearch={search} />
       {showSidebar && <Sidebar activeKey={view.activeKey} onPick={onPick} refreshToken={sideToken} />}
       <main className="centre">
         <TabsBar tabs={tabs} active={activeTab} onSelect={(id) => void switchTab(id)} onClose={(id) => void closeTab(id)} onNew={() => void newTab()} />
@@ -662,52 +626,94 @@ export function PhotoReview() {
           <strong className="grid-title">{view.title}</strong>
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>
           <span className="spacer" />
-          <span className="muted">View</span>
-          <div className="shortcut-wrap">
-            <button className="btn ghost" aria-expanded={groupPicker} onClick={() => setGroupPicker((g) => !g)}>
-              {view.groupBy.length ? `By ${view.groupBy.map((g) => (GROUP_LEVEL_WORDS[g] ?? g).toLowerCase()).join(", then ")}` : "No groups"},{" "}
-              {view.newestFirst ? "newest first" : "oldest first"} ⌄
-            </button>
-            {groupPicker && (
-              <Popover onClose={() => setGroupPicker(false)} className="right group-picker" label="Group by">
-                <div className="group-cols">
-                  {([0, 1] as const).map((level) => (
-                    <ul key={level} className="menu-list-inline">
-                      <li className="menu-heading">{level === 0 ? "Group by" : "Then by"}</li>
-                      {groupItems(level).map((it, i) =>
-                        it === "-" ? null : it.heading ? (
-                          <li key={i} className="menu-subheading">
-                            {it.label}
-                          </li>
-                        ) : (
-                          <li key={i}>
-                            <button className="menu-item" aria-checked={it.checked} role="menuitemradio" onClick={it.run}>
-                              <span className="menu-check">{it.checked ? "✓" : ""}</span>
-                              {it.label}
-                            </button>
-                          </li>
-                        ),
-                      )}
-                    </ul>
-                  ))}
-                </div>
-                <div className="seg">
-                  <button className={!view.newestFirst ? "on" : ""} onClick={() => setView((v) => ({ ...v, newestFirst: false }))}>
-                    Oldest first
-                  </button>
-                  <button className={view.newestFirst ? "on" : ""} onClick={() => setView((v) => ({ ...v, newestFirst: true }))}>
-                    Newest first
-                  </button>
-                </div>
-              </Popover>
-            )}
-          </div>
-          <div className="seg sizes" role="group" aria-label="Thumbnail size">
-            {GRID_SIZES.map((s) => (
-              <button key={s} className={size === s ? "on" : ""} aria-pressed={size === s} aria-label={`${s} thumbnails`} onClick={() => setSize(s)}>
-                <span className={`size-icon s-${s}`} />
+          <div className="view-bar" role="toolbar" aria-label="View">
+            <div className="shortcut-wrap">
+              <button className="btn ghost" aria-expanded={groupPicker} onClick={() => setGroupPicker((g) => !g)}>
+                ▤ {view.groupBy.length ? `By ${view.groupBy.map((g) => (GROUP_LEVEL_WORDS[g] ?? g).toLowerCase()).join(", then ")}` : "No groups"} ⌄
               </button>
-            ))}
+              {groupPicker && (
+                <Popover onClose={() => setGroupPicker(false)} className="right group-picker" label="Group by">
+                  <div className="group-cols">
+                    {([0, 1] as const).map((level) => (
+                      <ul key={level} className="menu-list-inline">
+                        <li className="menu-heading">{level === 0 ? "Group by" : "Then by"}</li>
+                        {groupItems(level).map((it, i) =>
+                          it === "-" ? null : it.heading ? (
+                            <li key={i} className="menu-subheading">
+                              {it.label}
+                            </li>
+                          ) : (
+                            <li key={i}>
+                              <button className="menu-item" aria-checked={it.checked} role="menuitemradio" onClick={it.run}>
+                                <span className="menu-check">{it.checked ? "✓" : ""}</span>
+                                {it.label}
+                              </button>
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    ))}
+                  </div>
+                  <button className="btn" onClick={() => setView((v) => ({ ...v, groupBy: ["city", "day"] }))}>
+                    Group by place then day
+                  </button>
+                </Popover>
+              )}
+            </div>
+            <div className="seg" role="group" aria-label="Order">
+              <button className={!view.newestFirst ? "on" : ""} aria-pressed={!view.newestFirst} onClick={() => setView((v) => ({ ...v, newestFirst: false }))}>
+                Oldest first
+              </button>
+              <button className={view.newestFirst ? "on" : ""} aria-pressed={view.newestFirst} onClick={() => setView((v) => ({ ...v, newestFirst: true }))}>
+                Newest first
+              </button>
+            </div>
+            <div className="seg sizes" role="group" aria-label="Thumbnail size">
+              {GRID_SIZES.map((s) => (
+                <button key={s} className={size === s ? "on" : ""} aria-pressed={size === s} aria-label={`${s} thumbnails`} title={`${s} thumbnails`} onClick={() => changeSize(s)}>
+                  <span className={`size-icon s-${s}`} />
+                </button>
+              ))}
+            </div>
+            <button className={`btn ghost${showSidebar ? " on" : ""}`} aria-label="Show or hide the sidebar" aria-pressed={showSidebar} onClick={() => setShowSidebar((s) => !s)}>
+              ◧ Sidebar
+            </button>
+            <button className={`btn ghost${showDetails ? " on" : ""}`} aria-label="Show or hide the details" aria-pressed={showDetails} onClick={() => setShowDetails((s) => !s)}>
+              ◨ Details
+            </button>
+            <div className="shortcut-wrap">
+              <button className="btn ghost" aria-expanded={themePicker} onClick={() => setThemePicker((t) => !t)}>
+                ◐ Theme ⌄
+              </button>
+              {themePicker && (
+                <Popover onClose={() => setThemePicker(false)} className="right" label="Theme">
+                  <ul className="menu-list-inline">
+                    {(
+                      [
+                        ["system", "Match the system"],
+                        ["dark", "Dark"],
+                        ["light", "Light"],
+                      ] as const
+                    ).map(([choice, label]) => (
+                      <li key={choice}>
+                        <button
+                          className="menu-item"
+                          role="menuitemradio"
+                          aria-checked={theme.choice === choice}
+                          onClick={() => {
+                            theme.setChoice(choice);
+                            setThemePicker(false);
+                          }}
+                        >
+                          <span className="menu-check">{theme.choice === choice ? "✓" : ""}</span>
+                          {label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </Popover>
+              )}
+            </div>
           </div>
         </div>
         <div
