@@ -45,7 +45,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 Precision = Literal["exact", "estimated", "area", "operator"]
 Method = Literal["camera", "neighbour", "track", "place_name", "saved_place", "area", "operator"]
@@ -190,6 +190,11 @@ class MapArea(TypedDict):
     job_id: JobId | None         # the download job while downloading
 
 
+def _on() -> None:
+    from core.places._common import on
+    on()
+
+
 @contract
 def list_map_bubbles(ctx: RequestContext, bounds: MapBounds, zoom: int, query: dict | None = None,
                      year: int | None = None, cursor: str | None = None,
@@ -204,7 +209,9 @@ def list_map_bubbles(ctx: RequestContext, bounds: MapBounds, zoom: int, query: d
     Errors: INVALID_INPUT (latitudes outside -90..90, south above north,
     zoom outside 0..22, bad cursor or page size), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("list_map_bubbles")
+    _on()
+    from core.places import _map
+    return _map.bubbles(ctx, bounds, zoom, query, year, cursor, page_size)
 
 
 @contract
@@ -215,7 +222,9 @@ def list_map_photos(ctx: RequestContext, bounds: MapBounds, query: dict | None =
     Outcome: photos oldest first, for the panel on the right or the grid.
     Errors: INVALID_INPUT (bad bounds), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("list_map_photos")
+    _on()
+    from core.places import _map
+    return _map.photos(ctx, bounds, query, year, cursor, page_size)
 
 
 @contract
@@ -226,7 +235,9 @@ def get_map_summary(ctx: RequestContext, bounds: MapBounds, query: dict | None =
     says how many photos have no position and points to Location review.
     Errors: INVALID_INPUT (bad bounds), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("get_map_summary")
+    _on()
+    from core.places import _map
+    return _map.summary(ctx, bounds, query)
 
 
 @contract
@@ -244,7 +255,9 @@ def set_photo_place(ctx: RequestContext, photo_ids: list[PhotoId], place: NewPla
     no country), NOT_FOUND (unknown saved place), NOT_AVAILABLE (map_places
     off); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("set_photo_place")
+    _on()
+    from core.places import _positions
+    return _positions.set_place(ctx, photo_ids, place)
 
 
 @contract
@@ -261,7 +274,9 @@ def start_location_suggestions(ctx: RequestContext, photo_ids: list[PhotoId] | N
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs), NOT_AVAILABLE
     (map_places off).
     """
-    raise NotBuilt("start_location_suggestions")
+    _on()
+    from core.places import _suggest
+    return _suggest.start(ctx, photo_ids)
 
 
 @contract
@@ -277,7 +292,11 @@ def list_location_groups(ctx: RequestContext, method: Method | None = None, reli
     Errors: INVALID_INPUT (a bad date, bad cursor or page size), NOT_AVAILABLE
     (map_places off).
     """
-    raise NotBuilt("list_location_groups")
+    _on()
+    from core.places import _suggest
+    _suggest.check_filters(method, reliability, precision)
+    return _suggest.groups({"method": method, "reliability": reliability, "precision": precision,
+                            "date_from": date_from, "date_to": date_to, "camera": camera}, cursor, page_size)
 
 
 @contract
@@ -287,7 +306,9 @@ def list_location_suggestions(ctx: RequestContext, group_id: str, cursor: str | 
 
     Errors: NOT_FOUND (unknown group), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("list_location_suggestions")
+    _on()
+    from core.places import _suggest
+    return _suggest.suggestions(group_id, cursor, page_size)
 
 
 @contract
@@ -301,7 +322,9 @@ def approve_location_suggestions(ctx: RequestContext, items: list[SuggestionAppr
     NOT_AVAILABLE (map_places off); per item NOT_FOUND (unknown suggestion) or
     CONFLICT (already accepted or rejected) in failed.
     """
-    raise NotBuilt("approve_location_suggestions")
+    _on()
+    from core.places import _positions
+    return _positions.approve(ctx, items)
 
 
 @contract
@@ -311,7 +334,9 @@ def reject_location_suggestions(ctx: RequestContext, suggestion_ids: list[int]) 
     Errors: INVALID_INPUT (empty list), NOT_AVAILABLE (map_places off); per
     item NOT_FOUND or CONFLICT (already accepted or rejected) in failed.
     """
-    raise NotBuilt("reject_location_suggestions")
+    _on()
+    from core.places import _positions
+    return _positions.reject(ctx, suggestion_ids)
 
 
 @contract
@@ -322,7 +347,9 @@ def list_track_points(ctx: RequestContext, date_from: str, date_to: str, cursor:
     Errors: INVALID_INPUT (bad times, date_from after date_to), NOT_AVAILABLE
     (map_places off).
     """
-    raise NotBuilt("list_track_points")
+    _on()
+    from core.places import _tracks
+    return _tracks.points(date_from, date_to, cursor, page_size)
 
 
 @contract
@@ -338,7 +365,9 @@ def create_track(ctx: RequestContext, name: str, content: str, kind: Literal["gp
     location history, no points, more than 50 MB), CONFLICT (a track with
     that name exists), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("create_track")
+    _on()
+    from core.places import _tracks
+    return _tracks.create(ctx, name, content, kind)
 
 
 @contract
@@ -347,7 +376,9 @@ def list_tracks(ctx: RequestContext, cursor: str | None = None, page_size: int |
 
     Errors: NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("list_tracks")
+    _on()
+    from core.places import _tracks
+    return _tracks.tracks(cursor, page_size)
 
 
 @contract
@@ -357,7 +388,9 @@ def list_saved_places(ctx: RequestContext, cursor: str | None = None,
 
     Errors: NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("list_saved_places")
+    _on()
+    from core.places import _saved
+    return _saved.listed(cursor, page_size)
 
 
 @contract
@@ -368,7 +401,9 @@ def create_saved_place(ctx: RequestContext, spec: SavedPlaceSpec) -> SavedPlace:
     radius not above 0), CONFLICT (a saved place with that name exists),
     NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("create_saved_place")
+    _on()
+    from core.places import _saved
+    return _saved.create(ctx, spec)
 
 
 @contract
@@ -377,7 +412,9 @@ def update_saved_place(ctx: RequestContext, place_id: int, changes: SavedPlaceSp
 
     Errors: NOT_FOUND, INVALID_INPUT, CONFLICT (name taken), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("update_saved_place")
+    _on()
+    from core.places import _saved
+    return _saved.update(ctx, place_id, changes)
 
 
 @contract
@@ -386,7 +423,9 @@ def delete_saved_place(ctx: RequestContext, place_id: int) -> None:
 
     Errors: NOT_FOUND, NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("delete_saved_place")
+    _on()
+    from core.places import _saved
+    _saved.delete(ctx, place_id)
 
 
 @contract
@@ -399,7 +438,9 @@ def find_places(ctx: RequestContext, text: str, cursor: str | None = None,
     the text, places with the operator's photos first.
     Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("find_places")
+    _on()
+    from core.places import _search
+    return _search.find(text, cursor, page_size)
 
 
 @contract
@@ -408,7 +449,9 @@ def list_map_areas(ctx: RequestContext, cursor: str | None = None, page_size: in
 
     Errors: NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("list_map_areas")
+    _on()
+    from core.places import _areas
+    return _areas.listed(ctx, cursor, page_size)
 
 
 @contract
@@ -421,7 +464,9 @@ def start_map_area_download(ctx: RequestContext, name: str, bounds: MapBounds) -
     that name exists), NOT_AVAILABLE (map_places off). The job fails with
     EXTERNAL_FAILED when the download cannot be completed.
     """
-    raise NotBuilt("start_map_area_download")
+    _on()
+    from core.places import _areas
+    return _areas.start(ctx, name, bounds)
 
 
 @contract
@@ -431,4 +476,6 @@ def delete_map_area(ctx: RequestContext, area_id: str) -> None:
     Errors: NOT_FOUND, CONFLICT (the built-in world map is always kept, or the
     area is still downloading), NOT_AVAILABLE (map_places off).
     """
-    raise NotBuilt("delete_map_area")
+    _on()
+    from core.places import _areas
+    _areas.delete(ctx, area_id)

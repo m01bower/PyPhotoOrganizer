@@ -3,7 +3,7 @@
  * middle; the details panel on the right (what you have chosen goes on the right).
  * Each tab keeps its sidebar node, filter bar, grouping, order and selection (filters viewer tabs).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ApiCallError, call } from "./api/client";
 import { GROUP_LEVEL_WORDS, GROUP_SECTIONS, combineFilters, makeFilter } from "./api/filters";
 import type { ColourLabel, Filter, GroupLevel, SavedFilterInfo, ViewerTab } from "./api/types";
@@ -23,6 +23,9 @@ import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Se
 import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
 import { useTheme } from "./theme/useTheme";
+import type { MapScreen } from "./map/MapWindow";
+
+const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 
 interface View {
   title: string;
@@ -77,6 +80,7 @@ export function PhotoReview() {
   const [importView, setImportView] = useState<ImportView | null>(null);
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [mapScreen, setMapScreen] = useState<MapScreen | null>(null);
   const [sideToken, setSideToken] = useState(0);
   const [showDetails, setShowDetails] = useState(true);
   const [showSidebar, setShowSidebar] = useState(true);
@@ -372,7 +376,7 @@ export function PhotoReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover, .map-overlay")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const ids = targetIds(st.selection);
       const many = st.selection.ids.size > 1;
@@ -408,7 +412,7 @@ export function PhotoReview() {
       else if (e.key === "u" || e.key === "U") notBuilt("Underwater fix");
       else if (e.key === "c" || e.key === "C") notBuilt("Compare side by side");
       else if (e.key === "a" || e.key === "A") notBuilt("Add to album");
-      else if (e.key === "m" || e.key === "M") notBuilt("The map");
+      else if (e.key === "m" || e.key === "M") setMapScreen("map");
       else if (e.key === "Enter" && many && (st.staged.rating !== undefined || st.staged.colour !== undefined)) void applyStaged();
       else handled = false;
       if (handled) e.preventDefault();
@@ -470,7 +474,7 @@ export function PhotoReview() {
     { label: "Medium thumbnails", keys: "Ctrl 0", checked: size === "medium", run: () => setSize("medium") },
     { label: "Large thumbnails", checked: size === "large", run: () => setSize("large") },
     { label: "Large photo", keys: "Space", run: () => openLarge() },
-    { label: "Map", keys: "M", run: () => notBuilt("The map") },
+    { label: "Map", keys: "M", run: () => setMapScreen("map") },
     "-",
     { label: "Show sidebar", checked: showSidebar, run: () => setShowSidebar((s) => !s) },
     { label: "Show details", checked: showDetails, run: () => setShowDetails((s) => !s) },
@@ -505,7 +509,7 @@ export function PhotoReview() {
       { label: "Needs review", run: () => notBuilt("The Needs review window") },
       { label: "Duplicates", run: () => notBuilt("Duplicates") },
       { label: "Duplicate rules…", run: () => notBuilt("Duplicate rules") },
-      { label: "Location review", run: () => notBuilt("Location review") },
+      { label: "Location review", run: () => setMapScreen("review") },
       { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => notBuilt("Delete marked photos") },
     ],
     Albums: [
@@ -745,6 +749,21 @@ export function PhotoReview() {
             notBuilt,
           }}
         />
+      )}
+      {mapScreen && (
+        <Suspense fallback={<div className="map-overlay" />}>
+          <MapWindow
+            start={mapScreen}
+            query={filter as Record<string, unknown> | null}
+            onUseArea={(b) => {
+              const area = makeFilter([{ type: "rule", kind: "gps_area", area: { shape: "box", ...b } }]);
+              setView((v) => ({ ...v, barFilter: combineFilters(v.barFilter, area) }));
+              setMapScreen(null);
+            }}
+            onOpenPhotos={(ids, start) => setLarge({ ids, start: ids[start] })}
+            onClose={() => setMapScreen(null)}
+          />
+        </Suspense>
       )}
       <NoticeArea />
     </div>

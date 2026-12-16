@@ -37,6 +37,9 @@ from core.shared import fakes
 from core.shared.storage import machine_id
 from tests.photo_factory import make_photo, make_video
 
+MAP_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "maps" / "nerja.pmtiles"
+"""A few map tiles around Nerja (zoom 6 to 9, OpenStreetMap data), the map source of every real run."""
+
 READ_ONLY_FILES = {6}
 """Archive files that cannot be written, as the filewriter stand-in's READ_ONLY (a write fails)."""
 
@@ -83,7 +86,8 @@ NOT_STORED = [
     "storage: used bytes and disk sizes come from the disk, not the stand-in's figures",
     "storage: the photos' file_hash is the real SHA-256 of the sample file, not fakes' made-up hash",
     "places: map area 'world' is built in (no row); 'tuscany' is MapAreas row 1 with made-up bounds",
-    "places: scans 33-36 have a place but no position; they get an approved area-only PhotoGPS row",
+    "places: scans 33-36 have a place but no position; their place is XMP-photoshop City, State and Country "
+    "evidence (place words to suggest)",
     "checkout: the date change found at check-in (check-out 1) is not stored",
     "albumexport: the Google sign-in state is not stored",
     "albums: album tags (origin album) are not written for album 2's members",
@@ -653,14 +657,18 @@ class _Loader:
                      precision=pos["precision"], status="approved", method=pos["method"],
                      saved_place_id=pos["saved_place_id"], reliability="high", country=pos["country"],
                      region=pos["region"], city=pos["city"], created_timestamp=STAMP)
-        for pid, p in sorted(fakes.library().photos.items()):
-            if p.place and pid not in st["positions"]:
-                self.ins("PhotoGPS", photo_id=pid, precision="area", status="approved", method="place_name",
-                         reliability="area_only", country=p.place[0], region=p.place[1], city=p.place[2],
-                         created_timestamp=STAMP)
+        for pid, p in sorted(fakes.library().photos.items()):     # a place but no position: place words to suggest
+            kept = self.c.execute("SELECT id, session_id, source_path FROM ImportStaging WHERE photo_id = ? "
+                                  "AND is_kept = 1", (pid,)).fetchone()
+            if p.place and pid not in st["positions"] and kept is not None:
+                for tag, value in zip(("Country", "State", "City"), p.place):
+                    self.ins("MetadataEvidence", session_id=kept[1], staging_id=kept[0], photo_id=pid,
+                             source_path=kept[2], file_hash=self.hash[pid], origin="file", tag_group="XMP-photoshop",
+                             tag_name=tag, value=value, read_timestamp=STAMP)
         tuscany = st["areas"]["tuscany"]
         self.ins("MapAreas", id=1, name=tuscany["name"], north=44.5, south=42.2, east=12.4, west=9.7,
-                 detail="full", status="ready", size_bytes=tuscany["size_bytes"], added_timestamp=STAMP)
+                 detail="auto" if tuscany["automatic"] else "manual", status="ready",
+                 size_bytes=tuscany["size_bytes"], added_timestamp=STAMP)
 
     def underwater(self) -> None:
         for pid, s in sorted(_standin("underwater")._state.items()):
@@ -756,7 +764,15 @@ def install(template: Path, dest: Path, db_name: str = "impl.db") -> Database:
     shutil.copytree(template / FILES_NAME, dest / FILES_NAME, symlinks=True)
     db = open_database(dest / db_name)
     db.write(lambda conn: _locate(conn, dest / FILES_NAME))
+    _map_source()
     return db
+
+
+def _map_source() -> None:
+    """places: this machine's map areas are cut from a small local map file, never downloaded in tests."""
+    from core.places import _files
+    _files.maps_folder().mkdir(parents=True, exist_ok=True)
+    (_files.maps_folder() / "source.txt").write_text(str(MAP_FIXTURE) + "\n", encoding="utf-8")
 
 
 def table_rows(db: Database) -> dict[str, list[tuple[Any, ...]]]:
