@@ -1,0 +1,523 @@
+"""The filter engine: a Filter tree becomes parameterised SQL over PhotoFields (alias p).
+
+Every rule compiles to an expression that is 0 or 1, never NULL, so "is not"
+is a plain NOT: an undated photo fails every date rule and passes it negated.
+
+Which photos exist:
+- archived: a UniquePhotos row has the photo ID;
+- waiting for approval: an ImportStaging row with status Queued has it;
+- in the delete vault: a DeletedFiles row not restored has it; never listed.
+A photo is "still in review" when it is waiting for approval or an
+UnreliableDates row of it is Pending; such photos are left out unless the
+filter's include_in_review is on.
+"""
+from __future__ import annotations
+
+import json
+import math
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from core.filters._check import COLOURS, moment
+from core.filters.service import Filter
+from core.shared import runtime
+
+Sql = tuple[str, list[Any]]
+
+T = "p.taken_local"
+
+
+def among(select: str) -> str:
+    """p is among the photo IDs a query gives (NULL IDs left out, so the answer is never NULL)."""
+    return f"p.photo_id IN ({select} AND photo_id IS NOT NULL)"
+
+
+ARCHIVED = "EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = p.photo_id)"
+WAITING = "EXISTS (SELECT 1 FROM ImportStaging s WHERE s.photo_id = p.photo_id AND s.status = 'Queued')"
+PENDING = ("EXISTS (SELECT 1 FROM UnreliableDates ud WHERE ud.photo_id = p.photo_id "
+           "AND ud.review_status = 'Pending')")
+IN_VAULT = ("EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = p.photo_id "
+            "AND IFNULL(d.is_restored, 0) = 0)")
+LATEST_REVIEW = ("(SELECT ud.review_status FROM UnreliableDates ud WHERE ud.photo_id = p.photo_id "
+                 "ORDER BY ud.id DESC LIMIT 1)")
+REVIEW_STATUS = (f"CASE WHEN {PENDING} THEN 'Pending' ELSE COALESCE({LATEST_REVIEW}, "
+                 f"CASE WHEN {WAITING} AND NOT {ARCHIVED} THEN 'Pending' END) END")
+# The same conditions as sets, for counting: building each set once beats a lookup per photo when every
+# photo is visited, while the lookups win when a page stops after a few hundred photos.
+_SETS = {ARCHIVED: among("SELECT photo_id FROM UniquePhotos WHERE 1"),
+         WAITING: among("SELECT photo_id FROM ImportStaging WHERE status = 'Queued'"),
+         PENDING: among("SELECT photo_id FROM UnreliableDates WHERE review_status = 'Pending'"),
+         IN_VAULT: among("SELECT photo_id FROM DeletedFiles WHERE IFNULL(is_restored, 0) = 0")}
+
+
+def _shown(form: dict[str, str]) -> str:
+    return f"({form[ARCHIVED]} OR {form[WAITING]}) AND NOT {form[IN_VAULT]}"
+
+
+def _not_in_review(form: dict[str, str]) -> str:
+    return f"{form[ARCHIVED]} AND NOT {form[PENDING]} AND NOT {form[IN_VAULT]}"
+
+
+_LOOKUPS = {k: k for k in _SETS}
+SHOWN = _shown(_LOOKUPS)
+
+
+def base(include_in_review: bool, counting: bool = False) -> str:
+    """Which photos a filter may see: every photo not in the vault, or only those not still in review."""
+    form = _SETS if counting else _LOOKUPS
+    return _shown(form) if include_in_review else _not_in_review(form)
+
+
+def current(column: str) -> str:
+    """A column (or expression over u) of the photo's current revision: the newest UniquePhotos row of its chain."""
+    expr = column if "(" in column else f"u.{column}"
+    return f"(SELECT {expr} FROM UniquePhotos u WHERE u.photo_id = p.photo_id ORDER BY u.rowid DESC LIMIT 1)"
+
+
+def _waiting(column: str) -> str:
+    """A column of the kept copy waiting for approval."""
+    return (f"(SELECT s.{column} FROM ImportStaging s WHERE s.photo_id = p.photo_id AND s.status = 'Queued' "
+            "ORDER BY s.id DESC LIMIT 1)")
+
+
+def _basename(expr: str) -> str:
+    x = f"replace({expr}, '\\', '/')"
+    return f"substr({x}, length(rtrim({x}, replace({x}, '/', ''))) + 1)"
+
+
+DATE_LEVEL = f"COALESCE({current('date_level')}, {_waiting('date_level')})"
+DATE_SCORE = f"COALESCE({current('date_score')}, {_waiting('date_score')})"
+RATING = "IFNULL((SELECT m.rating FROM PhotoMarks m WHERE m.photo_id = p.photo_id), 0)"
+LABEL = "(SELECT m.color_label FROM PhotoMarks m WHERE m.photo_id = p.photo_id)"
+CAMERA = "COALESCE(NULLIF(p.camera_model, ''), NULLIF(p.camera_make, ''))"
+SESSION = f"COALESCE({current('import_session_id')}, {_waiting('session_id')})"
+ORIGINAL_FOLDER = "(SELECT f.folder_path FROM PhotoFolders f WHERE f.photo_id = p.photo_id AND f.is_original = 1)"
+FILE_NAME = (f"COALESCE({_basename(current('COALESCE(u.relative_path, u.file_name)'))}, "
+             f"{_waiting('original_filename')}, '')")
+FILE_SIZE = f"COALESCE({current('file_size')}, {_waiting('file_size')}, 0)"
+FILE_HASH = f"COALESCE({current('file_hash')}, {_waiting('file_hash')}, '')"
+SPAN_START = (f"CASE length({T}) WHEN 4 THEN {T} || '-01-01T00:00:00' WHEN 7 THEN {T} || '-01T00:00:00' "
+              f"WHEN 10 THEN {T} || 'T00:00:00' ELSE substr({T}, 1, 19) END")
+SPAN_END = (f"CASE length({T}) WHEN 4 THEN {T} || '-12-31T23:59:59' "
+            f"WHEN 7 THEN date({T} || '-01', '+1 month', '-1 day') || 'T23:59:59' "
+            f"WHEN 10 THEN {T} || 'T23:59:59' ELSE substr({T}, 1, 19) END")
+
+
+def flag(action: str) -> str:
+    return among(f"SELECT photo_id FROM TriageActions WHERE action_type = '{action}' AND unmarked_timestamp IS NULL")
+
+
+FAVOURITE, RED_X = flag("favorite"), flag("delete")
+
+
+def _marks(n: int) -> str:
+    return ", ".join("?" * n)
+
+
+def _like(word: str) -> str:
+    return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def under(column: str, path: str, sep: str) -> Sql:
+    """column is path or below it (path + sep + ...), as an index range, case kept."""
+    return (f"({column} = ? OR ({column} >= ? AND {column} < ?))",
+            [path, path + sep, path + chr(ord(sep) + 1)])
+
+
+def clean_folder(folder: str) -> str:
+    folder = folder.strip().replace("\\", "/")
+    return folder.rstrip("/") or "/"
+
+
+# --- Date windows (Spec 7 decision 8) --------------------------------------------------------
+
+def _ymd(d: date) -> str:
+    return f"{d.year:04d}-{d.month:02d}-{d.day:02d}"
+
+
+def _month_index(y: int, m: int) -> int:
+    return y * 12 + m - 1
+
+
+def _ym(i: int) -> str:
+    return f"{i // 12:04d}-{i % 12 + 1:02d}"
+
+
+def window(start: datetime | None, end: datetime | None) -> Sql:
+    """Photos whose whole taken period lies in [start, end): a time inside it; a day, month or year only when
+    the window covers all of it. None leaves that end open."""
+    branches: list[str] = []
+    params: list[Any] = []
+
+    def add(cond: str, lo: str | None, hi: str | None, hi_op: str = "<=") -> None:
+        if lo is not None and hi is not None and lo > hi:
+            return
+        parts = [cond]
+        if lo is not None:
+            parts.append(f"{T} >= ?")
+            params.append(lo)
+        if hi is not None:
+            parts.append(f"{T} {hi_op} ?")
+            params.append(hi)
+        branches.append("(" + " AND ".join(parts) + ")")
+
+    fmt = "%Y-%m-%dT%H:%M:%S"
+    add(f"length({T}) > 10", start.strftime(fmt) if start else None, end.strftime(fmt) if end else None, "<")
+    if start is not None:
+        midnight = start.time() == datetime.min.time()
+        day_lo = _ymd(start.date() if midnight else start.date() + timedelta(days=1))
+        first = midnight and start.day == 1
+        month_lo = _ym(_month_index(start.year, start.month) + (0 if first else 1))
+        year_lo = f"{start.year + (0 if first and start.month == 1 else 1):04d}"
+    else:
+        day_lo = month_lo = year_lo = None
+    if end is not None:
+        day_hi = _ymd((end - timedelta(days=1)).date())
+        month_hi = _ym(_month_index(end.year, end.month) - 1)
+        year_hi = f"{end.year - 1:04d}"
+    else:
+        day_hi = month_hi = year_hi = None
+    add(f"length({T}) = 10", day_lo, day_hi)
+    add(f"length({T}) = 7", month_lo, month_hi)
+    add(f"length({T}) = 4", year_lo, year_hi)
+    if not branches:
+        return "0", []
+    return f"({T} IS NOT NULL AND ({' OR '.join(branches)}))", params
+
+
+# --- The compiler ----------------------------------------------------------------------------
+
+class Compiler:
+    """Compiles filter trees for one call, caching the album tree and saved filters it reads.
+
+    counting: the SQL is for counting every match (see base), not for fetching one page.
+    """
+
+    def __init__(self, counting: bool = False) -> None:
+        self.db = runtime.db()
+        self.counting = counting
+        self._albums: dict[int, dict[str, Any]] | None = None
+        self._saved: dict[int, Filter | None] = {}
+        self._stack: list[int] = []
+
+    # albums -----------------------------------------------------------------------------------
+    def albums(self) -> dict[int, dict[str, Any]]:
+        if self._albums is None:
+            rows = self.db.query("SELECT id, album_name, parent_id, membership, filter_id, scope FROM Albums")
+            self._albums = {r["id"]: dict(r) for r in rows}
+            for a in self._albums.values():
+                a["children"] = []
+            for a in self._albums.values():
+                parent = self._albums.get(a["parent_id"])
+                if parent is not None:
+                    parent["children"].append(a["id"])
+        return self._albums
+
+    def subtree(self, album_id: int) -> list[int]:
+        albums, out, todo = self.albums(), [], [album_id]
+        while todo:
+            a = todo.pop()
+            if a in albums and a not in out:
+                out.append(a)
+                todo.extend(albums[a]["children"])
+        return out
+
+    def top_of(self, album_id: int) -> int:
+        albums, a, seen = self.albums(), album_id, set()
+        while albums[a]["parent_id"] in albums and a not in seen:
+            seen.add(a)
+            a = albums[a]["parent_id"]
+        return a
+
+    def use_instead(self, filter_id: int, f: Filter) -> None:
+        """Compile albums that use this saved filter as if it held f (to preview a change)."""
+        self._saved[filter_id] = f
+
+    def saved_filter(self, filter_id: int | None) -> Filter | None:
+        if filter_id not in self._saved:
+            row = self.db.query_one("SELECT query_json FROM SavedQueries WHERE id = ?", (filter_id,))
+            self._saved[filter_id] = stored_filter(row["query_json"]) if row else None  # type: ignore[index]
+        return self._saved[filter_id]
+
+    def album_own(self, album_id: int) -> Sql:
+        """The photos an album holds itself (not its sub-albums)."""
+        a = self.albums().get(album_id)
+        if a is None or a["membership"] == "none" or album_id in self._stack:
+            return "0", []
+        if a["membership"] != "filter":
+            return (f"({among('SELECT photo_id FROM AlbumMembers WHERE album_id = ?')} "
+                    f"OR {among('SELECT photo_id FROM AlbumPhotos WHERE album_id = ?')})", [album_id, album_id])
+        f = self.saved_filter(a["filter_id"])
+        if f is None:
+            return "0", []
+        self._stack.append(album_id)
+        try:
+            parts = [self.group(f["root"])]  # type: ignore[arg-type]
+            if not f.get("include_in_review"):
+                parts.append((base(False, self.counting), []))
+            scope = a["scope"] or "archive"
+            if scope == "parent" and a["parent_id"] in self.albums():
+                parts.append(self.in_album(a["parent_id"], True))
+            elif scope == "album" and a["parent_id"] in self.albums():
+                parts.append(self.in_album(self.top_of(album_id), True))
+            return join_sql(parts, "AND")
+        finally:
+            self._stack.pop()
+
+    def in_album(self, album_id: int, include_sub: bool) -> Sql:
+        ids = self.subtree(album_id) if include_sub else ([album_id] if album_id in self.albums() else [])
+        return join_sql([self.album_own(a) for a in ids], "OR") if ids else ("0", [])
+
+    def in_any_album(self) -> Sql:
+        parts: list[Sql] = [(among("SELECT photo_id FROM AlbumMembers WHERE 1"), []),
+                            (among("SELECT photo_id FROM AlbumPhotos WHERE 1"), [])]
+        parts += [self.album_own(a) for a, row in self.albums().items() if row["membership"] == "filter"]
+        return join_sql(parts, "OR")
+
+    # the tree ---------------------------------------------------------------------------------
+    def filter(self, f: Filter) -> Sql:
+        """The whole filter, including which photos it may see."""
+        return join_sql([(base(bool(f.get("include_in_review")), self.counting), []),
+                      self.group(f["root"])], "AND")  # type: ignore[arg-type]
+
+    def group(self, g: dict[str, Any]) -> Sql:
+        runs: list[list[Sql]] = []
+        for i, item in enumerate(g.get("items", [])):
+            if i == 0 or item["join"] == "or":
+                runs.append([])
+            runs[-1].append(self.node(item["node"]))
+        sql, params = join_sql([join_sql(run, "AND") for run in runs], "OR") if runs else ("1", [])
+        return (f"(NOT {sql})", params) if g.get("negate") else (sql, params)
+
+    def node(self, n: dict[str, Any]) -> Sql:
+        sql, params = self.group(n) if n["type"] == "group" else self.rule(n)
+        return (f"(NOT {sql})", params) if n["type"] == "rule" and n.get("negate") else (sql, params)
+
+    def rule(self, r: dict[str, Any]) -> Sql:  # noqa: C901 - one branch per rule kind
+        k = r["kind"]
+        if k == "date_window":
+            return join_sql([window(moment(rg["start"], "") if rg.get("start") else None,
+                                 moment(rg["end"], "", end=True) + timedelta(seconds=1) if rg.get("end") else None)
+                          for rg in r["ranges"]], "OR")
+        if k == "duration":
+            s = moment(r["start"], "")
+            length = timedelta(hours=r["hours"]) if r.get("hours") is not None else timedelta(days=r["days"])
+            return window(s, s + length + timedelta(seconds=1))
+        if k == "holidays":
+            sql = ("EXISTS (SELECT 1 FROM HolidayDates hd JOIN Holidays h ON h.id = hd.holiday_id "
+                   f"WHERE h.enabled = 1 AND hd.holiday_id IN ({_marks(len(r['holiday_ids']))})")
+            params: list[Any] = list(r["holiday_ids"])
+            if r.get("years"):
+                sql += f" AND hd.year IN ({_marks(len(r['years']))})"
+                params += r["years"]
+            sql += f" AND hd.start_datetime <= {SPAN_START} AND {SPAN_END} <= hd.end_datetime)"
+            return f"({T} IS NOT NULL AND {sql})", params
+        if k == "years":
+            ys = sorted(set(r["years"]))
+            return (f"({T} IS NOT NULL AND (" + " OR ".join(f"({T} >= ? AND {T} < ?)" for _ in ys) + "))",
+                    [v for y in ys for v in (f"{y:04d}", f"{y + 1:04d}")])
+        if k == "gps_area":
+            return self._area(r["area"])
+        if k == "original_folder":
+            if r.get("folder"):
+                cond, params = under("f.folder_path", clean_folder(r["folder"]), "/")
+            else:
+                words = [w.strip() for w in r["words"] if w.strip()]
+                cond = "(" + " OR ".join("f.folder_path LIKE ? ESCAPE '\\'" for _ in words) + ")"
+                params = [_like(w) for w in words]
+            return among(f"SELECT photo_id FROM PhotoFolders f WHERE {cond}"), params
+        if k == "rating":
+            allowed = [v for v in range(6) if any((rg.get("min") is None or v >= rg["min"])
+                                                  and (rg.get("max") is None or v <= rg["max"])
+                                                  for rg in r["number_ranges"])]
+            return _marked("rating", allowed, 0)
+        if k == "colour_label":
+            return _marked("color_label", list(r["labels"]), "none")
+        if k == "date_score":
+            expr, parts, params = DATE_SCORE, [], []
+            for rg in r["number_ranges"]:
+                lo, hi = rg.get("min"), rg.get("max")
+                cond = [f"{expr} IS NOT NULL"] + ([f"{expr} >= ?"] if lo is not None else []) + \
+                       ([f"{expr} <= ?"] if hi is not None else [])
+                parts.append("(" + " AND ".join(cond) + ")")
+                params += [v for v in (lo, hi) if v is not None]
+            return "(" + " OR ".join(parts) + ")", params
+        if k == "favourite":
+            return FAVOURITE, []
+        if k == "red_x":
+            return RED_X, []
+        if k == "date_level":
+            return f"(IFNULL({DATE_LEVEL}, 0) IN ({_marks(len(r['levels']))}))", list(r["levels"])
+        if k == "review_status":
+            return f"(IFNULL({REVIEW_STATUS}, '') IN ({_marks(len(r['statuses']))}))", list(r["statuses"])
+        if k == "issue":
+            return among(f"SELECT photo_id FROM PhotoIssues WHERE issue IN ({_marks(len(r['issues']))})"), \
+                list(r["issues"])
+        if k == "in_album":
+            if not r["album_ids"]:
+                sql, params = self.in_any_album()
+                return f"(NOT {sql})", params
+            below = bool(r.get("include_sub_albums", False))
+            return join_sql([self.in_album(a, below) for a in r["album_ids"]], "OR")
+        if k == "tag":
+            parts, params = [], []
+            for path in r["tag_paths"]:
+                if r.get("include_below", True):
+                    cond, ps = under("tg.tag_path", path, "|")
+                else:
+                    cond, ps = "tg.tag_path = ?", [path]
+                parts.append(cond)
+                params += ps
+            return among(f"SELECT photo_id FROM PhotoTags tg WHERE tg.removed_timestamp IS NULL "
+                         f"AND ({' OR '.join(parts)})"), params
+        if k == "camera":
+            return f"(IFNULL({CAMERA}, '') COLLATE NOCASE IN ({_marks(len(r['cameras']))}))", list(r["cameras"])
+        if k == "import_session":
+            ms = _marks(len(r["session_ids"]))
+            archived = among(f"SELECT photo_id FROM UniquePhotos WHERE import_session_id IN ({ms})")
+            waiting = among(f"SELECT photo_id FROM ImportStaging WHERE status = 'Queued' AND session_id IN ({ms})")
+            return f"({archived} OR {waiting})", list(r["session_ids"]) * 2
+        if k == "text":
+            parts, params = [], []
+            for w in r["text"].split():
+                parts.append("(IFNULL(p.title, '') LIKE ? ESCAPE '\\' OR IFNULL(p.caption, '') LIKE ? ESCAPE '\\' "
+                             "OR EXISTS (SELECT 1 FROM PhotoTags tx WHERE tx.photo_id = p.photo_id "
+                             "AND tx.removed_timestamp IS NULL AND tx.tag_path LIKE ? ESCAPE '\\'))")
+                params += [_like(w)] * 3
+            return "(" + " AND ".join(parts) + ")", params
+        raise AssertionError(f"rule kind {k} has no SQL")  # check_filter refuses unknown kinds first
+
+    def _area(self, a: dict[str, Any]) -> Sql:
+        conds, params = ["g.status = 'approved'"], []
+        if a.get("include_estimated") is False:
+            conds.append("g.precision IN ('exact', 'operator')")
+        if a["shape"] == "place":
+            conds.append(f"g.{a['place_level']} = ? COLLATE NOCASE")
+            params.append(a["place_name"].strip())
+        else:
+            conds.append("NOT (g.latitude = 0 AND g.longitude = 0)")
+            if a["shape"] == "box":
+                s, w, n, e = a["south"], a["west"], a["north"], a["east"]
+            else:   # a box around the circle first, so the index on the coordinates is used
+                lat, lon, rad = a["latitude"], a["longitude"], a["radius_m"]
+                dlat = rad / 111_320 + 1e-6
+                dlon = rad / (111_320 * max(0.01, abs(math.cos(math.radians(lat))))) + 1e-6
+                s, n = max(-90.0, lat - dlat), min(90.0, lat + dlat)
+                w, e = (lon - dlon, lon + dlon) if dlon < 180 else (-180.0, 180.0)
+                w, e = (w + 360 if w < -180 else w), (e - 360 if e > 180 else e)
+            conds.append("g.latitude BETWEEN ? AND ?")
+            conds.append("g.longitude BETWEEN ? AND ?" if w <= e else "(g.longitude >= ? OR g.longitude <= ?)")
+            params += [s, n, w, e]
+            if a["shape"] == "radius":
+                conds.append("6371000 * 2 * asin(sqrt(power(sin((radians(g.latitude) - radians(?)) / 2), 2) + "
+                             "cos(radians(?)) * cos(radians(g.latitude)) * "
+                             "power(sin((radians(g.longitude) - radians(?)) / 2), 2))) <= ?")
+                params += [lat, lat, lon, rad]
+        return among(f"SELECT photo_id FROM PhotoGPS g WHERE {' AND '.join(conds)}"), params
+
+
+def _marked(column: str, allowed: list[Any], unset: Any) -> Sql:
+    """A PhotoMarks value among allowed; a photo with no PhotoMarks row has the unset value."""
+    values = [v for v in allowed if v != unset]
+    if unset not in allowed:
+        return among(f"SELECT photo_id FROM PhotoMarks WHERE {column} IN ({_marks(len(values))})"), values
+    is_set = "rating <> 0" if column == "rating" else f"{column} IS NOT NULL"
+    others = f" AND {column} NOT IN ({_marks(len(values))})" if values else ""
+    return f"(NOT {among(f'SELECT photo_id FROM PhotoMarks WHERE {is_set}{others}')})", values
+
+
+def join_sql(parts: list[Sql], word: str) -> Sql:
+    if len(parts) == 1:
+        return parts[0]
+    return "(" + f" {word} ".join(sql for sql, _ in parts) + ")", [v for _, ps in parts for v in ps]
+
+
+def stored_filter(text: str) -> Filter:
+    """The Filter kept in SavedQueries.query_json (which also holds the filter's group_by and sort)."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        data = {}
+    if not isinstance(data, dict) or not isinstance(data.get("root"), dict):
+        data = {}
+    return {"version": int(data.get("version", 1)), "include_in_review": bool(data.get("include_in_review", False)),
+            "root": data.get("root") or {"type": "group", "negate": False, "items": []}}
+
+
+# --- Grouping levels -------------------------------------------------------------------------
+
+class Level:
+    """One grouping level: a single value per photo (expr), or several (a FROM and WHERE to join)."""
+
+    def __init__(self, expr: str | None = None, src: str | None = None, on: str | None = None,
+                 key: str | None = None, params: list[Any] | None = None):
+        self.expr, self.src, self.on, self.key, self.params = expr, src, on, key, params or []
+
+    @property
+    def multi(self) -> bool:
+        return self.expr is None
+
+    def join(self, alias: str) -> Sql:
+        return f"LEFT JOIN {self.src.format(a=alias)} ON {self.on.format(a=alias)}", list(self.params)  # type: ignore[union-attr]
+
+    def value(self, alias: str) -> str:
+        return f"IFNULL({self.expr if self.expr else self.key.format(a=alias)}, 'none')"  # type: ignore[union-attr]
+
+    def has(self, key: str) -> Sql:
+        """The photo is in this level's group key ('none': it has no value)."""
+        if not self.multi:
+            return f"(IFNULL({self.expr}, 'none') = ?)", [key]
+        inner = f"SELECT 1 FROM {self.src.format(a='gx')} WHERE {self.on.format(a='gx')}"  # type: ignore[union-attr]
+        if key == "none":
+            return f"(NOT EXISTS ({inner}))", list(self.params)
+        return f"EXISTS ({inner} AND {self.key.format(a='gx')} = ?)", [*self.params, key]  # type: ignore[union-attr]
+
+
+DATE_LEVELS = frozenset({"year", "month", "day", "time_cluster", "camera_batch"})
+
+
+def level(name: str, compiler: Compiler) -> Level:
+    gps = "(SELECT g.{c} FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND g.status = 'approved')"
+    single = {
+        "year": f"substr({T}, 1, 4)",
+        "month": f"CASE WHEN length({T}) = 4 THEN {T} ELSE substr({T}, 1, 7) END",
+        "day": f"CASE WHEN length({T}) <= 7 THEN {T} ELSE substr({T}, 1, 10) END",
+        "time_cluster": f"CASE WHEN length({T}) >= 10 THEN substr({T}, 1, 10) END",
+        "camera_batch": f"CASE WHEN length({T}) >= 10 AND {CAMERA} IS NOT NULL THEN substr({T}, 1, 10) || ' ' || {CAMERA} END",
+        "country": gps.format(c="country"), "region": gps.format(c="region"), "city": gps.format(c="city"),
+        "original_folder": ORIGINAL_FOLDER, "camera": CAMERA, "import_session": SESSION,
+        "rating": f"CAST(NULLIF({RATING}, 0) AS TEXT)", "colour_label": LABEL,
+        "date_level": f"CAST({DATE_LEVEL} AS TEXT)", "review_status": REVIEW_STATUS,
+    }
+    if name in single:
+        return Level(expr=f"NULLIF({single[name]}, '')")
+    if name == "tag":
+        return Level(src="PhotoTags {a}", on="{a}.photo_id = p.photo_id AND {a}.removed_timestamp IS NULL",
+                     key="{a}.tag_path")
+    if name == "issue":
+        return Level(src="PhotoIssues {a}", on="{a}.photo_id = p.photo_id", key="{a}.issue")
+    if name == "holiday":
+        return Level(src="HolidayDates {a}",
+                     on=f"{T} IS NOT NULL AND {{a}}.holiday_id IN (SELECT id FROM Holidays WHERE enabled = 1) "
+                        f"AND {{a}}.start_datetime <= {SPAN_START} AND {SPAN_END} <= {{a}}.end_datetime",
+                     key="CAST({a}.holiday_id AS TEXT) || '-' || CAST({a}.year AS TEXT)")
+    if name == "duplicate_group":
+        return Level(src="SimilarGroupMembers {a}",
+                     on="{a}.photo_id = p.photo_id AND {a}.group_id IN (SELECT id FROM SimilarGroups "
+                        "WHERE kind = 'duplicate' AND status = 'open')", key="CAST({a}.group_id AS TEXT)")
+    if name == "album":
+        parts = ["SELECT photo_id, album_id FROM AlbumMembers",
+                 "SELECT photo_id, album_id FROM AlbumPhotos WHERE photo_id IS NOT NULL"]
+        params: list[Any] = []
+        for album_id, row in sorted(compiler.albums().items()):
+            if row["membership"] == "filter":
+                cond, ps = compiler.album_own(album_id)
+                parts.append(f"SELECT p.photo_id, {int(album_id)} FROM PhotoFields p WHERE {cond}")
+                params += ps
+        return Level(src="(" + " UNION ".join(parts) + ") {a}", on="{a}.photo_id = p.photo_id",
+                     key="CAST({a}.album_id AS TEXT)", params=params)
+    raise AssertionError(f"group level {name} has no SQL")
+
+
+def colour_order() -> str:
+    return "CASE " + LABEL + " " + " ".join(f"WHEN '{c}' THEN {i}" for i, c in enumerate(COLOURS)) + " ELSE 9 END"
