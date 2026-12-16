@@ -45,6 +45,11 @@ def preview(ctx: RequestContext, album_id: int) -> dict[str, Any]:
             "before": count, "after": len(now)}
 
 
+def filter_album_ids() -> list[int]:
+    """Every filter album, for Refresh filter albums (CC-004 item 25)."""
+    return [r[0] for r in st.q("SELECT id FROM Albums WHERE membership = 'filter' ORDER BY id")]
+
+
 def submit(ctx: RequestContext, album_ids: list[int]) -> int:
     return runtime.jobs().submit(ctx, JOB_TYPE, {"album_ids": album_ids})
 

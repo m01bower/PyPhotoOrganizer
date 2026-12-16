@@ -37,7 +37,8 @@ from core.db.connection import utc_now
 from core.shared import runtime, storage
 from core.shared.jobs import JobHandle
 from core.similar._common import CURRENT, IN_VAULT, Shot, library_shots, settings_row
-from core.similar._hashing import as_array, bits, distances, phash_file, sharpness
+from core.shared.image_hash import sharpness
+from core.similar._hashing import as_array, bits, distances, phash_file
 
 JOB_TYPE = "find_similar"
 MAX_IDS = 10_000

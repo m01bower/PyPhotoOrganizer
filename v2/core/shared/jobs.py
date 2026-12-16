@@ -10,8 +10,14 @@ cancel_job / pause_job / resume_job work for all of them.
 
 States: queued -> running -> succeeded | failed | cancelled.
 running -> paused -> queued (resume_job); running -> cancelling -> cancelled.
-On engine start, any job left 'running' or 'cancelling' becomes 'interrupted',
-and resume_interrupted() queues the resumable ones again.
+On engine start, a job left 'running' or 'cancelling' by a runner that has gone
+becomes 'interrupted', and resume_interrupted() queues the resumable ones again.
+
+Two engines on one database (CC-004 item 27): each runner has an ID, machine_id
++ process ID + process start (+ a number for each runner made in the process),
+and a job records the runner that runs it (Jobs.runner_id). mark_interrupted
+leaves alone the jobs of a runner that is still running, and a queued job is
+claimed by one runner only.
 
 A handler receives a JobHandle. It reads params and checkpoint, calls
 progress() as it goes, save_checkpoint() after each batch (about 100 photos),
@@ -22,8 +28,11 @@ exception fails the job and is recorded in its errors.
 """
 from __future__ import annotations
 
+import itertools
 import json
-import threading
+import os
+import subprocess
+import sys
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +44,7 @@ from core.contracts.errors import ErrorCode, ServiceError, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Failure, JobStatus, Page
 from core.db.connection import Database, utc_now
+from core.shared import storage
 
 JOB_TYPES: frozenset[str] = frozenset({
     "import", "approve_staged", "reject_staged", "write_to_files", "rename_archive_files",
@@ -48,6 +58,78 @@ JOB_TYPES: frozenset[str] = frozenset({
 
 ACTIVE_STATES = ("queued", "running", "paused", "cancelling")
 RESUMABLE_TYPES: set[str] = set()
+
+
+def process_start(pid: int) -> str | None:
+    """When process pid started, as the system reports it; None when no such process runs."""
+    if sys.platform.startswith("linux"):
+        try:
+            stat = open(f"/proc/{pid}/stat", encoding="utf-8").read()
+        except OSError:
+            return None
+        return stat.rsplit(")", 1)[1].split()[19]           # field 22, starttime in clock ticks
+    if os.name == "nt":                                     # pragma: no cover - not tested on Linux
+        return _windows_process_start(pid)
+    try:                                                    # pragma: no cover - macOS and BSD
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() or None
+
+
+def _windows_process_start(pid: int) -> str | None:  # pragma: no cover - Windows only
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    handle = kernel.OpenProcess(0x1000, False, pid)         # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        code = wintypes.DWORD()
+        if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:   # not STILL_ACTIVE
+            return None
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return None
+        return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+_MY_START = process_start(os.getpid()) or utc_now()
+_numbers = itertools.count(1)
+_live_runners: set[str] = set()
+"""This process's runners that have not been shut down."""
+
+
+def new_runner_id() -> str:
+    """A new runner ID of this process, running until retire_runner_id(); the scheduler takes one too."""
+    runner_id = f"{storage.machine_id()}/{os.getpid()}/{_MY_START}#{next(_numbers)}"
+    _live_runners.add(runner_id)
+    return runner_id
+
+
+def retire_runner_id(runner_id: str) -> None:
+    _live_runners.discard(runner_id)
+
+
+def runner_gone(runner_id: str | None) -> bool:
+    """True when the runner that wrote runner_id no longer runs.
+
+    The database is always on this machine (CC-004 item 21), so a runner of another
+    machine is gone too, as is a job with no runner recorded.
+    """
+    try:
+        machine, pid, rest = (runner_id or "").split("/", 2)
+        start = rest.rsplit("#", 1)[0]
+        pid_number = int(pid)
+    except ValueError:
+        return True
+    if machine != storage.machine_id():
+        return True
+    if pid_number == os.getpid() and start == _MY_START:
+        return runner_id not in _live_runners
+    return process_start(pid_number) != start
 
 
 class JobStopped(Exception):
@@ -88,7 +170,7 @@ class JobRunner:
         self.db = db
         self._handlers: dict[str, tuple[Handler, bool]] = {}
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
-        self._lock = threading.Lock()
+        self.runner_id = new_runner_id()
 
     # -- registration ------------------------------------------------------
     def register(self, job_type: str, handler: Handler, *, resumable: bool = False) -> None:
@@ -173,9 +255,14 @@ class JobRunner:
 
     # -- engine start and stop ---------------------------------------------
     def mark_interrupted(self) -> int:
-        """At engine start: jobs left running belong to a process that has gone. Returns how many."""
-        return self.db.write(lambda c: c.execute(
-            "UPDATE Jobs SET state = 'interrupted' WHERE state IN ('running', 'cancelling')").rowcount)
+        """At engine start: jobs left running by a runner that has gone become interrupted; another
+        engine's running jobs are left alone. Returns how many were marked."""
+        rows = self.db.query("SELECT id, runner_id FROM Jobs WHERE state IN ('running', 'cancelling')")
+        gone = [(r["id"],) for r in rows if runner_gone(r["runner_id"])]
+        if gone:
+            self.db.write(lambda c: c.executemany(
+                "UPDATE Jobs SET state = 'interrupted' WHERE id = ? AND state IN ('running', 'cancelling')", gone))
+        return len(gone)
 
     def resume_interrupted(self) -> list[int]:
         """Queue again every interrupted job whose type is resumable. Returns their IDs."""
@@ -188,6 +275,7 @@ class JobRunner:
 
     def shutdown(self, wait: bool = True) -> None:
         self._pool.shutdown(wait=wait)
+        retire_runner_id(self.runner_id)
 
     def wait(self, job_id: int, timeout: float = 30.0) -> str:
         """Tests only: wait until a job leaves the active states; returns its state."""
@@ -214,11 +302,12 @@ class JobRunner:
         self.db.write(lambda c: c.execute(f"UPDATE Jobs SET {sets} WHERE id = ?", (*cols.values(), job_id)))
 
     def _run(self, job_id: int) -> None:
-        with self._lock:
-            row = self.db.query_one("SELECT * FROM Jobs WHERE id = ?", (job_id,))
-            if row is None or row["state"] != "queued":
-                return
-            self._update(job_id, state="running", started_timestamp=row["started_timestamp"] or utc_now())
+        claimed = self.db.write(lambda c: c.execute(      # one runner only, even with two engines
+            "UPDATE Jobs SET state = 'running', runner_id = ?, started_timestamp = COALESCE(started_timestamp, ?) "
+            "WHERE id = ? AND state = 'queued'", (self.runner_id, utc_now(), job_id)).rowcount)
+        if not claimed:
+            return
+        row = self.db.query_one("SELECT * FROM Jobs WHERE id = ?", (job_id,))
         handler, _ = self._handlers[row["type"]]
         ctx = RequestContext(user_id=row["user_id"], request_id=row["request_id"], source=row["source"],
                              job_id=job_id)

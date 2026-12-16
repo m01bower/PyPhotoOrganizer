@@ -5,12 +5,12 @@ sizes, decoding the original once.
 Why: browsers cannot show HEIC or TIFF, and every screen must see the photo
 turned and edited the same way (SD-16).
 Outcome: JPEG or WebP bytes keeping the colour profile; videos give a frame
-(ffmpeg) or a plain placeholder.
+(ffmpeg) or a plain placeholder. Edit instructions are drawn by
+core.shared.edit_maths, the same code as C12's preview (CC-004 item 18).
 """
 from __future__ import annotations
 
 import io
-import math
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance
+from PIL import Image, ImageDraw
 
 from core.contracts.errors import ErrorCode, ServiceError
+from core.shared import edit_maths
 
 try:  # HEIC support; the version 2 venv has pillow_heif
     import pillow_heif
@@ -123,52 +124,6 @@ def _to_rgb(img: Image.Image) -> tuple[Image.Image, bool]:
     return img.convert("RGB"), False
 
 
-# -- edit instructions -----------------------------------------------------
-
-def _straighten(img: Image.Image, angle: float) -> Image.Image:
-    """Turn by angle degrees clockwise and crop the angled edges away, keeping the shape."""
-    if not angle:
-        return img
-    w, h = img.size
-    t = math.radians(abs(angle))
-    scale = min(w / (w * math.cos(t) + h * math.sin(t)), h / (w * math.sin(t) + h * math.cos(t)))
-    turned = img.rotate(-angle, resample=Image.Resampling.BICUBIC)
-    cw, ch = max(1, int(w * scale)), max(1, int(h * scale))
-    left, top = (w - cw) // 2, (h - ch) // 2
-    return turned.crop((left, top, left + cw, top + ch))
-
-
-def _crop(img: Image.Image, p: dict[str, Any]) -> Image.Image:
-    w, h = img.size
-    left, top = float(p.get("left", 0)), float(p.get("top", 0))
-    right, bottom = float(p.get("right", 1)), float(p.get("bottom", 1))
-    box = (round(left * w), round(top * h), round(right * w), round(bottom * h))
-    if box[2] - box[0] < 1 or box[3] - box[1] < 1:
-        return img
-    return img.crop(box)
-
-
-def _amount(p: dict[str, Any]) -> float:
-    return max(0.0, 1.0 + float(p.get("amount", 0)) / 100.0)
-
-
-def apply_edits(img: Image.Image, edits: list[tuple[str, dict[str, Any]]]) -> Image.Image:
-    """Apply the active instructions in order. quick_fix, auto_enhance, red_eye and
-    underwater are not drawn yet (they need C12's and C16's algorithms)."""
-    for kind, p in edits:
-        if kind == "straighten":
-            img = _straighten(img, float(p.get("angle", 0)))
-        elif kind == "crop":
-            img = _crop(img, p)
-        elif kind == "brightness":
-            img = ImageEnhance.Brightness(img).enhance(_amount(p))
-        elif kind == "contrast":
-            img = ImageEnhance.Contrast(img).enhance(_amount(p))
-        elif kind == "saturation":
-            img = ImageEnhance.Color(img).enhance(_amount(p))
-    return img
-
-
 # -- encoding --------------------------------------------------------------
 
 def _encode(img: Image.Image, size: str, icc: bytes | None) -> Rendered:
@@ -201,7 +156,7 @@ def render(path: Path, sizes: list[str], *, video: bool, orientation: int | None
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
             raise _failed(path, str(exc)) from exc
         icc = icc if icc_fits else None
-        img = apply_edits(img, edits)
+        img = edit_maths.apply(img, edits)
     out: dict[str, Rendered] = {}
     for size in sizes:
         out[size] = _encode(img, size, icc)

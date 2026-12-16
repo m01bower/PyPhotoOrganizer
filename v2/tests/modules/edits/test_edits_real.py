@@ -295,3 +295,25 @@ def test_apply_rotations_writes_flags_and_reports_straightenings(archive, ctx):
     assert result["changed"] == 1
     assert [(f["id"], f["code"]) for f in result["failed"]] == [(b, "PRECONDITION_FAILED")]
     assert ("orientation",) in _rows(archive.db, "SELECT field FROM PendingFileWrites WHERE photo_id = ?", a)
+
+
+def test_run_set_underwater_keeps_the_instruction_with_the_others(archive, ctx):
+    """CC-004 item 18: one 'underwater' row, after the operator's own instructions; Undo takes it back."""
+    a, video = archive("a.jpg"), archive("v.mp4", media_kind="video")
+    edits.add_edit(ctx, [a], {"kind": "auto_enhance", "params": {}})
+    fix = {"water_type": "blue_ocean", "strength": 60}
+    r = edits.run_set_underwater(RequestContext.new("job"), [a, video], fix)
+    assert r["changed"] == 1 and [(f["id"], f["code"]) for f in r["failed"]] == [(video, "INVALID_INPUT")]
+    listed = edits.get_edits(ctx, a)["edits"]
+    assert [(e["kind"], e["params"]) for e in listed] == [("auto_enhance", {}), ("underwater", fix)]
+    version = archive.db.query_one("SELECT thumbnail_version FROM PhotoIds WHERE photo_id = ?", (a,))[0]
+    assert edits.run_set_underwater(ctx, [a], {**fix, "strength": 70})["changed"] == 1
+    assert archive.db.query_one("SELECT thumbnail_version FROM PhotoIds WHERE photo_id = ?", (a,))[0] > version
+    assert edits.get_edits(ctx, a)["edits"][1]["position"] == 2
+    assert edits.run_set_underwater(ctx, [a], None)["changed"] == 1
+    assert [e["kind"] for e in edits.get_edits(ctx, a)["edits"]] == ["auto_enhance"]
+    assert edits.undo_edit(ctx, a)["changed"] == 1                                  # the removal undone
+    assert edits.get_edits(ctx, a)["edits"][1]["params"]["strength"] == 70
+    with pytest.raises(ServiceError) as e:
+        edits.run_set_underwater(ctx, [a], ["not", "an", "object"])  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT

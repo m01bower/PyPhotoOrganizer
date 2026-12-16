@@ -76,12 +76,16 @@ def test_last_run_is_the_owners_latest_job_wherever_started(engine, ctx):
     assert utilities.get_utility(ctx, "check_archive")["last_job_id"] is None
 
 
-def test_owner_without_a_start_function_explains(engine, ctx):
-    for key in ("watched_folders", "check_archive", "backup_database", "refresh_filter_albums"):
-        with pytest.raises(ServiceError) as e:
-            utilities.start_utility(ctx, key)  # type: ignore[arg-type]
-        assert e.value.code is ErrorCode.PRECONDITION_FAILED and e.value.details["reason"] == "owner_not_built"
-        assert utilities.get_utility(ctx, key)["can_run"] is True   # Run now stays: it explains
+def test_utilities_hand_over_to_their_owners(engine, ctx):
+    for key, job_type in (("watched_folders", "auto_import"), ("check_archive", "check_archive"),
+                          ("refresh_filter_albums", "refresh_album")):
+        job_id = utilities.start_utility(ctx, key)  # type: ignore[arg-type]
+        runtime.jobs().wait(job_id)
+        assert runtime.jobs().get_job(ctx, job_id)["type"] == job_type
+        assert utilities.get_utility(ctx, key)["last_job_id"] == job_id
+    with pytest.raises(ServiceError) as e:                   # the backup explains: no backup disk yet
+        utilities.start_utility(ctx, "backup_database")
+    assert e.value.code is ErrorCode.PRECONDITION_FAILED and e.value.details["reason"] == "no_backup_root"
 
 
 def test_paging_and_bad_cursor(engine, ctx):
@@ -197,7 +201,7 @@ def test_one_job_at_a_time(engine, ctx):
         "VALUES ('test', 'running', 1, 'test', 'r', '2026-01-01T00:00:00Z')"))
     sched = scheduler.Scheduler()
     assert sched.tick() is None                              # another job is running
-    assert scheduler.read_heartbeat(sched.db_path)["running_job_id"] is not None
+    assert scheduler.read_heartbeat()["running_job_id"] is not None
     engine.write(lambda c: c.execute("UPDATE Jobs SET state = 'succeeded' WHERE type = 'test'"))
     first = sched.tick()
     assert runtime.jobs().get_job(ctx, first)["type"] == "rebuild_thumbnails"   # the earliest due first
@@ -209,7 +213,7 @@ def test_one_job_at_a_time(engine, ctx):
 
 def test_tick_skips_a_switched_off_feature_and_a_failed_start(engine, ctx):
     off = utilities.create_schedule(ctx, {**NIGHTLY, "utility": "find_similar"})  # type: ignore[arg-type]
-    broken = utilities.create_schedule(ctx, {**NIGHTLY, "utility": "check_archive"})  # type: ignore[arg-type]
+    broken = utilities.create_schedule(ctx, {**NIGHTLY, "utility": "backup_database"})  # type: ignore[arg-type]
     settings.set_feature(ctx, "similar_photos", False)
     _due(engine, off["schedule_id"])
     _due(engine, broken["schedule_id"])
@@ -229,6 +233,18 @@ def test_status_follows_the_heartbeat(engine, ctx):
     stale = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     sched._beat(_schedules.parse_utc(stale), None)
     assert utilities.get_scheduler_status(ctx)["running"] is False
+
+
+def test_a_scheduler_whose_process_has_gone_gives_way(engine):
+    engine.write(lambda c: c.execute("UPDATE DatabaseMetadata SET scheduler_runner_id = 'gone-machine/1/0#1', "
+                                     "scheduler_last_seen = ?, scheduler_interval_seconds = 30",
+                                     (_schedules.utc_text(datetime.now(timezone.utc)),)))
+    assert scheduler.alive(scheduler.read_heartbeat()) is False
+    sched = scheduler.Scheduler()
+    assert sched.acquire() is True
+    assert scheduler.read_heartbeat()["runner_id"] == sched.runner_id
+    sched.release()
+    assert scheduler.read_heartbeat()["runner_id"] is None
 
 
 def test_one_scheduler_per_database(engine):
@@ -258,6 +274,7 @@ def test_service_once_runs_a_due_schedule_and_exits(tmp_path):
     assert out.returncode == 0, out.stderr
     conn = sqlite3.connect(db_path)
     last_run, next_run = conn.execute("SELECT last_run, next_run FROM Schedules").fetchone()
+    beat = conn.execute("SELECT scheduler_runner_id, scheduler_last_seen FROM DatabaseMetadata").fetchone()
     conn.close()
-    assert last_run and next_run > "2001"                    # tried (A1 has no start yet) and moved on
-    assert json.loads((tmp_path / "svc.db.scheduler.json").read_text())["pid"]
+    assert last_run and next_run > "2001"                    # tried (no backup disk) and moved on
+    assert beat[0] is None and beat[1]                       # it beat, and gave the database up on exit

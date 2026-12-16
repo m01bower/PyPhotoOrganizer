@@ -10,6 +10,7 @@ their job ID at once and the job runner does the work.
 """
 from __future__ import annotations
 
+import html
 import logging
 from pathlib import Path
 from typing import Any, Literal
@@ -17,13 +18,14 @@ from typing import Any, Literal
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from core.contracts import HTTP_STATUS, ErrorCode, RequestContext, ServiceError
+import core.albumexport.service as albumexport
 import core.images.service as images
 import core.places.service as places
 from core.shared.runtime import NotBuilt
@@ -34,6 +36,8 @@ from api.security import KEY_COOKIE, KEY_HEADER, LAUNCH_PATH, Guard
 
 log = logging.getLogger("api")
 
+OAUTH_GOOGLE_PATH = "/oauth/google"
+"""Where Google sends the browser back after sign-in (CC-004 item 23)."""
 INTERNAL_ERROR = "INTERNAL_ERROR"
 NOT_BUILT = "NOT_BUILT"
 IMAGE_SIZES_FROM_GET_IMAGE = ("screen", "full")
@@ -67,6 +71,13 @@ def _run(ctx: RequestContext, call: Any) -> Response:
         log.exception("request %s failed", ctx.request_id)
         return _error(500, INTERNAL_ERROR, "the engine hit a problem; the details are in its log",
                       {"request_id": ctx.request_id})
+
+
+def _sign_in_page(status: int, title: str, text: str) -> HTMLResponse:
+    """The page the browser shows after Google's sign-in comes back."""
+    body = (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{html.escape(title)}</title></head>"
+            f"<body><h1>{html.escape(title)}</h1><p>{html.escape(text)}</p></body></html>")
+    return HTMLResponse(body, status_code=status, headers={"Cache-Control": NO_STORE})
 
 
 def _image_response(shape: dict[str, Any], cache: str) -> Response:
@@ -152,7 +163,8 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
         why = guard.refusal(host=request.headers.get("host"), origin=request.headers.get("origin"),
                             fetch_site=request.headers.get("sec-fetch-site"),
                             key=request.headers.get(KEY_HEADER) or request.cookies.get(KEY_COOKIE),
-                            needs_key=not request.url.path.startswith(f"{LAUNCH_PATH}/"))
+                            needs_key=not request.url.path.startswith(f"{LAUNCH_PATH}/"),
+                            sign_in_return=request.method == "GET" and request.url.path == OAUTH_GOOGLE_PATH)
         if why:
             return _error(403, ErrorCode.PERMISSION_DENIED, why)
         return await call_next(request)
@@ -192,6 +204,23 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
         def call() -> Response:
             found = places.get_map_file(ctx, relative)
             return FileResponse(found["path"], headers={"Cache-Control": "private, max-age=3600"})
+
+        return await run_in_threadpool(_run, ctx, call)
+
+    @app.get(OAUTH_GOOGLE_PATH, include_in_schema=False)
+    async def google_sign_in_return(state: str = "", code: str = "", error: str = "") -> Response:
+        """Google's redirect after sign-in: hand state and code to albumexport (CC-004 item 23)."""
+        ctx = RequestContext.new(source)
+
+        def call() -> Response:
+            if error:
+                return _sign_in_page(400, "Google did not sign you in", f"Google said: {error}.")
+            try:
+                account = albumexport.set_google_sign_in_code(ctx, state, code)
+            except ServiceError as e:
+                return _sign_in_page(HTTP_STATUS[e.code], "Signing in to Google Photos did not finish", e.message)
+            who = account.get("email") or "your Google account"
+            return _sign_in_page(200, "Signed in to Google Photos", f"Signed in as {who}. You can close this window.")
 
         return await run_in_threadpool(_run, ctx, call)
 

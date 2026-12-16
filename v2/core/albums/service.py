@@ -62,7 +62,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PhotoId, PhotoSummary,
                                    RootId, SessionId)
 from core.filters.service import Filter, GroupLevel, SortKey
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 Membership = Literal["hand_picked", "filter", "none"]
 Scope = Literal["parent", "album", "archive"]
@@ -690,7 +690,7 @@ def start_refresh_filter_albums(ctx: RequestContext) -> JobId:
     job finishes at once with changed 0.
     Errors: none.
     """
-    raise NotBuilt("albums.start_refresh_filter_albums")
+    return _refresh.submit(ctx, _refresh.filter_album_ids())
 
 
 @contract

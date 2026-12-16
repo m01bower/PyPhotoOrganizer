@@ -62,13 +62,14 @@ afterEach(() => {
 
 function open(view: ImportView = "start", onShowPhotos = vi.fn()) {
   const onClose = vi.fn();
+  const onOpenUtilities = vi.fn();
   render(
     <NoticeProvider>
-      <ImportWindow initial={view} onClose={onClose} onShowPhotos={onShowPhotos} />
+      <ImportWindow initial={view} onClose={onClose} onShowPhotos={onShowPhotos} onOpenUtilities={onOpenUtilities} />
       <NoticeArea />
     </NoticeProvider>,
   );
-  return { onClose, onShowPhotos };
+  return { onClose, onShowPhotos, onOpenUtilities };
 }
 
 describe("words and progress", () => {
@@ -369,6 +370,18 @@ describe("from Photo Review", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull());
   });
 
+  it("Open Utilities closes the Import window and opens Utilities (CC-004 item 30)", async () => {
+    engine.on("utilities/list_utilities", () => page([]));
+    render(<App />);
+    await screen.findByRole("gridcell", { name: /IMG_1001/ });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", ctrlKey: true }));
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Open Utilities/ }));
+    expect(await screen.findByRole("dialog", { name: "Utilities" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
+  });
+
   it("the desktop menu's Import history command opens that view", async () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
@@ -385,5 +398,13 @@ describe("from Photo Review", () => {
     open();
     fireEvent.click(await screen.findByRole("button", { name: /Import 214 photos/ }));
     expect(await screen.findByText(/an import is already running/)).toBeInTheDocument();
+  });
+});
+
+describe("Open Utilities", () => {
+  it("opens the Utilities window (CC-004 item 30)", () => {
+    const { onOpenUtilities } = open();
+    fireEvent.click(screen.getByRole("button", { name: /Open Utilities/ }));
+    expect(onOpenUtilities).toHaveBeenCalledTimes(1);
   });
 });

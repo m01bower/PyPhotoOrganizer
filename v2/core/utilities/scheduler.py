@@ -3,12 +3,14 @@
 What: Scheduler.tick() starts the earliest due schedule through the same hand-over as Run now,
 but only while no other job is queued, running or stopping, so two jobs never touch the same
 file at once. A schedule missed while the computer was off runs once at the next tick. Every
-tick writes a heartbeat file next to the database (<database>.scheduler.json), which
-get_scheduler_status reads; a lock file (<database>.scheduler.lock) keeps it to one scheduler
-per database.
+tick writes a heartbeat into DatabaseMetadata (scheduler_* columns, CC-004 item 27), which
+get_scheduler_status reads; the heartbeat's runner ID (machine_id + process start, as the job
+runner's) keeps it to one scheduler per database, and a scheduler whose process has gone
+gives way at once.
 Why: big jobs belong at quiet times, and the app must know whether the service is running.
 Outcome: two ways to run it, the same code either way:
-- inside an engine process: `handle = start_in_engine()`, later `handle.stop()`;
+- inside an engine process: `handle = start_in_engine()`, later `handle.stop()` (C17's
+  `python -m api` does this, CC-004 item 26);
 - as its own process, started by the system (v2/service/pyphoto-scheduler.service):
   `python -m core.utilities.scheduler --db <database>` (`--once` runs one tick, waits for the
   job it started, and exits). Stopping it waits for the running job; if the system kills it
@@ -17,9 +19,7 @@ Outcome: two ways to run it, the same code either way:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
-import os
 import signal
 import sys
 import threading
@@ -29,7 +29,7 @@ from typing import Any
 
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
-from core.shared import features, runtime
+from core.shared import features, jobs, runtime
 from core.utilities import _schedules, _utilities
 from core.utilities._catalogue import BY_KEY, CATALOGUE
 
@@ -40,50 +40,62 @@ ACTIVE = ("queued", "running", "cancelling")
 RETRY_LATER = (ErrorCode.CONFLICT, ErrorCode.BUSY)    # the owner is busy: try again next tick
 
 
-def heartbeat_path(db_path: Path) -> Path:
-    return db_path.with_name(db_path.name + ".scheduler.json")
-
-
-def lock_path(db_path: Path) -> Path:
-    return db_path.with_name(db_path.name + ".scheduler.lock")
-
-
-def read_heartbeat(db_path: Path) -> dict[str, Any]:
-    try:
-        value = json.loads(heartbeat_path(db_path).read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+def read_heartbeat() -> dict[str, Any]:
+    """The scheduler's heartbeat in DatabaseMetadata: runner_id, last_seen, interval, running_job_id."""
+    row = runtime.db().query_one("SELECT scheduler_runner_id, scheduler_last_seen, scheduler_interval_seconds, "
+                                 "scheduler_running_job_id FROM DatabaseMetadata WHERE id = 1")
+    if row is None:
         return {}
+    return {"runner_id": row[0], "last_seen": row[1], "interval": row[2], "running_job_id": row[3]}
+
+
+def _fresh(beat: dict[str, Any], now: datetime | None = None) -> bool:
+    """True when the heartbeat's last tick is recent enough for its scheduler to count as running."""
+    if not isinstance(beat.get("last_seen"), str):
+        return False
+    try:
+        age = ((now or datetime.now(timezone.utc)) - _schedules.parse_utc(beat["last_seen"])).total_seconds()
+    except ValueError:
+        return False
+    return age <= max(3 * float(beat.get("interval") or INTERVAL_SECONDS), 120.0)
+
+
+def alive(beat: dict[str, Any]) -> bool:
+    """A scheduler is running when its process is and its heartbeat is recent."""
+    return bool(beat.get("runner_id")) and not jobs.runner_gone(beat["runner_id"]) and _fresh(beat)
 
 
 class Scheduler:
     """One scheduler for the engine's database. Call tick() on a timer, or run() until stopped."""
 
     def __init__(self, interval: float = INTERVAL_SECONDS):
-        self.db_path = Path(runtime.db().path)
         self.interval = interval
         self.stopping = threading.Event()
-        self._lock_file: Any = None
+        self.runner_id = jobs.new_runner_id()
 
     # -- one scheduler per database --------------------------------------------------------
     def acquire(self) -> bool:
-        """Take the database's scheduler lock; False when another scheduler holds it."""
-        handle = open(lock_path(self.db_path), "a+")
-        try:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except ImportError:
-            pass                                            # no flock (Windows): one scheduler by convention
-        except OSError:
-            handle.close()
-            return False
-        self._lock_file = handle
-        return True
+        """Become the database's scheduler; False while another running scheduler holds it."""
+        now = _schedules.utc_text(datetime.now(timezone.utc))
+
+        def claim(conn: Any) -> bool:
+            row = conn.execute("SELECT scheduler_runner_id, scheduler_last_seen, scheduler_interval_seconds "
+                               "FROM DatabaseMetadata WHERE id = 1").fetchone()
+            if row is not None and row[0] and row[0] != self.runner_id and \
+                    alive({"runner_id": row[0], "last_seen": row[1], "interval": row[2]}):
+                return False
+            conn.execute("UPDATE DatabaseMetadata SET scheduler_runner_id = ?, scheduler_last_seen = ?, "
+                         "scheduler_interval_seconds = ?, scheduler_running_job_id = NULL WHERE id = 1",
+                         (self.runner_id, now, self.interval))
+            return True
+        return bool(runtime.db().write(claim))
 
     def release(self) -> None:
-        if self._lock_file is not None:
-            self._lock_file.close()                         # closing drops the lock
-            self._lock_file = None
+        """Stop being the database's scheduler (the heartbeat says so at once)."""
+        runtime.db().write(lambda c: c.execute(
+            "UPDATE DatabaseMetadata SET scheduler_runner_id = NULL, scheduler_running_job_id = NULL "
+            "WHERE id = 1 AND scheduler_runner_id = ?", (self.runner_id,)))
+        jobs.retire_runner_id(self.runner_id)
 
     # -- the work ----------------------------------------------------------------------------
     def tick(self, now: datetime | None = None) -> int | None:
@@ -148,24 +160,17 @@ class Scheduler:
         runtime.db().write(write)
 
     def _beat(self, now: datetime, running_job_id: int | None) -> None:
-        path = heartbeat_path(self.db_path)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps({"pid": os.getpid(), "last_seen": _schedules.utc_text(now),
-                                   "interval": self.interval, "running_job_id": running_job_id}), encoding="utf-8")
-        os.replace(tmp, path)
+        runtime.db().write(lambda c: c.execute(
+            "UPDATE DatabaseMetadata SET scheduler_runner_id = ?, scheduler_last_seen = ?, "
+            "scheduler_interval_seconds = ?, scheduler_running_job_id = ? WHERE id = 1",
+            (self.runner_id, _schedules.utc_text(now), self.interval, running_job_id)))
 
 
 def status(ctx: RequestContext) -> dict[str, Any]:
     """get_scheduler_status: the heartbeat, and the work waiting by utility."""
     db = runtime.db()
-    beat = read_heartbeat(Path(db.path))
-    running = False
-    if isinstance(beat.get("last_seen"), str):
-        try:
-            age = (datetime.now(timezone.utc) - _schedules.parse_utc(beat["last_seen"])).total_seconds()
-            running = age <= max(3 * float(beat.get("interval") or INTERVAL_SECONDS), 120.0)
-        except ValueError:
-            running = False
+    beat = read_heartbeat()
+    running = alive(beat)
     job_id = beat.get("running_job_id") if running else None
     if job_id is not None:
         row = db.query_one("SELECT state FROM Jobs WHERE id = ?", (job_id,))
@@ -192,6 +197,7 @@ def start_in_engine(interval: float = INTERVAL_SECONDS) -> _InEngine | None:
     (for example the system service) already serves this database."""
     scheduler = Scheduler(interval)
     if not scheduler.acquire():
+        jobs.retire_runner_id(scheduler.runner_id)
         return None
     thread = threading.Thread(target=scheduler.run, name="scheduler", daemon=True)
     thread.start()

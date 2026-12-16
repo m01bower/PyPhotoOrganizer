@@ -36,6 +36,7 @@ class Engine:
     db: Database
     jobs: JobRunner
     standins: set[str] = field(default_factory=set)
+    scheduler: Any = None          # the in-engine scheduler, when start_scheduler() started one
 
 
 _engine: Engine | None = None
@@ -83,9 +84,20 @@ def register_job_handlers(e: Engine) -> list[str]:
     return done
 
 
+def start_scheduler() -> bool:
+    """Run L2's scheduler on a thread of this engine (CC-004 item 26); stop_engine stops it.
+    False when another scheduler (the system service, another engine) already serves the database."""
+    e = engine()
+    if e.scheduler is None:
+        e.scheduler = importlib.import_module("core.utilities.scheduler").start_in_engine()
+    return e.scheduler is not None
+
+
 def stop_engine() -> None:
     global _engine
     if _engine is not None:
+        if _engine.scheduler is not None:
+            _engine.scheduler.stop()
         _engine.jobs.shutdown(wait=True)
         _engine.db.close()
     _engine = None

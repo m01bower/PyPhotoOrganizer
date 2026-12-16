@@ -39,21 +39,32 @@ class UtilityDef:
     waiting: Callable[[RequestContext], int] | None = None
 
 
-def _not_startable(name: str, owner: str) -> Start:
-    """A utility whose owner has no public start_ function yet: Run now explains instead of failing silently."""
-    def start(ctx: RequestContext, options: dict[str, Any]) -> int:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED,
-                           f"{name} cannot be started from here yet: {owner} has no start function for it",
-                           {"reason": "owner_not_built", "owner": owner})
-    return start
-
-
 # --- hand-overs to the owners ----------------------------------------------------------------
 
 def _import(ctx: RequestContext, o: dict[str, Any]) -> int:
     """Run overnight (CC-004): the import request saved with the schedule."""
     import core.imports.service as imports
     return imports.start_import(ctx, o)  # type: ignore[arg-type]
+
+
+def _watched_folders(ctx: RequestContext, o: dict[str, Any]) -> int:
+    import core.imports.service as imports
+    return imports.start_watched_folders(ctx)
+
+
+def _check_archive(ctx: RequestContext, o: dict[str, Any]) -> int:
+    import core.dates.service as dates
+    return dates.start_check_archive(ctx)
+
+
+def _refresh_filter_albums(ctx: RequestContext, o: dict[str, Any]) -> int:
+    import core.albums.service as albums
+    return albums.start_refresh_filter_albums(ctx)
+
+
+def _backup(ctx: RequestContext, o: dict[str, Any]) -> int:
+    from core.shared import backup
+    return backup.start_backup(ctx)
 
 
 def _find_similar(ctx: RequestContext, o: dict[str, Any]) -> int:
@@ -130,13 +141,13 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                _import, ("sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names", "min_file_size", "speed"), ("import",)),
     UtilityDef("watched_folders", "Watched folders", "Import", "C1 Import",
                "Imports new files from watched folders, as today's auto-import does.",
-               _not_startable("Watched folders", "C1 Import"), job_types=("auto_import",)),
+               _watched_folders, job_types=("auto_import",)),
     UtilityDef("import_logs", "Import logs", "Import", "C1 Import",
                "Every import's log and totals.", None, can_schedule=False),
     UtilityDef("check_archive", "Check the archive", "Archive maintenance", "C3 Archive",
                "Reads every file and compares it with the fingerprint taken at import, to catch disk errors "
                "and files changed or removed by another program.",
-               _not_startable("Check the archive", "C3 Archive"), job_types=("check_archive",)),
+               _check_archive, job_types=("check_archive",)),
     UtilityDef("find_similar", "Find similar photos", "Archive maintenance", "L4 Similar photos",
                "Groups bursts and near-copies across the archive, a date range or a selection. Missing "
                "fingerprints are worked out first.",
@@ -156,7 +167,7 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                _purge_audit, ("cutoff",), ("export_audit", "purge_audit"), can_schedule=False, has_preview=True),
     UtilityDef("refresh_filter_albums", "Refresh filter albums", "Archive maintenance", "C9 Albums",
                "Works out filter albums again, for time-based filters such as last 30 days.",
-               _not_startable("Refresh filter albums", "C9 Albums"), job_types=("refresh_album",)),
+               _refresh_filter_albums, job_types=("refresh_album",)),
     UtilityDef("write_to_files", "Write changes to files", "Dates and places", "C6 Write to files",
                "Writes dates, tags, ratings, places and edits waiting in the database into the files.",
                _write, ("photo_ids", "filter_id"), ("write_to_files",), feature="write_into_files",
@@ -166,7 +177,7 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                _locations, ("photo_ids",), ("place_photos",), feature="map_places"),
     UtilityDef("backup_database", "Back up the database", "Export and backup", "A1 Database",
                "Copies the database safely while the app runs.",
-               _not_startable("Back up the database", "A1 Database"), job_types=("backup_database",)),
+               _backup, job_types=("backup_database",)),
     UtilityDef("refresh_all_exports", "Refresh all exports", "Export and backup", "L1 Album export",
                "Refreshes every exported album. Manual only: the export folder is loaded by hand.",
                _exports, (), ("export_album", "rebuild_album"), can_schedule=False, has_preview=True),
