@@ -73,6 +73,38 @@ const ALL_ISSUES = [
   "unset_clock", "impossible_date", "outlier", "metadata_conflict",
 ] as const;
 
+/** Desktop menu command (v2/desktop/src/menu.js) to the in-page menu and item label it runs. */
+export const DESKTOP_COMMANDS: Record<string, [string, string]> = {
+  "file.import": ["File", "Import…"],
+  "file.waiting-for-approval": ["File", "Waiting for approval"],
+  "file.import-history": ["File", "Import history"],
+  "file.utilities": ["File", "Utilities…"],
+  "file.delete-vault": ["File", "Delete vault"],
+  "file.settings": ["File", "Settings…"],
+  "filter.window": ["Filter", "Filter window…"],
+  "filter.saved": ["Filter", "Saved filters…"],
+  "filter.save-as-album": ["Filter", "Save as album…"],
+  "view.grid": ["View", "Photo grid"],
+  "view.group-place-day": ["View", "Group by place then day"],
+  "view.large-photo": ["View", "Large photo"],
+  "view.map": ["View", "Map"],
+  "actions.edit": ["Actions", "Edit"],
+  "actions.compare": ["Actions", "Compare side by side"],
+  "actions.underwater-fix": ["Actions", "Underwater fix"],
+  "actions.add-to-album": ["Actions", "Add to album…"],
+  "actions.needs-review": ["Actions", "Needs review"],
+  "actions.duplicates": ["Actions", "Duplicates"],
+  "actions.duplicate-rules": ["Actions", "Duplicate rules…"],
+  "actions.location-review": ["Actions", "Location review"],
+  "actions.delete-marked": ["Actions", "Delete marked photos…"],
+  "albums.editor": ["Albums", "Album editor…"],
+  "albums.new": ["Albums", "New album…"],
+  "albums.export-frame": ["Albums", "Export to a photo frame…"],
+  "help.help": ["Help", "Help"],
+  "help.shortcuts": ["Help", "Keyboard shortcuts"],
+  "help.copy-or-move": ["Help", "Copy or Move: your originals"],
+};
+
 export function PhotoReview() {
   const { notify, fail } = useNotices();
   const theme = useTheme();
@@ -432,17 +464,40 @@ export function PhotoReview() {
     return () => window.removeEventListener("keydown", onKey);
   }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged, similar.compare]);
 
-  // The desktop menu bar sends its commands as pyphoto:menu events (v2/desktop preload).
+  // The desktop menu bar sends its commands as pyphoto:menu events (v2/desktop preload). Each one
+  // runs the in-page menu item with the same label, so both menu bars always do the same thing.
+  const menusRef = useRef<Menus>({});
   useEffect(() => {
-    const views: Record<string, ImportView> = { "file.import": "start", "file.waiting-for-approval": "waiting", "file.import-history": "history" };
     const onMenu = (e: Event) => {
       const command = (e as CustomEvent<string>).detail;
-      const v = views[command];
-      if (v) setImportView(v);
-      else if (command === "file.settings") settingsScreens.open();
+      if (command === "file.utilities") return; // the Utilities screens listen for it themselves
+      const target = DESKTOP_COMMANDS[command];
+      if (!target) return;
+      const [menu, label] = target;
+      const find = (items: (MenuItem | "-")[] | undefined): MenuItem | undefined => {
+        for (const it of items ?? []) {
+          if (it === "-") continue;
+          if (it.label === label) return it;
+          const inner = find(it.children);
+          if (inner) return inner;
+        }
+        return undefined;
+      };
+      const item = find(menusRef.current[menu]) ?? Object.values(menusRef.current).map(find).find(Boolean);
+      item?.run();
     };
     window.addEventListener("pyphoto:menu", onMenu);
     return () => window.removeEventListener("pyphoto:menu", onMenu);
+  }, []);
+
+  /** View › Photo grid: close whatever covers the grid and go back to it. */
+  const showGrid = useCallback(() => {
+    setImportView(null);
+    setMapScreen(null);
+    setDialog(null);
+    setFilterWindow(false);
+    setExportOpen(false);
+    setGroupPicker(false);
   }, []);
 
   // --- menus ------------------------------------------------------------------------------
@@ -477,7 +532,8 @@ export function PhotoReview() {
   };
 
   const viewMenu: (MenuItem | "-")[] = [
-    { label: "Photo grid", checked: true, run: () => undefined },
+    { label: "Photo grid", checked: true, run: showGrid },
+    { label: "Group by place then day", run: () => setView((v) => ({ ...v, groupBy: ["city", "day"] })) },
     { label: "Group by", run: () => setGroupPicker(true), children: groupItems(0) },
     { label: "Then by", run: () => setGroupPicker(true), children: groupItems(1) },
     { label: "Oldest first", checked: !view.newestFirst, run: () => setView((v) => ({ ...v, newestFirst: false })) },
@@ -508,7 +564,7 @@ export function PhotoReview() {
   // The Settings window: File › Settings…, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme);
 
-  const menus: Menus = {
+  const menus: Menus = (menusRef.current = {
     File: [
       { label: "Import…", keys: "Ctrl+I", run: () => setImportView("start") },
       { label: "Waiting for approval", run: () => setImportView("waiting") },
@@ -551,7 +607,7 @@ export function PhotoReview() {
       { label: "Keyboard shortcuts", keys: "?", run: () => setDialog("keys") },
       { label: "Copy or Move: your originals", run: () => notBuilt("Help") },
     ],
-  };
+  });
 
   // --- render -----------------------------------------------------------------------------
   const selectedIds = [...selection.ids];
