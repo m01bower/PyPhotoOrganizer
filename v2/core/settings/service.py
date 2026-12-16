@@ -34,7 +34,8 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Feature, FeatureState
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
+from core.settings import _settings
 
 
 class FeatureInfo(FeatureState):
@@ -73,7 +74,7 @@ def get_features(ctx: RequestContext) -> list[FeatureInfo]:
     Why: the screens hide everything that belongs to a feature that is off.
     Outcome: one entry per optional feature (always ten; not paged).
     """
-    raise NotBuilt("get_features")
+    return _settings.get_features()
 
 
 @contract
@@ -87,7 +88,7 @@ def set_feature(ctx: RequestContext, feature: Feature, on: bool) -> list[Feature
     Errors: INVALID_INPUT (an unknown feature, a core part that has no switch,
     or on that is not a bool).
     """
-    raise NotBuilt("set_feature")
+    return _settings.set_feature(ctx, feature, on)
 
 
 @contract
@@ -97,7 +98,7 @@ def get_archive_settings(ctx: RequestContext) -> ArchiveSettings:
     Outcome: the current values (Settings › General, Archive and disks, Map
     storage, and the time-neighbour rule for place suggestions).
     """
-    raise NotBuilt("get_archive_settings")
+    return _settings.get_archive_settings()
 
 
 @contract
@@ -113,4 +114,4 @@ def update_archive_settings(ctx: RequestContext, changes: ArchiveSettingsChange)
     organization template with no year, an unknown placeholder or an absolute
     or '..' part, album_copies_mode other than live or snapshot).
     """
-    raise NotBuilt("update_archive_settings")
+    return _settings.update_archive_settings(ctx, changes)
