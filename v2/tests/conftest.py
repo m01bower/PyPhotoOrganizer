@@ -38,11 +38,26 @@ def ctx() -> RequestContext:
     return RequestContext.new("test")
 
 
+@pytest.fixture(scope="session")
+def sample_library_template(tmp_path_factory):
+    """The stand-ins' sample library, built once per test session (tests/sample_library.py)."""
+    from tests import sample_library
+    folder = tmp_path_factory.mktemp("sample_library")
+    with pytest.MonkeyPatch.context() as mp:          # never touch this machine's own machine ID
+        mp.setenv("PYPHOTO_MACHINE_ID_FILE", str(folder / "machine_id"))
+        return sample_library.build_template(folder)
+
+
 @pytest.fixture(params=["standin", "real"])
 def impl(request, tmp_path):
-    """Start an engine on a fresh database, serving every module from its stand-in or from real code."""
+    """Start an engine serving every module from its stand-in (on a fresh database) or from real
+    code (on a copy of the sample library, the same photos and IDs the stand-ins serve)."""
     fakes.reset()
-    database = create_database(tmp_path / "impl.db")
+    if request.param == "real":
+        from tests import sample_library
+        database = sample_library.install(request.getfixturevalue("sample_library_template"), tmp_path)
+    else:
+        database = create_database(tmp_path / "impl.db")
     runtime.start_engine(database, standins={"all"} if request.param == "standin" else set())
     yield request.param
     runtime.stop_engine()
