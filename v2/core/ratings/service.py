@@ -35,7 +35,12 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ColourLabel, Page, PhotoId, PhotoSummary
-from core.shared.runtime import NotBuilt, contract
+from core.contracts.errors import invalid
+from core.ratings import _apply, _flags, _labels, _tree
+from core.ratings._common import COLOURS
+from core.shared import runtime
+from core.shared.features import require_feature
+from core.shared.runtime import contract
 
 
 class ToggleResult(BatchResult):
@@ -73,7 +78,10 @@ def set_rating(ctx: RequestContext, photo_ids: list[PhotoId], rating: int) -> Ba
     Errors: INVALID_INPUT (rating outside 0..5, empty list, more than 10,000
     IDs), NOT_AVAILABLE (ratings_labels off); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("set_rating")
+    if not isinstance(rating, int) or isinstance(rating, bool) or not 0 <= rating <= 5:
+        raise invalid("rating", "must be 0 to 5")
+    require_feature(runtime.db(), "ratings_labels")
+    return _apply.apply(ctx, "rating", photo_ids, _apply.mark_plan("rating", rating))
 
 
 @contract
@@ -87,7 +95,10 @@ def set_colour_label(ctx: RequestContext, photo_ids: list[PhotoId], label: Colou
     Errors: INVALID_INPUT (unknown label), NOT_AVAILABLE (ratings_labels off);
     per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("set_colour_label")
+    if label is not None and label not in COLOURS:
+        raise invalid("label", "must be Red, Yellow, Green, Blue, Purple or None")
+    require_feature(runtime.db(), "ratings_labels")
+    return _apply.apply(ctx, "colour_label", photo_ids, _apply.mark_plan("colour_label", label))
 
 
 @contract
@@ -103,7 +114,8 @@ def add_tags(ctx: RequestContext, photo_ids: list[PhotoId], tag_paths: list[str]
     with the reserved root "Albums|"), NOT_AVAILABLE (tags off); per photo
     NOT_FOUND in failed.
     """
-    raise NotBuilt("add_tags")
+    tags = _tag_list(tag_paths)
+    return _apply.apply(ctx, "add_tags", photo_ids, _apply.add_plan(tags))
 
 
 @contract
@@ -116,7 +128,8 @@ def remove_tags(ctx: RequestContext, photo_ids: list[PhotoId], tag_paths: list[s
     tag was written by a protected album (remove the photo from the album
     instead).
     """
-    raise NotBuilt("remove_tags")
+    tags = _tag_list(tag_paths, adding=False)
+    return _apply.apply(ctx, "remove_tags", photo_ids, _apply.remove_plan(ctx, tags))
 
 
 @contract
@@ -126,7 +139,7 @@ def toggle_favourite(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleRes
     Outcome: all photos have favourite on, or all have it off; action says which.
     Errors: INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("toggle_favourite")
+    return _flags.toggle(ctx, photo_ids, "favourite")  # type: ignore[return-value]
 
 
 @contract
@@ -137,7 +150,7 @@ def toggle_red_x(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
     Outcome: all photos have the red X, or none do; action says which.
     Errors: INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
     """
-    raise NotBuilt("toggle_red_x")
+    return _flags.toggle(ctx, photo_ids, "red_x")  # type: ignore[return-value]
 
 
 @contract
@@ -150,7 +163,7 @@ def undo_last_apply(ctx: RequestContext) -> BatchResult:
     Errors: CONFLICT (nothing to undo, or a later change has touched the same
     photos and values).
     """
-    raise NotBuilt("undo_last_apply")
+    return _apply.undo_last(ctx)
 
 
 @contract
@@ -161,7 +174,8 @@ def list_tags(ctx: RequestContext, parent_path: str | None = None, cursor: str |
     Outcome: tags in name order with their photo counts.
     Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE (tags off).
     """
-    raise NotBuilt("list_tags")
+    require_feature(runtime.db(), "tags")
+    return _tree.list_level(parent_path, cursor, page_size)
 
 
 @contract
@@ -172,7 +186,8 @@ def find_tags(ctx: RequestContext, text: str, match: Literal["name", "path", "br
 
     Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (tags off).
     """
-    raise NotBuilt("find_tags")
+    require_feature(runtime.db(), "tags")
+    return _tree.find(text, match, cursor, page_size)
 
 
 @contract
@@ -181,14 +196,14 @@ def list_photo_tags(ctx: RequestContext, photo_id: PhotoId) -> list[PhotoTag]:
 
     Errors: NOT_FOUND.
     """
-    raise NotBuilt("list_photo_tags")
+    return _tree.photo_tags(photo_id)  # type: ignore[return-value]
 
 
 @contract
 def get_colour_label_names(ctx: RequestContext) -> dict[str, str]:
     """The operator's display name for each colour label ("Red": "To print"); colours with
     no name are left out."""
-    raise NotBuilt("get_colour_label_names")
+    return _labels.get_names()
 
 
 @contract
@@ -197,7 +212,7 @@ def set_colour_label_names(ctx: RequestContext, names: dict[str, str]) -> dict[s
 
     Errors: INVALID_INPUT (a key that is not a colour, a name over 40 characters).
     """
-    raise NotBuilt("set_colour_label_names")
+    return _labels.set_names(ctx, names)
 
 
 @contract
@@ -207,7 +222,7 @@ def list_red_x_photos(ctx: RequestContext, cursor: str | None = None,
 
     Outcome: the photos, oldest first, with their count and total size.
     """
-    raise NotBuilt("list_red_x_photos")
+    return _flags.list_marked(cursor, page_size)  # type: ignore[return-value]
 
 
 @contract
@@ -220,4 +235,14 @@ def delete_red_x_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchR
     vault is purged); its record and history are kept.
     Errors: per photo NOT_FOUND, or CONFLICT when it no longer has the red X.
     """
-    raise NotBuilt("delete_red_x_photos")
+    return _flags.delete_marked(ctx, photo_ids)
+
+
+def _tag_list(tag_paths: list[str], adding: bool = True) -> list[str]:
+    """Checked tag paths without repeats; INVALID_INPUT for none. Needs the tags feature.
+    Only added tags are refused under the Albums root: an album tag may be removed (unless protected)."""
+    if not isinstance(tag_paths, list) or not tag_paths:
+        raise invalid("tag_paths", "at least one tag is needed")
+    tags = list(dict.fromkeys(_apply.check_tag(t, adding) for t in tag_paths))
+    require_feature(runtime.db(), "tags")
+    return tags
