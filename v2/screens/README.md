@@ -37,6 +37,7 @@ npm run build       # into dist/; tests/screens runs this when node_modules exis
 | `src/theme/` | Dark and light tokens; Match the system by default, kept per device (D-22). |
 | `src/state/` | Grid data (groups, cursor paging), photo store, selection, marks, messages. |
 | `src/components/` | Menu bar, sidebar, tabs, filter bar and window, grid, details panel, Issues box, large view. |
+| `src/settings/` | The Settings window (File › Settings…, Ctrl+,): Appearance and Archive and disks; other pages say they are not built yet. |
 
 Rule: controls are never greyed out. A control that cannot act says why when clicked;
 screens not built yet say so.

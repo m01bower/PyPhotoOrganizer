@@ -1,0 +1,36 @@
+/* The Settings window (Spec 7): a full window over Photo Review, its pages down the left. */
+.st-window { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.st-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.st-body { flex: 1; display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
+.st-nav { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface); padding: 10px 0; overflow: auto; }
+.st-nav-item { padding: 7px 14px; background: none; border: none; border-left: 3px solid transparent; color: var(--text); text-align: left; cursor: pointer; }
+.st-nav-item:hover { background: var(--surface-2); }
+.st-nav-item.on { background: var(--accent-soft); border-left-color: var(--accent); }
+.st-page { min-height: 0; min-width: 0; overflow: hidden; }
+.st-pad { padding: 18px 22px; overflow: auto; height: 100%; box-sizing: border-box; }
+.st-pad h2, .st-title h2 { margin: 0 0 6px; font-size: 18px; }
+.st-narrow { max-width: 480px; }
+
+/* Archive and disks: the list in the middle, the chosen disk on the right. */
+.st-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; }
+.st-main { overflow: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+.st-right { overflow: auto; border-left: 1px solid var(--line); background: var(--surface); padding: 16px; }
+.st-title { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.st-title p { margin: 0; max-width: 640px; }
+.st-empty { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 16px; border: 1.5px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
+.st-disks th { color: var(--text-2); font-weight: 600; }
+.st-row { cursor: pointer; }
+.st-row:hover { background: var(--surface-2); }
+.st-row.on { background: var(--accent-soft); }
+.st-amber { color: var(--amber); }
+.st-panel { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.st-panel h3 { margin: 0; font-size: 16px; }
+.st-panel > .btn { align-self: flex-start; }
+.st-field { display: flex; flex-direction: column; gap: 4px; border: none; padding: 0; margin: 0; }
+.st-field > span, .st-field > legend, .st-label { color: var(--text-2); }
+.st-folder { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; word-break: break-all; }
+.st-locate { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 12px; }
+.st-facts { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 10px; margin: 0; }
+.st-facts dt { color: var(--text-2); }
+.st-facts dd { margin: 0; }
+.st-error { color: var(--red); margin: 0; }
