@@ -36,7 +36,6 @@ from core.shared import audit_route, exiftool, runtime, storage
 JOB_TYPE = "write_to_files"
 BATCH = 100
 ACTIVE = ("queued", "running", "paused", "cancelling")
-EXIFTOOL_HOME = str(Path(__file__).with_name("exiftool_home"))
 WRITABLE_ROOTS = ("archive", "video")
 
 _start_lock = threading.Lock()
@@ -84,7 +83,6 @@ def _run(handle: Any) -> dict[str, Any]:
     ids: list[int] = handle.params["photo_ids"]
     scope = handle.params["scope"]
     cp = handle.checkpoint or {"done": 0, "written": 0, "failed": []}
-    _use_private_namespace()
     db.write(lambda c: c.execute(
         "INSERT INTO MarkWriteJobs (job_id, started, scope, files_total, status) SELECT ?, ?, ?, ?, 'running' "
         "WHERE NOT EXISTS (SELECT 1 FROM MarkWriteJobs WHERE job_id = ?)",
@@ -113,11 +111,6 @@ def _run(handle: Any) -> dict[str, Any]:
             "files_written": cp["written"], "scope": scope}
 
 
-def _use_private_namespace() -> None:
-    """ExifTool learns the private XMP section from the config file in EXIFTOOL_HOME; restart this
-    thread's ExifTool so it has read it."""
-    os.environ["EXIFTOOL_HOME"] = EXIFTOOL_HOME
-    exiftool.close()
 
 
 def _log(db: Database, job_id: int, cp: dict[str, Any], status: str, finished: bool = False) -> None:

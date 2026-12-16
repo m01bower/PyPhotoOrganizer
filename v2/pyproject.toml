@@ -13,7 +13,11 @@ dependencies = ["Pillow>=10", "pillow-heif>=0.16", "numpy>=1.26", "fastapi>=0.11
 test = ["pytest>=8", "httpx>=0.27"]
 
 [tool.setuptools.packages.find]
-include = ["core*"]
+include = ["core*", "api*"]
+
+[tool.setuptools.package-data]
+"core.shared" = ["exiftool.config"]
+"core.db" = ["schema.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

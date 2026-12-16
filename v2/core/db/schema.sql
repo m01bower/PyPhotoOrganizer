@@ -342,6 +342,8 @@ CREATE TABLE ImportStaging (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES ImportSession(session_id),
     source_path TEXT NOT NULL,             -- history only: the full path as read
+    source_root_id INTEGER REFERENCES StorageRoots(id),  -- the source root the file was found in [CC-002]
+    source_relative_path TEXT,             -- its place within that root, forward slashes [CC-002]
     original_filename TEXT NOT NULL,
     media_kind TEXT CHECK (media_kind IS NULL OR media_kind IN ('photo', 'video')),
     file_size INTEGER,
@@ -1142,7 +1144,8 @@ CREATE TABLE ThumbnailCache (
     file_size_bytes INTEGER,
     file_modified_timestamp TEXT NOT NULL DEFAULT '',
     thumbnail_version INTEGER NOT NULL DEFAULT 1,
-    UNIQUE(file_hash, thumbnail_size, thumbnail_version)
+    machine_id TEXT NOT NULL DEFAULT '',   -- the cache is per machine [CC-002]
+    UNIQUE(machine_id, file_hash, thumbnail_size, thumbnail_version)
 );
 CREATE INDEX idx_thumbnail_cache_accessed ON ThumbnailCache(last_accessed_timestamp);
 CREATE INDEX idx_thumbnail_cache_hash ON ThumbnailCache(file_hash);

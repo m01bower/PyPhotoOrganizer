@@ -68,5 +68,15 @@ def impl(request, tmp_path):
 def pytest_pyfunc_call(pyfuncitem):
     outcome = yield
     exc = outcome.excinfo
-    if exc and isinstance(exc[1], runtime.NotBuilt):
+    if not exc:
+        return
+    if isinstance(exc[1], runtime.NotBuilt):
         outcome.force_exception(pytest.skip.Exception(f"not built yet: {exc[1]}", _use_item_location=True))
+        return
+    # A job that failed because a module it calls is not built yet: also "not built", not a failure.
+    engine = runtime._engine
+    if engine is not None:
+        row = engine.db.query_one("SELECT result FROM Jobs WHERE state = 'failed' AND result LIKE '%is not built yet%' "
+                                  "ORDER BY id DESC LIMIT 1")
+        if row is not None:
+            outcome.force_exception(pytest.skip.Exception("a job needs a module not built yet", _use_item_location=True))

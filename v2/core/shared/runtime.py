@@ -18,6 +18,7 @@ import inspect
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, TypeVar
 
 from core.db.connection import Database
@@ -39,15 +40,39 @@ class Engine:
 _engine: Engine | None = None
 
 
-def start_engine(db: Database, *, standins: set[str] | None = None, job_workers: int = 2) -> Engine:
-    """Create the process's engine. Marks jobs left running as interrupted."""
+def start_engine(db: Database, *, standins: set[str] | None = None, job_workers: int = 2,
+                 resume: bool = False) -> Engine:
+    """Create the process's engine: marks jobs left running as interrupted, registers every module's
+    job handlers and, with resume, continues the interrupted jobs that can resume."""
     global _engine
     if standins is None:
         raw = os.environ.get(STANDINS_ENV, "")
         standins = {"all"} if raw.strip() == "all" else {s.strip() for s in raw.split(",") if s.strip()}
     _engine = Engine(db=db, jobs=JobRunner(db, workers=job_workers), standins=standins)
     _engine.jobs.mark_interrupted()
+    register_job_handlers(_engine)
+    if resume:
+        _engine.jobs.resume_interrupted()
     return _engine
+
+
+def open_engine(path: str | os.PathLike[str], *, standins: set[str] | None = None, job_workers: int = 2,
+                resume: bool = True) -> Engine:
+    """Open an existing database and start the engine on it (for entry points such as C17's
+    `python -m api`, which may not import core.db themselves)."""
+    from core.db import open_database
+    return start_engine(open_database(Path(path)), standins=standins, job_workers=job_workers, resume=resume)
+
+
+def register_job_handlers(e: Engine) -> list[str]:
+    """Call register(runner) in every core/<module>/jobs.py, so a job interrupted by a restart can
+    resume before anyone calls the module again (CC-002). Returns the modules registered."""
+    done = []
+    for folder in sorted(Path(__file__).resolve().parents[1].iterdir()):
+        if (folder / "jobs.py").exists() and (folder / "service.py").exists():
+            importlib.import_module(f"core.{folder.name}.jobs").register(e.jobs)
+            done.append(folder.name)
+    return done
 
 
 def stop_engine() -> None:

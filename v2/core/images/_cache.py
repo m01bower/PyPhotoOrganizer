@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from core.db.connection import Database, utc_now
-from core.shared.storage import app_settings_dir
+from core.shared.storage import app_settings_dir, machine_id
 
 CACHE_ENV = "PYPHOTO_THUMB_CACHE"
 """Overrides the cache folder (tests, or a faster disk)."""
@@ -70,7 +70,8 @@ def _unlink(rel: str) -> None:
 def lookup(db: Database, file_hash: str, version: int) -> dict[int, sqlite3.Row]:
     """The cached rows of one photo version, by thumbnail_size."""
     rows = db.query("SELECT id, thumbnail_size, thumbnail_path, file_modified_timestamp, last_accessed_timestamp "
-                    "FROM ThumbnailCache WHERE file_hash = ? AND thumbnail_version = ?", (file_hash, version))
+                    "FROM ThumbnailCache WHERE machine_id = ? AND file_hash = ? AND thumbnail_version = ?",
+                    (machine_id(), file_hash, version))
     return {r["thumbnail_size"]: r for r in rows}
 
 
@@ -92,19 +93,22 @@ def store(db: Database, file_hash: str, version: int, pixels: int, ext: str, dat
     rel = f"{file_hash[:2]}/{file_hash}_v{version}_{pixels}.{ext}"
     _write_atomic(folder() / rel, data)
     now = utc_now()
+    me = machine_id()
 
     def write(c: sqlite3.Connection) -> list[str]:
-        old = [r[0] for r in c.execute("SELECT thumbnail_path FROM ThumbnailCache WHERE file_hash = ? "
-                                       "AND thumbnail_version < ?", (file_hash, version))]
-        c.execute("DELETE FROM ThumbnailCache WHERE file_hash = ? AND thumbnail_version < ?", (file_hash, version))
+        old = [r[0] for r in c.execute("SELECT thumbnail_path FROM ThumbnailCache WHERE machine_id = ? AND file_hash = ? "
+                                       "AND thumbnail_version < ?", (me, file_hash, version))]
+        c.execute("DELETE FROM ThumbnailCache WHERE machine_id = ? AND file_hash = ? AND thumbnail_version < ?",
+                  (me, file_hash, version))
         c.execute("INSERT INTO ThumbnailCache (file_hash, thumbnail_path, thumbnail_size, created_timestamp, "
-                  "last_accessed_timestamp, file_size_bytes, file_modified_timestamp, thumbnail_version) "
-                  "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(file_hash, thumbnail_size, thumbnail_version) DO UPDATE SET "
+                  "last_accessed_timestamp, file_size_bytes, file_modified_timestamp, thumbnail_version, machine_id) "
+                  "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(machine_id, file_hash, thumbnail_size, thumbnail_version) "
+                  "DO UPDATE SET "
                   "thumbnail_path = excluded.thumbnail_path, created_timestamp = excluded.created_timestamp, "
                   "last_accessed_timestamp = excluded.last_accessed_timestamp, "
                   "file_size_bytes = excluded.file_size_bytes, "
                   "file_modified_timestamp = excluded.file_modified_timestamp",
-                  (file_hash, rel, pixels, now, now, len(data), state, version))
+                  (file_hash, rel, pixels, now, now, len(data), state, version, me))
         return old
 
     for rel_old in db.write(write):
@@ -113,15 +117,16 @@ def store(db: Database, file_hash: str, version: int, pixels: int, ext: str, dat
 
 def drop(db: Database, file_hash: str) -> None:
     """Remove every cached image of a file (Rebuild thumbnails remakes them)."""
-    rows = db.write(lambda c: c.execute("DELETE FROM ThumbnailCache WHERE file_hash = ? RETURNING thumbnail_path",
-                                        (file_hash,)).fetchall())
+    rows = db.write(lambda c: c.execute("DELETE FROM ThumbnailCache WHERE machine_id = ? AND file_hash = ? "
+                                        "RETURNING thumbnail_path", (machine_id(), file_hash)).fetchall())
     for r in rows:
         _unlink(r[0])
 
 
 def usage(db: Database) -> tuple[int, int]:
     """(bytes used, files) of this machine's cache."""
-    row = db.query_one("SELECT COALESCE(SUM(file_size_bytes), 0), COUNT(*) FROM ThumbnailCache")
+    row = db.query_one("SELECT COALESCE(SUM(file_size_bytes), 0), COUNT(*) FROM ThumbnailCache WHERE machine_id = ?",
+                       (machine_id(),))
     return int(row[0]), int(row[1])  # type: ignore[index]
 
 
@@ -132,7 +137,7 @@ def evict(db: Database) -> int:
     dropped = 0
     while used > limit:
         rows = db.query("SELECT id, thumbnail_path, COALESCE(file_size_bytes, 0) AS bytes FROM ThumbnailCache "
-                        "ORDER BY last_accessed_timestamp, id LIMIT 200")
+                        "WHERE machine_id = ? ORDER BY last_accessed_timestamp, id LIMIT 200", (machine_id(),))
         if not rows:
             break
         chosen = []
