@@ -66,7 +66,7 @@ export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeo
 export type SortField = "date_taken" | "date_added" | "file_name" | "rating" | "colour_label" | "date_score" | "file_size" | "original_folder";
 export type Source = "screen" | "job" | "import" | "web" | "mcp" | "migration" | "test";
 export type SourceKind = "card" | "folder" | "phone";
-export type TableAction = "copy" | "copy_with_photo_ids" | "convert_paths" | "must_be_empty" | "rebuilt";
+export type TableAction = "copy" | "copy_with_photo_ids" | "convert_paths" | "must_be_empty" | "rebuilt" | "dropped";
 export type TargetType = "folder" | "meural" | "google_photos";
 export type TreeName = "library" | "needs_review" | "archive_folders" | "places" | "original_folders" | "ratings_colours" | "import_sessions";
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup";
@@ -722,7 +722,7 @@ export interface FilterAlbumCheck {
   left: number;
 }
 
-/** Shortcut IDs in bar order: "section:<when|where|what|marks|date_quality>", "rule:<RuleKind>" or "filter:<filter_id>" for a saved filter. */
+/** Shortcut IDs in bar order: "section:<when|where|what|marks|date_quality|whose>", "rule:<RuleKind>" or "filter:<filter_id>" for a saved filter. "section:whose" is Whose photos (the owner rule, CC-005 item 9). */
 export interface FilterBarShortcuts {
   shortcuts: string[];
   is_default: boolean;

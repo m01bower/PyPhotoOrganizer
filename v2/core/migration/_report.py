@@ -79,12 +79,10 @@ def _tables(r: "Run") -> list[dict[str, Any]]:
     out = []
     for s in r.snap.sources:
         old = r.snap.count(s)
-        if s.action in ("rebuilt", "must_be_empty"):
-            new = 0
-        else:
-            new = _count(v2, s.table)
+        new = 0 if s.action in _plan.NOT_COPIED else _count(v2, s.table)
         out.append({"table": s.name, "old_rows": old, "new_rows": new, "action": s.action,
-                    "matches": old == 0 if s.action == "must_be_empty" else (s.action == "rebuilt" or new == old)})
+                    "matches": old == 0 if s.action == "must_be_empty" else (s.action in _plan.NOT_COPIED
+                                                                             or new == old)})
     return out
 
 
@@ -139,7 +137,7 @@ def _dropped(r: "Run") -> list[str]:
     lines = []
     v2 = r.db.connection()
     for s in r.snap.sources:
-        if s.action in ("rebuilt", "must_be_empty"):
+        if s.action in _plan.NOT_COPIED:
             continue
         listed = _plan.DROPPED.get(s.table, {})
         new_cols = {c[1] for c in v2.execute(f'PRAGMA table_info("{s.table}")')}
@@ -155,7 +153,7 @@ def build(r: "Run") -> dict[str, Any]:
     tables = _tables(r)
     sample, checked, missing, unplaced = _files(r)
     notes, failures = r.notes.read("note"), r.notes.read("fail")
-    copied = {t["table"] for t in tables if t["action"] not in ("rebuilt", "must_be_empty")}
+    copied = {t["table"] for t in tables if t["action"] not in _plan.NOT_COPIED}
     totals = {"old_rows": sum(t["old_rows"] for t in tables),
               "migrated": sum(v["migrated"] for v in r.cp["tables"].values()) + (1 if "DatabaseMetadata" in copied
                                                                                    else 0),
@@ -190,7 +188,7 @@ def _text(r: "Run", tables: list[dict[str, Any]], totals: dict[str, int], sample
                          "SOMETHING NEEDS A LOOK: see the tables that do not match, the failures and the files below."),
            "", f"Rows in today's database: {totals['old_rows']}",
            f"  migrated:              {totals['migrated']}",
-           f"  not copied on purpose: {totals['not_copied']} (see the tables marked rebuilt)",
+           f"  not copied on purpose: {totals['not_copied']} (see the tables marked rebuilt or dropped)",
            f"  failed:                {totals['failed']}", "",
            "Tables (old rows -> new rows, action, migrated / failed):"]
     for t in tables:

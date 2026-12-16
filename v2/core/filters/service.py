@@ -269,8 +269,8 @@ class FilterUsage(TypedDict):
 
 
 class FilterBarShortcuts(TypedDict):
-    """Shortcut IDs in bar order: "section:<when|where|what|marks|date_quality>", "rule:<RuleKind>"
-    or "filter:<filter_id>" for a saved filter."""
+    """Shortcut IDs in bar order: "section:<when|where|what|marks|date_quality|whose>", "rule:<RuleKind>"
+    or "filter:<filter_id>" for a saved filter. "section:whose" is Whose photos (the owner rule, CC-005 item 9)."""
     shortcuts: list[str]
     is_default: bool
 

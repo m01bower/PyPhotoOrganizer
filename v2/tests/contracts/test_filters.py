@@ -180,7 +180,9 @@ def test_filter_bar_shortcuts_and_defaults(impl, ctx):
     assert bar == {"shortcuts": filters.DEFAULT_SHORTCUTS, "is_default": True}
     bar = filters.set_filter_bar_shortcuts(ctx, ["section:marks", "rule:tag", "filter:3"])
     assert bar["shortcuts"][2] == "filter:3" and not bar["is_default"]
-    for bad in (["rule:weather"], ["section:marks", "section:marks"]):
+    bar = filters.set_filter_bar_shortcuts(ctx, ["section:whose", "rule:owner"])       # CC-005 item 9
+    assert bar["shortcuts"] == ["section:whose", "rule:owner"]
+    for bad in (["rule:weather"], ["section:marks", "section:marks"], ["section:who"]):
         with pytest.raises(ServiceError) as e:
             filters.set_filter_bar_shortcuts(ctx, bad)
         assert e.value.code is ErrorCode.INVALID_INPUT

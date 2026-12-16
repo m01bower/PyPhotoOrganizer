@@ -46,7 +46,7 @@ beforeEach(() => {
   engine.on("albumexport/start_refresh_export", () => 11);
   engine.on("jobs/get_job", () => ({
     job_id: 11, type: "export_album", state: "succeeded", progress_done: 3, progress_total: null, message: null,
-    result: { added: 2, replaced: 1, removed: 0, failed: [], changed: 3 }, errors: [], created: "", started: "", finished: "",
+    result: { added: 2, replaced: 1, removed: 0, recognised: 4, failed: [], changed: 7 }, errors: [], created: "", started: "", finished: "",
   }));
   engine.on("albumexport/get_google_account", () => account);
 });
@@ -79,7 +79,7 @@ describe("Export to a photo frame", () => {
     expect(within(dialog).getByText(/copy 2, replace 1/)).toBeTruthy();
     expect(engine.callsTo("albumexport/start_refresh_export")).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
-    expect(await screen.findByText(/Refresh: 2 copied, 1 replaced, 0 removed/)).toBeTruthy();
+    expect(await screen.findByText(/Refresh: 2 copied, 1 replaced, 0 removed, 4 already there/)).toBeTruthy();
     expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 2 }]);
   });
 

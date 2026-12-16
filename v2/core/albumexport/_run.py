@@ -13,8 +13,10 @@ rest go on. Archive files are only read.
 Refresh removes the copies of members that left (and copies made for an
 earlier target) only with sync deletions on, replaces copies of revised
 photos in place (same name; a template change waits for Rebuild), and adds
-new members under free names. Rebuild removes every copy the album made,
-wherever it made it, then adds every member again.
+new members under free names. A new member whose copy is already there
+under its own name with the same size (version 1's copies after a migration)
+is recorded, not copied again (CC-005 item 5). Rebuild removes every copy the
+album made, wherever it made it, then adds every member again.
 """
 from __future__ import annotations
 
@@ -173,11 +175,15 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
         if c.backend == s.target_type and c.bucket == s.bucket:
             here.setdefault((c.folder, c.photo_id), c)
     taken: dict[str, set[str]] = {}
+    own: dict[str, set[str]] = {}                         # names the album's copies have, recorded or this run
 
     def names_in(folder: str) -> set[str]:
         if folder not in taken:
-            taken[folder] = current.taken_names(folder) | {c.name.lower() for c in here.values() if c.folder == folder}
+            taken[folder] = current.taken_names(folder) | own_in(folder)
         return taken[folder]
+
+    def own_in(folder: str) -> set[str]:
+        return own.setdefault(folder, {c.name.lower() for c in here.values() if c.folder == folder})
 
     for w in p.wants:
         old = here.get((w.folder, w.photo_id))
@@ -186,12 +192,16 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
         step()
         try:
             source = storage.resolve(runtime.db(), w.root_id, w.rel)
+            found = None
             if old is not None:
                 rel = _guard(lambda: current.replace(source, old.rel, old.name))
             else:
-                name, _ = _plan.free_name(*_plan.base_name(w, s.copy_name_mode, s.copy_name_template),
-                                          names_in(w.folder))
-                rel = _guard(lambda: current.put(source, w.folder, name))
+                stem, ext = _plan.base_name(w, s.copy_name_mode, s.copy_name_template)
+                if not rebuild and f"{stem}{ext}".lower() not in own_in(w.folder):
+                    found = current.holds_copy(source, w.folder, f"{stem}{ext}")
+                name = f"{stem}{ext}" if found else _plan.free_name(stem, ext, names_in(w.folder))[0]
+                own_in(w.folder).add(name.lower())
+                rel = found or _guard(lambda: current.put(source, w.folder, name))
         except ServiceError as exc:
             if exc.details.get("needs") == "google_sign_in":
                 raise
@@ -201,7 +211,7 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
             totals["failed"].append(_failure(w.photo_id, exc))
             continue
         _record(ctx, album_id, old, _new(w, s, rel))
-        totals["replaced" if old is not None else "added"] += 1
+        totals["replaced" if old is not None else "recognised" if found else "added"] += 1
 
 
 def _new(w: Want, s: Settings, rel: str) -> dict[str, Any]:
@@ -213,7 +223,7 @@ def handler(h: JobHandle) -> dict[str, Any]:
     """export_album and rebuild_album: params {"album_ids": [...], "rebuild": bool}."""
     ids: list[int] = list(h.params["album_ids"])
     start = int((h.checkpoint or {}).get("next", 0))
-    totals: dict[str, Any] = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0,
+    totals: dict[str, Any] = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0, "recognised": 0,
                               "albums_done": list((h.checkpoint or {}).get("albums_done", [])), "done": 0}
     for i in range(start, len(ids)):
         h.save_checkpoint({"next": i, "albums_done": totals["albums_done"]})
@@ -225,7 +235,7 @@ def handler(h: JobHandle) -> dict[str, Any]:
             totals["failed"].append({"id": ids[i], "code": str(exc.code), "reason": exc.message})
             continue
         totals["albums_done"].append(ids[i])
-    totals["changed"] = totals["added"] + totals["replaced"] + totals["removed"]
+    totals["changed"] = totals["added"] + totals["replaced"] + totals["removed"] + totals["recognised"]
     del totals["done"]
     return totals
 

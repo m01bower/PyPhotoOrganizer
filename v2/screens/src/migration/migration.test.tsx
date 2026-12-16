@@ -7,11 +7,13 @@ import { MigrationWindow } from "./MigrationWindow";
 
 const CHECK: MigrationCheck = {
   old_database_name: "PhotoDB.db", old_schema_version: 9, photos: 8, revision_chains: 7, can_start: true, blockers: [],
-  tables: [{ table: "UniquePhotos", rows: 8, action: "copy_with_photo_ids" }, { table: "ThumbnailCache", rows: 2, action: "rebuilt" }],
+  tables: [{ table: "UniquePhotos", rows: 8, action: "copy_with_photo_ids" }, { table: "ThumbnailCache", rows: 2, action: "rebuilt" },
+    { table: "FavoritesArchive", rows: 1, action: "dropped" }],
 };
 const REPORT: MigrationReport = {
   job_id: 5, state: "succeeded", finished: "2026-12-16T10:00:00Z", old_database_name: "PhotoDB.db", ok: true,
-  tables: [{ table: "UniquePhotos", old_rows: 8, new_rows: 8, action: "copy_with_photo_ids", matches: true }],
+  tables: [{ table: "UniquePhotos", old_rows: 8, new_rows: 8, action: "copy_with_photo_ids", matches: true },
+    { table: "FavoritesArchive", old_rows: 1, new_rows: 0, action: "dropped", matches: true }],
   sample_files: [{ photo_id: 1, root_id: 1, relative_path: "2019/a.jpg", found: true }],
 };
 
@@ -44,9 +46,11 @@ describe("migration window", () => {
     fireEvent.change(screen.getByLabelText("Today's database"), { target: { value: "/media/PhotoDB.db" } });
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
     expect(await screen.findByText("Not copied (made again by version 2)")).toBeInTheDocument();
+    expect(screen.getByText("Not carried over")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start migration" }));
     expect(await screen.findByText("Everything matches and every sampled file was found.")).toBeInTheDocument();
     expect(screen.getByText(/v2 migration report 5.txt/)).toBeInTheDocument();
+    expect(screen.getAllByText("Not carried over")).toHaveLength(1);           // the report replaces the check
     expect(engine.callsTo("migration/start_migration")).toEqual([{ old_database: "/media/PhotoDB.db" }]);
   });
 

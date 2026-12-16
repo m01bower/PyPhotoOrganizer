@@ -19,7 +19,6 @@ Rules:
 """
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -35,9 +34,7 @@ from core.db.connection import utc_now
 import core.filewriter.service as filewriter
 import core.images.service as images
 from core.shared import audit_route, features, runtime, storage
-from core.shared.runtime import NotBuilt
 
-log = logging.getLogger(__name__)
 SIMILAR_BATCH = 10_000          # start_find_similar takes at most this many photos
 
 
@@ -233,8 +230,6 @@ def _after_import(ctx: RequestContext, session: Any) -> list[Failure]:
     failed: list[Failure] = []
     try:
         places.run_record_import_places(ctx, sid)
-    except NotBuilt as exc:     # CC-004: remove the NotBuilt guard once places.run_record_import_places is built
-        log.info("import places not recorded: %s", exc)
     except ServiceError as exc:
         failed.append({"id": sid, "code": str(exc.code), "reason": f"places: {exc.message}"})
     on = db.query_one("SELECT similar_on_import FROM DatabaseMetadata WHERE id = 1")
@@ -245,9 +240,6 @@ def _after_import(ctx: RequestContext, session: Any) -> list[Failure]:
     for start in range(0, len(ids), SIMILAR_BATCH):
         try:
             similar.start_find_similar(ctx, scope="photos", photo_ids=ids[start:start + SIMILAR_BATCH])
-        except NotBuilt as exc:  # CC-004: remove the NotBuilt guard once similar.start_find_similar is built
-            log.info("similar photos not looked for: %s", exc)
-            break
         except ServiceError as exc:
             failed.append({"id": sid, "code": str(exc.code), "reason": f"similar photos: {exc.message}"})
             break

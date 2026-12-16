@@ -233,7 +233,7 @@ def _refresh(album_id: AlbumId, rebuild: bool) -> dict[str, int]:
 
 def _job(job_type: str) -> None:
     def handler(h: JobHandle) -> dict[str, Any]:
-        total = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0}
+        total = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0, "recognised": 0}
         for album_id in h.params["album_ids"]:
             try:
                 _check_target(album_id)

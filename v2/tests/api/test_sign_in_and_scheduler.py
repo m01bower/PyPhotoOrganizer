@@ -73,3 +73,26 @@ def test_engine_runs_the_scheduler_and_stops_it(tmp_path):
         if proc.stdout:
             proc.stdout.close()
     assert _heartbeat(db_path)[0] is None          # stopped with the engine
+
+
+def test_engine_knows_its_own_address_for_the_google_return(tmp_path, monkeypatch, capsys):
+    """CC-005 item 7: `python -m api` tells the engine the port it really listens on."""
+    import api.__main__ as entry
+    seen = {}
+
+    class Server:                                  # stands in for uvicorn: nothing is served
+        def __init__(self, config):
+            pass
+
+        def run(self, sockets):
+            seen["address"] = runtime.engine().address
+            seen["port"] = sockets[0].getsockname()[1]
+            sockets[0].close()
+
+    monkeypatch.setattr(entry.uvicorn, "Server", Server)
+    monkeypatch.setattr(entry.runtime, "start_scheduler", lambda: False)
+    monkeypatch.setattr(entry.signal, "signal", lambda *a: None)
+    create_database(tmp_path / "addr.db").close()
+    assert entry.main(["--db", str(tmp_path / "addr.db"), "--standins", "all"]) == 0
+    ready = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert seen["address"] == f"http://127.0.0.1:{seen['port']}" and ready["port"] == seen["port"]

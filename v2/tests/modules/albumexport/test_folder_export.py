@@ -72,6 +72,34 @@ def test_files_the_album_did_not_make_are_left_alone(engine, ctx):
     assert albumexport.get_album_export(ctx, 2)["exported_count"] == 6
 
 
+def test_copies_already_there_are_recorded_not_copied_again(engine, ctx):
+    # Version 1 made these copies; after a migration the album has no record of them (CC-005 item 5).
+    db, frame = engine, _frame(engine)
+    for pid in (5, 6):
+        src = _archive(db) / db.query_one("SELECT relative_path FROM UniquePhotos WHERE photo_id = ?", (pid,))[0]
+        (frame / _name(db, pid)).write_bytes(src.read_bytes())
+    before = {p.name: p.stat().st_mtime_ns for p in frame.iterdir()}
+    job = _run(ctx, albumexport.start_refresh_export(ctx, 2))
+    assert job["state"] == "succeeded", job
+    assert (job["result"]["added"], job["result"]["recognised"], job["result"]["changed"]) == (0, 2, 2)
+    assert {p.name: p.stat().st_mtime_ns for p in frame.iterdir()} == before          # nothing written
+    rows = db.query("SELECT relative_path FROM FileLocations WHERE location_type LIKE 'album_export:2:%'")
+    assert {_name(db, 5), _name(db, 6)} <= {r[0] for r in rows}
+    assert albumexport.get_album_export(ctx, 2)["exported_count"] == 6
+    albums.remove_from_album(ctx, 2, [6])                       # now the album's own: sync deletions removes it
+    albumexport.update_album_export(ctx, 2, {"sync_deletions": True})
+    assert _run(ctx, albumexport.start_refresh_export(ctx, 2))["result"]["removed"] == 1
+    assert not (frame / _name(db, 6)).exists()
+
+
+def test_a_same_name_file_of_another_size_is_not_taken_for_a_copy(engine, ctx):
+    db, frame = engine, _frame(engine)
+    (frame / _name(db, 5)).write_bytes(b"x")
+    job = _run(ctx, albumexport.start_refresh_export(ctx, 2))
+    assert (job["result"]["added"], job["result"]["recognised"]) == (2, 0)
+    assert (frame / _name(db, 5)).read_bytes() == b"x"
+
+
 def test_member_that_left_is_removed_only_with_sync_deletions(engine, ctx):
     db = engine
     gone = _frame(db) / _name(db, 1)

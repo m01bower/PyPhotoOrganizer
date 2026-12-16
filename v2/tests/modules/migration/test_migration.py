@@ -60,7 +60,9 @@ def test_every_row_is_accounted_for(engine, ctx, old):
             assert t["new_rows"] == t["old_rows"], t
     totals = job["result"]["totals"]
     assert totals["migrated"] + totals["not_copied"] + totals["failed"] == totals["old_rows"]
-    assert tables["FavoritesArchive"]["action"] == "rebuilt" and tables["ThumbnailCache"]["new_rows"] == 0
+    assert tables["ThumbnailCache"]["action"] == "rebuilt" and tables["ThumbnailCache"]["new_rows"] == 0
+    fav = tables["FavoritesArchive"]                                            # dropped: CC-005 item 5
+    assert (fav["action"], fav["new_rows"], fav["matches"]) == ("dropped", 0, True)
     assert tables["ProcessedFiles"]["new_rows"] == 2 and tables["ImportRuns"]["new_rows"] == 1   # watcher's file
     text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text()
     assert "PhotoDB.db" in text and str(old.folder) not in text.split("Notes")[0]
@@ -88,6 +90,20 @@ def test_a_column_version_2_lacks_is_reported(engine, ctx, old):
     job, report = migrate(ctx, old)
     text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text()
     assert "SavedQueries.last_used: 1 values not copied (version 2 has no such column)" in text
+
+
+def test_a_table_version_2_does_not_know_is_dropped(engine, ctx, old):
+    v1_write(old, "CREATE TABLE PluginNotes (id INTEGER PRIMARY KEY, note TEXT)",
+             "INSERT INTO PluginNotes VALUES (1, 'a'), (2, 'b')")
+    check = {t["table"]: t for t in migration.preview_migration(ctx, str(old.db))["tables"]}
+    assert check["PluginNotes"] == {"table": "PluginNotes", "rows": 2, "action": "dropped"}
+    job, report = migrate(ctx, old)
+    t = {x["table"]: x for x in report["tables"]}["PluginNotes"]
+    assert (t["action"], t["old_rows"], t["new_rows"], t["matches"]) == ("dropped", 2, 0, True) and report["ok"]
+    text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text()
+    line = next(x for x in text.splitlines() if x.strip().startswith("PluginNotes"))
+    assert "dropped" in line and "not carried over" in line
+    assert "tables marked rebuilt or dropped" in text
 
 
 def test_one_photo_id_per_revision_chain(engine, ctx, old):

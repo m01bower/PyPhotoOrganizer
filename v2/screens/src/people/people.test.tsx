@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ruleValue } from "../api/filters";
 import type { FilterRule, ImportSource, Person } from "../api/types";
+import { FilterBar } from "../components/FilterBar";
 import { RuleEditor } from "../components/RuleEditor";
 import { ImportWindow } from "../import/ImportWindow";
 import { NoticeArea, NoticeProvider } from "../state/notices";
@@ -106,6 +107,29 @@ describe("Whose photos", () => {
     const rule: FilterRule = { type: "rule", kind: "owner", person_ids: [1, 2] };
     expect(ruleValue(rule)).toBe("Me or Anna");
     expect(ruleValue({ type: "rule", kind: "photo_ids", photo_ids: [3, 5] })).toBe("2 chosen photos");
+  });
+});
+
+describe("Whose photos on the filter bar", () => {
+  it("is a section of its own: pinned, it opens the owner rule", async () => {
+    await loadPeople();
+    let shortcuts = ["rule:date_window"];
+    engine.on("filters/get_filter_bar_shortcuts", () => ({ shortcuts, is_default: false }));
+    engine.on("filters/set_filter_bar_shortcuts", (p) => {
+      shortcuts = p.shortcuts as string[];
+      return { shortcuts, is_default: false };
+    });
+    const onChange = vi.fn();
+    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} onSaved={() => {}} effective={null} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose what is on the bar" }));
+    const list = await screen.findByRole("dialog", { name: "Choose what is on the bar" });
+    const section = within(list).getByRole("checkbox", { name: "Whose photos" });
+    expect(section.closest("label")?.className).toContain("section");
+    fireEvent.click(section);
+    await waitFor(() => expect(engine.callsTo("filters/set_filter_bar_shortcuts")).toEqual([{ shortcuts: ["rule:date_window", "section:whose"] }]));
+    fireEvent.click(await screen.findByRole("button", { name: /^Whose photos/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Anna" }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ root: expect.objectContaining({ items: [expect.objectContaining({ node: { type: "rule", kind: "owner", person_ids: [2] } })] }) }));
   });
 });
 

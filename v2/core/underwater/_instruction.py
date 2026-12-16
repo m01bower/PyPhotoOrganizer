@@ -4,9 +4,8 @@ What: read a photo's active 'underwater' instruction (its params are the touch-u
 and hand the wanted instructions to edits.run_set_underwater, which writes PhotoEdits.
 Why: edits own PhotoEdits (CC-004 item 18); C16 decides the touch-ups, C12 stores them,
 records them for Undo, makes the thumbnails again and queues the files.
-Outcome: one active 'underwater' row per photo at most. Photos wanting the same params go in
-one call (one Undo step); photos with their own measured values are one step each, because
-run_set_underwater takes one params for all its photos.
+Outcome: one active 'underwater' row per photo at most. One hand-over is one call with each
+photo's own params (params_by_photo, CC-005 item 6), so a fix over several photos is one Undo step.
 """
 from __future__ import annotations
 
@@ -27,11 +26,5 @@ def active(conn: sqlite3.Connection, photo_id: int) -> tuple[int, dict[str, Any]
 
 def hand_over(ctx: RequestContext, wanted: dict[int, dict[str, Any] | None]) -> list[Failure]:
     """Set each photo's instruction to wanted[photo] (None removes it), after the caller's own
-    transaction has saved its state. Returns edits' failures."""
-    groups: dict[str, list[int]] = {}
-    for pid, params in wanted.items():
-        groups.setdefault(json.dumps(params, sort_keys=True), []).append(pid)
-    failed: list[Failure] = []
-    for key, ids in groups.items():
-        failed += edits.run_set_underwater(ctx, ids, json.loads(key))["failed"]
-    return failed
+    transaction has saved its state, in one call (one Undo step). Returns edits' failures."""
+    return edits.run_set_underwater(ctx, list(wanted), None, params_by_photo=wanted)["failed"]

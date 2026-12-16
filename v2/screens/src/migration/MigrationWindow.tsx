@@ -18,6 +18,7 @@ export const ACTION_WORDS: Record<TableAction, string> = {
   convert_paths: "Copied, places turned into storage roots",
   must_be_empty: "Must be empty first",
   rebuilt: "Not copied (made again by version 2)",
+  dropped: "Not carried over",
 };
 
 export function MigrationWindow({ onClose }: { onClose: () => void }) {

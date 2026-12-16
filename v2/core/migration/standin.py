@@ -27,6 +27,7 @@ TABLES: list[tuple[str, int, str]] = [
     ("FileProcessingLog", 52_008, "copy"), ("DuplicateMapping", 4_410, "copy"), ("SavedQueries", 6, "copy"),
     ("TriageActions", 230, "copy"), ("FileRenameHistory", 812, "copy"), ("PendingOperations", 0, "must_be_empty"),
     ("CloudUploadQueue", 0, "must_be_empty"), ("ThumbnailCache", 38_000, "rebuilt"), ("HashCache", 51_220, "rebuilt"),
+    ("FavoritesArchive", 1, "dropped"),
 ]
 BLOCKER_TEXT = {"PendingOperations": "Finish the crash recovery in today's app first",
                 "CloudUploadQueue": "Let today's app finish its cloud uploads first"}
@@ -66,7 +67,7 @@ def preview_migration(ctx: RequestContext, old_database: str) -> MigrationCheck:
 def _handler(h: JobHandle) -> dict[str, Any]:
     report = _reports.setdefault(h.job_id, {"old_database_name": h.params["name"], "tables": [], "sample_files": []})
     for t in h.params["tables"]:
-        new = 0 if t["action"] == "rebuilt" else t["rows"]
+        new = 0 if t["action"] in ("rebuilt", "dropped") else t["rows"]
         report["tables"].append({"table": t["table"], "old_rows": t["rows"], "new_rows": new,
                                  "action": t["action"], "matches": True})
     report["sample_files"] = [{"photo_id": pid, "root_id": 1, "relative_path": f"2019/06/{pid:04d}.jpg", "found": True}

@@ -14,6 +14,8 @@ expired (the operator is asked to sign in again, never a silent failure).
 The app's Google registration (client ID and secret, made once by the
 operator in Google Cloud) is itself a secret, kept in the keyring under
 google_photos_client; until it is there, signing in is PRECONDITION_FAILED.
+Google sends the operator back to the engine's own /oauth/google on the port
+it listens on (runtime.engine().address, set by `python -m api`, CC-005 item 7).
 """
 from __future__ import annotations
 
@@ -33,10 +35,12 @@ from typing import Any, Protocol
 
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.albumexport import _secrets
+from core.shared import runtime
 
 SCOPES = ("openid", "email", "https://www.googleapis.com/auth/photoslibrary.appendonly",
           "https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata")
-DEFAULT_REDIRECT = "http://127.0.0.1/google-sign-in"
+RETURN_PATH = "/oauth/google"
+"""Where Google sends the operator back: the web layer serves it on the engine's own address (CC-005 item 7)."""
 SIGN_IN_MINUTES = 10
 
 
@@ -68,7 +72,7 @@ class HttpsGoogleClient:
     TOKEN = "https://oauth2.googleapis.com/token"
     API = "https://photoslibrary.googleapis.com/v1"
 
-    def __init__(self, client_id: str, client_secret: str, redirect_uri: str = DEFAULT_REDIRECT):
+    def __init__(self, client_id: str, client_secret: str, redirect_uri: str):
         self.client_id, self.client_secret, self.redirect_uri = client_id, client_secret, redirect_uri
 
     def sign_in_url(self, state: str, challenge: str) -> str:
@@ -159,7 +163,18 @@ def client() -> GoogleClient:
         raise ServiceError(ErrorCode.PRECONDITION_FAILED,
                            "the app is not registered with Google yet: put its client ID and secret in the keyring",
                            {"needs": "google_registration"})
-    return HttpsGoogleClient(reg["client_id"], reg["client_secret"], reg.get("redirect_uri") or DEFAULT_REDIRECT)
+    return HttpsGoogleClient(reg["client_id"], reg["client_secret"], return_address())
+
+
+def return_address() -> str:
+    """The engine's own /oauth/google on the port it listens on. PRECONDITION_FAILED when no web
+    address serves this engine (Google could not send the operator back)."""
+    address = runtime.engine().address
+    if not address:
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED,
+                           "signing in to Google needs the app's own web address: start the engine with python -m api",
+                           {"needs": "engine_address"})
+    return address.rstrip("/") + RETURN_PATH
 
 
 # --- sign-in and tokens --------------------------------------------------------------------------

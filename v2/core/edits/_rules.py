@@ -22,6 +22,21 @@ def check_ids(photo_ids: Any) -> list[PhotoId]:
     return list(dict.fromkeys(photo_ids))
 
 
+def check_underwater(photo_ids: Any, params: Any, params_by_photo: Any) -> dict[PhotoId, dict[str, Any] | None]:
+    """run_set_underwater's photos with their own params; INVALID_INPUT for params that are not objects
+    or a photo in params_by_photo that is not in photo_ids."""
+    ids = set(check_ids(photo_ids))
+    own = {} if params_by_photo is None else params_by_photo
+    if not isinstance(own, dict):
+        raise invalid("params_by_photo", "must be an object of photo ID to params")
+    for field, value in [("params", params), *((f"params_by_photo.{k}", v) for k, v in own.items())]:
+        if value is not None and not isinstance(value, dict):
+            raise invalid(field, "must be an object or None")
+    if not set(own) <= ids:
+        raise invalid("params_by_photo", "names a photo that is not in photo_ids")
+    return dict(own)
+
+
 def check_rotation_kinds(kinds: Any) -> list[str]:
     if not isinstance(kinds, list) or not kinds or any(k not in ROTATION_KINDS for k in kinds):
         raise invalid("kinds", "choose quarter_turns, straighten or both")

@@ -47,6 +47,16 @@ class FolderTarget:
         self._copy(source, dest)
         return rel
 
+    def holds_copy(self, source: Path, folder: str, name: str) -> str | None:
+        """The rel of a file already at folder/name with the size of source: a copy made before the album
+        recorded it, such as version 1's after a migration (CC-005 item 5). None when there is none."""
+        rel = f"{folder}/{name}" if folder else name
+        try:
+            found = self._path(rel).stat()
+        except OSError:
+            return None
+        return rel if found.st_size == source.stat().st_size else None
+
     def remove(self, rel: str) -> None:
         path = self._path(rel)
         path.unlink(missing_ok=True)
@@ -85,6 +95,9 @@ class GoogleTarget:
 
     def taken_names(self, folder: str) -> set[str]:
         return set()
+
+    def holds_copy(self, source: Path, folder: str, name: str) -> str | None:
+        return None                                       # a Google album is only ever filled by the app
 
     def put(self, source: Path, folder: str, name: str) -> str:
         return f"{self.album_id}/{self.client.add_photo(self.access, self.album_id, source, name)}"

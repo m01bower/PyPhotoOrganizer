@@ -108,8 +108,8 @@ def test_system_filters_are_locked_but_copy(engine_db, ctx):
 def test_shortcuts_and_defaults_are_kept_and_audited(engine_db, ctx):
     assert filters.get_filter_bar_shortcuts(ctx)["is_default"]
     assert code(lambda: filters.set_filter_bar_shortcuts(ctx, ["filter:99"])) is ErrorCode.NOT_FOUND
-    filters.set_filter_bar_shortcuts(ctx, ["section:where", "rule:camera"])
-    assert filters.get_filter_bar_shortcuts(ctx)["shortcuts"] == ["section:where", "rule:camera"]
+    filters.set_filter_bar_shortcuts(ctx, ["section:where", "section:whose"])      # whose: CC-005 item 9
+    assert filters.get_filter_bar_shortcuts(ctx)["shortcuts"] == ["section:where", "section:whose"]
     assert filters.set_filter_bar_shortcuts(ctx, list(filters.DEFAULT_SHORTCUTS))["is_default"]
     d = filters.set_filter_defaults(ctx, {"default_group_by": ["country", "day"], "immediate_write_limit": 0})
     assert d == {"default_radius_m": 100, "default_holiday_ids": [], "default_group_by": ["country", "day"],
