@@ -60,3 +60,36 @@ def test_archive_settings_are_checked(impl, ctx, change):
     with pytest.raises(ServiceError) as e:
         settings.update_archive_settings(ctx, change)  # type: ignore[arg-type]
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+# --- People (CC-004) ---------------------------------------------------------------------------
+
+def test_people_start_with_the_operator(impl, ctx):
+    people = settings.list_people(ctx)
+    assert [(p["person_id"], p["name"], p["is_operator"]) for p in people] == [(1, "Me", True), (2, "Anna", False)]
+
+
+def test_add_and_rename_a_person(impl, ctx):
+    ben = settings.add_person(ctx, "  Ben ")
+    assert ben["name"] == "Ben" and not ben["is_operator"] and ben["person_id"] > 2
+    assert [p["name"] for p in settings.list_people(ctx)] == ["Me", "Anna", "Ben"]
+    assert settings.update_person(ctx, ben["person_id"], "Benjamin")["name"] == "Benjamin"
+    assert settings.update_person(ctx, 1, "Michael")["is_operator"] is True
+
+
+@pytest.mark.parametrize("name, code", [("", ErrorCode.INVALID_INPUT), ("x" * 101, ErrorCode.INVALID_INPUT),
+                                        ("anna", ErrorCode.CONFLICT)])
+def test_person_names_are_checked(impl, ctx, name, code):
+    with pytest.raises(ServiceError) as e:
+        settings.add_person(ctx, name)
+    assert e.value.code is code
+
+
+def test_renaming_checks_the_person_and_the_name(impl, ctx):
+    with pytest.raises(ServiceError) as e:
+        settings.update_person(ctx, 999, "Nobody")
+    assert e.value.code is ErrorCode.NOT_FOUND
+    with pytest.raises(ServiceError) as e:
+        settings.update_person(ctx, 2, "ME")
+    assert e.value.code is ErrorCode.CONFLICT
+    assert settings.update_person(ctx, 2, "Anna")["name"] == "Anna"     # her own name again is fine

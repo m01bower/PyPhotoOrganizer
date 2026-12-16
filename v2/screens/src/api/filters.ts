@@ -135,6 +135,8 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   camera: "Camera",
   import_session: "Import session",
   text: "Words",
+  owner: "Whose photos",
+  photo_ids: "Chosen photos",
 };
 
 export const SECTIONS: { key: string; title: string; kinds: RuleKind[] }[] = [

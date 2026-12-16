@@ -26,6 +26,8 @@ FilterId = int
 JobId = int
 RootId = int
 SessionId = str
+PersonId = int
+"""A person whose photos the archive keeps (People, CC-004). 1 is the operator."""
 
 Precision = Literal["year", "month", "day", "time"]
 DateSource = Literal["camera", "iptc", "xmp", "video", "gps", "sidecar", "filename", "folder",
@@ -39,6 +41,12 @@ JobState = Literal["queued", "running", "paused", "cancelling", "succeeded", "fa
                    "interrupted"]
 Feature = Literal["review_before_archive", "date_names", "similar_photos", "map_places", "holidays",
                   "ratings_labels", "tags", "underwater_fix", "write_into_files", "google_photos_export"]
+IssueKind = Literal[
+    "no_date", "partial_date", "dates_disagree", "sidecar_conflict", "likely_duplicate", "similar_stack",
+    "before_1900", "places_disagree", "midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
+    "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "metadata_conflict",
+    "underwater_check"]
+"""The PhotoIssues kinds (D-05). Each module adds and clears only its own."""
 ImageSize = Literal["phone", "small", "medium", "large", "screen", "full"]
 """Thumbnail sizes (phone is the ~10 KB WebP for phones, SD-13), the screen-size
 preview, and full size (made on demand when zooming in, SD-16)."""
@@ -91,6 +99,9 @@ class PhotoSummary(TypedDict):
     stage: PhotoStage
     thumbnail_version: int         # part of the thumbnail address, with the file hash
     file_hash: str                 # the current revision's hash (thumbnail address; SD-13)
+    has_issue: bool                # at least one PhotoIssues row: the grid's issue badge (CC-004)
+    is_edited: bool                # at least one active edit instruction (CC-004)
+    stack_id: int | None           # its open similar group (stack); None when not in a stack (CC-004)
 
 
 class DateFound(TypedDict):
@@ -142,7 +153,7 @@ class PhotoDetail(TypedDict):
     caption: str | None
     edits: list[str]               # names of the active edit instructions, in order
     copies: list[CopyInfo]
-    issues: list[str]              # PhotoIssues values
+    issues: list[IssueKind]        # PhotoIssues kinds (CC-004)
 
 
 class Album(TypedDict):
@@ -161,6 +172,15 @@ class Album(TypedDict):
     target_type: Literal["folder", "meural", "google_photos"] | None
     owner_id: int
     photo_count: int
+
+
+class Person(TypedDict):
+    """Someone whose photos the archive keeps (CC-004, D-39). No logins in version 2: a person is a
+    name that import sources, photos and the filters' owner rule point at."""
+    person_id: PersonId
+    name: str
+    is_operator: bool              # person 1, the archive's operator
+    created: str
 
 
 class JobStatus(TypedDict):

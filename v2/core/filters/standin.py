@@ -254,6 +254,11 @@ def _check_rule(r: Any, node: str) -> None:
     elif kind == "text":
         if not isinstance(r.get("text"), str) or not r["text"].strip():
             raise _bad(node, "type some words")
+    elif kind in ("owner", "photo_ids"):
+        key = "person_ids" if kind == "owner" else "photo_ids"
+        ids = r.get(key)
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, int) or isinstance(i, bool) for i in ids):
+            raise _bad(node, f"{key} must be a list of IDs")
 
 
 def _check_group(g: Any, node: str) -> None:
@@ -321,14 +326,7 @@ def _span(p: fakes.FakePhoto) -> tuple[str, str] | None:
 
 
 def _issues(p: fakes.FakePhoto) -> list[str]:
-    out = []
-    if not p.taken:
-        out.append("no_date")
-    elif p.precision in ("year", "month"):
-        out.append("partial_date")
-    if p.red_x and p.media_kind == "photo" and p.folder.startswith("Phone"):
-        out.append("likely_duplicate")
-    return out
+    return list(fakes.issues(p))
 
 
 def _session(p: fakes.FakePhoto) -> str:
@@ -508,8 +506,12 @@ class _Eval:
         if k == "import_session":
             return _session(p) in r["session_ids"]
         if k == "text":
-            hay = " ".join([*p.tags, *(t.split("|")[-1] for t in p.tags)]).lower()
+            hay = " ".join([*p.tags, *(t.split("|")[-1] for t in p.tags), p.title or "", p.caption or ""]).lower()
             return all(w in hay for w in r["text"].lower().split())
+        if k == "owner":
+            return p.owner_id in r["person_ids"]
+        if k == "photo_ids":
+            return p.photo_id in r["photo_ids"]
         return False
 
     def group(self, g: dict[str, Any], p: fakes.FakePhoto) -> bool:
@@ -720,8 +722,15 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
     return {"summary": s, "dates_found": dates, "date_score": p.date_score, "tags": sorted(p.tags),  # type: ignore[typeddict-item]
             "albums": album_ids, "place": place, "original_folder": p.folder, "also_found_in": [],
             "session_id": _session(p), "camera": p.camera, "lens": None, "width": 4000, "height": 3000,
-            "title": None, "caption": None, "edits": [e.get("kind", "edit") for e in p.edits], "copies": [],
+            "title": p.title, "caption": p.caption, "edits": [e.get("kind", "edit") for e in p.edits], "copies": [],
             "issues": _issues(p)}
+
+
+def find_next_issue(ctx: RequestContext, after_photo_id: PhotoId | None = None) -> PhotoSummary | None:
+    after = after_photo_id if isinstance(after_photo_id, int) else 0
+    photos = sorted([*fakes.library().photos.values(), *_waiting_photos(ctx)], key=lambda p: p.photo_id)
+    nxt = next((p for p in photos if p.photo_id > after and fakes.issues(p)), None)
+    return None if nxt is None else fakes.summary(nxt)
 
 
 def _describe_rule(r: dict[str, Any]) -> str:
@@ -753,6 +762,12 @@ def _describe_rule(r: dict[str, Any]) -> str:
         return f"{no}with issue {' or '.join(i.replace('_', ' ') for i in r['issues'])}"
     if k == "in_album":
         return f"{no}in no album" if not r["album_ids"] else f"{no}in album {', '.join(map(str, r['album_ids']))}"
+    if k == "owner":
+        people = fakes.library().people
+        names = [people[i]["name"] if i in people else f"person {i}" for i in r["person_ids"]]
+        return f"{'Not' if neg else ''} {' or '.join(names)}'s photos".strip()
+    if k == "photo_ids":
+        return f"{no}one of {len(r['photo_ids'])} chosen photos"
     return f"{no}{k.replace('_', ' ')}"
 
 

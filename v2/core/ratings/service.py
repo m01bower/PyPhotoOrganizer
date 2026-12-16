@@ -1,7 +1,7 @@
 """C10 Ratings, tags and flags: the contract.
 
-What: star ratings, colour labels, tags, favourite and red X on photos, and
-Delete marked photos.
+What: star ratings, colour labels, tags, favourite and red X on photos, a
+photo's title and caption (CC-004), and Delete marked photos.
 Why: the operator rates, labels, tags and flags from the grid, the preview,
 the evidence panel and phones, and every one of them must behave the same
 (Spec 3, Filter bar: Ratings, colour labels, tags and flags; Spec 7, Keys).
@@ -40,7 +40,7 @@ from core.ratings import _apply, _flags, _labels, _tree
 from core.ratings._common import COLOURS
 from core.shared import runtime
 from core.shared.features import require_feature
-from core.shared.runtime import contract
+from core.shared.runtime import NotBuilt, contract
 
 
 class ToggleResult(BatchResult):
@@ -82,6 +82,24 @@ def set_rating(ctx: RequestContext, photo_ids: list[PhotoId], rating: int) -> Ba
         raise invalid("rating", "must be 0 to 5")
     require_feature(runtime.db(), "ratings_labels")
     return _apply.apply(ctx, "rating", photo_ids, _apply.mark_plan("rating", rating))
+
+
+@contract
+def set_photo_text(ctx: RequestContext, photo_ids: list[PhotoId], title: str | None = None,
+                   caption: str | None = None) -> BatchResult:
+    """Give photos a title, a caption or both (CC-004 item 17).
+
+    Why: titles and captions are typed in the details panel, and check-in
+    (L5) compares them with what comes back from another program.
+    Outcome: each photo has the text given; None leaves that field as it is,
+    and "" clears it. Text is trimmed. Changed photos are queued to have
+    their title and caption written into the file (C6); one call is one Undo
+    step. Title and caption have no Features page switch.
+    Errors: INVALID_INPUT (title and caption both None, a title over 200 or a
+    caption over 2,000 characters, empty list, more than 10,000 IDs); per
+    photo NOT_FOUND in failed.
+    """
+    raise NotBuilt("ratings.set_photo_text")
 
 
 @contract

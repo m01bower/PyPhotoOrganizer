@@ -14,11 +14,16 @@ anywhere else are one and the same job.
 Utilities, their groups, and the function start_utility hands over to
 (options are passed on by name):
 - Import
-  - watched_folders, Watched folders: C1 auto-import (job auto_import).
+  - import, Import (Run overnight in the Import window, CC-004):
+    core.imports.service.start_import, the options being the import request
+    (sources, originals, skip_videos, include_subfolders, skip_folder_names,
+    min_file_size, speed) saved with the schedule.
+  - watched_folders, Watched folders: core.imports.service.start_watched_folders
+    (job auto_import).
   - import_logs, Import logs: a view only; there is nothing to run.
 - Archive maintenance
-  - check_archive, Check the archive: C3 archive change scanner (job type
-    check_archive, requested).
+  - check_archive, Check the archive: core.dates.service.start_check_archive
+    (job check_archive).
   - find_similar, Find similar photos: core.similar.service.start_find_similar
     (options scope, date_from, date_to, photo_ids). Needs similar_photos.
   - rename_archive_files, Rename archive files: C3 (job rename_archive_files).
@@ -28,7 +33,8 @@ Utilities, their groups, and the function start_utility hands over to
     core.images.service.start_rebuild_thumbnails (option photo_ids).
   - purge_audit, Purge audit history: C13 (job purge_audit; option cutoff).
     Manual only.
-  - refresh_filter_albums, Refresh filter albums: C9 (job refresh_album), for
+  - refresh_filter_albums, Refresh filter albums:
+    core.albums.service.start_refresh_filter_albums (job refresh_album), for
     time-based filters such as "last 30 days".
 - Dates and places
   - write_to_files, Write changes to files: C6 (job write_to_files). Needs
@@ -37,8 +43,8 @@ Utilities, their groups, and the function start_utility hands over to
     core.places.service.start_location_suggestions (option photo_ids). Needs
     map_places.
 - Export and backup
-  - backup_database, Back up the database: A1 (job type backup_database,
-    requested).
+  - backup_database, Back up the database: core.shared.backup.start_backup
+    (job backup_database).
   - refresh_all_exports, Refresh all exports:
     core.albumexport.service.start_refresh_all_exports. Manual only.
 
@@ -73,7 +79,7 @@ from core.shared.runtime import contract
 from core.utilities import _schedules, _utilities
 
 UtilityGroup = Literal["Import", "Archive maintenance", "Dates and places", "Export and backup"]
-UtilityKey = Literal["watched_folders", "import_logs", "check_archive", "find_similar", "rename_archive_files",
+UtilityKey = Literal["import", "watched_folders", "import_logs", "check_archive", "find_similar", "rename_archive_files",
                      "apply_rotations", "rebuild_thumbnails", "purge_audit", "refresh_filter_albums",
                      "write_to_files", "location_suggestions", "backup_database", "refresh_all_exports"]
 

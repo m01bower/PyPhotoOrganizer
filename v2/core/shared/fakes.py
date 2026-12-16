@@ -1,7 +1,8 @@
 """The sample library every stand-in shares.
 
 What: an in-memory library of 48 photos (three trips, a few undated scans,
-one video), tags, albums, saved filters and flags. Stand-ins read and change
+one video), tags, albums, saved filters, flags and two people: the operator
+(1, "Me") and Anna (2), whose phone took the Venice photos 19-32 (CC-004). Stand-ins read and change
 it, so a rating set through the ratings stand-in shows up in the filters
 stand-in's grid.
 Why: stand-ins must return believable sample data that hangs together
@@ -17,9 +18,11 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.contracts.shapes import Album, PhotoSummary
+from core.contracts.shapes import Album, IssueKind, PhotoSummary
 
 _lock = threading.RLock()
+
+PEOPLE_STAMP = "2026-12-01T12:00:00Z"     # when the sample people were added
 
 
 @dataclass
@@ -45,6 +48,10 @@ class FakePhoto:
     thumbnail_version: int = 1
     file_hash: str = ""
     edits: list[dict[str, Any]] = field(default_factory=list)
+    owner_id: int = 1                       # People.person_id (CC-004)
+    title: str | None = None
+    caption: str | None = None
+    stack_id: int | None = None             # its open similar group (the similar stand-in's groups 1 and 3)
 
 
 @dataclass
@@ -57,6 +64,7 @@ class FakeLibrary:
     applies: list[dict[str, Any]]           # undo stack of rating/label/tag applies
     vault: dict[int, FakePhoto]
     next_ids: dict[str, int]
+    people: dict[int, dict[str, Any]]       # person_id -> {person_id, name, is_operator, created}
 
 
 def _build() -> FakeLibrary:
@@ -74,12 +82,12 @@ def _build() -> FakeLibrary:
             precision="time", place=("Italy", "Tuscany", ["Siena", "Florence", "Pienza"][i % 3]),
             latlon=(43.3 + i * 0.01, 11.3 + i * 0.01), camera="Canon EOS 80D", folder="D:/Cards/2019 Tuscany",
             date_level=1, date_score=95, rating=[0, 3, 4, 5, 0, 2][i % 6], tags={"Trips|Italy"},
-            colour_label="Green" if i % 7 == 0 else None, favourite=i in (3, 9))
+            colour_label="Green" if i % 7 == 0 else None, favourite=i in (3, 9), stack_id=1 if i in (0, 1, 2) else None)
     for i in range(14):   # Venice, May 2022
         add(file_name=f"2022-05-0{2 + i // 7}-09{i:02d}00.heic", taken=f"2022-05-0{2 + i // 7}T09:{i:02d}:00",
             precision="time", place=("Italy", "Veneto", "Venice"), latlon=(45.43, 12.33), camera="iPhone 13",
             folder="Phone/DCIM/100APPLE", date_level=1, date_score=92, tags={"Trips|Italy|Venice"},
-            red_x=i in (5, 6))
+            red_x=i in (5, 6), owner_id=2, stack_id=3 if i in (0, 1, 2) else None)
     for i in range(10):   # New Hampshire, scans with weak dates
         add(file_name=f"scan_{i:03d}.tif", taken="1987-08" if i < 6 else "1987", precision="month" if i < 6 else "year",
             place=("United States", "New Hampshire", "Conway") if i < 4 else None, latlon=None, camera=None,
@@ -103,9 +111,12 @@ def _build() -> FakeLibrary:
         2: {"filter_id": 2, "name": "Venice", "is_system": False, "query": {"version": 1}},
         3: {"filter_id": 3, "name": "Four stars and up", "is_system": False, "query": {"version": 1}},
     }
+    photos[1].title, photos[1].caption = "Siena from the tower", "The Piazza del Campo at ten in the morning"
+    people = {1: {"person_id": 1, "name": "Me", "is_operator": True, "created": PEOPLE_STAMP},
+              2: {"person_id": 2, "name": "Anna", "is_operator": False, "created": PEOPLE_STAMP}}
     return FakeLibrary(photos=photos, albums=albums, album_members={2: [1, 2, 3, 4, 5, 6]},
                        saved_filters=saved, colour_label_names={}, applies=[], vault={},
-                       next_ids={"photo": n + 1, "album": 5, "filter": 4, "job": 1})
+                       next_ids={"photo": n + 1, "album": 5, "filter": 4, "job": 1, "person": 3}, people=people)
 
 
 _library: FakeLibrary = _build()
@@ -138,6 +149,21 @@ def reset() -> None:
             fn()
 
 
+def issues(p: FakePhoto) -> list[IssueKind]:
+    """The sample issues of a photo: no date, a partial date, the phone's red-X copies as likely duplicates,
+    and a similar stack."""
+    out: list[IssueKind] = []
+    if p.stack_id is not None:
+        out.append("similar_stack")
+    if not p.taken:
+        out.append("no_date")
+    elif p.precision in ("year", "month"):
+        out.append("partial_date")
+    if p.red_x and p.media_kind == "photo" and p.folder.startswith("Phone"):
+        out.append("likely_duplicate")
+    return out
+
+
 def summary(p: FakePhoto) -> PhotoSummary:
     taken = None
     if p.taken:
@@ -147,7 +173,8 @@ def summary(p: FakePhoto) -> PhotoSummary:
         "taken": taken, "rating": p.rating, "colour_label": p.colour_label,  # type: ignore[typeddict-item]
         "favourite": p.favourite, "red_x": p.red_x, "review_status": p.review_status,  # type: ignore[typeddict-item]
         "date_level": p.date_level, "stage": p.stage, "thumbnail_version": p.thumbnail_version,  # type: ignore[typeddict-item]
-        "file_hash": p.file_hash,
+        "file_hash": p.file_hash, "has_issue": bool(issues(p)), "is_edited": bool(p.edits),
+        "stack_id": p.stack_id,
     }
 
 
@@ -170,6 +197,14 @@ def get_photo(photo_id: int) -> FakePhoto:
     if p is None:
         raise not_found("photo", photo_id)
     return p
+
+
+def get_person(person_id: int) -> dict[str, Any]:
+    from core.contracts.errors import not_found
+    person = _library.people.get(person_id)
+    if person is None:
+        raise not_found("person", person_id)
+    return person
 
 
 def next_id(kind: str) -> int:

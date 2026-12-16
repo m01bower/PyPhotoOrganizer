@@ -2,8 +2,8 @@
 
 What: the Date Score (0 to 100) and level (1 to 5) of every photo, the
 evidence behind them, the score weights and saved profiles, rescoring, the
-camera batches whose clock was wrong, and how often each level's suggestion
-turned out right.
+camera batches whose clock was wrong, how often each level's suggestion
+turned out right, and Check the archive (CC-004).
 Why: every date found is a witness of different worth; the score says how
 sure the app is and the level says what the operator must do (Spec 3, Step 5
 Date Score; Step 9, Settings panel and Learning from review).
@@ -41,7 +41,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import DateFound, JobId, Page, PhotoId, PhotoSummary, SessionId, TakenDate
 from core.contracts.errors import invalid
 from core.shared import runtime
-from core.shared.runtime import contract
+from core.shared.runtime import NotBuilt, contract
 from core.contracts.shapes import StepProgress  # CC-001
 
 
@@ -266,6 +266,22 @@ def start_rescore(ctx: RequestContext, session_id: SessionId | None = None,
     if session_id is not None:
         _run.check_session(session_id)
     return _run.submit_rescore(ctx, session_id, photo_ids)
+
+
+@contract
+def start_check_archive(ctx: RequestContext) -> JobId:
+    """Read every archive file and compare it with the fingerprint taken at import (Check the archive utility).
+
+    Why: disk errors and other programs can change or remove archive files
+    unseen; the Utilities window runs this now or on a schedule (CC-004 item 25).
+    Outcome: a pausable, resumable check_archive job that changes nothing. Its
+    result is a BatchResult (changed 0) whose failed lists each photo whose
+    file is missing (NOT_FOUND), differs from its file_hash (CONFLICT) or
+    sits on a disk with no location here (PRECONDITION_FAILED), plus the
+    totals checked, missing, changed and unreachable.
+    Errors: CONFLICT (a check is already running).
+    """
+    raise NotBuilt("dates.start_check_archive")
 
 
 @contract

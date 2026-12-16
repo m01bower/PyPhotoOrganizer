@@ -33,6 +33,9 @@ Rules every function here follows:
 - A rule of a feature that is switched off (holidays; tags; rating and colour
   label need ratings_labels) is NOT_AVAILABLE.
 - An in_album rule naming an album that no longer exists matches no photos.
+- An owner rule matches the photos of any of its people (PhotoIds.owner_id);
+  a person that does not exist matches nothing. A photo_ids rule matches
+  exactly the given photos; IDs not found match nothing (CC-004).
 - System saved filters are locked: edit, rename and delete are CONFLICT; Copy
   is allowed. A saved filter that any album uses cannot be deleted (CONFLICT,
   details list the albums). A saved filter's own group_by and sort are for
@@ -53,9 +56,9 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import (AlbumId, ColourLabel, FilterId, JobId, Page, PhotoDetail, PhotoId,
-                                   PhotoSummary, ReviewStatus, SessionId)
-from core.shared.runtime import contract
+from core.contracts.shapes import (AlbumId, ColourLabel, FilterId, IssueKind, JobId, Page, PersonId, PhotoDetail,
+                                   PhotoId, PhotoSummary, ReviewStatus, SessionId)
+from core.shared.runtime import NotBuilt, contract
 
 # --- The filter shape (stored as SavedQueries.query_json) -----------------------------------
 
@@ -83,13 +86,9 @@ RuleKind = Literal[
     "camera",            # cameras (PhotoFields.camera)
     "import_session",    # session_ids
     "text",              # text: words in title, caption or tags ("Tag or caption: sunset")
+    "owner",             # person_ids: whose photos (CC-004, D-39); negate for "is not"
+    "photo_ids",         # photo_ids: exactly these photos (CC-004; albums' check of filter albums)
 ]
-
-IssueKind = Literal[
-    "no_date", "partial_date", "dates_disagree", "sidecar_conflict", "likely_duplicate", "similar_stack",
-    "before_1900", "places_disagree", "midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
-    "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "metadata_conflict",
-    "underwater_check"]
 
 GroupLevel = Literal[
     "year", "month", "day", "holiday",                                     # When
@@ -160,6 +159,8 @@ class FilterRule(TypedDict):
     cameras: NotRequired[list[str]]
     session_ids: NotRequired[list[SessionId]]
     text: NotRequired[str]
+    person_ids: NotRequired[list[PersonId]]
+    photo_ids: NotRequired[list[PhotoId]]
 
 
 class FilterItem(TypedDict):
@@ -457,6 +458,21 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
     """
     from core.filters import _photos
     return _photos.get_photo(photo_id)
+
+
+@contract
+def find_next_issue(ctx: RequestContext, after_photo_id: PhotoId | None = None) -> PhotoSummary | None:
+    """The next photo with an issue, for the Next issue button (CC-004).
+
+    Why: the operator works through the issue badges one photo at a time
+    without building a filter.
+    Outcome: the first photo, in photo ID order, after after_photo_id (None:
+    from the start) that has at least one issue (PhotoIssues), archived or
+    waiting for approval, never one in the delete vault. None when there is
+    no further one; call again with None to start over.
+    Errors: none (an unknown after_photo_id is only a starting point).
+    """
+    raise NotBuilt("filters.find_next_issue")
 
 
 @contract

@@ -144,3 +144,16 @@ def test_apply_rotations_preview_and_job(impl, ctx):
     with pytest.raises(ServiceError) as e:
         edits.start_apply_rotations(ctx, [])
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_run_set_underwater_adds_changes_and_removes(impl, ctx):
+    fix = {"water": "blue_ocean", "strength": 0.6}
+    r = edits.run_set_underwater(ctx, [5, 6, 48, 999_999], fix)
+    assert r["changed"] == 2 and {f["id"]: f["code"] for f in r["failed"]} == {48: "INVALID_INPUT",
+                                                                               999_999: "NOT_FOUND"}
+    under = [e for e in edits.get_edits(ctx, 5)["edits"] if e["kind"] == "underwater"]
+    assert len(under) == 1 and under[0]["params"] == fix
+    assert edits.run_set_underwater(ctx, [5], fix)["changed"] == 0                     # already so
+    assert edits.run_set_underwater(ctx, [5], {**fix, "strength": 0.8})["changed"] == 1
+    assert edits.run_set_underwater(ctx, [5, 7], None)["changed"] == 1                # 7 had none
+    assert not [e for e in edits.get_edits(ctx, 5)["edits"] if e["kind"] == "underwater"]

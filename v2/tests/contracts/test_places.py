@@ -170,3 +170,11 @@ def test_everything_is_hidden_when_the_feature_is_off(impl, ctx):
         with pytest.raises(ServiceError) as e:
             call()
         assert e.value.code is ErrorCode.NOT_AVAILABLE
+
+
+def test_record_import_places_leaves_placed_photos(impl, ctx):
+    # the sample imports' photos are placed already, so nothing is counted again
+    session = "2019-06-20T09:15:00-card"
+    assert places.run_record_import_places(ctx, session) == {"changed": 0, "failed": []}
+    settings.set_feature(ctx, "map_places", False)
+    assert places.run_record_import_places(ctx, session)["changed"] == 0       # switched off: does nothing

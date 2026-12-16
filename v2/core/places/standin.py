@@ -17,7 +17,7 @@ from typing import Any, Literal
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary
+from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId
 from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapBubble, MapSummary,
                                  Method, NewPlace, PlaceName, Precision, Reliability, SavedPlace, SavedPlaceSpec,
                                  SuggestionApproval, Track, TrackPoint)
@@ -620,3 +620,10 @@ def get_map_file(ctx: RequestContext, relative: str) -> MapFile:
     """Stand-in: the sample has no map files on disk."""
     raise not_found("map file", relative)
 
+
+
+def run_record_import_places(ctx: RequestContext, session_id: SessionId) -> BatchResult:
+    """The sample library's imports are already placed: nothing to record."""
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise not_found("import session", session_id)
+    return {"changed": 0, "failed": []}

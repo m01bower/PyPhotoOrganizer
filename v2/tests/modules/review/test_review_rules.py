@@ -211,9 +211,9 @@ def test_date_review_questions(lib, ctx):
 
 def test_set_review_status_closes_and_records(lib, ctx):
     review.set_taken_date(ctx, [37], use_suggestion=True)
-    assert review.set_review_status(ctx, [37], "Reorganized")["changed"] == 1
-    assert review.set_review_status(ctx, [37], "Reorganized") == {"changed": 0, "failed": []}
-    r = review.set_review_status(ctx, [1, 999_999], "Archived")
+    assert review.run_set_review_status(ctx, [37], "Reorganized")["changed"] == 1
+    assert review.run_set_review_status(ctx, [37], "Reorganized") == {"changed": 0, "failed": []}
+    r = review.run_set_review_status(ctx, [1, 999_999], "Archived")
     assert sorted(f["code"] for f in r["failed"]) == ["CONFLICT", "NOT_FOUND"]
 
 

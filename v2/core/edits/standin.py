@@ -343,3 +343,26 @@ def start_apply_rotations(ctx: RequestContext, kinds: list[RotationKind],
 
     runtime.jobs().register("apply_rotations", handler, resumable=True)
     return runtime.jobs().submit(ctx, "apply_rotations", {"kinds": list(kinds), "photo_ids": photo_ids})
+
+
+def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: dict[str, Any] | None) -> BatchResult:
+    if params is not None and not isinstance(params, dict):
+        raise invalid("params", "must be an object or None")
+
+    def change(p):  # type: ignore[no-untyped-def]
+        current = next((e for e in p.edits if e["kind"] == "underwater"), None)
+        if params is None:
+            if current is None:
+                return False
+            p.edits.remove(current)
+            _renumber(p)
+            return True
+        if current is None:
+            p.edits.append({"edit_id": next(_edit_ids), "kind": "underwater", "name": _name("underwater", params),
+                            "position": len(p.edits) + 1, "params": dict(params)})
+            return True
+        if current["params"] == params:
+            return False
+        current["params"] = dict(params)
+        return True
+    return _batch(photo_ids, change)

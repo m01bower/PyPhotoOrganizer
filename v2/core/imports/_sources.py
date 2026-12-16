@@ -99,19 +99,22 @@ def _source_shape(row: sqlite3.Row) -> ImportSource:
         counts = count_source(rid, _scan.WalkOptions.make(False, True, None))
         new = counts["photos"] + counts["videos"]
     return {"root_id": rid, "name": row["name"], "kind": _kind(rid), "is_reachable": reachable,  # type: ignore[typeddict-item]
-            "last_imported": row["last_scanned"], "new_photo_count": new, "review_first": review_default()}
+            "last_imported": row["last_scanned"], "new_photo_count": new, "review_first": review_default(),
+            "owner_id": row["owner_id"]}
 
 
 def _source_row(root_id: int) -> sqlite3.Row | None:
     return runtime.db().query_one(
-        "SELECT d.root_id, r.name, d.last_scanned FROM SourceDirectories d JOIN StorageRoots r ON r.id = d.root_id "
+        "SELECT d.root_id, r.name, d.last_scanned, d.owner_id FROM SourceDirectories d JOIN StorageRoots r "
+        "ON r.id = d.root_id "
         "WHERE d.root_id = ?", (root_id,))
 
 
 def list_sources(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[ImportSource]:
     size = check_page_size(page_size)
     pos = decode_cursor(cursor)
-    sql = ("SELECT d.root_id, r.name, d.last_scanned FROM SourceDirectories d JOIN StorageRoots r ON r.id = d.root_id")
+    sql = ("SELECT d.root_id, r.name, d.last_scanned, d.owner_id FROM SourceDirectories d "
+           "JOIN StorageRoots r ON r.id = d.root_id")
     args: list[Any] = []
     if pos:
         sql += " WHERE (lower(r.name), d.root_id) > (?, ?)"

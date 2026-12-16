@@ -34,17 +34,27 @@ Rules every function here follows:
   names (feature date_names) is on. Rename archive files ignores the switch:
   it is a utility and always available. Album copies are untouched until
   their album is rebuilt. The migration never renames.
+- Owners (CC-004, D-39): filing gives a photo its source's owner
+  (SourceDirectories.owner_id into PhotoIds.owner_id); set_photo_owner
+  changes it later. At its finish step the archive also records import
+  places (places.run_record_import_places) and, when the after-import
+  setting is on and review is off, finds similar photos
+  (similar.start_find_similar with scope 'photos'). After a refile it closes
+  the review (review.run_set_review_status, 'Reorganized').
+- Revisions (CC-004): a new file for an archived photo goes in through
+  run_add_revision only; the file it replaces moves to the Prior Revision
+  Archive and stays linked (UniquePhotos.revised_photo).
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
 """
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import JobId, Page, PhotoId, PhotoSummary, SessionId
-from core.shared.runtime import contract
+from core.contracts.shapes import JobId, Page, PersonId, PhotoId, PhotoSummary, RootId, SessionId
+from core.shared.runtime import NotBuilt, contract
 from core.contracts.shapes import StepProgress  # CC-001
 from core.contracts.shapes import BatchResult
 from core.archive import _filing, _names, _waiting
@@ -76,6 +86,17 @@ class NamePreview(TypedDict):
     photo_id: PhotoId
     old_name: str
     new_name: str
+
+
+RevisionReason = Literal["check_in", "apply_rotations", "replace_copy"]
+"""Why a photo gets a new file (UniquePhotos.revision_reason): a checked-in file (L5), turns and
+straightening written into the pixels (C12), or a better copy chosen by the merge (C4)."""
+
+
+class ArchiveMove(TypedDict):
+    """One pure folder move for run_move_archive_files: the photo's file keeps its name and its disk."""
+    photo_id: PhotoId
+    folder: str                    # the new folder, relative to the photo's archive root: "2019/06/14"
 
 
 class RenamePreview(TypedDict):
@@ -180,6 +201,21 @@ def start_rename_archive_files(ctx: RequestContext) -> JobId:
     return _names.start_rename(ctx)
 
 
+@contract
+def set_photo_owner(ctx: RequestContext, photo_ids: list[PhotoId], person_id: PersonId) -> BatchResult:
+    """Say whose photos these are, for photos already in the archive or waiting for approval (CC-004).
+
+    Why: a source's owner applies from the next import on; photos imported
+    before, or a mixed card, are put right here (D-39).
+    Outcome: each photo's owner (PhotoIds.owner_id) is the person, recorded
+    through the audit route as one Undo step; photos that already had that
+    owner count as neither changed nor failed.
+    Errors: INVALID_INPUT (empty list, more than 10,000 photos), NOT_FOUND (no
+    such person); per photo NOT_FOUND (unknown, or in the delete vault) in failed.
+    """
+    raise NotBuilt("archive.set_photo_owner")
+
+
 # --- Engine-only functions (CC-001) -----------------------------------------
 # Called by other engine modules, never by screens: C17 does not publish run_
 # functions. Import steps work on one session in batches of `limit` files:
@@ -213,3 +249,43 @@ def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchRes
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
     return _names.refile(ctx, photo_ids)
+
+
+@contract
+def run_add_revision(ctx: RequestContext, photo_id: PhotoId, root_id: RootId, relative_path: str,
+                     reason: RevisionReason) -> str:
+    """Put a new file in place for an archived photo; the old one moves to the Prior Revision Archive (CC-004).
+
+    Why: check-in (L5), Apply rotations and straighten (C12) and merge's
+    replace-a-file (C4) all change an archive file, and only the archive
+    writer moves archive files.
+    Outcome: the file at root_id/relative_path is copied, read back and
+    checked into the photo's archive folder under its current name; the file
+    it replaces moves to the Prior Revision Archive; a new UniquePhotos row
+    links to the old one (revised_photo, revision_reason) and keeps the
+    photo ID; the thumbnail version goes up. The given file is left where it
+    was. Returns the new file_hash; a file identical to the current one
+    changes nothing and returns the current hash.
+    Engine-only. Errors: NOT_FOUND (photo, root or file), CONFLICT (the photo
+    is waiting for approval or in the delete vault), INVALID_INPUT (a
+    relative_path that is absolute or has '..'), PRECONDITION_FAILED (a disk
+    with no location on this machine), EXTERNAL_FAILED (the copy did not read
+    back the same).
+    """
+    raise NotBuilt("archive.run_add_revision")
+
+
+@contract
+def run_move_archive_files(ctx: RequestContext, moves: list[ArchiveMove]) -> BatchResult:
+    """Move archive files to other folders on the same disk, keeping their names (CC-004).
+
+    Why: storage's undo of Move into standard layout (L7) puts files back
+    where they were, without the renaming a refile would do.
+    Outcome: each file moves, its relative path is updated and the move is
+    recorded through the audit route (FileRenameHistory too); a file already
+    in that folder counts as neither changed nor failed.
+    Engine-only. Errors: INVALID_INPUT (empty list); per photo NOT_FOUND,
+    INVALID_INPUT (an absolute folder or one with '..'), CONFLICT (another
+    file already has that name there) in failed.
+    """
+    raise NotBuilt("archive.run_move_archive_files")

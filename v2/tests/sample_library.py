@@ -171,6 +171,7 @@ class _Loader:
 
     # -- the library -----------------------------------------------------------------------
     def run(self) -> None:
+        self.people()
         self.storage()
         self.imports_sessions()
         self.saved_filters_and_holidays()
@@ -188,6 +189,13 @@ class _Loader:
         self.audit()
         self.merge_details()
         self.holiday_dates()
+
+    def people(self) -> None:
+        for pid, person in sorted(fakes.library().people.items()):
+            self.c.execute("INSERT INTO People (person_id, name, is_operator, created_timestamp) VALUES (?, ?, ?, ?) "
+                           "ON CONFLICT (person_id) DO UPDATE SET name = excluded.name, "
+                           "created_timestamp = excluded.created_timestamp",
+                           (pid, person["name"], int(person["is_operator"]), person["created"]))
 
     def storage(self) -> None:
         roots = _standin("storage")._roots
@@ -209,7 +217,7 @@ class _Loader:
         files = im._state["files"].values()
         for order, (rid, src) in enumerate(sorted(im._state["sources"].items()), 1):
             self.ins("SourceDirectories", root_id=rid, order_index=order, added_date=STAMP,
-                     last_scanned=src["last_imported"], enabled=1)
+                     last_scanned=src["last_imported"], enabled=1, owner_id=src["owner_id"])
         for sid, s in im._state["sessions"].items():
             mine = [f for f in files if f["session_id"] == sid]
             self.ins("ImportSession", session_id=sid, start_timestamp=s["started"], end_timestamp=s["finished"],
@@ -323,7 +331,7 @@ class _Loader:
         pid, file_hash = p.photo_id, _sha(path)
         y, mo, d = _ymd(p.taken)
         self.ins("PhotoIds", photo_id=pid, first_hash=file_hash, thumbnail_version=p.thumbnail_version,
-                 created_timestamp=STAMP)
+                 owner_id=p.owner_id, created_timestamp=STAMP)
         self.ins("UniquePhotos", file_hash=file_hash, file_size=path.stat().st_size, file_name=p.file_name,
                  source_path=f"{p.folder}/{p.file_name}", create_datetime=p.taken, create_year=y,
                  create_month=mo, create_day=d, relative_path=rel, storage_type=p.media_kind,

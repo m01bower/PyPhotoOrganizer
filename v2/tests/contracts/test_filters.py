@@ -239,3 +239,44 @@ def test_viewer_tabs_are_kept_in_order(impl, ctx):
     with pytest.raises(ServiceError) as e:
         filters.delete_viewer_tab(ctx, b["tab_id"])
     assert e.value.code is ErrorCode.NOT_FOUND
+
+
+# --- CC-004: owner and photo_ids rules, the next issue, summary badges ---------------------------
+
+def _summary_fields(summary):  # type: ignore[no-untyped-def]
+    """PhotoSummary's CC-004 fields; a real summary without them is not built yet."""
+    if "has_issue" not in summary:
+        raise runtime.NotBuilt("PhotoSummary has_issue, is_edited and stack_id")
+    return summary["has_issue"], summary["is_edited"], summary["stack_id"]
+
+
+def test_owner_rule_finds_whose_photos(impl, ctx):
+    hers = flt(group(rule("owner", person_ids=[2])))
+    assert ids(filters.list_photos(ctx, hers)) == [i for i in range(19, 33) if i != 20]   # 20 is in review
+    not_hers = flt(group(rule("owner", person_ids=[2], negate=True)))
+    assert filters.list_photos(ctx, not_hers)["total"] == 32 - 13
+    assert filters.list_photos(ctx, flt(group(rule("owner", person_ids=[99]))))["total"] == 0
+
+
+def test_photo_ids_rule_matches_exactly_those(impl, ctx):
+    f = flt(group(rule("photo_ids", photo_ids=[3, 5, 999_999]), rule("favourite"), joins=["and", "or"]))
+    assert ids(filters.list_photos(ctx, f)) == [3, 4, 5, 10]
+    with pytest.raises(ServiceError) as e:
+        filters.list_photos(ctx, flt(group(rule("photo_ids", photo_ids="3"))))
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_find_next_issue_walks_by_photo_id(impl, ctx):
+    assert filters.find_next_issue(ctx, 32)["photo_id"] == 33
+    assert filters.find_next_issue(ctx, 9105)["photo_id"] == 9106       # waiting photos too
+    assert filters.find_next_issue(ctx, 9106) is None
+    first = filters.find_next_issue(ctx)
+    assert first is not None and first["photo_id"] <= 33
+
+
+def test_summary_badges(impl, ctx):
+    assert _summary_fields(filters.get_photo(ctx, 33)["summary"])[0] is True
+    has_issue, is_edited, stack_id = _summary_fields(filters.get_photo(ctx, 9)["summary"])
+    assert has_issue is False and is_edited is False and stack_id is None
+    assert _summary_fields(filters.get_photo(ctx, 19)["summary"])[2] is not None       # the Venice burst
+    assert "similar_stack" in filters.get_photo(ctx, 19)["issues"]

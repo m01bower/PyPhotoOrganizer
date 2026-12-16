@@ -1,6 +1,7 @@
 """L8 stand-in: features and archive settings kept in the test database's
 DatabaseMetadata row, so every other module's feature check
-(core.shared.features) sees the switches. Writes no audit rows.
+(core.shared.features) sees the switches; people kept in the shared sample
+library (fakes: 1 Me, the operator, and 2 Anna). Writes no audit rows.
 """
 from __future__ import annotations
 
@@ -9,10 +10,11 @@ import re
 from typing import Any
 
 from core.contracts.context import RequestContext
-from core.contracts.errors import invalid
-from core.contracts.shapes import Feature
+from core.contracts.errors import ErrorCode, ServiceError, invalid
+from core.contracts.shapes import Feature, Person, PersonId
+from core.db.connection import utc_now
 from core.settings.service import ArchiveSettings, ArchiveSettingsChange, FeatureInfo
-from core.shared import runtime
+from core.shared import fakes, runtime
 from core.shared.features import ALL_FEATURES
 
 NAMES: dict[str, tuple[str, str | None]] = {
@@ -110,3 +112,38 @@ def update_archive_settings(ctx: RequestContext, changes: ArchiveSettingsChange)
         args = [int(v) if isinstance(v, bool) else v for v in diff.values()]
         runtime.db().write(lambda c: c.execute(f"UPDATE DatabaseMetadata SET {sets} WHERE id = 1", args))
     return get_archive_settings(ctx)
+
+
+def _person(p: dict[str, Any]) -> Person:
+    return {"person_id": p["person_id"], "name": p["name"], "is_operator": p["is_operator"], "created": p["created"]}
+
+
+def list_people(ctx: RequestContext) -> list[Person]:
+    people = fakes.library().people.values()
+    return [_person(p) for p in sorted(people, key=lambda p: (not p["is_operator"], p["name"].lower(), p["person_id"]))]
+
+
+def _check_name(name: str, person_id: int | None) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise invalid("name", "a person needs a name")
+    if len(name.strip()) > 100:
+        raise invalid("name", "at most 100 characters")
+    for p in fakes.library().people.values():
+        if p["name"].lower() == name.strip().lower() and p["person_id"] != person_id:
+            raise ServiceError(ErrorCode.CONFLICT, "someone already has that name", {"person_id": p["person_id"]})
+    return name.strip()
+
+
+def add_person(ctx: RequestContext, name: str) -> Person:
+    with fakes.lock():
+        clean = _check_name(name, None)
+        pid = fakes.next_id("person")
+        fakes.library().people[pid] = {"person_id": pid, "name": clean, "is_operator": False, "created": utc_now()}
+        return _person(fakes.library().people[pid])
+
+
+def update_person(ctx: RequestContext, person_id: PersonId, name: str) -> Person:
+    with fakes.lock():
+        p = fakes.get_person(person_id)
+        p["name"] = _check_name(name, person_id)
+        return _person(p)

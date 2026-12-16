@@ -90,3 +90,21 @@ def test_delete_marked_only_takes_photos_with_red_x(impl, ctx):
     with pytest.raises(ServiceError) as e:
         ratings.list_photo_tags(ctx, 1)
     assert e.value.code is ErrorCode.NOT_FOUND
+
+
+def test_set_photo_text(impl, ctx):
+    from core.filters import service as filters
+    r = ratings.set_photo_text(ctx, [5, 6, 999_999], title=" Siena ", caption="From the tower")
+    assert r["changed"] == 2 and [f["id"] for f in r["failed"]] == [999_999]
+    detail = filters.get_photo(ctx, 5)
+    assert detail["title"] == "Siena" and detail["caption"] == "From the tower"
+    assert ratings.set_photo_text(ctx, [5], title="Siena")["changed"] == 0          # already so
+    assert ratings.set_photo_text(ctx, [5], caption="")["changed"] == 1             # "" clears
+    assert filters.get_photo(ctx, 5)["caption"] is None and filters.get_photo(ctx, 5)["title"] == "Siena"
+
+
+@pytest.mark.parametrize("kw", [{}, {"title": "x" * 201}, {"caption": "x" * 2001}])
+def test_set_photo_text_checks_its_input(impl, ctx, kw):
+    with pytest.raises(ServiceError) as e:
+        ratings.set_photo_text(ctx, [5], **kw)
+    assert e.value.code is ErrorCode.INVALID_INPUT
