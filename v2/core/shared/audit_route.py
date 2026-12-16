@@ -24,7 +24,7 @@ from core.contracts.context import RequestContext
 from core.db.connection import utc_now
 
 TargetType = Literal["photo", "album", "saved_filter", "import_session", "storage_root", "setting",
-                     "holiday", "place", "schedule", "job"]
+                     "holiday", "place", "schedule", "job", "person"]
 
 _UNSET = object()
 

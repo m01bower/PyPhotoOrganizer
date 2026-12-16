@@ -14,13 +14,11 @@ import types
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, Union
 
 from pydantic import ConfigDict, TypeAdapter
 
-import core.contracts as contracts
-from core.shared.runtime import contract_functions
+from core.shared.runtime import MODULES, contract_functions
 
 API_PREFIX = "/api/v1"
 IMAGE_PREFIX = "/img"
@@ -33,9 +31,6 @@ MAPS_PREFIX = "/maps"
 MAPS_PATH = f"{MAPS_PREFIX}/{{relative:path}}"
 FILE_FUNCTIONS = {("places", "get_map_file")}
 """Served as GET/HEAD /maps/<relative> with range requests (CC-004), never under /api: they give a file."""
-
-CORE_DIR = Path(contracts.__file__).resolve().parents[1]
-
 
 @dataclass(frozen=True)
 class FunctionRoute:
@@ -63,8 +58,8 @@ class FunctionRoute:
 
 
 def service_modules() -> list[str]:
-    """Every module with a service.py, by name."""
-    return sorted(p.parent.name for p in CORE_DIR.glob("*/service.py"))
+    """Every module with a service.py, by name (core.MODULES, CC-004)."""
+    return sorted(MODULES)
 
 
 def _is_scalar(hint: Any) -> bool:

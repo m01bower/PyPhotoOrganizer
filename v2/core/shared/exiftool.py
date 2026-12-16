@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import atexit
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -31,13 +32,27 @@ _open_lock = threading.Lock()
 READ_ARGS = ("-json", "-G1", "-n", "-a", "-u", "-charset", "filename=utf8", "-api", "LargeFileSupport=1")
 
 
+EXIFTOOL_ENV = "PYPHOTO_EXIFTOOL"
+"""The ExifTool to run, tried before PATH (CC-004 item 28): the installer's bundled copy, or a test's."""
+
+
+def executable() -> str | None:
+    """The ExifTool program: PYPHOTO_EXIFTOOL when it names a program that exists, else the one on PATH."""
+    override = os.environ.get(EXIFTOOL_ENV, "").strip()
+    if override:
+        found = shutil.which(override)
+        if found:
+            return found
+    return shutil.which("exiftool")
+
+
 def available() -> bool:
-    return shutil.which("exiftool") is not None
+    return executable() is not None
 
 
 class _Process:
     def __init__(self) -> None:
-        exe = shutil.which("exiftool")
+        exe = executable()
         if exe is None:
             raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
         # -config must come first: it defines the app's private XMP section (CC-002)

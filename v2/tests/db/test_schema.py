@@ -59,3 +59,35 @@ def test_open_missing_is_not_found(tmp_path):
     with pytest.raises(ServiceError) as e:
         open_database(tmp_path / "missing.db")
     assert e.value.code is ErrorCode.NOT_FOUND
+
+
+def _columns(db, table: str) -> dict[str, dict]:
+    return {r["name"]: dict(r) for r in db.query(f"PRAGMA table_info({table})")}
+
+
+def test_people_start_with_the_operator(db):
+    rows = db.query("SELECT person_id, name, is_operator FROM People")
+    assert [tuple(r) for r in rows] == [(1, "Me", 1)]
+    with pytest.raises(sqlite3.IntegrityError):           # names are unique, ignoring case
+        db.write(lambda c: c.execute("INSERT INTO People (name, created_timestamp) VALUES ('me', 'x')"))
+    with pytest.raises(sqlite3.IntegrityError):           # one operator
+        db.write(lambda c: c.execute("INSERT INTO People (name, is_operator, created_timestamp) VALUES ('B', 1, 'x')"))
+
+
+def test_cc004_columns(db):
+    assert _columns(db, "SourceDirectories")["owner_id"]["dflt_value"] == "1"
+    assert _columns(db, "PhotoIds")["owner_id"]["dflt_value"] == "1"
+    triage = _columns(db, "TriageActions")
+    assert "photo_id" in triage and triage["file_hash"]["notnull"] == 0
+    assert {"outcome", "returned_checksum"} <= set(_columns(db, "CheckOuts"))
+    assert set(_columns(db, "CheckOutFields")) == {"check_out_id", "field", "sent", "returned", "conflict"}
+    assert "pixel_hash" in _columns(db, "ExportLog")
+    assert "runner_id" in _columns(db, "Jobs")
+    assert {"scheduler_runner_id", "scheduler_last_seen", "scheduler_interval_seconds",
+            "scheduler_running_job_id"} <= set(_columns(db, "DatabaseMetadata"))
+
+
+def test_owner_must_be_a_person(db):
+    with pytest.raises(sqlite3.IntegrityError):
+        db.write(lambda c: c.execute("INSERT INTO PhotoIds (first_hash, owner_id, created_timestamp) "
+                                     "VALUES ('h', 7, 'x')"))

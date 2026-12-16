@@ -27,3 +27,13 @@ def test_unreadable_and_failed_write(tmp_path):
     assert tags["File:MIMEType"] == "text/plain"   # read, and seen not to be a photo
     with pytest.raises(ServiceError):
         exiftool.write_tags(bad, {"XMP-xmp:Rating": 3})
+
+
+def test_pyphoto_exiftool_override_comes_before_path(tmp_path, monkeypatch):
+    fake = tmp_path / "my-exiftool"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv(exiftool.EXIFTOOL_ENV, str(fake))
+    assert exiftool.executable() == str(fake)
+    monkeypatch.setenv(exiftool.EXIFTOOL_ENV, str(tmp_path / "missing"))     # not there: PATH as before
+    assert exiftool.executable() == exiftool.shutil.which("exiftool")
