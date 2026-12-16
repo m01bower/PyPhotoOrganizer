@@ -1,19 +1,21 @@
-Some photos need a look: no date, a date that disagrees with another clue, a likely copy, and so on. The app never guesses for you; it says what is wrong and suggests a fix.
+Some photos need a look: no date, a date that disagrees with another clue, a notes file that says something different, and so on. The app never guesses for you; it says what is wrong and suggests a fix.
 
-## Find them
+## The Needs review window
 
-- The sidebar's **Needs review** section lists the photos by kind of problem.
-- Press `N` in Photo Review to go to the next photo with an issue.
-- The filter bar's **Issues** shortcut shows only photos with a chosen issue.
+Choose **Review › Needs review**. One decision settles a whole group of photos that share the same clue, not photo by photo.
 
-## The Issues box
+- **On the left**, the date lists with their counts: **Quick review** (probably right; a quick look settles each group), **Needs review** (no reliable date of their own), **Problems** (two dates contradict each other), **No idea** (nothing says when they were taken), **Before 1900** and **Spot-check** (a few photos approved at import, picked at random). Below them, **Other things to look at**, such as notes files that disagree with their photos.
+- **In the middle**, the groups of the chosen list. The open group has every photo ticked; untick a photo to keep it for its own decision.
+- **On the right**, the question and its answers, with the suggestion already picked: the date is right, move the times by the clock correction found, the date most of the group would get, or another date you type (1988, 1988-07 or 1988-07-14). **There is no date** is an answer too. The button says exactly what it will do.
 
-When the chosen photo has an issue, the **Issues** box is first in the details panel on the right. It says what is wrong in plain words; the worst issue comes first and colours the box red, orange or yellow. A good suggestion is already picked, and the button says exactly what it will do. After a fix you get **Undo**, and a button to the next photo with an issue.
+Every decision is one **Undo** step. **Leave for later** (`L`) moves a group to the end of the list.
 
-With several photos selected, the box counts each kind of issue and can use all the suggested dates at once.
+Keys: `↑` and `↓` or `N` change group, `Enter` accepts, `Space` shows the photos large, `Esc` closes.
 
-## Check a date yourself
+## In Photo Review
 
-In the details panel, the **Dates** section shows the date, where it came from, and every date found for the photo. **Accept date** takes the suggested one. **Correct date** lets you type your own: a year, a month or a whole day, such as 1988, 1988-07 or 1988-07-14, then **Use this date**. A photo whose day is unknown can keep just the year or the month. You get **Undo** after a correction.
+- The sidebar's **Needs review** section lists the photos by kind of problem; `N` goes to the next photo with an issue.
+- When the chosen photo has an issue, the **Issues** box comes first in the details panel. It says what is wrong; the worst issue colours the box red, orange or yellow. A good suggestion is already picked, and the button says what it will do. After a fix you get **Undo**. With several photos selected, it can use all the suggested dates at once.
+- Under **Dates** in the details panel, **Accept date** takes the suggested date, and **Correct date** lets you type your own, then **Use this date**.
 
-Photos still waiting for approval have their own **Correct date** button (`C`). See [Waiting for approval](#import-waiting).
+Photos still waiting for approval have their own **Correct date** (`C`). See [Waiting for approval](#import-waiting).

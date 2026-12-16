@@ -1,4 +1,4 @@
-The Settings window (**Settings…**, or `Ctrl+,`) has its pages down the left. Changes are saved as you make them; there is no OK button.
+The Settings window has its pages down the left. The **Settings** menu opens it at any of them, and `Ctrl+,` opens it too. Changes are saved as you make them; there is no OK button.
 
 ## Appearance
 
@@ -8,4 +8,4 @@ The Settings window (**Settings…**, or `Ctrl+,`) has its pages down the left. 
 
 Every disk the archive uses: where photos go, backups, the delete vault and earlier versions. See [Settings › Archive and disks](#archive-disks).
 
-**People…** in the menu bar opens Settings › People. See [People and whose photos](#people).
+**Settings › People** lists who the archive keeps photos for. See [People and whose photos](#people).
