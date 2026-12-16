@@ -43,7 +43,7 @@ def check_place(old_database: Any) -> Path:
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the database file cannot be read",
                            {"file": path.name, "reason": exc.strerror or str(exc)}) from exc
     if header != SQLITE_HEADER:
-        raise invalid("old_database", "this is not a version 1 database")
+        raise invalid("old_database", "this is not a PyPhotoOrganizer 2.x database")
     return path
 
 
@@ -109,13 +109,13 @@ def open_snapshot(folder: Path) -> Snapshot:
         main = _connect(folder / SNAPSHOT_NAME)
         names = _tables(main)
     except sqlite3.DatabaseError as exc:
-        raise invalid("old_database", "this is not a version 1 database") from exc
+        raise invalid("old_database", "this is not a PyPhotoOrganizer 2.x database") from exc
     if "PhotoIds" in names or "StorageRoots" in names:
         main.close()
-        raise invalid("old_database", "this is already a version 2 database")
+        raise invalid("old_database", "this is already a PyPhotoOrganizer 3.0 database")
     if not {"UniquePhotos", "DatabaseMetadata"} <= set(names):
         main.close()
-        raise invalid("old_database", "this is not a version 1 database")
+        raise invalid("old_database", "this is not a PyPhotoOrganizer 2.x database")
     auto = _connect(folder / AUTOIMPORT_NAME) if (folder / AUTOIMPORT_NAME).is_file() else None
     snap = Snapshot(folder, main, auto)
     snap.sources = _sources(snap, names)
@@ -171,5 +171,5 @@ def remove_folder(folder: Path) -> None:
 
 
 def work_folder(v2_database: Path, token: str) -> Path:
-    """Where a migration keeps its snapshot and notes: beside the version 2 database, never beside the old one."""
+    """Where a migration keeps its snapshot and notes: beside the PyPhotoOrganizer 3.0 database, never beside the old one."""
     return v2_database.with_name(f".{v2_database.name}.migration") / token

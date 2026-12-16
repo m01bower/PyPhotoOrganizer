@@ -25,7 +25,7 @@ from core.shared import runtime
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m core.migration", description=__doc__.split("\n\n")[0])
     parser.add_argument("old", help="today's database file (work on a copy)")
-    parser.add_argument("new", help="the version 2 database to fill (created when it does not exist)")
+    parser.add_argument("new", help="the PyPhotoOrganizer 3.0 database to fill (created when it does not exist)")
     parser.add_argument("--preview", action="store_true", help="only show what would be copied")
     args = parser.parse_args(argv)
     new = Path(args.new).resolve()

@@ -9,7 +9,7 @@ copied on purpose (with the reason), or failed (with the reason), and the
 operator must be able to read that (Spec 2: compare row counts, spot-check
 sample files, report).
 Outcome: the job's result holds the MigrationReport parts and totals; a text
-file "<database> migration report <job>.txt" beside the version 2 database
+file "<database> migration report <job>.txt" beside the PyPhotoOrganizer 3.0 database
 lists everything. Neither holds the old database's place.
 """
 from __future__ import annotations
@@ -142,7 +142,7 @@ def _dropped(r: "Run") -> list[str]:
         listed = _plan.DROPPED.get(s.table, {})
         new_cols = {c[1] for c in v2.execute(f'PRAGMA table_info("{s.table}")')}
         for col in [c[1] for c in r.snap.conn(s).execute(f'PRAGMA table_info("{s.table}")')]:
-            why = listed.get(col) or (None if col in new_cols else "version 2 has no such column")
+            why = listed.get(col) or (None if col in new_cols else "3.0 has no such column")
             if why:
                 n = r.snap.conn(s).execute(f'SELECT COUNT("{col}") FROM "{s.table}"').fetchone()[0]
                 lines.append(f"{s.table}.{col}: {n} values not copied ({why})")

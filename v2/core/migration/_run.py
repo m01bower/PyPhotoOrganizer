@@ -1,7 +1,7 @@
 """The migration job: preview, start, and the work in resumable steps.
 
 What: start_migration checks the old database and the target, copies the old
-database into a snapshot beside the version 2 database, and submits a
+database into a snapshot beside the PyPhotoOrganizer 3.0 database, and submits a
 "migration" job. The job works in steps, saving a checkpoint after each batch:
   prepare    empty the target (a rerun starts from scratch), settings, storage roots
   photo_ids  one photo ID per revision chain
@@ -81,7 +81,7 @@ def _check_target() -> None:
                                "would remove them. Migrate into a new, empty database instead", {})
     elif any(db.query_one(f"SELECT 1 FROM {t} LIMIT 1") for t in ("PhotoIds", "UniquePhotos", "ImportSession",
                                                                    "Albums")):
-        raise ServiceError(ErrorCode.CONFLICT, "this version 2 database already holds photos; migrate into a "
+        raise ServiceError(ErrorCode.CONFLICT, "this 3.0 database already holds photos; migrate into a "
                            "new, empty database", {})
 
 
@@ -164,7 +164,7 @@ class Run:
             self._settings(conn, meta, meta_cols)
         self.db.write(write)
         if not meta:
-            self.notes.add("DatabaseMetadata", 0, "today's database has no settings row; version 2 defaults kept")
+            self.notes.add("DatabaseMetadata", 0, "today's database has no settings row; 3.0 defaults kept")
         self.save(step="photo_ids", roots=roots)
 
     def _tables(self) -> set[str]:
@@ -345,7 +345,7 @@ def _write_derived(conn: sqlite3.Connection, ids: list[int]) -> None:
                      (pid, _rows.media_kind(cur["relative_path"] or cur["file_name"], cur["storage_type"]), taken))
         if taken is None:
             conn.execute("INSERT INTO PhotoIssues (photo_id, issue, detail, created_timestamp) "
-                         "VALUES (?, 'no_date', 'migrated from version 1 without a date', ?)", (pid, now))
+                         "VALUES (?, 'no_date', 'migrated from 2.x without a date', ?)", (pid, now))
         source = first["source_path"]
         if source:
             folder = _rows.norm(source).rpartition("/")[0] or "/"

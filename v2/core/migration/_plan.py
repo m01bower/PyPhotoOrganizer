@@ -49,7 +49,7 @@ DROPPED = {
                          "prior_revision_archive_location": "now a storage root",
                          "delete_vault_location": "now a storage root", "backup_location": "now a storage root",
                          "thumbnail_cache_dir": "the thumbnail cache is kept by each computer (D-09)",
-                         "schema_version": "version 2 keeps its own schema version"},
+                         "schema_version": "3.0 keeps its own schema version"},
     "SourceDirectories": {"path": "now a storage root"},
     "Albums": {"storage_location": "now a storage root"},
     "AlbumPhotos": {"album_file_path": "relative_album_path keeps the same place"},

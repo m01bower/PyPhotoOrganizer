@@ -45,7 +45,7 @@ describe("migration window", () => {
     expect(await screen.findByText(/Choose Check first/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Today's database"), { target: { value: "/media/PhotoDB.db" } });
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Not copied (made again by version 2)")).toBeInTheDocument();
+    expect(await screen.findByText("Not copied (made again by 3.0)")).toBeInTheDocument();
     expect(screen.getByText("Not carried over")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start migration" }));
     expect(await screen.findByText("Everything matches and every sampled file was found.")).toBeInTheDocument();

@@ -89,7 +89,7 @@ def test_a_column_version_2_lacks_is_reported(engine, ctx, old):
              "UPDATE SavedQueries SET last_used = '2021-01-01'")
     job, report = migrate(ctx, old)
     text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text()
-    assert "SavedQueries.last_used: 1 values not copied (version 2 has no such column)" in text
+    assert "SavedQueries.last_used: 1 values not copied (3.0 has no such column)" in text
 
 
 def test_a_table_version_2_does_not_know_is_dropped(engine, ctx, old):

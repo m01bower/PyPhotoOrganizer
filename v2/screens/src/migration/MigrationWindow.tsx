@@ -17,7 +17,7 @@ export const ACTION_WORDS: Record<TableAction, string> = {
   copy_with_photo_ids: "Copied, with photo IDs",
   convert_paths: "Copied, places turned into storage roots",
   must_be_empty: "Must be empty first",
-  rebuilt: "Not copied (made again by version 2)",
+  rebuilt: "Not copied (made again by 3.0)",
   dropped: "Not carried over",
 };
 
@@ -67,7 +67,7 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
-      title="Migrate from version 1"
+      title="Migrate from PyPhotoOrganizer 2.x"
       className="migration-window"
       onClose={onClose}
       foot={
@@ -156,7 +156,7 @@ function Report({ report, job }: { report: MigrationReport; job: JobStatus }) {
       </p>
       <p className="muted small">
         Sample of {report.sample_files.length} files: {found} found.
-        {file && ` The full report is "${file}", beside the version 2 database.`}
+        {file && ` The full report is "${file}", beside the PyPhotoOrganizer 3.0 database.`}
       </p>
       {job.errors.slice(0, 10).map((e) => (
         <p key={String(e.id)} className="mg-bad small">

@@ -50,7 +50,7 @@ def _check(old_database: str) -> MigrationCheck:
         raise not_found("database file", os.path.basename(old_database))
     name = os.path.basename(old_database)
     if not name.endswith(".db"):
-        raise invalid("old_database", "this is not a version 1 database")
+        raise invalid("old_database", "this is not a PyPhotoOrganizer 2.x database")
     blocked = "blocked" in name
     tables = [{"table": t, "rows": (1 if blocked and t == "PendingOperations" else 2 if blocked and
                                     t == "CloudUploadQueue" else n), "action": a} for t, n, a in TABLES]
