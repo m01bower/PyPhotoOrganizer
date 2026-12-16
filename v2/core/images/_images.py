@@ -1,0 +1,264 @@
+"""The real C7 functions behind service.py.
+
+What: find a photo's current file (archive, delete vault or review staging),
+keep its thumbnail version in step with its edits, serve images from the
+cache or draw them, and the Rebuild thumbnails job.
+Why/Outcome: see service.py; every screen gets the same browser-ready image.
+
+A photo's edit state is its orientation flag plus its active edit
+instructions. When the cache holds images of the current version drawn with
+another state, the photo changed: its thumbnail version is raised (D-12,
+audited) so browsers fetch the new address.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+from PIL import Image
+
+from core.contracts.context import RequestContext
+from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
+from core.contracts.shapes import BatchResult, Failure, JobId, PhotoId
+from core.db.connection import Database
+from core.images import _cache, _render
+from core.shared import audit_route, runtime, storage
+from core.shared.jobs import JobHandle
+
+if TYPE_CHECKING:  # service.py imports this module
+    from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo
+
+MAX_IDS = 10_000
+BATCH = 100
+JOB_TYPE = "rebuild_thumbnails"
+
+
+@dataclass(frozen=True)
+class Photo:
+    photo_id: int
+    file_hash: str
+    version: int
+    root_id: int
+    relative_path: str
+    video: bool
+    orientation: int | None
+    edits: list[tuple[str, dict[str, Any]]]
+
+    @property
+    def state(self) -> str:
+        raw = json.dumps({"o": self.orientation, "e": self.edits}, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+    def etag(self, size: str) -> str:
+        return f"{self.file_hash[:16]}-{self.version}-{size}"
+
+
+# -- finding the photo -----------------------------------------------------
+
+def _file_of(db: Database, photo_id: int) -> tuple[str, int | None, str | None]:
+    """(file hash, root, relative path) of the photo's current file. NOT_FOUND when none, or purged."""
+    row = db.query_one(
+        "SELECT u.file_hash, u.root_id, u.relative_path FROM UniquePhotos u WHERE u.photo_id = ? "
+        "AND NOT EXISTS (SELECT 1 FROM UniquePhotos n WHERE n.revised_photo = u.file_hash) "
+        "ORDER BY u.revision_timestamp DESC LIMIT 1", (photo_id,))
+    if row is None:  # waiting for review: the copy in staging
+        row = db.query_one("SELECT file_hash, staging_root_id, staging_relative_path FROM ImportStaging "
+                           "WHERE photo_id = ? AND status = 'Queued' AND file_hash IS NOT NULL "
+                           "ORDER BY is_kept DESC, id DESC LIMIT 1", (photo_id,))
+        if row is None:
+            raise not_found("photo", photo_id)
+        return row[0], row[1], row[2]
+    vault = db.query_one("SELECT vault_root_id, relative_vault_path, purged_timestamp FROM DeletedFiles "
+                         "WHERE file_hash = ? AND COALESCE(is_restored, 0) = 0 ORDER BY id DESC LIMIT 1",
+                         (row[0],))
+    if vault is not None:
+        if vault["purged_timestamp"]:
+            raise ServiceError(ErrorCode.NOT_FOUND, f"photo {photo_id} was erased from the delete vault",
+                               {"kind": "photo", "id": photo_id})
+        if vault["vault_root_id"] is not None and vault["relative_vault_path"]:
+            return row[0], vault["vault_root_id"], vault["relative_vault_path"]
+    return row[0], row[1], row[2]
+
+
+def find_photo(db: Database, photo_id: int) -> Photo:
+    if not isinstance(photo_id, int) or isinstance(photo_id, bool):
+        raise invalid("photo_id", "must be a photo ID")
+    ids = db.query_one("SELECT thumbnail_version FROM PhotoIds WHERE photo_id = ?", (photo_id,))
+    if ids is None:
+        raise not_found("photo", photo_id)
+    file_hash, root_id, rel = _file_of(db, photo_id)
+    if root_id is None or not rel:
+        raise ServiceError(ErrorCode.NOT_FOUND, f"photo {photo_id} has no file", {"kind": "photo", "id": photo_id})
+    fields = db.query_one("SELECT media_kind, orientation FROM PhotoFields WHERE photo_id = ?", (photo_id,))
+    video = (fields is not None and fields["media_kind"] == "video") or \
+        Path(rel).suffix.lower() in _render.VIDEO_EXTENSIONS
+    edits = [] if video else [
+        (r["kind"], json.loads(r["params"] or "{}")) for r in db.query(
+            "SELECT kind, params FROM PhotoEdits WHERE photo_id = ? AND state = 'active' ORDER BY position",
+            (photo_id,))]
+    return Photo(photo_id, file_hash, int(ids[0]), root_id, rel, video,
+                 None if fields is None else int(fields["orientation"]), edits)
+
+
+def _bring_up_to_date(ctx: RequestContext, db: Database, photo: Photo,
+                      cached: dict[int, Any]) -> tuple[Photo, dict[int, Any]]:
+    """Raise the thumbnail version when the cache shows the photo was drawn with another edit state."""
+    if all(r["file_modified_timestamp"] == photo.state for r in cached.values()):
+        return photo, cached
+
+    def raise_version(c: Any) -> int:
+        now = c.execute("SELECT thumbnail_version FROM PhotoIds WHERE photo_id = ?", (photo.photo_id,)).fetchone()[0]
+        if now != photo.version:  # someone else raised it already
+            return int(now)
+        c.execute("UPDATE PhotoIds SET thumbnail_version = ? WHERE photo_id = ?", (now + 1, photo.photo_id))
+        audit_route.record_change(ctx, c, "photo", photo.photo_id, "thumbnail_version", now, now + 1)
+        return int(now) + 1
+
+    photo = replace(photo, version=db.write(raise_version))
+    return photo, _cache.lookup(db, photo.file_hash, photo.version)
+
+
+def _pixels(size: str) -> int:
+    return _render.SIZES[size] or _render.FULL_PIXELS
+
+
+def _draw(db: Database, photo: Photo, sizes: list[str]) -> dict[str, _render.Rendered]:
+    path = storage.resolve(db, photo.root_id, photo.relative_path)
+    return _render.render(path, sizes, video=photo.video, orientation=photo.orientation, edits=photo.edits)
+
+
+def _image(photo: Photo, size: str, data: bytes, width: int, height: int) -> ImageData:
+    return cast("ImageData", {"data": data, "media_type": _render.media_type(size), "width": width,
+                            "height": height, "etag": photo.etag(size)})
+
+
+def _serve(ctx: RequestContext, photo_id: int, size: str) -> ImageData:
+    db = runtime.db()
+    photo = find_photo(db, photo_id)
+    if size == "full":  # made on demand, never cached (SD-16)
+        r = _draw(db, photo, ["full"])["full"]
+        return _image(photo, size, r.data, r.width, r.height)
+    photo, cached = _bring_up_to_date(ctx, db, photo, _cache.lookup(db, photo.file_hash, photo.version))
+    row = cached.get(_pixels(size))
+    data = _cache.read(db, row) if row is not None else None
+    if data is not None:
+        with Image.open(io.BytesIO(data)) as img:
+            return _image(photo, size, data, img.width, img.height)
+    r = _draw(db, photo, [size])[size]
+    _cache.store(db, photo.file_hash, photo.version, _pixels(size), _render.extension(size), r.data, photo.state)
+    _cache.evict(db)
+    return _image(photo, size, r.data, r.width, r.height)
+
+
+# -- contract functions ----------------------------------------------------
+
+def get_thumbnail(ctx: RequestContext, photo_id: PhotoId, size: str) -> ImageData:
+    if size in ("screen", "full"):
+        raise invalid("size", "screen and full sizes come from get_image")
+    if size not in _render.THUMB_SIZES:
+        raise invalid("size", f"must be one of {', '.join(_render.THUMB_SIZES)}")
+    return _serve(ctx, photo_id, size)
+
+
+def get_image(ctx: RequestContext, photo_id: PhotoId, size: str) -> ImageData:
+    if size not in ("screen", "full"):
+        raise invalid("size", "must be screen or full")
+    return _serve(ctx, photo_id, size)
+
+
+def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAddress:
+    photo = find_photo(runtime.db(), photo_id)
+    return cast("ThumbnailAddress", {"photo_id": photo.photo_id, "file_hash": photo.file_hash,
+                                   "thumbnail_version": photo.version, "sizes": list(_render.THUMB_SIZES)})
+
+
+def _make(ctx: RequestContext, db: Database, photo_id: int, *, rebuild: bool) -> int:
+    """Make the photo's missing thumbnail sizes (all of them when rebuilding). Returns how many were made."""
+    photo = find_photo(db, photo_id)
+    if rebuild:
+        cached = _cache.lookup(db, photo.file_hash, photo.version)
+        photo, _ = _bring_up_to_date(ctx, db, photo, cached)
+        _cache.drop(db, photo.file_hash)
+        missing = list(_render.THUMB_SIZES)
+    else:
+        photo, cached = _bring_up_to_date(ctx, db, photo, _cache.lookup(db, photo.file_hash, photo.version))
+        missing = [s for s in _render.THUMB_SIZES
+                   if _pixels(s) not in cached or not (_cache.folder() / cached[_pixels(s)]["thumbnail_path"]).exists()]
+    if not missing:
+        return 0
+    for size, r in _draw(db, photo, missing).items():
+        _cache.store(db, photo.file_hash, photo.version, _pixels(size), _render.extension(size), r.data, photo.state)
+    return len(missing)
+
+
+def _failure(photo_id: Any, exc: ServiceError) -> Failure:
+    return {"id": photo_id, "code": str(exc.code), "reason": exc.message}
+
+
+def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    if not isinstance(photo_ids, list):
+        raise invalid("photo_ids", "must be a list of photo IDs")
+    db = runtime.db()
+    changed, failed = 0, []
+    for pid in dict.fromkeys(photo_ids):
+        try:
+            changed += 1 if _make(ctx, db, pid, rebuild=False) else 0
+        except ServiceError as exc:
+            failed.append(_failure(pid, exc))
+    _cache.evict(db)
+    return {"changed": changed, "failed": failed}
+
+
+def _rebuild(handle: JobHandle) -> dict[str, Any]:
+    db = runtime.db()
+    ids = handle.params["photo_ids"]
+    if ids is None:
+        ids = [r[0] for r in db.query("SELECT DISTINCT photo_id FROM UniquePhotos ORDER BY photo_id")]
+    done = handle.checkpoint or {"next": 0, "changed": 0, "failed": [], "thumbnails": 0}
+    while done["next"] < len(ids):
+        for pid in ids[done["next"]:done["next"] + BATCH]:
+            try:
+                done["thumbnails"] += _make(handle.ctx, db, pid, rebuild=True)
+                done["changed"] += 1
+            except ServiceError as exc:
+                done["failed"].append(_failure(pid, exc))
+        done["next"] = min(done["next"] + BATCH, len(ids))
+        _cache.evict(db)
+        handle.progress(done["next"], len(ids))
+        handle.save_checkpoint(done)
+        handle.stop_if_asked()
+    return {"changed": done["changed"], "failed": done["failed"], "thumbnails": done["thumbnails"]}
+
+
+def start_rebuild_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId] | None) -> JobId:
+    if photo_ids is not None:
+        if not isinstance(photo_ids, list) or not photo_ids:
+            raise invalid("photo_ids", "give at least one photo, or None for the whole archive")
+        if len(photo_ids) > MAX_IDS:
+            raise invalid("photo_ids", f"at most {MAX_IDS} photos per call")
+        photo_ids = list(dict.fromkeys(photo_ids))
+    runtime.jobs().register(JOB_TYPE, _rebuild, resumable=True)
+    return runtime.jobs().submit(ctx, JOB_TYPE, {"photo_ids": photo_ids})
+
+
+def get_thumbnail_cache(ctx: RequestContext) -> ThumbnailCacheInfo:
+    used, files = _cache.usage(runtime.db())
+    return {"used_bytes": used, "files": files, "limit_mb": _cache.limit_mb()}
+
+
+def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCacheInfo:
+    if not isinstance(limit_mb, int) or isinstance(limit_mb, bool) or not 100 <= limit_mb <= 1_000_000:
+        raise invalid("limit_mb", "must be 100 to 1,000,000")
+    db = runtime.db()
+    old = _cache.limit_mb()
+    if old != limit_mb:
+        def record(c: Any) -> None:
+            audit_route.record_change(ctx, c, "setting", "thumbnail_cache_limit_mb", "limit_mb", old, limit_mb)
+            _cache.save_limit_mb(limit_mb)  # last, so a failed record leaves the old limit
+        db.write(record)
+        _cache.evict(db)
+    return get_thumbnail_cache(ctx)
