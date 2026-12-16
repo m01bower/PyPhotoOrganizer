@@ -41,7 +41,7 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, JobState, PhotoId, RootId
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 TableAction = Literal["copy", "copy_with_photo_ids", "convert_paths", "must_be_empty", "rebuilt"]
 
@@ -104,7 +104,8 @@ def preview_migration(ctx: RequestContext, old_database: str) -> MigrationCheck:
     database), NOT_FOUND (no file there), EXTERNAL_FAILED (the file cannot be
     read).
     """
-    raise NotBuilt("preview_migration")
+    from core.migration import _run
+    return _run.preview(ctx, old_database)  # type: ignore[return-value]
 
 
 @contract
@@ -119,7 +120,8 @@ def start_migration(ctx: RequestContext, old_database: str) -> JobId:
     (the version 2 database already holds photos imported after a
     migration, or a migration is running).
     """
-    raise NotBuilt("start_migration")
+    from core.migration import _run
+    return _run.start(ctx, old_database)
 
 
 @contract
@@ -131,4 +133,5 @@ def get_migration_report(ctx: RequestContext, job_id: JobId | None = None) -> Mi
     hold what is done so far.
     Errors: NOT_FOUND (no migration has run, or job_id is not a migration job).
     """
-    raise NotBuilt("get_migration_report")
+    from core.migration import _report
+    return _report.get(ctx, job_id)  # type: ignore[return-value]
