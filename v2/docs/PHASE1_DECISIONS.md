@@ -260,3 +260,8 @@ Quit). The top level follows the earlier app's simplicity: **Import, Review, Alb
 - Help: Help, Keyboard shortcuts, Copy or Move: your originals, Show log folder
 View choices (grouping, order, thumbnail size, sidebar, details, theme) move to buttons above the
 grid. This replaces Spec 7's Menu bar table; keys are unchanged.
+
+**D-42 · Behind photos follows the theme (operator, 2026-12-16).** In the light theme the area
+behind photos (grid cells, previews, compare, large view) is a very light grey (#f4f5f7), and the
+large view's bars and controls are light too. A black frame around photos in a white app looked
+like cropping. Dark keeps its dark grey. Replaces Spec 7's "behind photos stays dark grey" choice.
