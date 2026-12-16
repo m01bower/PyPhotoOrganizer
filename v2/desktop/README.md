@@ -14,7 +14,9 @@ npm start -- --db /path/to/archive.db --standins all
 npm test                   # engine launcher against the real engine + security check + menu
 npm run check:security     # the security build check on its own
 npm run smoke              # opens a hidden window, checks the page and the lock-down, quits
-npm run dist               # security check, then dist/*.AppImage and dist/*.deb
+npm run dist               # security + bundle checks, then dist/*.AppImage and dist/*.deb
+npm run dist:appimage      # the AppImage only
+npm run smoke:packaged     # the packaged app, hidden: see "Installers" below
 ```
 
 Tooling runs on Node 18. Electron 40 and later download their runtime with an ESM-only
@@ -26,10 +28,20 @@ it finds the runtime already there and does nothing.
 
 | Flag | Environment | Default |
 |------|-------------|---------|
-| `--db FILE` | `PYPHOTO_DB` | `<user data>/PyPhotoOrganizer.pyphoto.db` (`~/.config/PyPhotoOrganizer/` on Linux), created with `core.db.create_database` if missing |
+| `--db FILE` | `PYPHOTO_DB` | `<user data>/PyPhotoOrganizer.pyphoto.db` (`~/.config/PyPhotoOrganizer/` on Linux, or `$XDG_CONFIG_HOME`), created with `core.db.create_database` if missing |
 | `--python PATH` | `PYPHOTO_PYTHON` | the nearest `.venv/bin/python` above `v2/`, else `python3` |
-| `--engine-dir DIR` | `PYPHOTO_ENGINE_DIR` | this repository's `v2/` (required for the installed app, see below) |
-| `--screens DIR` | `PYPHOTO_SCREENS` | `v2/screens/dist` when it has an `index.html` |
+| `--engine-dir DIR` | `PYPHOTO_ENGINE_DIR` | this repository's `v2/`; the installed app uses its frozen engine instead |
+| `--engine-exe FILE` | `PYPHOTO_ENGINE_EXE` | packaged: `<resources>/engine/pyphoto-engine`; not packaged: none (Python) |
+| `--exiftool-dir DIR` | `PYPHOTO_EXIFTOOL_DIR` | with a frozen engine: the `exiftool` folder beside `engine/` |
+| `--screens DIR` | `PYPHOTO_SCREENS` | `v2/screens/dist`, or the frozen engine's `_internal/screens`, when it has an `index.html` |
+
+Which engine runs: `--engine-exe` first; then `--engine-dir`/`--python` (or their variables),
+which make even the installed app run a source checkout; then, packaged, the frozen engine in
+the app; else this repository's `v2/` with its `.venv`.
+
+The window title always ends with the open database's path. When the database did not exist
+yet (first run), it is created in the user-data folder and a notice says where; a screen for
+choosing the database is later work.
 | `--standins LIST` | `PYPHOTO_DESKTOP_STANDINS` | none (`all` serves every module from its stand-in) |
 
 ## How it works
@@ -74,16 +86,68 @@ plus Reload and Toggle Developer Tools when not packaged. Single-letter keys (Sp
 A, ?) are shown but not registered, so typing in a field never triggers them; the screens handle
 those keys. The design-canvas-only items (Light mode, Tablet layout, Phone layout) are left out.
 
+## Installers (Linux)
+
+```bash
+v2/packaging/build-linux.sh            # everything below, then the packaged smoke test
+v2/packaging/build-linux.sh --appimage-only --no-smoke
+```
+
+Step by step (from `v2/`; the build Python is the repository's `.venv` with the build extra,
+`../.venv/bin/python -m pip install -e '.[build]'`, which adds PyInstaller there only):
+
+1. `(cd screens && npm ci && npm run build)`: the screens, `screens/dist`.
+2. `../.venv/bin/python packaging/build_engine.py`: PyInstaller (`packaging/pyphoto-engine.spec`,
+   one-folder mode for start-up speed) freezes `desktop/python/engine_launcher.py` with `core`,
+   `api`, `core/db/schema.sql`, `core/shared/exiftool.config` and the screens into
+   `packaging/dist/engine/` (about 130 MB); then fetches Image-ExifTool (pinned version and
+   SHA-256 in `build_engine.py`) into `packaging/dist/exiftool/` (about 21 MB).
+   `core` and `api` stay plain `.py` files on disk because the engine finds its modules by
+   listing folders (`core/*/service.py`, `core/*/jobs.py`).
+3. `cd desktop && npm run dist`: electron-builder copies both folders in as `extraResources`
+   (`resources/engine`, `resources/exiftool`); `scripts/check-bundle.js` refuses to build without
+   them. AppImage about 180 MB, .deb about 145 MB (430 MB installed).
+4. `npm run smoke:packaged [APP] [PHOTO_FOLDER]`: runs the AppImage (or any packaged
+   `pyphotoorganizer`) hidden with a fresh user-data folder and checks that the engine came from
+   the bundle, the ready line parsed, `/api/v1/jobs/list_jobs` answers with the key (403
+   without), the screens page loads locked down, the database was created in the user-data
+   folder, an import of the photos ran through the bundled ExifTool, and that no engine or
+   ExifTool process is left after quitting.
+
+Nothing built is committed: `packaging/dist`, `packaging/build`, `desktop/dist`, `screens/dist`,
+`*.AppImage` and `*.deb` are in `.gitignore`.
+
+**ExifTool on Linux: bundled, run by the system perl.** The installer carries the Image-ExifTool
+distribution (the `exiftool` script and its `lib/`, licence in its README), so every install
+uses the same tested ExifTool version, and most desktops do not have the exiftool package but do
+have perl. The wrapper puts `resources/exiftool` first on the engine's `PATH`, which is where
+`core/shared/exiftool.py` looks (`shutil.which`). At start it runs `exiftool -ver`; if that fails
+(no perl), it uses a system exiftool if there is one, else shows a notice saying to install the
+`perl` package (imports and writing photo details do not work until then). The .deb depends on
+`perl`.
+
+**ffmpeg is not bundled.** The images module makes video thumbnails with ffmpeg when it is on the
+`PATH` and a plain placeholder otherwise; install the distribution's `ffmpeg` package (the .deb
+recommends it). The frozen engine hands its children the session's own `LD_LIBRARY_PATH`
+(`packaging/hooks/rthook_subprocess_env.py`), so the system perl and ffmpeg never load the
+bundled libraries.
+
 ## What is left (later C18 work)
 
-- **Frozen engine and ExifTool in the installer.** The installer bundles the wrapper only. The
-  installed app needs `PYPHOTO_ENGINE_DIR` pointing at a `v2/` checkout and `PYPHOTO_PYTHON` at
-  a Python with the engine's packages. Next: a frozen engine (PyInstaller or similar) and
-  ExifTool in `extraResources`, found by `resolveEngineDir`/`resolvePython` when packaged.
-- **First-run database choice** (today: flag, environment or the default file).
-- **Windows and Mac installers**, signing, GitHub Actions release builds, the auto-updater, the
-  Docker image for server mode. On Windows the stop path needs a replacement for SIGINT
-  (the launcher's stdin watch works, the signal fallbacks do not).
+- **First-run database chooser screen** (today: flag, environment or the default file, with
+  the path in the title and a first-run notice).
+- **Windows**: PyInstaller must run on Windows (no cross-freezing); bundle the exiftool.org
+  Windows build (`exiftool-<ver>_64.zip`, a standalone `exiftool.exe` with its
+  `exiftool_files/`) instead of the Perl distribution; `core/shared/exiftool.py` uses
+  `libc.so.6` prctl only on Linux, fine. The stop path needs a replacement for SIGINT (the stdin
+  watch works). ffmpeg would have to be bundled or downloaded. Antivirus false alarms: sign.
+- **macOS**: freeze on macOS per architecture (or universal2); the Perl distribution works with
+  the system perl today, but Apple has said scripting runtimes may go, so the
+  `ExifTool-<ver>.pkg` content or a bundled perl is safer; sign and notarize both the Electron
+  app and every binary in `resources/engine` (hardened runtime, entitlements for the Python
+  libraries), or Gatekeeper blocks the engine.
+- GitHub Actions release builds on all three systems.
+- Signing, the auto-updater, the Docker image for server mode.
 - Drag and drop, browser-key clashes, the thumbnail file channel.
 - An app icon and `.desktop` details; the default Electron icon is used.
 - The installed AppImage/deb's Chromium sandbox depends on the distribution's user-namespace
