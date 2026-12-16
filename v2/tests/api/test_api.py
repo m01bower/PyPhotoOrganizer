@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import build_app, image_address
-from api.routes import IMAGE_FUNCTIONS, published_functions, service_modules
+from api.routes import FILE_FUNCTIONS, IMAGE_FUNCTIONS, published_functions, service_modules
 from api.security import KEY_COOKIE, KEY_HEADER, Guard
 from core.contracts import HTTP_STATUS, ErrorCode, ServiceError
 from core.db import create_database
@@ -70,6 +70,8 @@ def test_every_contract_function_has_a_route_and_run_functions_have_none(app):
             assert f"/api/v1/{module}/{name}" not in paths
         elif (module, name) in IMAGE_FUNCTIONS:
             assert "GET" in paths["/img/{photo_id}/{file_hash}/{thumbnail_version}/{size}"]
+        elif (module, name) in FILE_FUNCTIONS:
+            assert {"GET", "HEAD"} <= paths["/maps/{relative:path}"]
         else:
             assert "POST" in paths[f"/api/v1/{module}/{name}"], f"{module}.{name} has no address"
     assert len(published) == len([1 for _, n in _all_contracts() if not n.startswith("run_")])
@@ -317,3 +319,19 @@ def test_drawn_previews_come_back_as_bytes_never_cached(client):
         pytest.skip(f"edits stand-in answered {r.status_code}: {r.text}")
     assert r.headers["content-type"] in ("image/jpeg", "image/webp")
     assert r.headers["cache-control"] == "no-store" and "etag" not in r.headers
+
+
+def test_map_files_are_served_with_ranges_from_the_maps_folder_only(app, client, tmp_path, monkeypatch):
+    """GET/HEAD /maps/<relative> serves the file places.get_map_file gives, with range requests (CC-004)."""
+    import core.places.service as places
+    tile = tmp_path / "world.pmtiles"
+    tile.write_bytes(bytes(range(256)) * 4)
+    monkeypatch.setattr(places, "get_map_file",
+                        lambda ctx, relative: {"path": str(tile), "size": 1024} if relative == "world.pmtiles"
+                        else (_ for _ in ()).throw(__import__("core.contracts.errors", fromlist=["x"]).not_found("map file", relative)))
+    part = client.get("/maps/world.pmtiles", headers={"Range": "bytes=0-15"})
+    assert part.status_code == 206 and part.content == bytes(range(16))
+    assert client.head("/maps/world.pmtiles").status_code == 200
+    missing = client.get("/maps/../../etc/passwd")
+    assert missing.status_code == 404
+    assert client.get("/maps/nothing.pmtiles").json()["code"] == "NOT_FOUND"

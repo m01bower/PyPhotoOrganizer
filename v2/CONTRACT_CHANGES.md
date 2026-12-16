@@ -75,3 +75,11 @@ Copy this block to the end of the file:
   - Merge's direct DeletedFiles writes are to switch to it.
   - The sample library gains a backup root (16), where audit exports go (Q-45).
 - Status: done (the merge switch is pending)
+
+### CC-004a · Serving map files
+- Asked by: places (L3), 2026-12-16
+- Change: `places.get_map_file(ctx, relative)` returns `{path, size}` for world.pmtiles,
+  area/<id>.pmtiles or fonts/<font>/<range>.pbf. The web layer serves it as GET/HEAD
+  /maps/<relative> with range requests, never under /api (api.routes.FILE_FUNCTIONS).
+  The web layer keeps importing services only.
+- Status: done

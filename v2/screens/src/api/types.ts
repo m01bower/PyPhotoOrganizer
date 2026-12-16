@@ -1113,6 +1113,11 @@ export interface MapBubble {
   precision: PrecisionCounts;
 }
 
+export interface MapFile {
+  path: string;
+  size: number;
+}
+
 /** The year bar and the panel counts for an area. */
 export interface MapSummary {
   years: YearCount[];
@@ -2540,6 +2545,8 @@ export interface ApiFunctions {
   "places/delete_saved_place": { params: { place_id: number }; result: null };
   /** Find place names as the operator types, from the offline lookup (GeoNames data). */
   "places/find_places": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: Page<PlaceName> };
+  /** The map file at an address below /maps/ (CC-004): world.pmtiles, area/<area_id>.pmtiles, or fonts/<font>/<range>.pbf. */
+  "places/get_map_file": { params: { relative: string }; result: MapFile };
   /** The year bar under the map and the panel's counts for an area. */
   "places/get_map_summary": { params: { bounds: MapBounds; query?: Record<string, unknown> | null }; result: MapSummary };
   /** The suggestion groups for the location review window, most reliable first. */

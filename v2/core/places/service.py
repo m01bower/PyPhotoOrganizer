@@ -479,3 +479,27 @@ def delete_map_area(ctx: RequestContext, area_id: str) -> None:
     _on()
     from core.places import _areas
     _areas.delete(ctx, area_id)
+
+
+class MapFile(TypedDict):
+    path: str                               # the file on this machine, inside the maps folder
+    size: int                               # bytes
+
+
+@contract
+def get_map_file(ctx: RequestContext, relative: str) -> MapFile:
+    """The map file at an address below /maps/ (CC-004): world.pmtiles, area/<area_id>.pmtiles,
+    or fonts/<font>/<range>.pbf.
+
+    Why: MapLibre reads the map straight from .pmtiles files with range requests, so the web layer
+    serves the file itself rather than its bytes (served as GET/HEAD /maps/<relative>, not under /api).
+    Outcome: the file's place and size; nothing outside this machine's maps folder is ever given.
+    Errors: NOT_FOUND (no such map file, the area is not ready, or the map feature is off).
+    """
+    from core.contracts.errors import not_found
+    from core.places import mapfiles
+    path = mapfiles.served_file(relative)
+    if path is None:
+        raise not_found("map file", relative)
+    return {"path": str(path), "size": path.stat().st_size}
+

@@ -29,6 +29,10 @@ GET_VERBS = ("get_", "list_", "find_")
 IMAGE_PATH = f"{IMAGE_PREFIX}/{{photo_id}}/{{file_hash}}/{{thumbnail_version}}/{{size}}"
 IMAGE_FUNCTIONS = {("images", "get_thumbnail"), ("images", "get_image")}
 """Served as GET /img/<photo_id>/<file_hash>/<thumbnail_version>/<size>, cached for ever (SD-13, SD-16)."""
+MAPS_PREFIX = "/maps"
+MAPS_PATH = f"{MAPS_PREFIX}/{{relative:path}}"
+FILE_FUNCTIONS = {("places", "get_map_file")}
+"""Served as GET/HEAD /maps/<relative> with range requests (CC-004), never under /api: they give a file."""
 
 CORE_DIR = Path(contracts.__file__).resolve().parents[1]
 
@@ -53,6 +57,8 @@ class FunctionRoute:
     def path(self) -> str:
         if (self.module, self.name) in IMAGE_FUNCTIONS:
             return IMAGE_PATH
+        if (self.module, self.name) in FILE_FUNCTIONS:
+            return MAPS_PATH
         return f"{API_PREFIX}/{self.module}/{self.name}"
 
 
@@ -96,7 +102,7 @@ def _build(module: str, name: str, fn: Callable[..., Any]) -> FunctionRoute:
     return FunctionRoute(
         module=module, name=name, fn=fn, params=params, defaults=defaults, result=result,
         checker=TypeAdapter(shape),
-        allows_get=name.startswith(GET_VERBS) and (module, name) not in IMAGE_FUNCTIONS and all(_is_scalar(h) for h in params.values()),
+        allows_get=name.startswith(GET_VERBS) and (module, name) not in IMAGE_FUNCTIONS | FILE_FUNCTIONS and all(_is_scalar(h) for h in params.values()),
         binary=is_binary_shape(result))
 
 

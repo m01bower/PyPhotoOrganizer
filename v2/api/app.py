@@ -17,7 +17,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -25,9 +25,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from core.contracts import HTTP_STATUS, ErrorCode, RequestContext, ServiceError
 import core.images.service as images
+import core.places.service as places
 from core.shared.runtime import NotBuilt
 
-from api.routes import API_PREFIX, IMAGE_FUNCTIONS, IMAGE_PATH, IMAGE_PREFIX, FunctionRoute, published_functions
+from api.routes import (API_PREFIX, FILE_FUNCTIONS, IMAGE_FUNCTIONS, IMAGE_PATH, IMAGE_PREFIX, MAPS_PATH,
+                        FunctionRoute, published_functions)
 from api.security import KEY_COOKIE, KEY_HEADER, LAUNCH_PATH, Guard
 
 log = logging.getLogger("api")
@@ -175,12 +177,23 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
         return response
 
     for route in app.state.routes:
-        if (route.module, route.name) in IMAGE_FUNCTIONS:
+        if (route.module, route.name) in IMAGE_FUNCTIONS | FILE_FUNCTIONS:
             continue
         methods = ["POST", "GET"] if route.allows_get else ["POST"]
         app.add_api_route(route.path, _function_endpoint(route, source), methods=methods,
                           tags=[route.module], summary=route.name)
     app.add_api_route(IMAGE_PATH, _image_endpoint(source), methods=["GET"], tags=["images"])
+
+    @app.api_route(MAPS_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+    async def map_file(relative: str) -> Response:
+        """Map files for MapLibre, read with range requests (L3, CC-004: places.get_map_file says which)."""
+        ctx = RequestContext.new(source)
+
+        def call() -> Response:
+            found = places.get_map_file(ctx, relative)
+            return FileResponse(found["path"], headers={"Cache-Control": "private, max-age=3600"})
+
+        return await run_in_threadpool(_run, ctx, call)
 
     if screens_dir is not None:
         app.mount("/", StaticFiles(directory=screens_dir, html=True), name="screens")

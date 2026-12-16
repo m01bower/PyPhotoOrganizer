@@ -18,7 +18,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary
-from core.places.service import (LocationGroup, LocationSuggestion, MapArea, MapBounds, MapBubble, MapSummary,
+from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapBubble, MapSummary,
                                  Method, NewPlace, PlaceName, Precision, Reliability, SavedPlace, SavedPlaceSpec,
                                  SuggestionApproval, Track, TrackPoint)
 from core.shared import fakes, runtime
@@ -614,3 +614,9 @@ def delete_map_area(ctx: RequestContext, area_id: str) -> None:
     if area["status"] == "downloading":
         raise ServiceError(ErrorCode.CONFLICT, "the area is still downloading", {"area_id": area_id})
     del _state["areas"][area_id]
+
+
+def get_map_file(ctx: RequestContext, relative: str) -> MapFile:
+    """Stand-in: the sample has no map files on disk."""
+    raise not_found("map file", relative)
+
