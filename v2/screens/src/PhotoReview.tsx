@@ -26,6 +26,7 @@ import { useTheme } from "./theme/useTheme";
 import { useExportScreens } from "./export/useExportScreens";
 import type { MapScreen } from "./map/MapWindow";
 import { useSimilar } from "./similar/useSimilar";
+import { useEditScreens } from "./edit/useEditScreens";
 import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
@@ -146,6 +147,8 @@ export function PhotoReview() {
   const marks = useMarks(useCallback(() => data.reload(), [data]));
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
   const similar = useSimilar({ focusId: selection.focus, onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  // C12/C16 Edit view and Underwater fix: keys E and U, Actions › Edit and Underwater fix (src/edit).
+  const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: data.reload });
 
   // --- tabs -------------------------------------------------------------------------------
   const viewFromTab = useCallback(async (t: ViewerTab): Promise<View> => {
@@ -451,8 +454,8 @@ export function PhotoReview() {
       else if (e.key === "n" || e.key === "N") void nextIssue();
       else if (e.key === "?") setDialog("keys");
       else if (e.key === "F1") notBuilt("Help");
-      else if (e.key === "e" || e.key === "E") notBuilt("The edit view");
-      else if (e.key === "u" || e.key === "U") notBuilt("Underwater fix");
+      else if (e.key === "e" || e.key === "E") editScreens.openEdit();
+      else if (e.key === "u" || e.key === "U") editScreens.openUnderwater();
       else if (e.key === "c" || e.key === "C") similar.compare();
       else if (e.key === "a" || e.key === "A") notBuilt("Add to album");
       else if (e.key === "m" || e.key === "M") setMapScreen("map");
@@ -584,9 +587,9 @@ export function PhotoReview() {
     ],
     View: viewMenu,
     Actions: [
-      { label: "Edit", keys: "E", run: () => notBuilt("The edit view") },
+      { label: "Edit", keys: "E", run: editScreens.openEdit },
       { label: "Compare side by side", keys: "C", run: similar.compare },
-      { label: "Underwater fix", keys: "U", run: () => notBuilt("Underwater fix") },
+      { label: "Underwater fix", keys: "U", run: editScreens.openUnderwater },
       { label: "Add to album…", keys: "A", run: () => notBuilt("Add to album") },
       ...peopleScreens.actionItems,
       "-",
@@ -864,6 +867,7 @@ export function PhotoReview() {
         </Suspense>
       )}
       {similar.element}
+      {editScreens.element}
       {utilitiesScreens.element}
       {migrationScreen.element}
       {peopleScreens.element}
