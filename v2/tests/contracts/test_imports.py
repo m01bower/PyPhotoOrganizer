@@ -102,7 +102,7 @@ def test_review_first_needs_the_feature_and_leaves_photos_waiting(impl, ctx):
     sid = _finish(ctx, imports.start_import(ctx, request))["result"]["session_ids"][0]
     s = imports.get_import_session(ctx, sid)
     assert s["state"] == "waiting_for_approval" and s["totals"]["waiting"] > 0 and s["totals"]["added"] == 0
-    assert not s["safe_to_delete_originals"]
+    assert s["safe_to_delete_originals"]           # the waiting copies in staging are checked copies (CC-004 item 20)
     queued = imports.list_import_files(ctx, sid, status="Queued")["items"]
     assert queued and all(f["photo_id"] is not None for f in queued)        # photo IDs before the archive (D-01)
     assert any(f["media_kind"] == "video" for f in imports.list_import_files(ctx, sid, status="Skipped")["items"])

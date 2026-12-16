@@ -58,7 +58,7 @@ from typing import Literal, NotRequired, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import (AlbumId, ColourLabel, FilterId, IssueKind, JobId, Page, PersonId, PhotoDetail,
                                    PhotoId, PhotoSummary, ReviewStatus, SessionId)
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 # --- The filter shape (stored as SavedQueries.query_json) -----------------------------------
 
@@ -472,7 +472,8 @@ def find_next_issue(ctx: RequestContext, after_photo_id: PhotoId | None = None) 
     no further one; call again with None to start over.
     Errors: none (an unknown after_photo_id is only a starting point).
     """
-    raise NotBuilt("filters.find_next_issue")
+    from core.filters import _photos
+    return _photos.find_next_issue(after_photo_id)
 
 
 @contract

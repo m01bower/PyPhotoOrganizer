@@ -40,8 +40,8 @@ from typing import Literal, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Feature, FeatureState, Person, PersonId
 from core.shared import runtime
-from core.shared.runtime import NotBuilt, contract
-from core.settings import _settings
+from core.shared.runtime import contract
+from core.settings import _people, _settings
 
 
 class FeatureInfo(FeatureState):
@@ -148,7 +148,7 @@ def add_person(ctx: RequestContext, name: str) -> Person:
     Errors: INVALID_INPUT (an empty name, or more than 100 characters),
     CONFLICT (someone already has that name, ignoring case).
     """
-    raise NotBuilt("settings.add_person")
+    return _people.add_person(ctx, name)
 
 
 @contract
@@ -158,4 +158,4 @@ def update_person(ctx: RequestContext, person_id: PersonId, name: str) -> Person
     Outcome: the person with the new name; the same name again records nothing.
     Errors: NOT_FOUND, INVALID_INPUT and CONFLICT as add_person.
     """
-    raise NotBuilt("settings.update_person")
+    return _people.update_person(ctx, person_id, name)

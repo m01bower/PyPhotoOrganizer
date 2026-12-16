@@ -88,7 +88,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
   };
 
   const allChoices: string[] = [
-    ...SECTIONS.flatMap((s) => [`section:${s.key}`, ...s.kinds.map((k) => `rule:${k}`)]),
+    ...SECTIONS.flatMap((s) => (s.pin ? [s.pin] : [`section:${s.key}`, ...s.kinds.map((k) => `rule:${k}`)])),
     ...saved.map((f) => `filter:${f.filter_id}`),
   ];
 

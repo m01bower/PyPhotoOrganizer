@@ -4,6 +4,8 @@ What: opens the database, starts the engine (job runner, stand-ins), makes this 
 secret key, binds a port (a free one by default) and serves the app.
 Why: the screens, the Electron wrapper (C18) and a server all start the engine the same
 way (Spec 3, Local only by default; Stack decisions SD-15).
+It also runs the scheduler for scheduled utilities on a thread, unless the system service
+already does (CC-004 item 26); stopping the engine stops it.
 Outcome: one JSON line on standard output once the port is bound, for the wrapper:
 {"event": "ready", "url", "port", "key", "launch_url"}. The wrapper sends the key in the
 X-PyPhoto-Key header; a plain browser opens launch_url once to get it as a cookie.
@@ -13,6 +15,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import signal
 import socket
 import sys
 import webbrowser
@@ -85,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
                         secure_cookie=server_mode)
     runtime.start_engine(db, standins=_standins(args.standins), job_workers=args.job_workers)
     try:
+        runtime.start_scheduler()                     # scheduled utilities; stop_engine stops it
         app = build_app(guard, source="web" if server_mode else "screen", screens_dir=args.screens)
         url = f"http://127.0.0.1:{port}" if not server_mode else f"https://{args.allow_host[0]}"
         launch_url = url + guard.launch_path
@@ -93,6 +97,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.open:
             webbrowser.open(launch_url)
         server = uvicorn.Server(uvicorn.Config(app, log_level="info", server_header=False))
+        # uvicorn shuts down on SIGTERM, then raises the signal again; exit through finally, so
+        # the scheduler and the job runner stop cleanly.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         server.run(sockets=[sock])
     finally:
         runtime.stop_engine()

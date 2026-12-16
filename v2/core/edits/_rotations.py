@@ -13,7 +13,8 @@ the Prior Revision Archive. The work file is then removed. The applied turns
 and straighten instructions are cleared from the photo and the change is
 recorded (field 'applied_rotation') outside the edit Undo stack, because the
 file itself now holds them. Source files are never touched.
-JPEGs are re-encoded (quality 100, no chroma subsampling), not turned losslessly.
+JPEG turns are re-encoded at quality 100 (no chroma subsampling) on the new
+revision, while the original stays in the Prior Revision Archive.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.contracts.shapes import Failure, JobId, PhotoId, PhotoSummary
 from core.edits import _draw, _rules, _store
-from core.shared import audit_route, runtime, storage
+from core.shared import audit_route, edit_maths, runtime, storage
 from core.shared.jobs import JobHandle
 
 if TYPE_CHECKING:  # service.py imports this module
@@ -134,7 +135,7 @@ def _draw_file(src: Path, dst: Path, flag: int, bake_turns: bool, angles: list[f
     for _ in range(k):
         img = img.transpose(Image.Transpose.ROTATE_270)
     for angle in angles:
-        img = _draw._straighten(img, angle)
+        img = edit_maths.straighten(img, angle)
     left = 0 if bake_turns else k
     for _ in range(left):
         img = img.transpose(Image.Transpose.ROTATE_90)

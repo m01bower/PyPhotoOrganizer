@@ -11,7 +11,6 @@ from core.contracts.shapes import Page
 from core.filters.service import (FILTER_VERSION, Filter, FilterRule, GroupLevel, IssueKind, RuleKind, SortField,
                                   SortKey)
 from core.shared import features, runtime
-from core.shared.runtime import NotBuilt
 
 COLOURS = ("Red", "Yellow", "Green", "Blue", "Purple")
 KINDS = frozenset(get_args(RuleKind))
@@ -170,8 +169,10 @@ def check_rule(r: dict[str, Any], node: str) -> None:
     elif kind == "text":
         if not isinstance(r.get("text"), str) or not r["text"].strip():
             raise bad(node, "type some words")
-    elif kind in ("owner", "photo_ids"):                      # CC-004: the filters builder adds these
-        raise NotBuilt(f"filters rule kind {kind}")
+    elif kind == "owner":
+        _list_of(r.get("person_ids"), node, "person", of=int)
+    elif kind == "photo_ids":
+        _list_of(r.get("photo_ids"), node, "photo ID", of=int)
 
 
 def _check_group(g: Any, node: str, depth: int) -> None:

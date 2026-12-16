@@ -377,6 +377,11 @@ class Compiler:
             archived = among(f"SELECT photo_id FROM UniquePhotos WHERE import_session_id IN ({ms})")
             waiting = among(f"SELECT photo_id FROM ImportStaging WHERE status = 'Queued' AND session_id IN ({ms})")
             return f"({archived} OR {waiting})", list(r["session_ids"]) * 2
+        if k == "owner":
+            return among(f"SELECT photo_id FROM PhotoIds WHERE owner_id IN ({_marks(len(r['person_ids']))})"), \
+                list(r["person_ids"])
+        if k == "photo_ids":    # one JSON parameter, however many photos an album's check sends
+            return "(p.photo_id IN (SELECT value FROM json_each(?)))", [json.dumps(r["photo_ids"])]
         if k == "text":
             parts, params = [], []
             for w in r["text"].split():

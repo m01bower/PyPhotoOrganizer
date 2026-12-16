@@ -170,7 +170,8 @@ def _session_shape(s: dict[str, Any]) -> ImportSession:
     if state == "finished" and totals["waiting"]:
         state = "waiting_for_approval"
     recent = [f["photo_id"] for f in reversed(files) if f["is_kept"] and f["photo_id"]][:12]
-    safe = (s["originals"] == "copy" and state == "finished" and totals["failed"] == 0)
+    # A waiting photo's copy in staging counts as a checked copy (CC-004 item 20).
+    safe = (s["originals"] == "copy" and state in ("finished", "waiting_for_approval") and totals["failed"] == 0)
     return {**{k: s[k] for k in ("session_id", "job_id", "source_root_id", "source_name", "started", "finished",
                                  "originals", "review_before_archive", "speed", "skip_videos",
                                  "originals_deleted", "album_id")},

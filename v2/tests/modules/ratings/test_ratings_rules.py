@@ -182,11 +182,36 @@ def test_toggle_keeps_triage_history(lib, ctx):
     assert lib.queued == [([a], ["favourite"])]
 
 
-def test_flag_on_photo_not_yet_recorded_is_conflict(lib, ctx):
+def test_flags_on_a_waiting_photo(lib, ctx):
+    """CC-004 item 16: a photo waiting for approval can be favourited or given a red X; its row
+    is found by photo ID and has no file hash yet."""
     w = lib.waiting_photo()
-    r = ratings.toggle_favourite(ctx, [w])
-    assert r["changed"] == 0 and r["failed"][0]["code"] == "CONFLICT"
+    assert ratings.toggle_favourite(ctx, [w]) == {"action": "added", "changed": 1, "failed": []}
+    assert ratings.toggle_red_x(ctx, [w])["changed"] == 1
+    rows = lib.db.query("SELECT action_type, file_hash FROM TriageActions WHERE photo_id = ? ORDER BY id", (w,))
+    assert [tuple(r) for r in rows] == [("favorite", None), ("delete", None)]
+    assert ratings.toggle_favourite(ctx, [w])["action"] == "removed"
     assert ratings.set_rating(ctx, [w], 5)["changed"] == 1   # stars work while waiting
+
+
+def test_photo_text_is_stored_audited_queued_and_undone(lib, ctx):
+    a, b = lib.photo("a.jpg"), lib.photo("b.jpg")
+    r = ratings.set_photo_text(ctx, [a, b], title="  Siena ", caption="From the tower")
+    assert r == {"changed": 2, "failed": []}
+    assert tuple(lib.db.query_one("SELECT title, caption FROM PhotoFields WHERE photo_id = ?", (a,))) == \
+        ("Siena", "From the tower")
+    assert lib.queued[-1] == ([a, b], ["caption", "title"])
+    assert [(c["target_id"], c["new_value"]) for c in lib.changes("title")] == [(str(a), '"Siena"'), (str(b), '"Siena"')]
+    assert ratings.set_photo_text(ctx, [a], caption="")["changed"] == 1          # "" clears
+    assert lib.db.query_one("SELECT caption FROM PhotoFields WHERE photo_id = ?", (a,))[0] is None
+    assert ratings.undo_last_apply(ctx)["changed"] == 1                          # the caption is back
+    assert lib.db.query_one("SELECT caption FROM PhotoFields WHERE photo_id = ?", (a,))[0] == "From the tower"
+
+
+def test_photo_text_on_a_photo_not_filed_yet(lib, ctx):
+    w = lib.waiting_photo()
+    r = ratings.set_photo_text(ctx, [w], title="Later")
+    assert r["changed"] == 0 and r["failed"][0]["code"] == "CONFLICT"
 
 
 # -- undo -------------------------------------------------------------------------------------

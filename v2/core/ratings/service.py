@@ -40,7 +40,7 @@ from core.ratings import _apply, _flags, _labels, _tree
 from core.ratings._common import COLOURS
 from core.shared import runtime
 from core.shared.features import require_feature
-from core.shared.runtime import NotBuilt, contract
+from core.shared.runtime import contract
 
 
 class ToggleResult(BatchResult):
@@ -99,7 +99,16 @@ def set_photo_text(ctx: RequestContext, photo_ids: list[PhotoId], title: str | N
     caption over 2,000 characters, empty list, more than 10,000 IDs); per
     photo NOT_FOUND in failed.
     """
-    raise NotBuilt("ratings.set_photo_text")
+    if title is None and caption is None:
+        raise invalid("title", "give a title, a caption or both")
+    values: dict[str, str | None] = {}
+    for field, value in (("title", title), ("caption", caption)):
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value.strip()) > _apply.TEXT_FIELDS[field]:
+            raise invalid(field, f"text of at most {_apply.TEXT_FIELDS[field]} characters")
+        values[field] = value.strip() or None
+    return _apply.apply(ctx, "text", photo_ids, _apply.text_plan(values))
 
 
 @contract

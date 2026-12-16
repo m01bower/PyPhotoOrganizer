@@ -5,8 +5,7 @@
   hashing.hash_image_content (identical pixels, different metadata). Videos have
   none: today's video content hash needs ffmpeg and imagehash for five frames, too
   costly for one read, so a video groups by its file hash only.
-- perceptual hash: 64-bit pHash (imagehash's method, done in NumPy), stored signed (D-13).
-- sharpness: variance of the Laplacian, for the suggested pick of a similar group.
+- perceptual hash: 64-bit pHash, stored signed (D-13), from core.shared.image_hash.
 """
 from __future__ import annotations
 
@@ -15,16 +14,11 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-import pillow_heif
 from PIL import Image, ImageOps
 
-pillow_heif.register_heif_opener()
+from core.shared.image_hash import DECODE_ERRORS, phash
 
 _CHUNK = 1 << 20
-_N = 32
-# DCT-II basis (scale left out: only the order of coefficients matters against their median).
-_DCT = np.cos(np.pi * np.outer(np.arange(_N), 2 * np.arange(_N) + 1) / (2 * _N))
 
 
 @dataclass(frozen=True)
@@ -32,22 +26,6 @@ class Fingerprints:
     file_hash: str
     content_hash: str | None
     perceptual_hash: int | None
-
-
-def to_signed(value: int) -> int:
-    return value - (1 << 64) if value >= (1 << 63) else value
-
-
-def to_unsigned(value: int) -> int:
-    return value + (1 << 64) if value < 0 else value
-
-
-def phash(img: Image.Image) -> int:
-    """imagehash.phash: 32x32 grey, 2-D DCT, the 8x8 lowest frequencies against their median."""
-    grey = np.asarray(img.convert("L").resize((_N, _N), Image.Resampling.LANCZOS), dtype=np.float64)
-    low = (_DCT @ grey @ _DCT.T)[:8, :8]
-    bits = (low > np.median(low)).flatten()
-    return to_signed(int("".join("1" if b else "0" for b in bits), 2))
 
 
 def fingerprint(path: Path, is_video: bool, want_perceptual: bool) -> Fingerprints:
@@ -67,21 +45,6 @@ def fingerprint(path: Path, is_video: bool, want_perceptual: bool) -> Fingerprin
             rgb = img if img.mode == "RGB" else img.convert("RGB")
             content = hashlib.sha256(rgb.tobytes()).hexdigest()
             perceptual = phash(rgb) if want_perceptual else None
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except DECODE_ERRORS:
         content = perceptual = None
     return Fingerprints(sha.hexdigest(), content, perceptual)
-
-
-def sharpness(path: Path) -> float | None:
-    """Variance of the Laplacian of a grey copy at most 512 pixels wide; None when unreadable."""
-    try:
-        with Image.open(path) as raw:
-            img = ImageOps.exif_transpose(raw).convert("L")
-            img.thumbnail((512, 512))
-            g = np.asarray(img, dtype=np.float64)
-    except (OSError, ValueError):
-        return None
-    if g.shape[0] < 3 or g.shape[1] < 3:
-        return None
-    lap = g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4 * g[1:-1, 1:-1]
-    return float(lap.var())

@@ -1,32 +1,17 @@
-"""The perceptual hash, the distance between two of them, and sharpness (the suggested pick).
+"""The perceptual hash of a file and the distance between two hashes.
 
-The pHash is imagehash's method done in NumPy, the same as the import's (core.copies), so a
-hash made at import and one made by the Find similar photos job agree: 32x32 grey, 2-D DCT,
-the 8x8 lowest frequencies against their median. Stored signed (D-13); scanned unsigned.
-Sharpness is the variance of the Laplacian of a grey copy at most 512 pixels wide, a plain
-calculation with no AI.
+The pHash and sharpness maths is core.shared.image_hash, the same as the import's
+(core.copies), so a hash made at import and one made by the Find similar photos job agree.
+Stored signed (D-13); scanned unsigned.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 import numpy as np
-import pillow_heif
 from PIL import Image, ImageOps
 
-pillow_heif.register_heif_opener()
-
-_N = 32
-_DCT = np.cos(np.pi * np.outer(np.arange(_N), 2 * np.arange(_N) + 1) / (2 * _N))
-_DECODE_ERRORS = (OSError, ValueError, Image.DecompressionBombError)
-
-
-def to_signed(value: int) -> int:
-    return value - (1 << 64) if value >= (1 << 63) else value
-
-
-def to_unsigned(value: int) -> int:
-    return value + (1 << 64) if value < 0 else value
+from core.shared.image_hash import DECODE_ERRORS, phash, to_unsigned
 
 
 def as_array(hashes: list[int]) -> np.ndarray:
@@ -50,26 +35,6 @@ def phash_file(path: Path) -> int | None:
     try:
         with Image.open(path) as raw:
             raw.draft("RGB", (256, 256))           # JPEG: decode small; the hash is made at 32x32
-            img = ImageOps.exif_transpose(raw).convert("RGB")
-            grey = np.asarray(img.convert("L").resize((_N, _N), Image.Resampling.LANCZOS), dtype=np.float64)
-    except _DECODE_ERRORS:
+            return phash(ImageOps.exif_transpose(raw).convert("RGB"))
+    except DECODE_ERRORS:
         return None
-    low = (_DCT @ grey @ _DCT.T)[:8, :8]
-    flat = (low > np.median(low)).flatten()
-    return to_signed(int("".join("1" if b else "0" for b in flat), 2))
-
-
-def sharpness(path: Path | None) -> float | None:
-    if path is None:
-        return None
-    try:
-        with Image.open(path) as raw:
-            img = ImageOps.exif_transpose(raw).convert("L")
-            img.thumbnail((512, 512))
-            g = np.asarray(img, dtype=np.float64)
-    except _DECODE_ERRORS:
-        return None
-    if g.shape[0] < 3 or g.shape[1] < 3:
-        return None
-    lap = g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4 * g[1:-1, 1:-1]
-    return float(lap.var())
