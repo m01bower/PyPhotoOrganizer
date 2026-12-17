@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ArchiveSettings, FeatureInfo } from "../api/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ArchiveSettings, AuditReminder, FeatureInfo } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
-import { fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { reminderWords } from "./MorePages";
 import { aliases, passOn } from "./keyBindings";
 import { SettingsWindow, type SettingsPage } from "./SettingsWindow";
 
@@ -36,14 +37,44 @@ beforeEach(() => {
 });
 afterEach(() => engine.restore());
 
-function open(page: SettingsPage, marks?: { on: boolean; set: (on: boolean) => void }) {
+function open(page: SettingsPage, marks?: { on: boolean; set: (on: boolean) => void }, onPage: (p: SettingsPage) => void = () => undefined) {
   render(
     <NoticeProvider>
-      <SettingsWindow page={page} onPage={() => undefined} theme={{ choice: "dark", setChoice: () => undefined }} marks={marks} onClose={() => undefined} />
+      <SettingsWindow page={page} onPage={onPage} theme={{ choice: "dark", setChoice: () => undefined }} marks={marks} onClose={() => undefined} />
       <NoticeArea />
     </NoticeProvider>,
   );
 }
+
+describe("a fresh library: pages that point somewhere say so and go there", () => {
+  it("Accounts: Google Photos export off says it in plain words and opens Features", async () => {
+    engine.on("albumexport/get_google_account", () => {
+      throw new FakeError(409, "NOT_AVAILABLE", "The google_photos_export feature is switched off");
+    });
+    const onPage = vi.fn();
+    open("accounts", undefined, onPage);
+    expect(await screen.findByText("Google Photos export is off")).toBeInTheDocument();
+    expect(screen.queryByText(/google_photos_export/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Features" }));
+    expect(onPage).toHaveBeenCalledWith("features");
+  });
+
+  it("Backup: no backup disk is a finished empty state whose button opens Archive and disks", async () => {
+    engine.on("storage/list_storage_roots", () => ({ items: [], next_cursor: "", total: 0 }));
+    engine.on("utilities/list_utilities", () => ({ items: [], next_cursor: "", total: 0 }));
+    engine.on("utilities/list_schedules", () => ({ items: [], next_cursor: "", total: 0 }));
+    const onPage = vi.fn();
+    open("backup", undefined, onPage);
+    expect(await screen.findByText("No backup disk yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add a backup disk…" }));
+    expect(onPage).toHaveBeenCalledWith("disks");
+  });
+
+  it("Advanced: the change history reminder in plain words, nothing old yet", () => {
+    expect(reminderWords({ years: 2, changes: 0, older_than: "2024-12-16T00:00:00Z" } as AuditReminder)).toBe("Nothing is older than 16 December 2024 yet");
+    expect(reminderWords({ years: 2, changes: 1204, older_than: "2024-12-16" } as AuditReminder)).toBe("1,204 changes are older than 16 December 2024");
+  });
+});
 
 describe("Settings pages", () => {
   it("Features: one switch per feature with its words; a switch saves at once", async () => {

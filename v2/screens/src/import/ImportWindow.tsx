@@ -5,7 +5,7 @@
  * no push), and shows how many photos wait for approval.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Clock, Download, List, Play, Settings, Wrench, X } from "lucide-react";
+import { Clock, Download, HardDrive, List, Play, Settings, Wrench, X } from "lucide-react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
@@ -37,7 +37,9 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
   const [view, setView] = useState<ImportView>(initial);
   const [job, setJob] = useState<JobStatus | null>(null);
   const [waiting, setWaiting] = useState<number | null>(null);
-  const [archive, setArchive] = useState<StorageRoot | null>(null);
+  /** The archive disk on this computer: undefined while asking, null when there is none yet. */
+  const [archive, setArchive] = useState<StorageRoot | null | undefined>(undefined);
+  const [photos, setPhotos] = useState<number | null>(null);
   const [historyPick, setHistoryPick] = useState<string | null>(null);
 
   const refreshWaiting = useCallback(async () => {
@@ -46,6 +48,16 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
       setWaiting(page.items.reduce((n, w) => n + w.waiting, 0));
     } catch {
       setWaiting(null);
+    }
+  }, []);
+
+  // The photos in the archive, as Photo Review's All photos counts them.
+  const countPhotos = useCallback(async () => {
+    try {
+      const page = await call("filters/list_tree_nodes", { tree: "library", parent_ref: null, page_size: 50 });
+      setPhotos(page.items.find((n) => n.node_ref === "library:all")?.count ?? null);
+    } catch {
+      setPhotos(null);
     }
   }, []);
 
@@ -65,8 +77,9 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
     void findJob();
     call("storage/list_storage_roots", { kind: "archive", page_size: 50 })
       .then((p) => setArchive(p.items.find((r) => r.located_here && r.status === "active") ?? p.items[0] ?? null))
-      .catch(() => setArchive(null));
-  }, [refreshWaiting, findJob]);
+      .catch(() => setArchive(undefined));
+    void countPhotos();
+  }, [refreshWaiting, findJob, countPhotos]);
 
   // While the job runs, ask how far it is every second.
   const running = isActive(job);
@@ -76,12 +89,15 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
       call("jobs/get_job", { job_id: job.job_id })
         .then((s) => {
           setJob(s);
-          if (!isActive(s)) void refreshWaiting();
+          if (!isActive(s)) {
+            void refreshWaiting();
+            void countPhotos();
+          }
         })
         .catch(() => undefined);
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [job?.job_id, running, refreshWaiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [job?.job_id, running, refreshWaiting, countPhotos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { notify } = useNotices();
   const started = (s: JobStatus, after: AfterImport) => {
@@ -109,7 +125,18 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
         {archive && (
           <span className="muted">
             {archive.name}
+            {photos !== null ? ` · ${photos.toLocaleString()} ${photos === 1 ? "photo" : "photos"} in the archive` : ""}
             {archive.free_bytes !== null ? ` · ${sizeWords(archive.free_bytes)} free` : ""}
+          </span>
+        )}
+        {archive === null && (
+          <span className="iw-no-archive">
+            <HardDrive size={14} aria-hidden="true" /> No archive disk yet
+            {onOpenSettings && (
+              <button className="link" onClick={() => onOpenSettings("disks")}>
+                Choose where the archive goes
+              </button>
+            )}
           </span>
         )}
         <span className="spacer" />
@@ -149,7 +176,8 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
       <div className="iw-body">
         {view === "start" && (
           <StartImport
-            archive={archive}
+            archive={archive ?? null}
+            noArchive={archive === null}
             running={running ? job : null}
             onStarted={started}
             onShowRunning={() => setView("running")}
