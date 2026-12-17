@@ -120,6 +120,15 @@ def parse_id(name: str) -> tuple[str, int] | None:
     return (m.group(1), int(m.group(2))) if m else None
 
 
+def made_from_id(name: str) -> str | None:
+    """The UTC time a snapshot's folder name carries, as "made" is written."""
+    m = SNAPSHOT_RE.match(name)
+    if not m:
+        return None
+    t = m.group(1)
+    return f"{t[0:4]}-{t[4:6]}-{t[6:8]}T{t[9:11]}:{t[11:13]}:{t[13:15]}Z"
+
+
 def read_checked(fs: FS, folder: Path) -> dict[str, Any] | None:
     data = read_sealed(fs, folder / "CHECKED.json")
     if data is None or data.get("snapshot_id") != folder.name:
@@ -197,6 +206,12 @@ the library's computer, one way only: nothing here is ever copied back by itself
 - objects/ holds each file's bytes once, named by its SHA-256 checksum.
 
 Please do not change, rename or delete anything here by hand.
+
+Every file is read back after it is written. On a share that keeps writes in a cache on the
+laptop and sends them to the server later (an rclone, s3fs or similar FUSE mount with a write
+cache, SMB mounted with cache=loose, NFS with nocto), that read-back can only prove the laptop's
+cached copy; the app then says so instead of "everything checked". Use a share without a write
+cache (SMB or NFS with default options, or a disk) to have every file checked on the server.
 
 To restore without the app: run, with Python 3,
     python3 restore_without_the_app.py "<this folder>" "<an empty folder>"

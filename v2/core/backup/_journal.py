@@ -26,11 +26,13 @@ from core.db.connection import utc_now
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS objects (target TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL,
-    checked TEXT NOT NULL, PRIMARY KEY (target, sha256));
+    checked TEXT NOT NULL, ctime_ns INTEGER NOT NULL DEFAULT -1, PRIMARY KEY (target, sha256));
 CREATE TABLE IF NOT EXISTS unreferenced (target TEXT NOT NULL, sha256 TEXT NOT NULL, since TEXT NOT NULL,
-    snapshots INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (target, sha256));
+    snapshots INTEGER NOT NULL DEFAULT 0, last_day TEXT NOT NULL DEFAULT '', days INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (target, sha256));
 CREATE TABLE IF NOT EXISTS local_hash (root_id INTEGER NOT NULL, rel TEXT NOT NULL, size INTEGER NOT NULL,
-    mtime_ns INTEGER NOT NULL, ino INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (root_id, rel));
+    mtime_ns INTEGER NOT NULL, ino INTEGER NOT NULL, sha256 TEXT NOT NULL, ctime_ns INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (root_id, rel));
 CREATE TABLE IF NOT EXISTS suspect (root_id INTEGER NOT NULL, rel TEXT NOT NULL, size INTEGER NOT NULL,
     mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (root_id, rel));
 CREATE TABLE IF NOT EXISTS problems (key TEXT PRIMARY KEY, kind TEXT NOT NULL, words TEXT NOT NULL,
@@ -85,6 +87,13 @@ class Journal:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA synchronous = FULL")
         conn.executescript(SCHEMA)
+        # Columns added after the first journals were made (a journal is a cache: defaults are safe).
+        for table, column, decl in (("local_hash", "ctime_ns", "INTEGER NOT NULL DEFAULT 0"),
+                                    ("objects", "ctime_ns", "INTEGER NOT NULL DEFAULT -1"),
+                                    ("unreferenced", "last_day", "TEXT NOT NULL DEFAULT ''"),
+                                    ("unreferenced", "days", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
         return conn
 
     def close(self) -> None:
@@ -120,30 +129,37 @@ class Journal:
         return {**DEFAULTS, **self.get("settings", {})}
 
     # -- the backup folder's files known checked -----------------------------
-    def checked_objects(self, target: str) -> dict[str, int]:
-        return {r[0]: r[1] for r in self.q("SELECT sha256, size FROM objects WHERE target = ?", (target,))}
+    def checked_objects(self, target: str) -> dict[str, tuple[int, int]]:
+        """(size, ctime_ns) of each backup file read back good, as the folder showed them then."""
+        return {r[0]: (r[1], r[2]) for r in self.q("SELECT sha256, size, ctime_ns FROM objects WHERE target = ?",
+                                                    (target,))}
 
-    def object_checked(self, target: str, sha: str, size: int) -> None:
+    def object_checked(self, target: str, sha: str, size: int, ctime_ns: int) -> None:
         with self.tx() as c:
-            c.execute("INSERT INTO objects (target, sha256, size, checked) VALUES (?, ?, ?, ?) ON CONFLICT "
-                      "(target, sha256) DO UPDATE SET size = excluded.size, checked = excluded.checked",
-                      (target, sha, size, utc_now()))
+            c.execute("INSERT INTO objects (target, sha256, size, checked, ctime_ns) VALUES (?, ?, ?, ?, ?) ON "
+                      "CONFLICT (target, sha256) DO UPDATE SET size = excluded.size, checked = excluded.checked, "
+                      "ctime_ns = excluded.ctime_ns", (target, sha, size, utc_now(), ctime_ns))
 
     def object_gone(self, target: str, sha: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM objects WHERE target = ? AND sha256 = ?", (target, sha))
 
     # -- this computer's file hashes --------------------------------------------
-    def local_hashes(self) -> dict[tuple[int, str], tuple[int, int, int, str]]:
-        return {(r[0], r[1]): (r[2], r[3], r[4], r[5]) for r in self.q("SELECT * FROM local_hash")}
+    def local_hashes(self) -> dict[tuple[int, str], tuple[int, int, int, str, int]]:
+        """(size, mtime_ns, ino, sha256, ctime_ns) by (root_id, rel). A hit needs all of size, mtime, inode
+        and ctime equal: a file rewritten in place with its size and modified time kept still has a new
+        ctime (the system sets it; no program can set it back)."""
+        return {(r[0], r[1]): (r[2], r[3], r[4], r[5], r[6]) for r in self.q(
+            "SELECT root_id, rel, size, mtime_ns, ino, sha256, ctime_ns FROM local_hash")}
 
-    def put_local_hashes(self, rows: list[tuple[int, str, int, int, int, str]]) -> None:
+    def put_local_hashes(self, rows: list[tuple[int, str, int, int, int, str, int]]) -> None:
         if not rows:
             return
         with self.tx() as c:
-            c.executemany("INSERT INTO local_hash VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (root_id, rel) DO UPDATE SET "
-                          "size = excluded.size, mtime_ns = excluded.mtime_ns, ino = excluded.ino, "
-                          "sha256 = excluded.sha256", rows)
+            c.executemany("INSERT INTO local_hash (root_id, rel, size, mtime_ns, ino, sha256, ctime_ns) VALUES "
+                          "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (root_id, rel) DO UPDATE SET size = excluded.size, "
+                          "mtime_ns = excluded.mtime_ns, ino = excluded.ino, sha256 = excluded.sha256, "
+                          "ctime_ns = excluded.ctime_ns", rows)
 
     # -- problems -------------------------------------------------------------------
     def set_problem(self, key: str, kind: str, words: str, what_to_do: str, scope: str, *,

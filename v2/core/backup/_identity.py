@@ -73,9 +73,18 @@ def bump(db: Database, snapshot_name: Any) -> tuple[int, str]:
     return db.write(write)
 
 
-def judge(me: Identity, newest_id: str | None, newest_generation: int) -> str | None:
-    """None when this database may add to the line whose newest checked snapshot is newest_id;
-    else "older_database" or "different_database"."""
+LINEAGE_TAIL = 64               # the newest lineage IDs each snapshot records (CHECKED.json lineage_tail)
+
+
+def judge(me: Identity, newest_id: str | None, newest_generation: int,
+          newest_tail: list[str] | None = None) -> str | None:
+    """None when this database may add to the line whose newest snapshot is newest_id; else
+    "older_database" (this database is an earlier state of the one that made it: its newest snapshot is in
+    that snapshot's lineage) or "different_database" (a copy changed separately). Without the newest
+    snapshot's lineage (its seal unreadable), the generations decide."""
     if newest_id is None or newest_id in me.lineage:
         return None
+    if newest_tail is not None:
+        mine = me.lineage[-1] if me.lineage else None
+        return "older_database" if mine is not None and mine in newest_tail else "different_database"
     return "older_database" if newest_generation > me.generation else "different_database"

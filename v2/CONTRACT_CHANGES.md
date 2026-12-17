@@ -604,7 +604,7 @@ the engine-only `run_set_review_status`. Owners to build:
   "(and others)" or showed only the first failure's reason (state/failureWords.ts).
 - Status: done
 
-### CC-030 · Backup to a home server: a new module, schema 4, three job types
+### CC-030 · Backup to a home server: a new module, schema 5, three job types
 - Asked by: the operator, 2026-12-17 ("this has to be iron clad … 100% sure it works in rough situations"); built
   by the backup builder, acting for the architect. Decision D-45.
 - Change:
@@ -617,9 +617,11 @@ the engine-only `run_set_review_status`. Owners to build:
     `restore_file_from_backup(root_id, relative_path)`, `create_backup_line`. Errors as their docstrings say.
   - D-30 exception (as CC-026): `set_backup_folder` and `start_restore` take a folder the operator chose, and the
     status shows the backup folder back.
-  - Schema 4: `DatabaseMetadata.library_id`, `library_generation`, `backup_lineage`, written only by core.backup;
-    `core/db/connection.py` upgrades 3 → 4 by adding the columns (tests/db and the albums v3 upgrade test now
-    expect 4).
+  - Schema 5: `DatabaseMetadata.library_id`, `library_generation`, `backup_lineage`, written only by core.backup;
+    `core/db/connection.py` upgrades 4 → 5 by adding the columns in one transaction (an interruption leaves
+    schema 4). Schema 4 is the scale branch's index-only upgrade, merged first; a schema 3 database goes 3 → 4 → 5
+    in one start. Until that merge reaches this branch, its 3 → 4 step here only moves the version on (tests/db
+    and the albums v3 upgrade test now expect 5).
   - Job types `backup_check` and `backup_restore` (core.shared.jobs.JOB_TYPES); `backup_database` is now the
     whole-library backup run, registered by core/backup/jobs.py (resumable) instead of core.shared.backup.
   - `core.shared.backup.start_backup` (Utilities' Back up the database and its schedules) starts the backup module's
@@ -636,3 +638,7 @@ the engine-only `run_set_review_status`. Owners to build:
   main window (a reminder when the last good backup is old), migration (new columns take their defaults; a migrated
   library gets its ID on its first backup), the 4.0 viewer (reads `_layout.find_latest`).
 - Status: done
+- Review (2026-12-17): fixes from an independent adversarial review, inside core.backup; no change of shapes.
+  `get_backup_status` words say "checked on this computer; the share sends it to the server later" instead of
+  "everything checked" on a share that keeps writes in a cache (with a note in `warnings`). Refusal kinds are
+  unchanged; "different_database" is now also given where a copy changed elsewhere had a lower generation.

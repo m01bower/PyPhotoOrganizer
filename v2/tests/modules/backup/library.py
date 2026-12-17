@@ -23,7 +23,7 @@ from core.db.connection import Database, utc_now
 from core.shared import storage
 
 ARCHIVE, PRIOR, VAULT = 1, 2, 3
-FAST_LOCK = {"heartbeat": 0.05, "wait": 0.3, "stale": 0.5}
+FAST_LOCK = {"heartbeat": 0.05, "wait": 0.3, "stale": 1.0}
 
 
 def sha(data: bytes) -> str:

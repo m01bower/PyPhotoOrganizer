@@ -124,6 +124,7 @@ def set_folder(ctx: RequestContext, location: str) -> dict[str, Any]:
     try:
         tgt.open(library_id, _identity.identity(db).name, storage.machine_id(), create=True)
         tgt.probe()
+        tgt.check_cache()
     except Refused as r:
         raise ServiceError(ErrorCode.CONFLICT, r.words, {"reason": r.kind, **r.details}) from r
     except Unsafe as u:
@@ -139,6 +140,7 @@ def set_folder(ctx: RequestContext, location: str) -> dict[str, Any]:
         j.put("refusal", None)
     j.put("target_id", tgt.target_id)
     j.put("warnings", tgt.warnings)
+    j.put("write_back_cache", tgt.write_back)
     return get_status(ctx)
 
 
@@ -228,7 +230,11 @@ def get_status(ctx: RequestContext) -> dict[str, Any]:
     elif serious:
         state, words = "problem", f"{last_line} · {len(serious)} {'problem' if len(serious) == 1 else 'problems'}"
     else:
-        state, words = "ok", f"{last_line} · everything checked"
+        cached = j.get("write_back_cache")
+        # On a share that keeps writes in a cache here, a read-back proves this computer's copy only:
+        # never "everything checked" there.
+        state, words = "ok", (f"{last_line} · checked on this computer; the share sends it to the server "
+                              "later" if cached else f"{last_line} · everything checked")
     return {"state": state, "folder": folder, "reachable": reachable, "words": words,
             "last_good": pub["made"] if pub else None, "last_good_snapshot": pub["snapshot_id"] if pub else None,
             "last_attempt": last["finished"] if last else None,
@@ -259,7 +265,8 @@ def preview(ctx: RequestContext) -> dict[str, Any]:
     for key, loc in s.files.items():
         total += loc.size
         rec = s.records.get(key)
-        sha = rec[0] if rec else (cache[key][3] if key in cache and cache[key][:3] == (loc.size, loc.mtime_ns, loc.ino)
+        sha = rec[0] if rec else (cache[key][3] if key in cache and (*cache[key][:3], cache[key][4]) == (
+            loc.size, loc.mtime_ns, loc.ino, loc.ctime_ns)
                                   else None)
         if sha is not None and (sha in checked or sha in seen):
             continue

@@ -7,6 +7,7 @@ import errno
 import os
 import shutil
 import sqlite3
+import threading
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -16,7 +17,7 @@ import pytest
 
 from core.backup import _check, _fs, _layout, _restore, _run
 from core.backup._fs import FS
-from core.backup._lock import Lock
+from core.backup._lock import Lock, LockLost
 from tests.modules.backup.faults import FaultyFS, Invariants, Killed, crash, flip_byte, kill_at, manifest_of
 from tests.modules.backup.library import ARCHIVE, FAST_LOCK, Lib, populate, sha
 
@@ -387,7 +388,7 @@ def test_a_stale_lock_of_another_machine_is_taken_over(setup):
     other._stop.set()                                                    # B crashed: its lock stays, unchanged
     changes(lib)
     assert _run.run(lib.env(server))["outcome"] == "stopped"            # first seen: not yet stale
-    time.sleep(0.6)
+    time.sleep(FAST_LOCK["stale"] + 0.1)
     assert _run.run(lib.env(server))["outcome"] == "checked"            # unchanged for longer than stale: taken
     assert list(root.glob("lock.stale-*.json"))                          # the old lock is kept, not deleted
     inv.check()
@@ -399,18 +400,29 @@ def test_a_paused_run_whose_folder_was_taken_over_stops_before_the_pointer(setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
     changes(lib)
     results = {}
+    asleep = threading.Event()
+
+    class Sleeps(FS):
+        """A's view of the folder: while A sleeps, its heartbeat does not get through."""
+
+        def replace(self, src: Path, dst: Path) -> None:
+            if asleep.is_set() and dst.name == "lock.json":
+                raise OSError(errno.EIO, "asleep")
+            super().replace(src, dst)
 
     def hook(name: str) -> None:
         if name == "snapshot_sealed" and "b" not in results:
             _fs.set_point_hook(None)
+            asleep.set()
             b = lib.env(server, machine_id="machine-b")
             b.lock_timing = {"heartbeat": 0.05, "wait": 0.3, "stale": 0}    # A looks asleep to B
             results["b"] = _run.run(b)
+            asleep.clear()
             _fs.set_point_hook(hook)
 
     _fs.set_point_hook(hook)
     try:
-        a = _run.run(lib.env(server))
+        a = _run.run(lib.env(server, Sleeps()))
     finally:
         _fs.set_point_hook(None)
     assert results["b"]["outcome"] == "checked"
@@ -550,3 +562,47 @@ def test_a_lock_that_cannot_be_written_is_not_left_behind(setup):
     assert _run.run(lib.env(server, fs))["outcome"] == "stopped"
     assert not (server / _layout.FOLDER_NAME / "lock.json").exists()
     assert _run.run(lib.env(server))["outcome"] == "checked"          # no wait for a stale lock of its own
+
+
+def test_a_lock_whose_heartbeat_stops_getting_through_is_given_up(setup):
+    """If the heartbeat cannot be written for half the stale time, another computer may take the folder:
+    the run stops before its next visible change."""
+    lib, server, inv = setup
+    assert _run.run(lib.env(server))["outcome"] == "checked"
+    changes(lib)
+    root = server / _layout.FOLDER_NAME
+    lock = Lock(FS(), root, lib.journal(), "machine-x", "x", heartbeat=0.05, wait=0.3, stale=1.0)
+    lock.acquire()
+    try:
+        lock._stop.set()                                   # the heartbeat stops getting through
+        lock._thread.join(1)
+        time.sleep(0.6)
+        with pytest.raises(LockLost):
+            lock.held()
+    finally:
+        lock.release()
+    inv.check()
+    converge(lib, server, inv)
+
+
+def test_a_copy_changed_elsewhere_is_called_a_different_copy_not_an_older_one(setup, tmp_path):
+    """The generations alone would call it older (the line went further than this copy); the newest
+    snapshot's lineage shows the copy went its own way."""
+    lib, server, inv = setup
+    assert _run.run(lib.env(server))["outcome"] == "checked"
+    _copy_db(Path(lib.db.path), tmp_path / "copy.db")
+    for _ in range(3):
+        lib.import_photo()
+        assert _run.run(lib.env(server))["outcome"] == "checked"
+    from core.db import open_database
+    twin = Lib(lib.folder, seed=78, db=open_database(tmp_path / "copy.db"))
+    try:
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        twin.import_photo()
+        assert _run.run(twin.env(elsewhere))["outcome"] == "checked"         # generation 2, line is at 4
+        result = _run.run(twin.env(server))
+        assert result["outcome"] == "refused" and result["refusal"]["kind"] == "different_database", result
+    finally:
+        twin.close()
+    inv.check()

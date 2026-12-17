@@ -154,3 +154,54 @@ class FS:
 
     def rmtree(self, path: Path) -> None:
         shutil.rmtree(path)
+
+
+# -- shares that keep writes in a cache on this computer ------------------------------------------------
+
+WRITE_BACK_FUSE = {"fuse.rclone", "fuse.s3fs", "fuse.goofys", "fuse.gcsfuse", "fuse.mountpoint-s3",
+                   "fuse.juicefs", "fuse.geesefs", "fuse.cloudfuse"}
+
+
+def mount_of(path: Path, mountinfo: str | None = None) -> tuple[str, set[str]] | None:
+    """(file system type, mount and super options) of the mount holding path, from /proc/self/mountinfo;
+    None where that cannot be read (not Linux)."""
+    if mountinfo is None:
+        try:
+            with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as f:
+                mountinfo = f.read()
+        except OSError:
+            return None
+    try:
+        target = os.path.realpath(path)
+    except OSError:
+        target = str(path)
+    best: tuple[int, str, set[str]] | None = None
+    for line in mountinfo.splitlines():
+        left, sep, right = line.partition(" - ")
+        fields, tail = left.split(), right.split()
+        if not sep or len(fields) < 6 or len(tail) < 3:
+            continue
+        point = fields[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+        if target != point and not target.startswith(point.rstrip("/") + "/"):
+            continue
+        options = set(fields[5].split(",")) | set(tail[2].split(","))
+        if best is None or len(point) >= best[0]:
+            best = (len(point), tail[0], options)
+    return (best[1], best[2]) if best else None
+
+
+def write_back_cache(path: Path, mountinfo: str | None = None) -> str | None:
+    """Plain words when the folder is on a share that keeps writes in a cache on this computer and sends them
+    to the server later (so a read-back here proves only this computer's copy); None otherwise."""
+    found = mount_of(path, mountinfo)
+    if found is None:
+        return None
+    fstype, options = found
+    if fstype in WRITE_BACK_FUSE:
+        return (f"This folder is on a {fstype.split('.', 1)[1]} mount, which can keep written files in a cache on "
+                "this computer and send them to the server later.")
+    if fstype in ("cifs", "smb3") and "cache=loose" in options:
+        return "This folder is on an SMB share mounted with cache=loose, which keeps writes on this computer first."
+    if fstype.startswith("nfs") and "nocto" in options:
+        return "This folder is on an NFS share mounted with nocto, which keeps writes on this computer first."
+    return None

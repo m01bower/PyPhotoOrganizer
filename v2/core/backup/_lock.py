@@ -58,6 +58,7 @@ class Lock:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lost = False
+        self._last_beat = time.monotonic()
         self._io = threading.Lock()
 
     def _content(self) -> bytes:
@@ -116,7 +117,8 @@ class Lock:
                 continue
             holder = self._parse(raw)
             if self._mine_dead(holder) or self._stale(raw):
-                self._set_aside(raw)
+                if not self._set_aside(raw):
+                    raise LockBusy("Another backup took over this folder a moment ago.", holder)
                 if self._read() == raw:
                     raise TargetError("unsafe", "A file renamed in the backup folder is not there afterwards (the "
                                                 "old lock file): this folder does not keep renames safely.")
@@ -155,20 +157,37 @@ class Lock:
         if not self._is_mine():          # a share whose "create only if new" is not reliable
             return False
         _LIVE.add(self.nonce)
+        self._last_beat = time.monotonic()
         self._thread = threading.Thread(target=self._beat, name="backup-lock", daemon=True)
         self._thread.start()
         return True
 
-    def _set_aside(self, raw: bytes) -> None:
+    def _set_aside(self, raw: bytes) -> bool:
+        """Move the stale lock (these bytes) aside. False when what was moved was not it (another run took the
+        lock over in between): it is put back, and that run keeps the lock."""
         holder = self._parse(raw) or {}
         aside = self.root / f"lock.stale-{str(holder.get('nonce', 'unknown'))[:12]}-{nonce()[:6]}.json"
         try:
             self.fs.rename(self.path, aside)
         except FileNotFoundError:
-            pass
+            return True
         except OSError as exc:
             raise target_error(exc, "lock.json") from exc
         self.journal.put("lock_seen", {})
+        try:
+            moved = self.fs.read_bytes(aside)
+        except FileNotFoundError:
+            moved = None
+        except OSError as exc:
+            raise target_error(exc, "lock.json") from exc
+        if moved is None or moved == raw:
+            return True
+        try:                                   # not the stale lock: another run's fresh one; give it back
+            if not self.fs.exists(self.path):
+                self.fs.rename(aside, self.path)
+        except OSError as exc:
+            raise target_error(exc, "lock.json") from exc
+        return False
 
     def _is_mine(self) -> bool:
         holder = self._parse(self._read())
@@ -187,6 +206,7 @@ class Lock:
                         self.fs.write(f, self._content())
                         self.fs.fsync(f)
                     self.fs.replace(tmp, self.path)
+                    self._last_beat = time.monotonic()
                 except OSError:
                     pass                  # the folder went away: the run finds out at its next step
 
@@ -199,6 +219,10 @@ class Lock:
                 raise target_error(exc, "lock.json") from exc
         if self._lost or not mine:
             raise LockLost("another run took over the backup folder")
+        # A heartbeat that has not got through for half the stale time: another computer may already count
+        # this lock as stale, so nothing more is made visible.
+        if self.stale > 0 and time.monotonic() - self._last_beat > max(self.stale / 2, self.heartbeat * 2):
+            raise LockLost("the lock's heartbeat could not be written for too long")
 
     def release(self) -> None:
         self._stop.set()

@@ -1,8 +1,7 @@
 """An independent reviewer's attempts to break the backup (D-45).
 
-Each test is one concrete attack. A test marked xfail(strict=True) reproduces a fault found in review:
-it fails today, and turns into an XPASS (a failure of the suite) once the fault is fixed, so the marker
-is then removed. Tests without the marker are attacks the backup withstood.
+Each test is one concrete attack. Those that once reproduced a fault found in review were marked
+xfail(strict=True); each fault is fixed and its marker removed, so every attack here must pass.
 """
 from __future__ import annotations
 
@@ -22,12 +21,12 @@ from pathlib import Path
 
 import pytest
 
-from core.backup import _check, _layout, _restore, _run
+from core.backup import _check, _layout, _prune, _restore, _run
 from core.backup._fs import FS
 from core.backup._journal import Journal
 from core.backup._lock import Lock
 from core.db import open_database
-from core.db.connection import _schema_sql, _upgrade_3_to_4, create_database
+from core.db.connection import _schema_sql, _upgrade_4_to_5, create_database
 from core.shared import storage
 from tests.modules.backup.faults import FaultyFS, Invariants, flip_byte, manifest_of
 from tests.modules.backup.library import ARCHIVE, Lib, populate, sha
@@ -78,8 +77,6 @@ def script(server: Path, dest: Path, *extra: str) -> subprocess.CompletedProcess
 
 # -- clocks -----------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: a laptop clock that jumps years forward prunes every older "
-                   "snapshot at once (_prune.keep_set ages snapshots by the laptop's clock only)")
 def test_a_clock_jump_forward_never_wipes_the_history(setup):
     lib, server, inv = setup
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
@@ -93,8 +90,6 @@ def test_a_clock_jump_forward_never_wipes_the_history(setup):
     assert len(inv.snapshots()) >= 11, [s.snapshot_id for s in inv.snapshots()]
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: the deleted-file grace period is measured by the laptop clock "
-                   "only; a clock that was years behind or jumps ahead skips the 30 days")
 @pytest.mark.parametrize("wrong", ["jumps_ahead", "was_behind"])
 def test_the_grace_period_survives_a_wrong_clock(setup, wrong):
     lib, server, inv = setup
@@ -130,8 +125,6 @@ class _HoldRename(FS):
         super().rename(src, dst)
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: two runs that both find the same stale lock both 'acquire': the "
-                   "second sets aside the first one's fresh lock by path (_lock.Lock._set_aside)")
 def test_two_runs_taking_over_one_stale_lock_never_both_hold_it(tmp_path):
     root = tmp_path / "PyPhotoOrganizer Backup"
     root.mkdir()
@@ -209,8 +202,6 @@ def test_two_processes_backing_up_at_once(setup):
 
 # -- a target folder copied by hand ------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: the journal's 'checked' objects are keyed by target_id only; a "
-                   "hand-made copy of the folder inherits them, so a damaged copy is trusted and status says ok")
 def test_a_hand_copied_folder_is_not_trusted_unread(tmp_path):
     lib = Lib(tmp_path / "laptop")
     populate(lib, 120, sidecars=0)
@@ -253,8 +244,6 @@ def test_a_database_restored_from_an_old_snapshot_is_refused(setup, tmp_path):
     inv.check()
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: the lineage verdict looks only at sealed snapshots; with the newest "
-                   "one's CHECKED.json damaged, an older database is accepted and latest.json moves backwards")
 def test_an_older_database_is_refused_even_when_the_newest_seal_is_damaged(setup, tmp_path):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"
@@ -311,8 +300,6 @@ def test_a_wrong_file_in_seed_named_with_a_right_hash(setup):
 
 # -- damaged or missing parts of the folder -------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: a damaged files.json.gz of the newest snapshot is not noticed by a "
-                   "backup run ('nothing_new', status ok); only the whole check finds it, up to 30 days later")
 def test_a_truncated_file_list_of_the_newest_snapshot_is_noticed(setup):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"
@@ -341,8 +328,6 @@ def test_a_pointer_to_a_snapshot_that_is_gone(setup, tmp_path):
     assert run_at(lib, server)["outcome"] == "nothing_new"
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: the whole-backup check reads only the objects present; an object an "
-                   "older snapshot needs that is missing is not noticed, and FULLCHECK.json is still written")
 def test_the_whole_check_notices_a_missing_file_of_an_older_snapshot(setup):
     lib, server, inv = setup
     root = server / _layout.FOLDER_NAME
@@ -360,7 +345,7 @@ def test_a_full_disk_while_pruning(setup):
     lib, server, inv = setup
     settings = {"keep_all_days": 0, "keep_daily_days": 0, "keep_monthly_months": 0}
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
-    for i in range(3):
+    for i in range(_prune.KEEP_NEWEST + 2):              # more than the newest ten that are always kept
         lib.import_photo()
         assert run_at(lib, server, day + timedelta(days=i), **settings)["outcome"] == "checked"
 
@@ -372,12 +357,14 @@ def test_a_full_disk_while_pruning(setup):
             super().rmtree(path)
 
     lib.import_photo()
-    result = run_at(lib, server, day + timedelta(days=5), fs=FullWhilePruning(server), **settings)
+    result = run_at(lib, server, day + timedelta(days=_prune.KEEP_NEWEST + 5), fs=FullWhilePruning(server),
+                    **settings)
     assert result["outcome"] == "stopped"
     assert "folder_full" in {p["kind"] for p in lib.journal().problems()}
     inv.check(lost_ok=True)
     assert manifest_of(inv.latest()) == lib.truth()                  # the new snapshot was published first
-    assert run_at(lib, server, day + timedelta(days=5, minutes=1), **settings)["outcome"] == "nothing_new"
+    assert run_at(lib, server, day + timedelta(days=_prune.KEEP_NEWEST + 5, minutes=1),
+                  **settings)["outcome"] == "nothing_new"
     assert not list((server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots").glob(".pruning-*"))
     inv.check(lost_ok=True)
 
@@ -389,8 +376,9 @@ def test_a_restore_while_a_backup_prunes_its_snapshot(setup, tmp_path):
     root = server / _layout.FOLDER_NAME
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
     old = run_at(lib, server, day)["snapshot_id"]
-    lib.import_photo()
-    assert run_at(lib, server, day + timedelta(days=1))["outcome"] == "checked"
+    for i in range(1, _prune.KEEP_NEWEST + 1):           # the newest ten are always kept: make old the eleventh
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=i))["outcome"] == "checked"
     want = manifest_of(_restore.find_snapshot(FS(), root, old))
     pruned = {}
 
@@ -405,8 +393,6 @@ def test_a_restore_while_a_backup_prunes_its_snapshot(setup, tmp_path):
     assert out["hashes_match"] and out["counts_match"] and out["files_restored"] == len(want), out
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: restore_without_the_app.py picks the highest generation of any "
-                   "line, so a separate line of an old database copy wins over lines/main/latest.json")
 def test_the_standalone_restore_restores_the_main_line(setup, tmp_path):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"
@@ -430,8 +416,6 @@ def test_the_standalone_restore_restores_the_main_line(setup, tmp_path):
     assert main.snapshot_id in done.stdout, done.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: restore_without_the_app.py stops at the first missing object with a "
-                   "traceback; every later file is left unrestored")
 def test_the_standalone_restore_goes_on_past_a_missing_file(setup, tmp_path):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"
@@ -459,8 +443,6 @@ def test_the_standalone_restore_with_a_damaged_newest_file_list(setup, tmp_path)
 
 # -- this computer's files -------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: an unrecorded file rewritten in place with the same size and its "
-                   "modified time kept (exiftool -P and the like) keeps its cached old hash and is never backed up")
 def test_a_sidecar_rewritten_in_place_with_its_time_kept(setup):
     lib, server, inv = setup
     rel = "2001/01/IMG_00000.xmp"
@@ -511,23 +493,41 @@ class _Dies:
         return self.conn.execute(sql, *args)
 
 
-@pytest.mark.parametrize("dies_at", [1, 2, 3])
-def test_an_interrupted_schema_4_upgrade_changes_nothing(tmp_path, dies_at):
-    path = tmp_path / "v3.db"
+def _schema_4(path: Path) -> None:
+    """A schema 4 database: the backup columns not there yet (they come with schema 5, CC-030)."""
     _schema_3(path)
+    con = sqlite3.connect(path, isolation_level=None)
+    con.execute("PRAGMA user_version = 4")
+    con.execute("UPDATE DatabaseMetadata SET schema_version = 4")
+    con.close()
+
+
+@pytest.mark.parametrize("dies_at", [1, 2, 3])
+def test_an_interrupted_schema_5_upgrade_changes_nothing(tmp_path, dies_at):
+    path = tmp_path / "v4.db"
+    _schema_4(path)
     conn = sqlite3.connect(path, isolation_level=None)
     with pytest.raises(KeyboardInterrupt):
-        _upgrade_3_to_4(_Dies(conn, dies_at))  # type: ignore[arg-type]
+        _upgrade_4_to_5(_Dies(conn, dies_at))  # type: ignore[arg-type]
     conn.close()
     conn = sqlite3.connect(path)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(DatabaseMetadata)")}
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
     assert not cols & {"library_id", "library_generation", "backup_lineage"}
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     conn.close()
     db = open_database(path)                             # the next start upgrades it whole
-    assert db.query_one("PRAGMA user_version")[0] == 4
+    assert db.query_one("PRAGMA user_version")[0] == 5
     assert db.query_one("SELECT library_generation, backup_lineage FROM DatabaseMetadata")[:] == (0, "[]")
+    db.close()
+
+
+def test_a_schema_3_database_goes_to_5_in_one_start(tmp_path):
+    path = tmp_path / "v3.db"
+    _schema_3(path)
+    db = open_database(path)
+    assert db.query_one("PRAGMA user_version")[0] == 5
+    assert db.query_one("SELECT schema_version, library_generation FROM DatabaseMetadata")[:] == (5, 0)
     db.close()
 
 
@@ -593,9 +593,12 @@ def test_a_real_loopback_mount(tmp_path, how):
         # later (rclone: about 5 s): every read-back above was answered from the laptop's own cache, so
         # "checked" means checked on this computer, not on the server (see the review report).
         behind = store / _layout.FOLDER_NAME
+        # Read the mount once only: rclone sends a cached file after it was left alone for 5 s, and
+        # reading latest.json through the mount every 0.2 s (as this loop once did) counts as using it.
+        want = inv.latest().snapshot_id
         for _ in range(300):
             ref = _layout.find_latest(FS(), behind)
-            if ref is not None and ref.snapshot_id == inv.latest().snapshot_id:
+            if ref is not None and ref.snapshot_id == want:
                 break
             time.sleep(0.2)
         assert manifest_of(Invariants(behind).latest()) == lib.truth()
@@ -616,8 +619,6 @@ def _obscure(text: str) -> str:
 
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW: a name the restore disk refuses gets a safe name that can equal "
-                   "another file's real name; _restore._copy_checked renames over it, and 'failed' stays empty")
 def test_a_safe_name_never_overwrites_another_restored_file(tmp_path, monkeypatch):
     lib = Lib(tmp_path / "laptop")
     lib.import_photo(rel="2012/07/a?b.jpg")

@@ -93,10 +93,26 @@ def _copy_checked(fs: FS, src: Path, dest: Path, sha: str) -> None:
         got, _ = FS().hash_file(tmp, fresh=True)
         if got != sha:
             raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the restored copy read back different", {"sha256": sha})
-        os.rename(tmp, dest)
+        _place(tmp, dest)
     finally:
         if tmp.exists():
             tmp.unlink()
+
+
+def _place(tmp: Path, dest: Path) -> None:
+    """Give tmp its final name, never over a file that is there (EEXIST instead)."""
+    try:
+        os.link(tmp, dest)                  # fails when dest exists, on every disk that has links
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EXDEV, errno.EMLINK, errno.ENOSYS):
+            raise
+        if os.path.lexists(dest):           # a disk without links (FAT, some shares): only this restore writes here
+            raise FileExistsError(errno.EEXIST, "File exists", str(dest)) from exc
+        os.rename(tmp, dest)
+        return
+    os.unlink(tmp)
 
 
 def find_snapshot(fs: FS, root: Path, snapshot_id: str) -> _layout.SnapshotRef:
@@ -139,8 +155,8 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
             raise ServiceError(ErrorCode.CONFLICT, "the restore was stopped; restore again into a new folder")
         progress(i, len(files), f"Restoring {i + 1:,} of {len(files):,} files")
         base = root_dirs[int(rid)]
-        want = names.free(rel)
-        for attempt in (want, _safe_rel(want)):
+        attempt = names.free(rel)
+        for tries in range(4):
             target = base.joinpath(*attempt.split("/"))
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -150,9 +166,12 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
                 restored += 1
                 break
             except OSError as exc:
-                if attempt != want or exc.errno not in (errno.EINVAL, errno.ENAMETOOLONG, errno.EILSEQ, errno.EEXIST):
+                if tries == 3 or exc.errno not in (errno.EINVAL, errno.ENAMETOOLONG, errno.EILSEQ, errno.EEXIST):
                     failed.append({"path": f"{rid}/{rel}", "reason": exc.strerror or str(exc)})
                     break
+                # A name this disk refuses, or one taken: a safe name, itself registered as taken, so it can
+                # never land on another restored file.
+                attempt = names.free(_safe_rel(attempt))
             except ServiceError as exc:
                 failed.append({"path": f"{rid}/{rel}", "reason": exc.message})
                 break

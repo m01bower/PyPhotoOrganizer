@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core.backup import _layout
-from core.backup._fs import FS
+from core.backup._fs import FS, write_back_cache
 from core.backup._journal import Journal
 from core.backup._safe import Copied, RateLimit, TargetError, Unsafe, is_temp, put_bytes, put_file, target_error
 from core.db.connection import utc_now
@@ -64,6 +64,7 @@ class Target:
     target_id: str = ""
     present: dict[str, int] = field(default_factory=dict)     # objects in the folder now: sha -> size
     checked: dict[str, int] = field(default_factory=dict)     # read back good (journal), and present
+    ctimes: dict[str, int] = field(default_factory=dict)      # their ctime as listed (a copy has new ones)
     limit: RateLimit | None = None
     copied_files: int = 0
     copied_bytes: int = 0
@@ -71,6 +72,7 @@ class Target:
     repaired: int = 0
     seeded: int = 0
     warnings: list[str] = field(default_factory=list)
+    write_back: str | None = None                             # a share that caches writes here (why)
     quarantined: set[str] = field(default_factory=set)
     _seed: dict[int, list[Path]] | None = None
 
@@ -155,6 +157,17 @@ class Target:
                 pass
         return len(data) / took
 
+    def check_cache(self) -> str | None:
+        """Note a share that keeps writes in a cache here: what is read back may be that cache, so "checked"
+        then means checked on this computer, not yet on the server."""
+        reason = write_back_cache(self.root)
+        if reason:
+            self._warn(reason + " Backups are read back here, but whether the server got them is only known "
+                       "once the cache has sent them. Mount it without a write cache, or use SMB or NFS with "
+                       "default options, to have every file checked on the server.")
+        self.write_back = reason
+        return reason
+
     def _warn(self, words: str) -> None:
         if words not in self.warnings:
             self.warnings.append(words)
@@ -163,6 +176,7 @@ class Target:
     def listing(self) -> None:
         """objects/ as it is now (and remove temporary files a crashed run left: we hold the lock)."""
         present: dict[str, int] = {}
+        ctimes: dict[str, int] = {}
         for e in self._scandir(_layout.objects(self.root) / ".incoming"):
             try:
                 self.fs.unlink(Path(e.path))
@@ -180,12 +194,18 @@ class Target:
                     continue
                 if _layout.HEX64.match(e.name) and e.name.startswith(shard.name):
                     try:
-                        present[e.name] = e.stat(follow_symlinks=False).st_size
+                        st = e.stat(follow_symlinks=False)
                     except OSError:
                         continue
+                    present[e.name] = st.st_size
+                    ctimes[e.name] = st.st_ctime_ns
         self.present = present
+        self.ctimes = ctimes
+        # Known good only while the file is the very one read back: same size and same ctime. A copy of the
+        # folder (by hand, rsync, another disk) has new ctimes, which no copy can keep, so its files are read
+        # back again before they count; a remount keeps them (the server's own change times).
         known = self.journal.checked_objects(self.target_id)
-        self.checked = {h: s for h, s in known.items() if present.get(h) == s}
+        self.checked = {h: s for h, (s, c) in known.items() if present.get(h) == s and ctimes.get(h) == c}
 
     # -- one file present and checked ---------------------------------------------
     def quarantine(self, final: Path) -> None:
@@ -215,11 +235,19 @@ class Target:
         if got == sha:
             self.checked[sha] = size
             self.present[sha] = size
-            self.journal.object_checked(self.target_id, sha, size)
+            self.journal.object_checked(self.target_id, sha, size, self._ctime(final))
             self.verified += 1
             return True
         self.quarantine(final)
         return False
+
+    def _ctime(self, path: Path) -> int:
+        try:
+            c = self.fs.stat(path).st_ctime_ns
+        except OSError:
+            c = -1
+        self.ctimes[path.name] = c
+        return c
 
     def room_for(self, size: int) -> None:
         try:
@@ -251,7 +279,8 @@ class Target:
                 time.sleep(0.05)
             if result.outcome == "ok":
                 self.present[sha] = self.checked[sha] = result.size
-                self.journal.object_checked(self.target_id, sha, result.size)
+                self.journal.object_checked(self.target_id, sha, result.size,
+                                            self._ctime(_layout.object_path(self.root, sha)))
                 self.copied_files += 1
                 self.copied_bytes += result.size
                 self.repaired += int(damaged)
@@ -269,17 +298,23 @@ class Target:
         if result.outcome != "ok":
             return result
         final = _layout.object_path(self.root, result.sha256)
+        # The copy just made (read back good) is removed only once the one already there is known good;
+        # a damaged one there goes to quarantine and this copy takes its place.
+        have = result.sha256 in self.checked or (result.sha256 in self.present and self.verify(result.sha256))
         try:
-            if result.sha256 in self.present:
+            if have:
                 self.fs.unlink(tmp_final)
             else:
                 self.fs.mkdirs(final.parent)
+                if self.fs.exists(final):
+                    self.quarantine(final)
                 self.fs.rename(tmp_final, final)
+                self.fs.fsync_dir(final.parent)
                 if not self.fs.exists(final):
                     raise Unsafe("A file renamed in the backup folder is not there afterwards.")
         except OSError as exc:
             raise target_error(exc, "storing a file") from exc
-        if result.sha256 not in self.checked and not self.verify(result.sha256):
+        if not have and not self.verify(result.sha256):
             return Copied("unreadable", words="it could not be stored")
         self.copied_files += 1
         self.copied_bytes += result.size
@@ -315,11 +350,12 @@ class Target:
                     continue
                 key = (-1, str(path))
                 hit = cache.get(key)
-                if hit and hit[:2] == (st.st_size, st.st_mtime_ns):
+                if hit and (hit[0], hit[1], hit[4]) == (st.st_size, st.st_mtime_ns, st.st_ctime_ns):
                     got = hit[3]
                 else:
                     got, _ = self.fs.hash_file(path, fresh=True)
-                    self.journal.put_local_hashes([(-1, str(path), st.st_size, st.st_mtime_ns, 0, got)])
+                    self.journal.put_local_hashes([(-1, str(path), st.st_size, st.st_mtime_ns, 0, got,
+                                                    st.st_ctime_ns)])
                 if got != sha:
                     continue
                 final = _layout.object_path(self.root, sha)

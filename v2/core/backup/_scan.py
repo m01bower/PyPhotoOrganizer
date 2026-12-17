@@ -41,6 +41,7 @@ class Local:
     mtime_ns: int
     ino: int
     raw: str = ""                  # the name as the disk gives it (Unicode form as it is)
+    ctime_ns: int = 0              # changes on every write, even one that keeps size and mtime
 
 
 @dataclass
@@ -120,7 +121,7 @@ def walk(fs: FS, scan: Scan, excluded: set[Path]) -> None:
                     scan.unreadable_dirs.append((root.root_id, rel_raw, exc.strerror or str(exc)))
                     continue
                 rel = unicodedata.normalize("NFC", rel_raw)
-                here = Local(p, st.st_size, st.st_mtime_ns, st.st_ino, rel_raw)
+                here = Local(p, st.st_size, st.st_mtime_ns, st.st_ino, rel_raw, st.st_ctime_ns)
                 other = found.get((root.root_id, rel))
                 if other is not None:              # two names that differ only by Unicode form (Linux):
                     if rel_raw == rel:             # the NFC name keeps the NFC key, the other its own

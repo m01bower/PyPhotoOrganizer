@@ -211,7 +211,7 @@ def put_file(fs: FS, src: Path, final: Path, expected: str | None, *, limit: Rat
     except OSError:
         after = None
     actual = sha.hexdigest()
-    if after is None or (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or \
+    if after is None or (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns) or \
             n != after.st_size:
         _drop(fs, tmp)
         return Copied("changing", actual, n, "it changed while it was copied")
@@ -243,7 +243,7 @@ def hash_local(fs: FS, path: Path) -> tuple[str, int, os.stat_result] | None:
     before = fs.stat(path)
     sha, n = fs.hash_file(path, fresh=False)
     after = fs.stat(path)
-    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or n != after.st_size:
+    if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns) or n != after.st_size:
         return None
     return sha, n, after
 

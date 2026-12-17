@@ -365,7 +365,7 @@ took the safe one.
   and otherwise takes the newest snapshot with one. Folders starting with a dot are never snapshots.
 - **Identity and generations.** DatabaseMetadata gains library_id (given on the first backup),
   library_generation (+1 per snapshot, never lowered) and backup_lineage (the IDs of the snapshots this
-  database made, newest last, the last 5,000); schema 4, a column-only upgrade. A backup folder
+  database made, newest last, the last 5,000); schema 5 (after the scale branch's schema 4), a column-only upgrade. A backup folder
   belongs to one library: another library is refused (CONFLICT when choosing it; "refused" in a run).
   A run may add to a line only when the line's newest checked snapshot is in this database's lineage.
   Otherwise it is an older database (restored from an old copy: its generation is lower) or a
@@ -395,7 +395,7 @@ took the safe one.
   app is just recording is not called damage), with Restore this file; if the backup holds nothing
   better, the laptop's bytes are kept as they are (never lose the only copy) and flagged. A disk not
   connected (or a disk folder suddenly empty) keeps its files from the last snapshot.
-- **History**: every snapshot of the last 7 days, the newest of each day for 30 days, of each month for
+- **History** (see the review note below for the clock rules): every snapshot of the last 7 days, the newest of each day for 30 days, of each month for
   12 months, the newest and the newest fully checked always; only after a newer snapshot was checked.
   A file's bytes are removed only when no remaining snapshot of any line names them, 30 days
   (deleted_grace_days) after they were first unneeded and two snapshots later — so a deleted photo stays
@@ -413,6 +413,23 @@ took the safe one.
   last attempt is older than every_hours (4) — 15 minutes after a run that did not finish — then the
   whole-backup check when it is due. Utilities' Back up the database and its schedules start the same
   backup (a backup disk located here becomes the backup folder when none is chosen).
+- **After the independent review** (adversarial tests `tests/modules/backup/test_adversarial.py`):
+  history ages from the newest snapshot's own time, never from the clock alone; nothing is pruned when
+  this computer's clock is more than 2 days from it or the newest two snapshots are more than 400 days
+  apart; the newest 10 snapshots are always kept and one run prunes at most 10. A deleted file's grace
+  period restarts when the clock goes back or leaps, and also needs backups on max(2, days / 3)
+  different days. The lineage verdict reads every snapshot-named folder (a damaged seal cannot let an
+  older database add to the line), and each snapshot's CHECKED.json carries the last 64 lineage IDs,
+  so "older database" (an earlier state of the same database) is told from "different copy". A backup
+  file counts as checked only while its size and ctime are those it had when read back: a folder
+  copied by hand is read again. Every run reads the newest snapshot's parts back; a damaged one is
+  reported and a new snapshot made. The whole check also looks for every file any snapshot needs.
+  Shares that keep writes in a cache here (rclone and similar FUSE mounts, SMB cache=loose, NFS nocto)
+  are recognised: a note in Settings, and the status says "checked on this computer" instead of
+  "everything checked". A local hash counts only with an unchanged ctime too. A stale lock is set aside
+  only if the bytes moved are the stale ones; a run whose heartbeat has not got through for half the
+  stale time stops. The standalone restore follows lines/main/latest.json as the app does and goes on
+  past a missing file; the in-app restore never writes over a file.
 - **Known limits**: a share that only pretends to flush can lose the newest work if the server loses
   power; until the next run repairs it from the laptop (missing files are found by the listing every run
   makes), the newest snapshot may then be incomplete — older snapshots are not affected. The read-back after a write may be served by a

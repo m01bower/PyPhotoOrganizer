@@ -60,7 +60,8 @@ def _check(env: _run.Env, result: dict[str, Any]) -> str:
             rec = s.records.get(key)
             if rec:
                 cands.setdefault(rec[0], []).append(Candidate(loc.path, key[0], key[1], True))
-            elif cache.get(key) and cache[key][:3] == (loc.size, loc.mtime_ns, loc.ino):
+            elif cache.get(key) and (cache[key][0], cache[key][1], cache[key][2], cache[key][4]) == (
+                    loc.size, loc.mtime_ns, loc.ino, loc.ctime_ns):
                 cands.setdefault(cache[key][3], []).append(Candidate(loc.path, key[0], key[1], False))
         state = env.journal.get(f"scrub:{tgt.target_id}") or {"after": "", "damaged": 0, "started": utc_now()}
         hashes = sorted(h for h in tgt.present if h > state["after"])
@@ -86,7 +87,24 @@ def _check(env: _run.Env, result: dict[str, Any]) -> str:
             if i % SAVE_EVERY == 0:
                 env.journal.put(f"scrub:{tgt.target_id}", {**state, "damaged": unrepaired})
         result["files_checked"] = len(hashes)
-        unrepaired += _check_snapshots(env, tgt)
+        bad_snaps, needed, needed_names = _check_snapshots(env, tgt)
+        unrepaired += bad_snaps
+        # Every file any snapshot names must be there, not only the ones the newest needs.
+        missing = sorted(set(needed) - set(tgt.present))
+        for sha in missing:
+            fixed = tgt.ensure(sha, needed[sha], cands.get(sha, []))
+            if fixed.outcome == "ok":
+                env.journal.set_problem(f"repaired:{sha}", "damaged_in_backup", "A file an older backup needs was "
+                                        "missing from the backup folder and was copied again from this computer.",
+                                        "Nothing to do.", "run")
+            else:
+                unrepaired += 1
+                env.journal.set_problem(f"missing_in_backup:{sha}", "damaged_in_backup",
+                                        f"A file older backups need is missing from the backup folder "
+                                        f"({needed_names.get(sha, sha[:12])}), and this computer has no copy of it.",
+                                        "Those older backups can still be restored without it; newer ones are "
+                                        "not affected.", "check")
+        result["missing"] = len(missing)
         for key, loc in s.files.items():                   # this computer's files against their records
             rec = s.records.get(key)
             if not rec:
@@ -122,8 +140,12 @@ def _check(env: _run.Env, result: dict[str, Any]) -> str:
         lock.release()
 
 
-def _check_snapshots(env: _run.Env, tgt: Target) -> int:
+def _check_snapshots(env: _run.Env, tgt: Target) -> tuple[int, dict[str, int], dict[str, str]]:
+    """Read every snapshot's parts back. Returns how many are damaged, every file (sha -> size) the good
+    ones name, and a name each of those files had (for the words of a problem)."""
     bad = 0
+    needed: dict[str, int] = {}
+    needed_names: dict[str, str] = {}
     for line in _layout.list_lines(env.fs, tgt.root):
         sealed_ids = {s.snapshot_id for s in _layout.list_snapshots(env.fs, tgt.root, line)}
         for name in _layout.snapshot_names(env.fs, tgt.root, line):
@@ -141,6 +163,14 @@ def _check_snapshots(env: _run.Env, tgt: Target) -> int:
                         raise target_error(exc, "reading a snapshot back") from exc
                     if got != want:
                         ok = False
+                if ok:
+                    try:
+                        rows = _layout.read_manifest(env.fs.read_bytes(folder / "files.json.gz"))["files"]
+                    except (OSError, ValueError, KeyError):
+                        rows, ok = [], False
+                    for row in rows:
+                        needed[row[2]] = int(row[3])
+                        needed_names.setdefault(row[2], str(row[1]).rsplit("/", 1)[-1])
             if not ok:
                 bad += 1
                 env.journal.set_problem(f"snapshot:{name}", "damaged_in_backup",
@@ -148,7 +178,7 @@ def _check_snapshots(env: _run.Env, tgt: Target) -> int:
                                         "other snapshots are not affected.",
                                         "Nothing to do if newer snapshots are good; it is kept for you to look at.",
                                         "check")
-    return bad
+    return bad, needed, needed_names
 
 
 def sha256_text(text: str) -> str:

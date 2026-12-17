@@ -170,7 +170,7 @@ def build_plan(env: Env, s: _scan.Scan, records: dict[tuple[int, str], tuple[str
                 continue
             assert loc is not None
             hit = cache.get(key)
-            if hit and hit[:3] == (loc.size, loc.mtime_ns, loc.ino):
+            if hit and (hit[0], hit[1], hit[2], hit[4]) == (loc.size, loc.mtime_ns, loc.ino, loc.ctime_ns):
                 sha = hit[3]
             else:
                 try:
@@ -187,7 +187,7 @@ def build_plan(env: Env, s: _scan.Scan, records: dict[tuple[int, str], tuple[str
                                   "Nothing to do: it is tried again at the next backup.", False)
                     continue
                 sha = got[0]
-                new_cache.append((key[0], key[1], loc.size, loc.mtime_ns, loc.ino, sha))
+                new_cache.append((key[0], key[1], loc.size, loc.mtime_ns, loc.ino, sha, loc.ctime_ns))
             plan.add(key, sha, loc.size, "", Candidate(loc.path, key[0], key[1], False))
             if env.should_stop():
                 env.journal.put_local_hashes(new_cache)
@@ -468,12 +468,22 @@ def _run(env: Env, result: dict[str, Any]) -> str:
         speed = tgt.probe()
         if speed:
             env.journal.put("probe_speed", speed)
+        tgt.check_cache()
         env.journal.put("warnings", tgt.warnings)
+        env.journal.put("write_back_cache", tgt.write_back)
         line = (env.journal.get("lines") or {}).get(tgt.target_id, _layout.MAIN_LINE)
-        newest = _layout.list_snapshots(env.fs, tgt.root, line)
-        verdict = _identity.judge(me, newest[0].snapshot_id if newest else None, newest[0].generation if newest else 0)
-        if verdict:
-            raise _refusal(verdict, me, newest[0])
+        # Judged by the newest snapshot-named folder, sealed or not: a damaged seal must not let an older
+        # database add to (and move the pointer of) a line that went further.
+        sealed = {s.snapshot_id: s for s in _layout.list_snapshots(env.fs, tgt.root, line)}
+        named = [(p[1], n) for n in _layout.snapshot_names(env.fs, tgt.root, line) if (p := _layout.parse_id(n))]
+        if named:
+            gen_top, id_top = max(named)
+            ref = sealed.get(id_top)
+            tail = ref.checked.get("lineage_tail") if ref is not None else None
+            verdict = _identity.judge(me, id_top, gen_top, tail if isinstance(tail, list) else None)
+            if verdict:
+                made = ref.checked.get("made") if ref is not None else _layout.made_from_id(id_top)
+                raise _refusal(verdict, str(made or ""))
         env.journal.put("refusal", None)
         point("identity_checked")
         _prune.clear_leftovers(env.fs, tgt.root, line)
@@ -489,7 +499,9 @@ def _run(env: Env, result: dict[str, Any]) -> str:
         plan = build_plan(env, s, s.records, prev)
         digest = plan.digest()
         point("scanned")
-        unchanged = (pub is not None and newest and newest[0].snapshot_id == pub["snapshot_id"]
+        newest = sorted(sealed.values(), key=lambda r: (r.generation, r.snapshot_id), reverse=True)
+        whole = bool(newest) and _parts_whole(env, newest[0], plan)
+        unchanged = (pub is not None and whole and newest[0].snapshot_id == pub["snapshot_id"]
                      and pub.get("fingerprint") == fp and pub.get("plan_digest") == digest)
         if unchanged:
             make_present(env, tgt, plan)
@@ -514,6 +526,27 @@ def _run(env: Env, result: dict[str, Any]) -> str:
         lock.release()
 
 
+def _parts_whole(env: Env, ref: _layout.SnapshotRef, plan: Plan) -> bool:
+    """Read the newest snapshot's parts back and compare them with its CHECKED.json, every run. A part that
+    differs is reported, and the run makes a new snapshot instead of trusting it."""
+    bad = []
+    for part, want in sorted((ref.checked.get("sha256") or {}).items()):
+        try:
+            got, _ = env.fs.hash_file(ref.folder / part, fresh=True)
+        except OSError:
+            got = None
+        if got != want:
+            bad.append(part)
+    if bad:
+        plan.problems.append({"key": f"snapshot:{ref.line}:{ref.snapshot_id}:parts", "kind": "damaged_in_backup",
+                              "words": f"Part of the newest backup ({ref.snapshot_id}) was damaged or missing "
+                                       f"({', '.join(bad)}). A new backup was made in its place.",
+                              "what_to_do": "Nothing to do; if it happens again, check the server's disk.",
+                              "root_id": None, "rel": None, "can_restore": False})
+        return False
+    return True
+
+
 def _local_time(made: str) -> str:
     """A snapshot's UTC time in this computer's local time, as the status shows times."""
     try:
@@ -523,8 +556,8 @@ def _local_time(made: str) -> str:
     return when.strftime("%Y-%m-%d %H:%M")
 
 
-def _refusal(verdict: str, me: _identity.Identity, newest: _layout.SnapshotRef) -> Refused:
-    made = _local_time(str(newest.checked.get("made", "")))
+def _refusal(verdict: str, made_utc: str) -> Refused:
+    made = _local_time(made_utc)
     if verdict == "older_database":
         return Refused("older_database",
                        f"This library's database is older than its newest backup (made {made}), which holds "
@@ -552,6 +585,7 @@ def _new_snapshot(env: Env, tgt: Target, lock: Lock, s: _scan.Scan, prev: dict[t
                   line: str, me: _identity.Identity, library_id: str, plan_live: Plan, live_digest: str) -> str:
     made = env.now()
     gen, sid = _identity.bump(env.db, snapshot_name(made))
+    lineage_tail = _identity.identity(env.db).lineage[-_identity.LINEAGE_TAIL:]
     point("db_bumped")
     local = env.work / f"{sid}.db"
     _snapshot.take(Path(env.db.path), local)
@@ -611,7 +645,7 @@ def _new_snapshot(env: Env, tgt: Target, lock: Lock, s: _scan.Scan, prev: dict[t
                "made": meta["made"], "checked_at": utc_now(), "objects": len({f[2] for f in files}),
                "files": len(files), "bytes": meta["files"]["bytes"], "not_stored": len(plan.not_stored),
                "sha256": {"library.db": db_sha, "files.json.gz": man_sha, "snapshot.json": meta_sha},
-               "test_restore": tr}
+               "test_restore": tr, "lineage_tail": lineage_tail}
     checked_raw = _layout.sealed(checked)
     put_bytes(env.fs, incoming / "CHECKED.json", checked_raw)
     point("snapshot_sealed")

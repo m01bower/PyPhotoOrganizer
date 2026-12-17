@@ -118,17 +118,86 @@ def test_deleted_files_stay_through_the_vault_and_the_grace_period(lib, tmp_path
     assert (VAULT, lib.db.query_one("SELECT relative_vault_path FROM DeletedFiles")[0]) in manifest_of(
         _layout.find_latest(FS(), root))
     lib.purge(3)                                                    # the vault is emptied
-    for days in (1, 2, 3):
+    days = 0
+    while _layout.object_path(root, gone).exists() and days < 60:   # one backup a day
         lib.import_photo()
         clock["now"] += timedelta(days=1)
+        days += 1
         run()
-        assert _layout.object_path(root, gone).exists(), f"removed {days} days after the purge"
-    for _ in range(2):
-        lib.import_photo()
-        clock["now"] += timedelta(days=20)
-        run()
-    assert not _layout.object_path(root, gone).exists()            # purged, 30 days on, two snapshots later
+    # Kept while ten newer snapshots still named it, and then for 30 days more: removed only after that.
+    assert _prune.KEEP_NEWEST + 30 <= days < 60, days
     Invariants(root).check()
+
+
+def test_the_grace_period_needs_backups_on_different_days(lib, tmp_path):
+    """Thirty days by the clock are not enough when the backups that saw the file unneeded all ran on one
+    or two days (a clock that leapt): the bytes stay."""
+    server = tmp_path / "server"
+    server.mkdir()
+    root = server / _layout.FOLDER_NAME
+    gone = lib.current(3)["file_hash"]
+    clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
+
+    def run() -> None:
+        e = lib.env(server, keep_all_days=0, keep_daily_days=0, keep_monthly_months=0, deleted_grace_days=30)
+        e.now = lambda: clock["now"]
+        assert _run.run(e)["outcome"] in ("checked", "nothing_new")
+
+    run()
+    lib.delete(3)
+    lib.purge(3)
+    for _ in range(12):                                             # twelve snapshots on one day
+        lib.import_photo()
+        clock["now"] += timedelta(minutes=5)
+        run()
+    clock["now"] += timedelta(days=60)                              # then the clock says two months later
+    for _ in range(12):
+        lib.import_photo()
+        clock["now"] += timedelta(minutes=5)
+        run()
+    assert _layout.object_path(root, gone).exists()
+    assert _prune.grace_days_needed(30) == 10
+
+
+def test_pruning_is_capped_and_keeps_the_newest_ten(lib, tmp_path):
+    now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+    snaps = [_ref(f"s{i}", 100 - i, now - timedelta(days=i * 40)) for i in range(40)]
+    settings = {"keep_all_days": 0, "keep_daily_days": 0, "keep_monthly_months": 0}
+    keep = _prune.keep_set(snaps, settings, now, None)
+    assert keep == {f"s{i}" for i in range(_prune.KEEP_NEWEST)}
+    # This computer's clock far from the newest snapshot's time: nothing is pruned at all.
+    assert _prune.keep_set(snaps, settings, now + timedelta(days=900), None) == {s.snapshot_id for s in snaps}
+    server = tmp_path / "server"
+    server.mkdir()
+    day = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    for i in range(25):
+        lib.import_photo()
+        e = lib.env(server)
+        e.now = lambda d=day + timedelta(days=i): d
+        assert _run.run(e)["outcome"] == "checked"
+    lib.import_photo()
+    e = lib.env(server, keep_all_days=0, keep_daily_days=0, keep_monthly_months=0)
+    e.now = lambda: day + timedelta(days=25)
+    assert _run.run(e)["outcome"] == "checked"
+    left = _layout.list_snapshots(FS(), server / _layout.FOLDER_NAME, "main")
+    assert len(left) == 26 - _prune.MAX_PRUNE_PER_RUN                 # one run removed at most ten
+
+
+def test_a_file_rewritten_in_place_is_hashed_again(lib, tmp_path):
+    """Same size, same modified time, same inode: the ctime still tells."""
+    import os
+    server = tmp_path / "server"
+    server.mkdir()
+    lib.sidecar("2001/05/notes.xmp", b"a" * 100)
+    assert _run.run(lib.env(server))["outcome"] == "checked"
+    p = lib.path(ARCHIVE, "2001/05/notes.xmp")
+    st = p.stat()
+    with open(p, "r+b") as f:
+        f.write(b"b" * 100)
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert _run.run(lib.env(server))["outcome"] == "checked"
+    m = manifest_of(_layout.find_latest(FS(), server / _layout.FOLDER_NAME))
+    assert m[(ARCHIVE, "2001/05/notes.xmp")] == sha(b"b" * 100)
 
 
 def test_schema_3_database_gains_the_backup_columns(tmp_path):
@@ -155,8 +224,8 @@ def test_schema_3_database_gains_the_backup_columns(tmp_path):
     db = open_database(path)
     me = _identity.identity(db)
     assert (me.library_id, me.generation, me.lineage) == (None, 0, [])
-    assert db.query_one("PRAGMA user_version")[0] == 4
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 4
+    assert db.query_one("PRAGMA user_version")[0] == 5
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 5
     db.close()
 
 
@@ -324,3 +393,57 @@ def test_errno_words():
     assert target_error(OSError(errno.EROFS, "x"), "f").kind == "read_only"
     assert target_error(OSError(errno.ENOTCONN, "x"), "f").kind == "gone"
     assert target_error(OSError(errno.EIO, "x"), "f").kind == "failed"
+
+
+MOUNTINFO = """\
+22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw
+90 22 0:50 / /mnt/home\\040server rw,nosuid,nodev,relatime shared:60 - fuse.rclone remote: rw,user_id=1000
+91 22 0:51 / /mnt/smb rw,relatime shared:61 - cifs //nas/photos rw,vers=3.1.1,cache=loose,uid=1000
+92 22 0:52 / /mnt/smb-strict rw,relatime shared:62 - cifs //nas/photos rw,vers=3.1.1,cache=strict
+93 22 0:53 / /mnt/nfs rw,relatime shared:63 - nfs4 nas:/photos rw,vers=4.2,nocto
+94 22 0:54 / /mnt/sshfs rw,relatime shared:64 - fuse.sshfs nas: rw,user_id=1000
+"""
+
+
+@pytest.mark.parametrize("folder, caching", [("/mnt/home server/b", True), ("/mnt/smb/x", True),
+                                             ("/mnt/smb-strict/x", False), ("/mnt/nfs/x", True),
+                                             ("/mnt/sshfs/x", False), ("/home/x", False)])
+def test_shares_that_keep_writes_in_a_cache_are_recognised(folder, caching):
+    from core.backup._fs import write_back_cache
+    assert bool(write_back_cache(Path(folder), MOUNTINFO)) is caching
+
+
+def test_on_a_caching_share_the_status_never_says_everything_checked(engine, ctx, tmp_path, monkeypatch):
+    from core.backup import _target
+    monkeypatch.setattr(_target, "write_back_cache", lambda path, mountinfo=None: "This folder is on a rclone mount.")
+    server = tmp_path / "server"
+    server.mkdir()
+    backup.set_backup_folder(ctx, str(server))
+    _wait(ctx, backup.start_backup_now(ctx))
+    s = backup.get_backup_status(ctx)
+    assert s["state"] == "ok" and "everything checked" not in s["words"] and "checked on this computer" in s["words"]
+    assert any("rclone" in w for w in s["warnings"])
+    readme = (server / _layout.FOLDER_NAME / "README.txt").read_text()
+    assert "cache=loose" in readme
+
+
+def test_store_as_found_keeps_its_copy_until_the_one_there_is_known_good(lib, tmp_path):
+    """A file stored as it is found, whose bytes the folder already holds but damaged: the damaged one goes
+    to quarantine and the new copy takes its place (it was once removed before that was known)."""
+    from core.backup._target import Candidate, Target
+    server = tmp_path / "server"
+    server.mkdir()
+    assert _run.run(lib.env(server))["outcome"] == "checked"
+    root = server / _layout.FOLDER_NAME
+    data = b"found as it is" * 50
+    src = tmp_path / "found.bin"
+    src.write_bytes(data)
+    obj = _layout.object_path(root, sha(data))
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    obj.write_bytes(bytes(b ^ 1 for b in data))              # there already, damaged
+    tgt = Target(FS(), root, lib.journal())
+    tgt.open(_identity.identity(lib.db).library_id, "x", "m", create=False)
+    tgt.listing()
+    out = tgt.store_as_found(Candidate(src, ARCHIVE, "found.bin", False))
+    assert out.outcome == "ok" and sha(obj.read_bytes()) == sha(data)
+    assert list((root / "quarantine").iterdir())
