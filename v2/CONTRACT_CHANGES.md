@@ -391,3 +391,16 @@ the engine-only `run_set_review_status`. Owners to build:
   stored (worked out from the file when needed). Camera GPS read here is placed by places' start-up catch-up
   (version-2 cff21b3), not by this step.
 - Status: done
+
+### CC-015 · Recent imports show every photo the import brought in
+- Asked by: the architect, 2026-12-17 (fresh-library walk: right after a first import of 66 photos the sidebar said
+  All photos 66 but Recent imports 62; the 4 photos dated only by their file name wait in Needs review and were left
+  out, so the import looked as if it had lost photos)
+- Change: `filters.get_node_filter` returns `include_in_review` on for `library:recent` and for each `session:<id>`
+  node (real module and stand-in), and `list_tree_nodes` counts a session's photos the same way. Contract test
+  `test_recent_imports_include_photos_in_review`; module test `tests/modules/filters/test_fresh_import.py` through a
+  real import. No shape, signature or schema change.
+- Why: an import's own list must show all it brought in, as All photos does since CC-010; the photos waiting in
+  Needs review show there with their level badges.
+- Who is affected: filters (C8), the screens' sidebar and the filter window's Import session line.
+- Status: done

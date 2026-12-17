@@ -3,6 +3,7 @@
  * It is the app's only menu bar; the desktop window has no menu of its own. Every item is always clickable; an item whose screen is not built yet says so.
  */
 import { useState } from "react";
+import { Check } from "lucide-react";
 import { Popover } from "./Popover";
 
 export interface MenuItem {
@@ -104,7 +105,7 @@ function Entry({ item, close }: { item: MenuItem | "-"; close: () => void }) {
           item.run();
         }}
       >
-        <span className="menu-check">{item.checked ? "✓" : ""}</span>
+        <span className="menu-check">{item.checked ? <Check size={13} aria-hidden="true" /> : null}</span>
         <span className="menu-label">{item.label}</span>
         {item.keys && <span className="menu-keys">{item.keys}</span>}
       </button>

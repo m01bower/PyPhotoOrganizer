@@ -115,6 +115,9 @@ def build(folder: Path, imported: bool = True) -> tuple[Path, dict[str, str]]:
     if world and Path(world).is_file():
         (folder / "maps").mkdir(parents=True, exist_ok=True)
         _world_map(Path(world).resolve(), folder / "maps")
+        names = Path(world).resolve().parent / "geonames"
+        if names.is_dir():                     # place names, so the import names the towns its GPS photos are in
+            (folder / "maps" / "geonames").symlink_to(names)
     if not imported:                           # the desktop app's first start: a new database, nothing else
         from core.db import create_database
         (folder / "run").mkdir(parents=True, exist_ok=True)

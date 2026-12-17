@@ -259,7 +259,15 @@ function GroupView({ group, path, target, setTarget, active, onChange, onRemove,
   let groupNo = 0;
   const body = (
     <>
-      {group.items.length === 0 && <div className="muted small">{top ? "No rules yet: choose one on the left." : "Empty: new rules go here when chosen."}</div>}
+      {group.items.length === 0 &&
+        (top ? (
+          <div className="rules-empty">
+            <strong>No rules yet</strong>
+            <span>Click a value on a line on the left, such as a year or a camera, or Set for more choices. Until then every photo is shown.</span>
+          </div>
+        ) : (
+          <div className="muted small">Empty: new rules go here when chosen.</div>
+        ))}
       {group.items.map((it, i) => {
         const remove = () => onChange({ ...group, items: group.items.filter((_, j) => j !== i) });
         const join =

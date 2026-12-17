@@ -68,7 +68,7 @@ function byCount<T extends { count: number }>(items: T[]): T[] {
 }
 
 /** Groups of the whole library at one level (cameras, folders, cities), most photos first. */
-async function groups(level: "camera" | "original_folder" | "city") {
+async function groups(level: "camera" | "original_folder" | "city" | "year") {
   const g = await call("filters/list_photo_groups", { filter: null, group_by: [level], page_size: 200 });
   return byCount(g.groups.items.filter((x) => x.level === 1 && x.keys[0] !== "none"));
 }
@@ -76,6 +76,11 @@ async function groups(level: "camera" | "original_folder" | "city") {
 /** The options a line lists, from the engine; empty for lines without a list. */
 async function loadOptions(kind: RuleKind): Promise<Option<string | number>[]> {
   switch (kind) {
+    case "years":   // the years the library has photos in, newest first
+      return (await groups("year"))
+        .filter((g) => /^\d{4}$/.test(String(g.keys[0])))
+        .sort((a, b) => Number(b.keys[0]) - Number(a.keys[0]))
+        .map((g) => ({ value: Number(g.keys[0]), label: String(g.keys[0]) }));
     case "holidays":
       return (await call("filters/list_holidays", { page_size: 100 })).items.map((h) => ({ value: h.holiday_id, label: h.name }));
     case "gps_area":
@@ -100,7 +105,7 @@ async function loadOptions(kind: RuleKind): Promise<Option<string | number>[]> {
   }
 }
 
-const LISTED: RuleKind[] = ["holidays", "gps_area", "original_folder", "camera", "library", "import_session", "tag", "in_album"];
+const LISTED: RuleKind[] = ["years", "holidays", "gps_area", "original_folder", "camera", "library", "import_session", "tag", "in_album"];
 
 /** A pick that sets one number range (folder reliability, photos in the folder). */
 function rangePick(kind: RuleKind, label: string, min: number | null, max: number | null): Pick {
@@ -112,19 +117,37 @@ function rangePick(kind: RuleKind, label: string, min: number | null, max: numbe
 export const STATUS_KEYWORDS = ["Wrong Dates", "To Be Indexed", "Import Files"];
 
 /** The line's common choices and how many options it has in all (null: no list). */
-export function useLinePicks(kind: RuleKind): { picks: Pick[]; total: number | null } {
-  const [options, setOptions] = useState<Option<string | number>[]>([]);
+export function useLinePicks(kind: RuleKind): { picks: Pick[]; total: number | null; none: boolean } {
+  const [loaded, setLoaded] = useState<Option<string | number>[] | null>(null);
   const listed = LISTED.includes(kind);
   useEffect(() => {
     if (!listed) return;
     let live = true;
     loadOptions(kind)
-      .then((o) => live && setOptions(o))
-      .catch(() => live && setOptions([]));
+      .then((o) => live && setLoaded(o))
+      .catch(() => live && setLoaded([]));
     return () => {
       live = false;
     };
   }, [kind, listed]);
+  const options = loaded ?? [];
+  return { ...linePicks(kind, options), none: listed && loaded !== null && loaded.length === 0 };
+}
+
+/** What a listed line says when the library has none of its values yet (a fresh library). */
+export const NONE_YET: Partial<Record<RuleKind, string>> = {
+  years: "No dated photos yet",
+  holidays: "No holidays",
+  gps_area: "No places yet",
+  original_folder: "No folders yet",
+  camera: "No cameras yet",
+  library: "No sources yet",
+  import_session: "No imports yet",
+  tag: "No tags yet",
+  in_album: "No albums yet",
+};
+
+function linePicks(kind: RuleKind, options: Option<string | number>[]): { picks: Pick[]; total: number | null } {
 
   const now = new Date().getFullYear();
   switch (kind) {
@@ -148,6 +171,8 @@ export function useLinePicks(kind: RuleKind): { picks: Pick[]; total: number | n
     case "red_x":
       return { picks: yesNo(kind), total: null };
 
+    case "years":
+      return { picks: options.slice(0, SHOWN - 1).map((o) => listPick(kind, "years", o)), total: options.length };
     case "holidays":
       return { picks: options.slice(0, SHOWN - 1).map((o) => listPick(kind, "holiday_ids", o)), total: options.length };
     case "gps_area":
@@ -227,7 +252,7 @@ export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle,
   useEffect(() => {
     if (addingAt !== null && extra > addingAt) setAddingAt(null);
   }, [addingAt, extra]);
-  const { picks, total } = useLinePicks(kind);
+  const { picks, total, none } = useLinePicks(kind);
   const name = RULE_WORDS[kind];
   const shown = r ?? elsewhere;
   const anyOn = picks.some((p) => p.on(shown));
@@ -256,6 +281,7 @@ export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle,
               </button>
             );
           })}
+          {none && !shown && <span className="line-none muted">{NONE_YET[kind] ?? "None yet"}</span>}
           {shown && !anyOn && <span className={`line-value${shown.negate ? " not" : ""}`}>{shown.negate ? "is not " : ""}{ruleValue(shown)}</span>}
         </span>
         <button className="line-more" aria-label={`${open ? "Close" : moreWord} ${name}`} onClick={onToggle}>
