@@ -13,10 +13,10 @@ import { usePhotoSummaries } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { ChangesBox, type ChangeLine } from "./ChangesBox";
-import { changeWords, editWords, isNeutral, proposed, signed } from "./engine";
-import { FitPicture, ZoomButtons, zoomStep } from "./Stage";
+import { changeWords, editWords, isNeutral, liveLook, proposed, signed, turnCrop } from "./engine";
+import { FitPicture, stageSize, useRoom, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
-import { usePreview } from "./usePreview";
+import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
 
 type Look = "edited" | "original" | "side";
@@ -97,6 +97,9 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const [title, setTitle] = useState<string | null>(null);
   const changed = useRef(new Set<number>());
   const frame = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const room = useRoom(stage);
+  const busySaid = useRef(0);
   usePhotoSummaries(ids);
   const summary = photoStore.get(photoId);
 
@@ -135,8 +138,12 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const find = (kind: EditKind) => edits.find((e) => e.kind === kind);
 
   const shownList = useMemo(() => (list ? proposed(edits, draft, crop ? ["crop"] : []) : null), [list, edits, draft, crop]);
-  const edited = usePreview(look === "original" ? null : photoId, shownList);
-  const original = usePreview(look === "edited" ? null : photoId, list ? [] : null);
+  // A slider moving: the engine is asked once it rests; the picture on screen shows the move meanwhile.
+  // The quarter turns are not in the list, so they name the picture too (a turn must draw it again).
+  const moving = Object.values(draft).some(Boolean);
+  const drawAt = { revision: list?.quarter_turns ?? 0, size: stageSize(room) };
+  const edited = usePreview(look === "original" ? null : photoId, shownList, { ...drawAt, delay: moving ? REST_MS : 0 });
+  const original = usePreview(look === "edited" ? null : photoId, list ? [] : null, drawAt);
 
   /** Run one change, then show the photo's list as it now is. */
   const change = useCallback(
@@ -149,6 +156,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         changed.current.add(photoId);
         if (out && typeof out === "object" && "edits" in out) setList(out as EditList);
         else await load();
+        // the new thumbnail at once, in the strip below and in the grid and large view behind
+        void call("filters/get_photo", { photo_id: photoId })
+          .then((d) => d.summary && photoStore.put([d.summary]))
+          .catch(() => undefined);
       } catch (e) {
         notify(`${doing}: ${editWords(e)}`, "error");
         await load();
@@ -193,7 +204,9 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       return false;
     }
     if (busy) {
-      notify(`Still saving: ${busy}. Try again in a moment.`, "info");
+      // said once, not for every step of a slider moved while a change is saved
+      if (Date.now() - busySaid.current > 3000) notify(`Still saving: ${busy}. Try again in a moment.`, "info");
+      busySaid.current = Date.now();
       return false;
     }
     return true;
@@ -201,7 +214,12 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
 
   const quickFix = () => guard() && void change("Quick Fix", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "quick_fix", params: {} } }));
   const autoEnhance = () => guard() && void change("Auto Enhance", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "auto_enhance", params: {} } }));
-  const turn = (q: number) => guard() && void change("Turn", () => call("edits/update_orientation", { photo_ids: [photoId], quarter_turns: q }));
+  const turn = (q: number) => {
+    if (!guard()) return;
+    // the crop being drawn turns with the photo (the engine turns a saved one)
+    setCrop((c) => (c ? turnCrop(c, q) : c));
+    void change("Turn", () => call("edits/update_orientation", { photo_ids: [photoId], quarter_turns: q }));
+  };
   const straightenForMe = async () => {
     if (!guard()) return;
     setBusy("Straighten for me");
@@ -418,6 +436,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     if (st.error && !st.picture) return <div className="ed-message error">The picture could not be drawn: {st.error}</div>;
     if (!st.picture) return <div className="ed-message">Drawing the photo…</div>;
     const mine = which === "edited";
+    const live = mine && moving && shownList ? liveLook(st.picture.edits, shownList, size) : undefined;
     return (
       <FitPicture
         src={st.picture.url}
@@ -431,7 +450,16 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         onPointerUp={mine ? onCropUp : undefined}
         onSize={mine ? setSize : undefined}
         pan={!(mine && (crop || redEyeClicks))}
+        imgStyle={live}
       >
+        {mine && draft.straighten && !crop && (
+          <div className="ed-guide" aria-hidden="true">
+            <span className="ed-third v1" />
+            <span className="ed-third v2" />
+            <span className="ed-third h1" />
+            <span className="ed-third h2" />
+          </div>
+        )}
         {mine && crop && (
           <div
             className="ed-crop"
@@ -488,7 +516,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         </div>
       </header>
       <div className="ed-main">
-        <div className="ed-stage">
+        <div className="ed-stage" ref={stage}>
           <button className="ed-arrow left" aria-label="Previous photo" onClick={() => go(-1)}>
             <ChevronLeft size={20} aria-hidden="true" />
           </button>

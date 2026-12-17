@@ -11,13 +11,15 @@ import sqlite3
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from PIL import Image
+
 import core.filewriter.service as filewriter
 import core.images.service as images
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import BatchResult, Failure, PhotoId
-from core.edits import _rules, _store
-from core.shared import runtime
+from core.edits import _draw, _rules, _store
+from core.shared import runtime, storage
 
 if TYPE_CHECKING:  # service.py imports this module
     from core.edits.service import EditList, NewEdit
@@ -185,8 +187,25 @@ def update_orientation(ctx: RequestContext, photo_ids: list[PhotoId], quarter_tu
     def change(step: RequestContext, conn: sqlite3.Connection, row: sqlite3.Row) -> set[str]:
         if row["orientation"] is None:
             raise ServiceError(ErrorCode.NOT_FOUND, "the photo has no fields to turn yet", {"id": row["photo_id"]})
-        return _store.change(step, conn, row["photo_id"], orientation=_store.turn(row["orientation"], quarter_turns))
+        pid, flag = row["photo_id"], row["orientation"]
+        now = _store.active(conn, pid)
+        aspect = _shown_aspect(conn, pid, flag) if any(e["kind"] == "red_eye" for e in now) else None
+        # a crop and red eyes turn with the photo, in the same Undo step, so they stay on the same part of it
+        return _store.change(step, conn, pid, edits=_rules.turned(now, quarter_turns, aspect),
+                             orientation=_store.turn(flag, quarter_turns))
     return _batch(ctx, photo_ids, change, allow_video=True)
+
+
+def _shown_aspect(conn: sqlite3.Connection, photo_id: int, flag: int) -> float | None:
+    """Width / height of the photo as shown with the orientation flag (the file's header only); None
+    when the file cannot be read."""
+    try:
+        _, root_id, rel = _draw._current_file(conn, photo_id)
+        with Image.open(storage.resolve(runtime.db(), root_id, rel)) as img:
+            w, h = img.size
+    except (ServiceError, OSError, ValueError, SyntaxError):
+        return None
+    return h / w if flag in (5, 6, 7, 8) else w / h
 
 
 def set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: Any, params_by_photo: Any) -> BatchResult:

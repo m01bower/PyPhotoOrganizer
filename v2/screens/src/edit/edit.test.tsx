@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import type { Edit, EditList, Touchups, UnderwaterFix } from "../api/types";
-import { FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
-import { changeWords, proposed } from "./engine";
+import type { Edit, EditList, NewEdit, Touchups, UnderwaterFix } from "../api/types";
+import { detail, FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
+import { changeWords, liveLook, proposed, turnCrop } from "./engine";
 import { depthColour, zoomStep } from "./Stage";
 
 
@@ -247,6 +247,192 @@ describe("Edit view", () => {
     expect(await screen.findByText(/No clear horizon or edge was found/)).toBeInTheDocument();
     fireEvent.click(within(view).getByRole("button", { name: "Back to the original" }));
     expect(await screen.findByText(/already shows the original/)).toBeInTheDocument();
+  });
+});
+
+describe("crop and turn helpers", () => {
+  const box = { shape: "free", orientation: "wide" as const, left: 0.25, top: 0, right: 0.75, bottom: 0.5 };
+
+  it("keeps a crop on the same part of the photo through each quarter turn, both ways", () => {
+    expect(turnCrop(box, 1)).toMatchObject({ left: 0.5, top: 0.25, right: 1, bottom: 0.75 });
+    expect(turnCrop(box, 2)).toMatchObject({ left: 0.25, top: 0.5, right: 0.75, bottom: 1 });
+    expect(turnCrop(box, 3)).toMatchObject({ left: 0, top: 0.25, right: 0.5, bottom: 0.75 });
+    expect(turnCrop(turnCrop(box, 1), 3)).toMatchObject(box);
+    expect(turnCrop(turnCrop(turnCrop(turnCrop(box, 1), 1), 1), 1)).toMatchObject(box);
+    expect(turnCrop(box, -1)).toEqual(turnCrop(box, 3));
+  });
+
+  it("turns a 4 : 3 crop tall on a quarter turn and leaves As taken, Square and Free as they are", () => {
+    expect(turnCrop({ ...box, shape: "4:3" }, 1).orientation).toBe("tall");
+    expect(turnCrop({ ...box, shape: "4:3" }, 2).orientation).toBe("wide");
+    expect(turnCrop({ ...box, shape: "16:9", orientation: "tall" }, 3).orientation).toBe("wide");
+    for (const shape of ["as_taken", "square", "free"]) expect(turnCrop({ ...box, shape }, 1).orientation).toBe("wide");
+  });
+
+  it("shows a slider's move on the picture on screen: turned just enough to hide the corners, and filtered", () => {
+    expect(liveLook([], [], { w: 400, h: 300 })).toBeUndefined();
+    const turned = liveLook([{ kind: "straighten", params: { angle: 2 } }], [{ kind: "straighten", params: { angle: 5 } }], { w: 400, h: 300 })!;
+    expect(turned.transform).toMatch(/^rotate\(3deg\) scale\(1\.0\d+\)$/);
+    expect(liveLook([], [{ kind: "brightness", params: { amount: 20 } }], { w: 4, h: 3 })).toEqual({ filter: "brightness(1.200)" });
+    expect(liveLook([{ kind: "contrast", params: { amount: 50 } }], [{ kind: "contrast", params: { amount: 20 } }], { w: 4, h: 3 })).toEqual({ filter: "contrast(0.800)" });
+  });
+});
+
+describe("Edit view: Turn, crop and sliders", () => {
+  /** The photo's picture as the edited view shows it. */
+  const shown = (view: HTMLElement) => within(view).getByRole("img", { name: /edited/ }) as HTMLImageElement;
+  const previews = () => pictures.filter((p) => p.fn === "edits/preview_edit");
+
+  /** An engine whose saved crop turns with the photo, as the real one does, and whose turns raise the thumbnail version. */
+  function turningEngine() {
+    let edits: Edit[] = [];
+    let turns = 0;
+    let version = 1;
+    const past: { edits: Edit[]; turns: number }[] = [];
+    const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false });
+    engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
+    engine.on("filters/get_photo", (p) => detail(photo(p.photo_id as number, { thumbnail_version: version })));
+    engine.on("edits/add_edit", (p) => {
+      past.push({ edits, turns });
+      const e = p.edit as { kind: Edit["kind"]; params: Record<string, unknown> };
+      edits = [...edits, { edit_id: edits.length + 1, kind: e.kind, name: e.kind, position: edits.length + 1, params: e.params }];
+      version++;
+      return { changed: 1, failed: [] };
+    });
+    engine.on("edits/update_orientation", (p) => {
+      past.push({ edits, turns });
+      const q = p.quarter_turns as number;
+      turns = (turns + q) % 4;
+      edits = edits.map((e) => (e.kind === "crop" ? { ...e, params: turnCrop(e.params as never, q) } : e));
+      version++;
+      return { changed: 1, failed: [] };
+    });
+    engine.on("edits/undo_edit", () => {
+      const back = past.pop()!;
+      edits = back.edits;
+      turns = back.turns;
+      version++;
+      return { changed: 1, failed: [] };
+    });
+    return { edits: () => edits };
+  }
+
+  async function openTwo() {
+    await start();
+    fireEvent.click(cell(1));
+    fireEvent.click(cell(2), { shiftKey: true });
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    return view;
+  }
+
+  it("shows a turn at once: the preview is drawn again, and the strip's and grid's thumbnails are new", async () => {
+    turningEngine();
+    const view = await openTwo();
+    const before = previews().length;
+    const firstSrc = shown(view).src;
+    expect(within(view).getByText("Edit IMG_1002.jpg")).toBeInTheDocument(); // the focused photo of the two
+    const strip = () => within(view).getByRole("button", { name: "IMG_1002.jpg" }).querySelector("img")!.getAttribute("src")!;
+    const stripBefore = strip();
+    key("r");
+    await within(view).findByText("Right", { selector: ".ed-change-detail" });
+    await waitFor(() => expect(previews().length).toBe(before + 1));
+    await waitFor(() => expect(shown(view).src).not.toBe(firstSrc));
+    await waitFor(() => expect(strip()).not.toBe(stripBefore));
+    expect(strip()).toBe("/img/2/hash2/2/small"); // the thumbnail version the turn raised
+    // the grid behind shows the new thumbnail too
+    expect(cell(2).querySelector("img")!.getAttribute("src")).toMatch(/^\/img\/2\/hash2\/2\//);
+
+    // Undo takes the turn back, and the picture is drawn again for that too
+    const turned = shown(view).src;
+    fireEvent.click(within(view).getByRole("button", { name: /Undo/ }));
+    await waitFor(() => expect(within(view).queryByText("Right", { selector: ".ed-change-detail" })).toBeNull());
+    await waitFor(() => expect(previews().length).toBe(before + 2));
+    await waitFor(() => expect(shown(view).src).not.toBe(turned));
+  });
+
+  it("turns the crop being drawn with the photo, sends it turned, and Undo brings back the crop and the turn", async () => {
+    const eng = turningEngine();
+    const view = await openTwo();
+    key("c");
+    fireEvent.click(within(view).getByRole("button", { name: "16 : 9" }));
+    const box = () => {
+      const st = (view.querySelector(".ed-crop") as HTMLElement).style;
+      return [st.left, st.top, st.width, st.height].map((v) => Math.round(parseFloat(v)));
+    };
+    // the fake picture is 4 x 3: a 16 : 9 band across the middle
+    expect(box()).toEqual([0, 13, 100, 75]);
+    key("r");
+    await within(view).findByText("Right", { selector: ".ed-change-detail" });
+    // the same band of the photo, now standing: 16 : 9 tall, the photo's whole height
+    expect(box()).toEqual([13, 0, 75, 100]);
+    expect(within(view).getByRole("button", { name: "Make it wide" })).toBeInTheDocument();
+    key("r");
+    await within(view).findByText("Upside down", { selector: ".ed-change-detail" });
+    expect(box()).toEqual([0, 13, 100, 75]);
+    key("Enter");
+    await waitFor(() => expect(engine.callsTo("edits/add_edit")).toHaveLength(1));
+    const sent = (engine.callsTo("edits/add_edit")[0].edit as { params: Record<string, unknown> }).params;
+    expect(sent).toEqual({ shape: "16:9", orientation: "wide", left: 0, top: 0.125, right: 1, bottom: 0.875 });
+
+    // a saved crop turned by the engine: the screen draws what the engine now holds
+    key("r");
+    await within(view).findByText("Left", { selector: ".ed-change-detail" });
+    const turnedCrop = eng.edits()[0].params;
+    expect(turnedCrop.orientation).toBe("tall");
+    await waitFor(() => expect(previews().at(-1)!.params.edits).toEqual([{ kind: "crop", params: turnedCrop }]));
+
+    fireEvent.click(within(view).getByRole("button", { name: /Undo/ }));
+    await within(view).findByText("Upside down", { selector: ".ed-change-detail" });
+    await waitFor(() => expect(previews().at(-1)!.params.edits).toEqual([{ kind: "crop", params: sent }]));
+  });
+
+  it("asks for one picture for a burst of slider moves, turns the one on screen meanwhile, and never shows an empty stage", async () => {
+    editsEngine();
+    const view = await openTwo();
+    const before = previews().length;
+    const angle = within(view).getByRole("slider", { name: "Angle" });
+    for (let i = 1; i <= 20; i++) {
+      fireEvent.change(angle, { target: { value: String(i * 0.5) } });
+      expect(shown(view)).toBeInTheDocument(); // the old picture stays
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    // during the drag the picture on screen is turned by CSS, with the guide over it
+    expect(shown(view).style.transform).toMatch(/^rotate\(10deg\)/);
+    expect(view.querySelector(".ed-guide")).not.toBeNull();
+    await waitFor(() => expect(previews().length).toBeGreaterThan(before));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(previews().length - before).toBeLessThanOrEqual(2);
+    expect(previews().at(-1)!.params.edits).toEqual([{ kind: "straighten", params: { angle: 10 } }]);
+    // once the engine's picture is in, it is shown as drawn
+    await waitFor(() => expect(shown(view).style.transform).toBe(""));
+  });
+
+  it("keeps a newer picture when an older answer comes back late", async () => {
+    editsEngine();
+    let slow: (() => void) | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const params = JSON.parse(String(init?.body ?? "{}"));
+        pictures.push({ fn: url.replace(/^\/api\/v1\//, ""), params });
+        const amount = (params.edits as NewEdit[]).find((e) => e.kind === "brightness")?.params.amount ?? 0;
+        // the first brightness picture answers late, whatever the screen did meanwhile
+        if (amount === 10) await new Promise<void>((r) => (slow = r));
+        return new Response(new Blob(["img"]), { status: 200, headers: { "Content-Type": `image/x-${amount}` } });
+      }),
+    );
+    URL.createObjectURL = vi.fn((b: Blob) => `blob:${b.type}`);
+    const view = await openTwo();
+    const bright = within(view).getByRole("slider", { name: "Brightness" });
+    fireEvent.change(bright, { target: { value: "10" } });
+    await waitFor(() => expect(slow).not.toBeNull()); // asked once it rested; the answer is slow
+    fireEvent.change(bright, { target: { value: "30" } });
+    await waitFor(() => expect(shown(view).getAttribute("src")).toBe("blob:image/x-30"));
+    slow!();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(shown(view).getAttribute("src")).toBe("blob:image/x-30");
   });
 });
 

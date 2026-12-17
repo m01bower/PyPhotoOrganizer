@@ -7,7 +7,7 @@
  *   colours, near light yellow to far dark purple.
  */
 import { ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 export const ZOOMS = [1, 1.5, 2, 3, 4];
 
@@ -51,10 +51,12 @@ interface FitProps {
   onSize?: (size: { w: number; h: number }) => void;
   /** Drag to move a zoomed photo (off while the crop box takes the drags). */
   pan?: boolean;
+  /** The picture's live look while a slider moves (a turn, filters), before the engine draws it. */
+  imgStyle?: CSSProperties;
   children?: ReactNode;
 }
 
-export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", onClick, onPointerMove, onPointerUp, onSize, pan = true, children }: FitProps) {
+export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", onClick, onPointerMove, onPointerUp, onSize, pan = true, imgStyle, children }: FitProps) {
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const [own, setOwn] = useState<{ w: number; h: number } | null>(null);
@@ -103,11 +105,12 @@ export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", o
       onPointerUp={() => (grab.current = null)}
       onPointerLeave={() => (grab.current = null)}
     >
-      <div className={`ed-frame${style ? " fitted" : ""} ${frameClass}`} style={style} ref={frameRef} onClick={onClick} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+      <div className={`ed-frame${style ? " fitted" : ""}${imgStyle ? " live" : ""} ${frameClass}`} style={style} ref={frameRef} onClick={onClick} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
         <img
           src={src}
           alt={alt}
           draggable={false}
+          style={imgStyle}
           onLoad={(e) => {
             const img = e.currentTarget;
             if (!img.naturalWidth) return;
@@ -121,6 +124,28 @@ export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", o
       </div>
     </div>
   );
+}
+
+/** The size to ask the engine to draw at for a stage of this room: no larger than the screen shows. */
+export function stageSize(room: { w: number; h: number }, pixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1): "screen" | "large" {
+  const long = Math.max(room.w, room.h) * pixelRatio;
+  return long > 0 && long <= 800 ? "large" : "screen";
+}
+
+/** The room an element has, kept up to date as the window changes. */
+export function useRoom(ref: { current: HTMLElement | null }): { w: number; h: number } {
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setRoom((r) => (r.w === el.clientWidth && r.h === el.clientHeight ? r : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return room;
 }
 
 /** Magma-like colours from far (0) to near (1). */

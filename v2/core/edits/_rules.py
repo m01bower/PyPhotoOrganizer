@@ -115,3 +115,41 @@ def name(kind: str, params: dict[str, Any]) -> str:
         return f"Straighten {params['angle']:+g}°"
     return {"quick_fix": "Quick Fix", "auto_enhance": "Auto Enhance", "red_eye": "Red-eye",
             "underwater": "Underwater fix"}[kind]
+
+
+RATIO_SHAPES = ("4:3", "3:2", "7:5", "16:9")
+
+
+def turned(edits: list[dict[str, Any]], quarter_turns: int, aspect: float | None) -> list[dict[str, Any]]:
+    """The instructions after the shown photo is turned quarter_turns times clockwise, so that each one
+    stays on the same part of the photo: a crop's edges and red eyes' positions are fractions of the
+    picture as shown, so they turn with it, and a 4:3 wide crop becomes 4:3 tall (a 3:4) on a quarter
+    turn. Straighten needs nothing: turning by a small angle and by quarter turns can be done in either
+    order. aspect is the shown picture's width / height before the turn (None: unknown, red-eye radii
+    stay as they are); each crop changes it for the instructions after it, as they are drawn on the crop."""
+    out = []
+    for e in edits:
+        p = e["params"]
+        if e["kind"] == "crop":
+            l, t, r, b = (float(p[k]) for k in ("left", "top", "right", "bottom"))
+            if aspect is not None:
+                aspect *= (r - l) / (b - t)
+            for _ in range(quarter_turns % 4):     # one turn right: (x, y) -> (1 - y, x)
+                l, t, r, b = 1 - b, l, 1 - t, r
+            orientation = p.get("orientation", "wide")
+            if quarter_turns % 2 and p.get("shape") in RATIO_SHAPES:
+                orientation = "tall" if orientation == "wide" else "wide"
+            p = {**p, "orientation": orientation,
+                 **{k: round(v, 6) for k, v in zip(("left", "top", "right", "bottom"), (l, t, r, b))}}
+        elif e["kind"] == "red_eye":
+            eyes = []
+            for eye in p.get("eyes", []):
+                x, y, radius, a = float(eye["x"]), float(eye["y"]), float(eye["radius"]), aspect
+                for _ in range(quarter_turns % 4):  # the radius is a fraction of the width, which becomes the height
+                    x, y = 1 - y, x
+                    if a is not None:
+                        radius, a = min(1.0, radius * a), 1 / a
+                eyes.append({**eye, "x": round(x, 6), "y": round(y, 6), "radius": round(radius, 6)})
+            p = {**p, "eyes": eyes}
+        out.append({**e, "params": p})
+    return out

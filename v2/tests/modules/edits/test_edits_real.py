@@ -128,7 +128,7 @@ def test_update_remove_and_back_to_original_undo_exactly(archive, ctx):
     edits.update_orientation(ctx, [pid], 3)
     first = edits.get_edits(ctx, pid)
     bright, crop = first["edits"]
-    assert crop["name"] == "Crop 4:3 wide" and bright["name"] == "Brightness +20"
+    assert crop["name"] == "Crop 4:3 tall" and bright["name"] == "Brightness +20"
     edits.update_edit(ctx, pid, bright["edit_id"], {"amount": -5})
     edits.remove_edit(ctx, pid, crop["edit_id"])
     edits.delete_edits(ctx, [pid])
