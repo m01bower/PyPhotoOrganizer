@@ -134,6 +134,11 @@ def _purge(handle):  # type: ignore[no-untyped-def]
             rec = _records.get(pid)
             if rec is None or pid not in lib.vault:
                 failed.append({"id": pid, "code": str(ErrorCode.NOT_FOUND), "reason": "the photo is not in the vault"})
+            elif handle.params.get("forget"):
+                freed += 0 if rec["purged"] else rec["file_size"]
+                del _records[pid]
+                del lib.vault[pid]
+                changed += 1
             elif rec["purged"] is None:
                 rec["purged"] = utc_now()
                 changed += 1
@@ -142,13 +147,13 @@ def _purge(handle):  # type: ignore[no-untyped-def]
     return {"changed": changed, "failed": failed, "bytes_freed": freed}
 
 
-def _submit(ctx: RequestContext, photo_ids: list[PhotoId] | None) -> JobId:
+def _submit(ctx: RequestContext, photo_ids: list[PhotoId] | None, forget: bool = False) -> JobId:
     active = [j for j in runtime.jobs().list_jobs(ctx, job_type="purge_vault")["items"]
               if j["state"] in ("queued", "running", "cancelling")]
     if active:
         raise ServiceError(ErrorCode.CONFLICT, "the vault is already being purged", {"job_id": active[0]["job_id"]})
     runtime.jobs().register("purge_vault", _purge)
-    return runtime.jobs().submit(ctx, "purge_vault", {"photo_ids": photo_ids})
+    return runtime.jobs().submit(ctx, "purge_vault", {"photo_ids": photo_ids, "forget": forget})
 
 
 def start_purge_vault(ctx: RequestContext) -> JobId:
@@ -158,6 +163,12 @@ def start_purge_vault(ctx: RequestContext) -> JobId:
 def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobId:
     _check_ids(photo_ids)
     return _submit(ctx, list(dict.fromkeys(photo_ids)))
+
+
+def start_forget_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobId:
+    """Stand-in: the photos leave the vault list and the made-up library (CC-041)."""
+    _check_ids(photo_ids)
+    return _submit(ctx, list(dict.fromkeys(photo_ids)), forget=True)
 
 
 def run_send_to_vault(ctx: RequestContext, photo_ids: list[PhotoId], reason: str) -> BatchResult:

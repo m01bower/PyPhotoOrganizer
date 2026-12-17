@@ -12,7 +12,8 @@ Outcome: one list of deleted photos, purged or not, with restore and erase.
 Rules every function here follows:
 - Erasing removes only the file. The DeletedFiles record, the photo's record,
   its history and import data stay, with purged_timestamp set, so history and
-  import logs still make sense.
+  import logs still make sense. The one exception is Erase and forget
+  completely (CC-041, D-46), which removes the file and every record.
 - A photo whose file was erased can never be restored (CONFLICT).
 - Restoring puts the photo back in its date folder with its albums, tags,
   ratings and flags, and records the change through the audit route.
@@ -116,6 +117,25 @@ def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) ->
     purge is already running).
     """
     return _purge.start_selected(ctx, photo_ids)
+
+
+@contract
+def start_forget_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobId:
+    """Erase and forget completely: chosen vault photos, their files erased or not (CC-041, D-46).
+
+    Why: Erase for good keeps a record so the app knows the photo if it turns up again; the operator
+    also wants to leave nothing behind.
+    Outcome: a job that, per photo in one transaction, erases its vault file (if still there) and its
+    prior revisions' files, then removes every record of it (its photo rows, albums, tags, marks,
+    places, edits, similar groups, sidecar and import-file rows, and the history entries that name
+    it), so the photo is gone from the vault list and a file imported again comes in as a new photo.
+    Import sessions keep their totals. The history gets one entry, "N photos forgotten completely".
+    The result is a BatchResult (changed = photos forgotten) plus bytes_freed; a photo whose file
+    cannot be erased stays as it was and is in failed (EXTERNAL_FAILED); one not in the vault is in
+    failed with NOT_FOUND.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs), CONFLICT (a vault purge is already running).
+    """
+    return _purge.start_forget(ctx, photo_ids)
 
 
 VaultReason = Literal["deleted", "red_x", "rejected", "duplicate", "other"]

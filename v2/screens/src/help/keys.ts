@@ -54,8 +54,8 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     group: "Changing things",
     items: [
       { keys: "Ctrl+Z", words: "Undo the last marks change", id: "undo", std: "Ctrl+Z" },
-      { keys: "Ctrl+Del", words: "Delete marked photos", id: "delete_marked", std: "Ctrl+Delete" },
-      { keys: "Delete", words: "Delete the marked or selected photos (asks first)" },
+      { keys: "Ctrl+Del", words: "Trash: delete the marked photos", id: "delete_marked", std: "Ctrl+Delete" },
+      { keys: "Delete", words: "Trash: delete the marked or selected photos (asks first)" },
       { keys: "Ctrl+S", words: "Write album changes (Albums tab)" },
       { keys: "Ctrl+Enter", words: "Start the import (Import tab)" },
     ],

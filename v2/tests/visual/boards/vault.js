@@ -1,4 +1,5 @@
-/* Scenes fresh-delete, vault-by-hand and vault-unplugged (CC-026): Delete always has a delete vault to go to. */
+/* Scenes fresh-delete, vault-by-hand and vault-unplugged (CC-026): Delete always has a delete vault to go to.
+   Scene trash (D-46): one Trash window, two ways in. */
 'use strict';
 
 async function closeNotices(ui) {
@@ -32,7 +33,42 @@ async function waitJob(ui, type) {
   }
 }
 
+async function openVault(ui) {
+  await closeNotices(ui);
+  await ui.menu('Review', 'Delete vault');
+  await ui.waitFor({ selector: '.dl-window' });
+  await ui.settle(600);
+}
+
+async function tickAndAsk(ui, button) {
+  await openVault(ui);
+  await ui.click({ selector: 'input[aria-label^="Tick "]', nth: 0 });
+  await ui.click({ selector: '.dl-bar button', name: button }, { after: 300 });
+}
+
 module.exports = {
+  // trash (D-46): the same window from the Delete key and from the sidebar, in this order
+  async TrashEmpty(ui) { await openVault(ui); },
+  async TrashFromDelete(ui) { await deleteKey(ui, 3); },
+  async TrashAfterDelete(ui) {
+    await markAndDelete(ui, 3);
+    await ui.settle(800);
+  },
+  async TrashFromVault(ui) {
+    for (const n of [0, 1]) {
+      await ui.photo(n);
+      await ui.key('d');
+    }
+    await openVault(ui);
+  },
+  async TrashErased(ui) {
+    await tickAndAsk(ui, 'Erase 1 file for good…');
+    await ui.click({ selector: '.dl-confirm button', name: 'Yes, erase 1 file for good' }, { after: 1500 });
+    await waitJob(ui, 'purge_vault');
+    await ui.settle(800);
+  },
+  async TrashForgetAsk(ui) { await tickAndAsk(ui, 'Erase and forget completely…'); },
+
   // fresh-delete: the fresh library has an archive but no delete vault yet (the user's database)
   async FreshDeleteKey(ui) { await deleteKey(ui); },
   async FreshDeleteMoved(ui) { await markAndDelete(ui); },

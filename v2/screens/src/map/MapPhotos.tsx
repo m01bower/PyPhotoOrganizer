@@ -160,7 +160,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
             openLarge: () => openLarge(ctxIds[0]),
             addToAlbum: () => setAlbum(ctxIds),
             deleteMarked: () =>
-              onDeleteMarked ? onDeleteMarked(ctxIds) : notify("Delete marked photos opens from the photo grid: Review › Delete marked photos…"),
+              onDeleteMarked ? onDeleteMarked(ctxIds) : notify("Trash opens from the photo grid: right-click a photo › Delete marked photos…"),
             notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
           }}
         />

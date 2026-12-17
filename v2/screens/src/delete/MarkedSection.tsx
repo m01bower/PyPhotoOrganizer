@@ -1,27 +1,28 @@
 /**
- * Delete marked photos (Ctrl+Delete, the Delete key, Review › Delete marked photos…; Spec 7,
- * Delete marked photos; boards DeleteMarked and DeleteKept): every photo with the red X for a last
- * look, grouped by why it was marked (similar shots, copies, marked with D; CC-012), each with its
- * name, size and the photo kept instead, and the count and size of what goes. Clicking a photo
- * unmarks it: on Delete its red X comes off and it stays in the archive. Delete moves the others to
- * the delete vault (ratings.delete_red_x_photos) with progress, and one Undo brings them all back
- * (vault.restore_deleted_photos). Nothing is erased here.
+ * Trash, section 1: "Marked to delete" (Spec 7, Delete marked photos; boards DeleteMarked and
+ * DeleteKept; D-46): every photo with the red X for a last look, grouped by why it was marked
+ * (similar shots, copies, marked with D; CC-012), each with its name, size and the photo kept
+ * instead, and the count and size of what goes. These are NOT deleted yet. Clicking a photo unmarks
+ * it: on Delete its red X comes off and it stays in the archive. Delete moves the others to the
+ * delete vault (ratings.delete_red_x_photos) with progress; the Trash window stays open and they
+ * show in section 2. One Undo brings them all back (vault.restore_deleted_photos).
  *
- * When no photo has the red X but photos are selected (the Delete key), the window offers
- * "Mark these N photos and delete": they get the red X (ratings.toggle_red_x) and then go the same way.
+ * When no photo has the red X but photos are selected (the Delete key), the section offers
+ * "Mark these N photos and delete": they get the red X (ratings.toggle_red_x) and go the same way.
  *
  * Before anything moves, the delete vault is made ready (storage.get_root_in_use, CC-026): an archive
  * without one gets it beside the archive folder, and the operator is told where once, with a link to
- * Settings › Archive and disks. When it cannot be made there, the window asks where deleted photos go
+ * Settings › Archive and disks. When it cannot be made there, the section asks where deleted photos go
  * ("Choose where deleted photos go…") and carries on once a place is chosen. Never a dead end.
+ *
+ * Everything shown comes from the engine and is loaded again whenever `token` changes, so the
+ * section always shows what a reopen would show.
  */
 import { Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiCallError, call, photoImage } from "../api/client";
 import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
-import { Modal } from "../components/Dialogs";
 import { RedX } from "../components/PhotoCell";
-import { EmptyState } from "../review/EmptyState";
 import { PlaceChooser } from "../settings/PlaceChooser";
 import { useNotices } from "../state/notices";
 import { MAX_BATCH, chunks, dayWords, failedWords, photoWords, sizeWords } from "./words";
@@ -44,12 +45,15 @@ let toldUntidy = false;
 /** Why the delete vault is not ready, and what to do: choose a place, or say where the vault is. */
 type NoVault = { needs: "choose_folder" | "locate"; rootId: number | null; why: string };
 
-export function DeleteMarked({ offerIds, onClose, onDone }: {
-  /** Selected photos to offer when nothing has the red X (the Delete key); empty for Ctrl+Delete. */
+export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
+  /** Selected photos to offer when nothing has the red X (the Delete key); empty otherwise. */
   offerIds: number[];
-  onClose: () => void;
-  /** Photos moved to or back from the vault: the grid reloads. */
-  onDone: () => void;
+  /** Changes after every action in either section: everything is loaded again from the engine. */
+  token: number;
+  /** Photos were marked, unmarked, moved or brought back: both sections and the grid reload. */
+  onChanged: () => void;
+  /** Photos went to the delete vault: show section 2, where they now are. */
+  onMoved: () => void;
 }) {
   const { notify, fail } = useNotices();
   const [photos, setPhotos] = useState<PhotoSummary[] | null>(null);
@@ -58,6 +62,8 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
   const [kept, setKept] = useState<Set<number>>(new Set());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [noVault, setNoVault] = useState<NoVault | null>(null);
+  /** The selected photos offered by the Delete key; used once, then the section shows what the engine has. */
+  const [offer, setOffer] = useState<number[]>(offerIds);
   /** What Delete was doing when the vault was not ready: run again once a place is chosen. */
   const waiting = useRef<(() => void) | null>(null);
 
@@ -82,7 +88,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
         if (err && (needs === "choose_folder" || needs === "locate")) {
           waiting.current = retry;
           setNoVault({ needs, rootId: typeof err.details.root_id === "number" ? err.details.root_id : null, why: err.plain });
-        } else fail(e, "Delete marked photos");
+        } else fail(e, "Delete");
         return false;
       }
     },
@@ -103,27 +109,30 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
       const all: PhotoSummary[] = [];
       const why = new Map<number, RedXReason>();
       let cursor: string | null = null;
+      let bytes = 0;
       for (;;) {
         const r: RedXList = await call("ratings/list_red_x_photos", { cursor, page_size: 500 });
-        if (cursor === null && live) setTotalBytes(r.total_bytes);
+        if (cursor === null) bytes = r.total_bytes;
         all.push(...r.photos.items);
         for (const w of r.reasons ?? []) why.set(w.photo_id, w);
         if (!r.photos.next_cursor || all.length >= MAX_BATCH) break;
         cursor = r.photos.next_cursor;
       }
       if (live) {
+        setTotalBytes(bytes);
         setReasons(why);
+        setKept(new Set());
         setPhotos(all);
       }
     })().catch((e) => {
       if (!live) return;
-      fail(e, "Delete marked photos");
+      fail(e, "Marked to delete");
       setPhotos([]);
     });
     return () => {
       live = false;
     };
-  }, [fail]);
+  }, [fail, token]);
 
   const ticked = photos ? photos.filter((p) => !kept.has(p.photo_id)).map((p) => p.photo_id) : [];
   /** The size of what goes: every marked photo's size less the unmarked ones (the total covers every page). */
@@ -144,12 +153,14 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
           setProgress((p) => p && { ...p, done: p.done + piece.length });
         }
       } catch (e) {
-        fail(e, "Delete marked photos");
+        fail(e, "Delete");
       }
       setProgress(null);
+      setOffer([]);
+      onChanged();
       if (moved.length) {
         notify(
-          `${photoWords(moved.length)} moved to the delete vault. Nothing was erased: Review › Delete vault brings them back.${unmark.length ? ` ${photoWords(unmark.length)} unmarked and kept.` : ""}${failedWords(failed, "moved", ids.length)}`,
+          `${photoWords(moved.length)} moved to the delete vault, shown below under “In the delete vault”. Nothing was erased: Restore brings them back.${unmark.length ? ` ${photoWords(unmark.length)} unmarked and kept.` : ""}${failedWords(failed, "moved", ids.length)}`,
           failed.length ? "warn" : "done",
           {
             label: "Undo",
@@ -158,18 +169,17 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
                 .then((rs) => {
                   const back = rs.reduce((n, r) => n + r.changed, 0);
                   notify(`${photoWords(back)} brought back from the delete vault.${failedWords(rs.flatMap((r) => r.failed), "brought back", moved.length)}`, "done");
-                  onDone();
+                  onChanged();
                 })
                 .catch((e) => fail(e, "Undo")),
           },
         );
-        onDone();
-        onClose();
+        onMoved();
       } else if (failed.length) {
         notify(`No photo was moved to the delete vault.${failedWords(failed, "moved", ids.length)}`, "warn");
       }
     },
-    [notify, fail, onDone, onClose],
+    [notify, fail, onChanged, onMoved],
   );
 
   const deleteTicked = useCallback(() => {
@@ -199,20 +209,21 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
     }
     if (!(await vaultReady(() => void markAndDelete()))) return;
     try {
-      const r = await call("ratings/toggle_red_x", { photo_ids: offerIds });
+      const r = await call("ratings/toggle_red_x", { photo_ids: offer });
       if (r.action !== "added") {
         notify("Those photos had the red X already, so it was taken off again. Nothing was deleted.", "warn");
-        onDone();
+        setOffer([]);
+        onChanged();
         return;
       }
     } catch (e) {
       fail(e, "Mark for delete");
       return;
     }
-    await send(offerIds);
+    await send(offer);
   };
 
-  // Ctrl+Delete in this window deletes, as the button says.
+  // Ctrl+Delete in the Trash window deletes the marked photos, as the button says.
   const latest = useRef(deleteTicked);
   latest.current = deleteTicked;
   useEffect(() => {
@@ -234,7 +245,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
       return n;
     });
 
-  const offering = !!photos && !photos.length && offerIds.length > 0;
+  const offering = !!photos && !photos.length && offer.length > 0;
   const progressLine = progress && (
     <div className="dl-progress" role="status">
       <span>
@@ -244,35 +255,33 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
     </div>
   );
 
-  const foot = offering ? (
+  const bar = offering ? (
+    <>
+      <div className="dl-foot-words">
+        {progressLine ?? <span className="muted">They get the red X and move to the delete vault, where you can bring them back until you erase them.</span>}
+      </div>
+      <button className="btn" onClick={() => setOffer([])}>
+        Not now
+      </button>
+      <button className="btn dl-danger" onClick={() => void markAndDelete()}>
+        {offer.length === 1 ? "Mark this photo and delete" : `Mark these ${photoWords(offer.length)} and delete`}
+      </button>
+    </>
+  ) : photos && !photos.length ? null : (
     <>
       <div className="dl-foot-words">
         {progressLine ?? (
-          <span className="muted">They get the red X and move to the delete vault. Nothing is erased: the vault keeps them until you empty it.</span>
-        )}
-      </div>
-      <button className="btn" onClick={onClose}>
-        Cancel
-      </button>
-      <button className="btn dl-danger" onClick={() => void markAndDelete()}>
-        {offerIds.length === 1 ? "Mark this photo and delete" : `Mark these ${photoWords(offerIds.length)} and delete`}
-      </button>
-    </>
-  ) : (
-    <>
-      <div className="dl-foot-words">
-        {progressLine ?? (photos && !photos.length ? null : (
           <>
             <div>
-              <strong>{photoWords(ticked.length)}</strong> go to the delete vault
+              <strong>{photoWords(ticked.length)}</strong> will go to the delete vault
               {photos && photos.length > 0 ? ` · ${sizeWords(tickedBytes)}` : ""}
             </div>
             <div className="muted">
               {kept.size > 0 && <span className="dl-kept">{photoWords(kept.size)} unmarked: they stay in the archive. </span>}
-              Click a photo to unmark it. Nothing is erased: the vault keeps them until you empty it, and they can be restored.
+              Click a photo to unmark it. Nothing is erased: the vault keeps them until you erase them, and they can be restored.
             </div>
           </>
-        ))}
+        )}
       </div>
       {photos && photos.length > 0 && (
         <button className="btn" onClick={() => setKept(kept.size ? new Set() : new Set(photos.map((p) => p.photo_id)))}>
@@ -290,31 +299,29 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
   );
 
   return (
-    <Modal title="Delete marked photos" onClose={onClose} className="dl-window" foot={foot} back>
-      <p className="dl-sub muted">
-        <Trash2 size={14} aria-hidden /> A last look before they go to the delete vault.
-      </p>
+    <section className="dl-section" aria-labelledby="dl-marked-title">
+      <h2 className="dl-section-title" id="dl-marked-title">
+        <Trash2 size={15} aria-hidden /> Marked to delete
+        <span className="muted dl-section-sub">
+          {photos?.length ? `${photoWords(photos.length)} · not deleted yet: a last look before they go to the delete vault` : "not deleted yet: a last look before they go to the delete vault"}
+        </span>
+      </h2>
       {noVault && <NoVaultPanel noVault={noVault} onReady={placeChosen} />}
       {!photos ? (
         <div className="muted">Loading the photos with the red X…</div>
       ) : offering ? (
         <p>
-          No photo has the red X yet. You chose {photoWords(offerIds.length)}: mark them for delete and move them to the delete vault now? You can
-          bring them back from Review › Delete vault, or with Undo.
+          No photo has the red X yet. You chose {photoWords(offer.length)}: mark them for delete and move them to the delete vault now? You can bring them back
+          from the delete vault below, or with Undo.
         </p>
       ) : !photos.length ? (
-        <EmptyState
-          icon={<Trash2 size={30} strokeWidth={1.6} aria-hidden="true" />}
-          title="Nothing is marked for delete"
-          actions={
-            <button className="btn" onClick={onClose}>
-              Back to photos
-            </button>
-          }
-        >
-          Press <span className="kbd">D</span> on a photo in Photo Review to give it the red X, or select photos and press <span className="kbd">Delete</span>. Marked
-          photos wait here for a last look before they go to the delete vault.
-        </EmptyState>
+        <p className="dl-none" role="status" aria-label="Nothing is marked to delete">
+          <strong>Nothing is marked to delete.</strong>{" "}
+          <span className="muted">
+            Press <span className="kbd">D</span> on a photo to give it the red X, or select photos and press <span className="kbd">Delete</span>. Marked photos wait
+            here for a last look before they go to the delete vault.
+          </span>
+        </p>
       ) : (
         GROUPS.map((g) => {
           const members = photos.filter((p) => (reasons.get(p.photo_id)?.reason ?? "marked") === g.reason);
@@ -358,7 +365,8 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
           );
         })
       )}
-    </Modal>
+      {bar && <div className="dl-bar">{bar}</div>}
+    </section>
   );
 }
 

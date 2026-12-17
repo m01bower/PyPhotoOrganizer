@@ -321,3 +321,25 @@ error), and rules that are on or off read in plain words (Red X not marked, Favo
   export, album export and Photo Review's "Use the filter from Photo Review".
 Replaces Spec 7's Album tree editor and Saved filters boards; the screenshot tool shoots the
 mockup's frames (scenes "albums" and "fresh-albums", designs Albums*.jpg and SaveSmartAlbum.jpg).
+
+**D-46 · One Trash window, two ways in; Erase and forget completely (operator, 2026-12-17).** "We
+really should not be 2 ways. Just one screen two ways to get to it is fine." Delete marked photos and
+the delete vault were two windows that looked unrelated. They are now one window, **Trash**:
+- One line at the top: "Delete moves photos to the delete vault. You can bring them back from there
+  until you erase them. Erasing removes the file for good but keeps a record."
+- **Marked to delete** (board DeleteMarked): the red-X photos, not deleted yet, grouped by why, click
+  to unmark, Unmark all, Delete N photos (Ctrl+Del). **In the delete vault** (board DeleteVault): the
+  table with ticks, Restore, Erase N files for good…, Erase and forget completely… and Empty the
+  vault…, each erase confirmed twice on screen. Both sections are always there; an empty one says so.
+- The Delete key, the selection bar, right-click and Ctrl+Del open Trash at Marked to delete; the
+  sidebar's Review › Trash › Delete vault opens it at In the delete vault.
+- After Delete the window stays open and the photos show in the vault. After any action both
+  sections load again from the engine, so the window always shows what a reopen shows.
+- Erased records (Erase for good, Empty the vault) stay in the list in a group "Erased files (N):
+  records kept, files gone", closed until opened (it opens by itself after an erase).
+- **Erase and forget completely** (CC-041), approved the same day: for ticked rows, erased ones too.
+  "Erase for good: the file is gone, a record stays so the app can recognise the photo if it turns
+  up again. Erase and forget completely: the file and every record are gone; if the photo is
+  imported again it comes back as new." Those rows leave the list. The history keeps one entry,
+  "N photos forgotten completely", and loses the entries that named the photos; import sessions
+  keep their totals.

@@ -81,3 +81,20 @@ def test_paging(impl, ctx):
     with pytest.raises(ServiceError) as e:
         vault.list_deleted_photos(ctx, page_size=0)
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_forget_removes_the_photo_from_the_vault_list(impl, ctx):
+    """CC-041: Erase and forget completely, for a photo still restorable and for one already erased."""
+    _delete(ctx, 1)
+    _delete(ctx, 2)
+    _wait_result(ctx, vault.start_purge_deleted_photos(ctx, [2]))
+    result = _wait_result(ctx, vault.start_forget_deleted_photos(ctx, [1, 2, 999_999]))
+    assert result["changed"] == 2 and [(f["id"], f["code"]) for f in result["failed"]] == [(999_999, "NOT_FOUND")]
+    assert result["bytes_freed"] > 0                             # photo 1's file was still there
+    left = _ids(vault.list_deleted_photos(ctx))
+    assert 1 not in left and 2 not in left
+    r = vault.restore_deleted_photos(ctx, [1])
+    assert r["changed"] == 0 and [f["code"] for f in r["failed"]] == ["NOT_FOUND"]
+    with pytest.raises(ServiceError) as e:
+        vault.start_forget_deleted_photos(ctx, [])
+    assert e.value.code is ErrorCode.INVALID_INPUT

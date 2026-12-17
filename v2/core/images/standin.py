@@ -137,6 +137,13 @@ def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
     return _state_of(_photo(photo_id))
 
 
+def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
+    """Stand-in: the made-up library keeps no thumbnail cache rows."""
+    if not isinstance(file_hashes, list):
+        raise invalid("file_hashes", "must be a list of file hashes")
+    return 0
+
+
 def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
     if not isinstance(destination, str) or not Path(destination).is_absolute():
         raise invalid("destination", "must be an absolute file path")
