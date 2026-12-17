@@ -4,9 +4,10 @@
  * onChange(null) removes the rule.
  */
 import { useEffect, useState, type ReactNode } from "react";
+import { Plus, X } from "lucide-react";
 import { call } from "../api/client";
 import { COLOURS, ISSUE_WORDS, RULE_WORDS } from "../api/filters";
-import type { ColourLabel, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
+import type { ColourLabel, DateRange, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
 import { usePeople } from "../people/people";
 
 interface Props {
@@ -71,14 +72,15 @@ export function RuleEditor({ kind, rule, onChange }: Props) {
             is not
           </button>
         </div>
-        <span className="spacer" />
-        {rule && (
+      </div>
+      <Body kind={kind} rule={base} set={set} isSet={!!rule} />
+      {rule && (
+        <div className="rule-foot">
           <button className="link" onClick={() => onChange(null)}>
             Remove rule
           </button>
-        )}
-      </div>
-      <Body kind={kind} rule={base} set={set} isSet={!!rule} />
+        </div>
+      )}
     </div>
   );
 }
@@ -202,75 +204,110 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
 
 type DateMode = "between" | "on" | "after" | "before";
 
+/** The kind a saved range reads as; the operator's own choice wins while the editor is open. */
 function modeOf(start: string | null, end: string | null): DateMode {
   if (start && end) return start === end ? "on" : "between";
   if (start) return "after";
   return end ? "before" : "between";
 }
 
+const MODE_WORDS: Record<DateMode, string> = { between: "Between", on: "On", after: "After", before: "Before" };
+
 function DateEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
   const ranges = rule.ranges?.length ? rule.ranges : [{ start: null, end: null }];
+  // Kept per range: "Between" with only a start filled must keep its End field (it used to follow
+  // the values and turned into "After" as soon as the start was typed).
+  const [modes, setModes] = useState<DateMode[]>(() => ranges.map((r) => modeOf(r.start, r.end)));
   const now = new Date().getFullYear();
   const update = (i: number, start: string | null, end: string | null) => {
     const next = ranges.map((r, j) => (j === i ? { start: start || null, end: end || null } : r));
     set({ ranges: next });
   };
+  // The kept choice, unless the values changed elsewhere (a quick pick) so that it would hide one.
+  const modeAt = (i: number): DateMode => {
+    const { start, end } = ranges[i];
+    const m = modes[i];
+    const hides = (m === "after" && !!end) || (m === "before" && !!start) || (m === "on" && start !== end);
+    return m && !hides ? m : modeOf(start, end);
+  };
+  const quick = (range: DateRange) => {
+    setModes([modeOf(range.start, range.end)]);
+    set({ ranges: [range] });
+  };
+  const choose = (i: number, m: DateMode) => {
+    const r = ranges[i];
+    setModes(ranges.map((_, j) => (j === i ? m : modeAt(j))));
+    const s = r.start ?? r.end;
+    if (m === "on") update(i, s, s);
+    else if (m === "after") update(i, s, null);
+    else if (m === "before") update(i, null, r.end ?? r.start);
+    else update(i, r.start, r.end && r.end !== r.start ? r.end : null);
+  };
   return (
     <div className="date-editor">
       {ranges.map((r, i) => {
-        const mode = modeOf(r.start, r.end);
+        const mode = modeAt(i);
         return (
           <div key={i} className="date-range">
             <div className="seg" role="group" aria-label="Date range kind">
               {(["between", "on", "after", "before"] as DateMode[]).map((m) => (
-                <button
-                  key={m}
-                  className={mode === m ? "on" : ""}
-                  onClick={() => {
-                    const s = r.start ?? r.end;
-                    if (m === "on") update(i, s, s);
-                    else if (m === "after") update(i, s, null);
-                    else if (m === "before") update(i, null, r.end ?? r.start);
-                    else update(i, r.start, r.end && r.end !== r.start ? r.end : null);
-                  }}
-                >
-                  {m[0].toUpperCase() + m.slice(1)}
+                <button key={m} className={mode === m ? "on" : ""} aria-pressed={mode === m} onClick={() => choose(i, m)}>
+                  {MODE_WORDS[m]}
                 </button>
               ))}
             </div>
             {mode !== "before" && (
-              <input
-                className="input"
-                type="date"
-                aria-label="Start"
-                value={r.start ?? ""}
-                onChange={(e) => update(i, e.target.value, mode === "on" ? e.target.value : r.end)}
-              />
+              <label className="date-field">
+                <span className="muted small">{mode === "between" ? "Start" : "Date"}</span>
+                <input
+                  className="input"
+                  type="date"
+                  aria-label="Start"
+                  value={r.start ?? ""}
+                  onChange={(e) => update(i, e.target.value, mode === "on" ? e.target.value : r.end)}
+                />
+              </label>
             )}
-            {mode === "between" && <span className="muted">to</span>}
+            {mode === "between" && <span className="muted date-to">to</span>}
             {(mode === "between" || mode === "before") && (
-              <input className="input" type="date" aria-label="End" value={r.end ?? ""} onChange={(e) => update(i, r.start, e.target.value)} />
+              <label className="date-field">
+                <span className="muted small">{mode === "between" ? "End" : "Date"}</span>
+                <input className="input" type="date" aria-label="End" value={r.end ?? ""} onChange={(e) => update(i, r.start, e.target.value)} />
+              </label>
             )}
             {ranges.length > 1 && (
-              <button className="link" onClick={() => set({ ranges: ranges.filter((_, j) => j !== i) })}>
-                ×
+              <button
+                className="chip-x date-x"
+                aria-label="Remove this date range"
+                onClick={() => {
+                  setModes(ranges.map((_, j) => modeAt(j)).filter((_, j) => j !== i));
+                  set({ ranges: ranges.filter((_, j) => j !== i) });
+                }}
+              >
+                <X size={13} aria-hidden="true" />
               </button>
             )}
           </div>
         );
       })}
-      <button className="link" onClick={() => set({ ranges: [...ranges, { start: null, end: null }] })}>
-        + Or another date range
+      <button
+        className="link add-link"
+        onClick={() => {
+          setModes([...ranges.map((_, j) => modeAt(j)), "between"]);
+          set({ ranges: [...ranges, { start: null, end: null }] });
+        }}
+      >
+        <Plus size={13} aria-hidden="true" /> Or another date range
       </button>
       <div className="pills">
         <span className="muted">Quick picks</span>
-        <button className="pill" onClick={() => set({ ranges: [{ start: `${now}-01-01`, end: `${now}-12-31` }] })}>
+        <button className="pill" onClick={() => quick({ start: `${now}-01-01`, end: `${now}-12-31` })}>
           This year
         </button>
-        <button className="pill" onClick={() => set({ ranges: [{ start: `${now - 1}-01-01`, end: `${now - 1}-12-31` }] })}>
+        <button className="pill" onClick={() => quick({ start: `${now - 1}-01-01`, end: `${now - 1}-12-31` })}>
           Last year
         </button>
-        <button className="pill" onClick={() => set({ ranges: [{ start: null, end: "1989-12-31" }] })}>
+        <button className="pill" onClick={() => quick({ start: null, end: "1989-12-31" })}>
           Before 1990
         </button>
       </div>

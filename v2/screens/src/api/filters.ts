@@ -258,3 +258,35 @@ export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
   { title: "Marks", levels: ["rating", "colour_label"] },
   { title: "Date quality", levels: ["date_level", "issue", "duplicate_group", "camera_batch", "time_cluster"] },
 ];
+
+/**
+ * A rule as the filter bar and Your filter show it: its name, whether it is "is not", and its value.
+ * Favourite and Red X read "yes" or "no" rather than "is not yes".
+ */
+export function ruleWords(r: FilterRule): { name: string; not: boolean; value: string } {
+  if (r.kind === "favourite" || r.kind === "red_x") return { name: RULE_WORDS[r.kind], not: false, value: r.negate ? "no" : "yes" };
+  return { name: RULE_WORDS[r.kind], not: !!r.negate, value: ruleValue(r) };
+}
+
+function nodeSentence(n: FilterRule | FilterGroup): string {
+  if (n.type === "rule") {
+    const w = ruleWords(n);
+    return `${w.name} ${w.not ? "is not" : "is"} ${w.value}`;
+  }
+  const inner = n.items
+    .map((it, i) => {
+      const text = it.node.type === "group" ? `(${nodeSentence(it.node)})` : nodeSentence(it.node);
+      if (i === 0) return text;
+      // Between groups a plain "and"; between rules ", and", as the filter window's board reads.
+      const plain = it.node.type === "group" || n.items[i - 1].node.type === "group";
+      return `${plain ? " " : ", "}${it.join} ${text}`;
+    })
+    .join("");
+  return n.negate ? `not (${inner})` : inner;
+}
+
+/** "(Date is 14 to 21 June 2019, and Tags is not Family) and (Rating is 4 stars or more, or Favourite is yes)". */
+export function filterSentence(f: Filter | null | undefined): string {
+  if (!f || !f.root.items.length) return "Every photo";
+  return nodeSentence(f.root);
+}

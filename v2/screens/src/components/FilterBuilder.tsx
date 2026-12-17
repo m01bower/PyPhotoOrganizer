@@ -7,11 +7,13 @@
  * useFilterPreview gives the plain-English sentence and the live photo count.
  */
 import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Pin, Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { RULE_WORDS, SECTIONS, combineFilters, makeFilter, ruleValue } from "../api/filters";
+import { RULE_WORDS, SECTIONS, combineFilters, makeFilter, ruleWords } from "../api/filters";
 import type { Filter, FilterGroup, FilterItem, FilterRule, RuleKind } from "../api/types";
 import { useNotices } from "../state/notices";
-import { RuleEditor } from "./RuleEditor";
+import { FilterLine } from "./FilterLine";
+import "./filter.css";
 
 type Path = number[];
 
@@ -89,6 +91,7 @@ export function FilterBuilder({ value, onChange, find = "" }: {
   const { fail } = useNotices();
   const [target, setTarget] = useState<Path>([]);
   const [openLine, setOpenLine] = useState<RuleKind | null>(null);
+  const [folded, setFolded] = useState<string[]>([]);
   const [shortcuts, setShortcuts] = useState<string[]>([]);
 
   useEffect(() => {
@@ -105,6 +108,23 @@ export function FilterBuilder({ value, onChange, find = "" }: {
 
   const targetGroup = groupAt(value.root, target);
   const setRule = (kind: RuleKind, rule: FilterRule | null) => onChange({ ...value, root: updateGroup(value.root, target, (g) => setRuleIn(g, kind, rule)) });
+  // Where a line's rule is when the group new rules go to has none: shown lit, but a click starts
+  // that filter in the target group, so the same filter can sit in two groups.
+  const placeOf = (kind: RuleKind): Path | null => {
+    const has = (g: FilterGroup) => g.items.some((i) => i.node.type === "rule" && i.node.kind === kind);
+    const walk = (g: FilterGroup, path: Path): Path | null => {
+      if (has(g)) return path;
+      for (let i = 0; i < g.items.length; i++) {
+        const n = g.items[i].node;
+        const found = n.type === "group" ? walk(n, [...path, i]) : null;
+        if (found) return found;
+      }
+      return null;
+    };
+    return has(targetGroup) ? target : walk(value.root, []);
+  };
+  const ruleIn = (path: Path | null, kind: RuleKind) =>
+    path ? groupAt(value.root, path).items.map((i) => i.node).find((n): n is FilterRule => n.type === "rule" && n.kind === kind) : undefined;
 
   const togglePin = async (id: string) => {
     const next = shortcuts.includes(id) ? shortcuts.filter((s) => s !== id) : [...shortcuts, id];
@@ -139,47 +159,54 @@ export function FilterBuilder({ value, onChange, find = "" }: {
           const kinds = sec.kinds.filter((k) => !words || RULE_WORDS[k].toLowerCase().includes(words) || sec.title.toLowerCase().includes(words));
           if (!kinds.length) return null;
           const pinId = `section:${sec.key}`;
+          // Finding a filter unfolds every section that holds it.
+          const isOpen = !!words || !folded.includes(sec.key);
+          const n = setCount.get(sec.key);
           return (
-            <section key={sec.key} className="box open">
+            <section key={sec.key} className={`box fbox${isOpen ? " open" : ""}`}>
               <div className="box-head">
-                <span className="box-title">{sec.title}</span>
-                <span className="box-summary">{setCount.get(sec.key) ? `${setCount.get(sec.key)} set` : ""}</span>
+                <button
+                  className="box-toggle"
+                  aria-expanded={isOpen}
+                  onClick={() => setFolded(isOpen ? [...folded, sec.key] : folded.filter((k) => k !== sec.key))}
+                >
+                  <ChevronDown size={13} aria-hidden="true" className={isOpen ? "" : "folded"} />
+                  <span className="box-title">{sec.title}</span>
+                </button>
+                {n ? <span className="box-set">{n} set</span> : null}
                 <button className={`pin${shortcuts.includes(pinId) ? " on" : ""}`} title="Show on bar" aria-label={`Show ${sec.title} on bar`} aria-pressed={shortcuts.includes(pinId)} onClick={() => void togglePin(pinId)}>
-                  📌
+                  <Pin size={13} aria-hidden="true" />
                 </button>
               </div>
-              <div className="box-body lines">
-                {kinds.map((k) => {
-                  const rule = targetGroup.items.map((i) => i.node).find((n): n is FilterRule => n.type === "rule" && n.kind === k);
-                  const rid = `rule:${k}`;
-                  return (
-                    <div key={k} className="line">
-                      <div className="line-head">
-                        <button className={`line-name${rule ? " set" : ""}`} aria-expanded={openLine === k} onClick={() => setOpenLine(openLine === k ? null : k)}>
-                          {RULE_WORDS[k]}
-                        </button>
-                        <span className="line-value">{rule ? <span className={rule.negate ? "not" : ""}>{rule.negate ? "is not " : ""}{ruleValue(rule)}</span> : null}</span>
-                        <button className="link" onClick={() => setOpenLine(openLine === k ? null : k)}>
-                          {openLine === k ? "Close ⌃" : rule ? "Change ⌄" : "Set ⌄"}
-                        </button>
-                        <button className={`pin${shortcuts.includes(rid) ? " on" : ""}`} title="Show on bar" aria-label={`Show ${RULE_WORDS[k]} on bar`} aria-pressed={shortcuts.includes(rid)} onClick={() => void togglePin(rid)}>
-                          📌
-                        </button>
-                      </div>
-                      {openLine === k && <RuleEditor kind={k} rule={rule} onChange={(r) => setRule(k, r)} />}
-                    </div>
-                  );
-                })}
-              </div>
+              {isOpen && (
+                <div className="box-body lines">
+                  {kinds.map((k) => {
+                    const rule = ruleIn(target, k);
+                    const rid = `rule:${k}`;
+                    return (
+                      <FilterLine
+                        key={k}
+                        kind={k}
+                        rule={rule}
+                        elsewhere={rule ? undefined : ruleIn(placeOf(k), k)}
+                        onChange={(r) => setRule(k, r)}
+                        open={openLine === k}
+                        onToggle={() => setOpenLine(openLine === k ? null : k)}
+                        pin={{ on: shortcuts.includes(rid), toggle: () => void togglePin(rid) }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </section>
           );
         })}
       </div>
       <div className="filter-right" aria-label="Your filter">
         <div className="your-filter-title">Your filter</div>
-        <GroupView group={value.root} path={[]} target={target} setTarget={setTarget} onChange={(g) => onChange({ ...value, root: g })} top />
+        <GroupView group={value.root} path={[]} target={target} setTarget={setTarget} active={openLine ? { kind: openLine, path: placeOf(openLine) ?? target } : null} onChange={(g) => onChange({ ...value, root: g })} top />
         <button
-          className="link"
+          className="link add-link"
           onClick={() => {
             const root = value.root;
             // The loose top-level rules become Group 1, so groups read as Group 1 and Group 2.
@@ -192,20 +219,23 @@ export function FilterBuilder({ value, onChange, find = "" }: {
             setTarget([items.length - 1]);
           }}
         >
-          + Add a group
+          <Plus size={14} aria-hidden="true" /> Add a group
         </button>
       </div>
     </div>
   );
 }
 
-function GroupView({ group, path, target, setTarget, onChange, onRemove, top = false }: {
+function GroupView({ group, path, target, setTarget, active, onChange, onRemove, number, top = false }: {
   group: FilterGroup;
   path: Path;
   target: Path;
   setTarget: (p: Path) => void;
+  /** The line open on the left and the group its rule is in: that rule's card is highlighted. */
+  active: { kind: RuleKind; path: Path } | null;
   onChange: (g: FilterGroup) => void;
   onRemove?: () => void;
+  number?: number;
   top?: boolean;
 }) {
   const isTarget = JSON.stringify(path) === JSON.stringify(target);
@@ -223,7 +253,7 @@ function GroupView({ group, path, target, setTarget, onChange, onRemove, top = f
                 title="Switch between and and or"
                 onClick={() => onChange({ ...group, items: group.items.map((x, j) => (j === i ? { ...x, join: x.join === "and" ? "or" : "and" } : x)) })}
               >
-                {it.join} ⌄
+                {it.join} <ChevronDown size={11} aria-hidden="true" />
               </button>
             </div>
           ) : null;
@@ -238,29 +268,31 @@ function GroupView({ group, path, target, setTarget, onChange, onRemove, top = f
                 path={[...path, i]}
                 target={target}
                 setTarget={setTarget}
+                active={active}
+                number={n}
                 onChange={(g) => onChange({ ...group, items: group.items.map((x, j) => (j === i ? { ...x, node: g } : x)) })}
                 onRemove={() => {
                   remove();
                   setTarget([]);
                 }}
-                key={n}
               />
             </div>
           );
         }
         const r = it.node;
+        const w = ruleWords(r);
         return (
           <div key={i}>
             {join}
-            <div className="rule-card">
+            <div className={`rule-card${active && active.kind === r.kind && JSON.stringify(active.path) === JSON.stringify(path) ? " active" : ""}`}>
               <div>
-                <span className="muted">{RULE_WORDS[r.kind]}</span> {r.negate ? <span className="not">is not</span> : <span className="muted">is</span>}
+                <span className="muted">{w.name}</span> {w.not ? <span className="not">is not</span> : <span className="muted">is</span>}
                 <div>
-                  <strong>{ruleValue(r)}</strong>
+                  <strong>{w.value}</strong>
                 </div>
               </div>
-              <button className="chip-x" aria-label={`Remove ${RULE_WORDS[r.kind]}`} onClick={remove}>
-                ×
+              <button className="chip-x" aria-label={`Remove ${w.name}`} onClick={remove}>
+                <X size={13} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -272,20 +304,21 @@ function GroupView({ group, path, target, setTarget, onChange, onRemove, top = f
   return (
     <div className={`group-box${isTarget ? " target" : ""}`}>
       <div className="group-box-head">
-        <strong>Group</strong>
+        <strong>Group {number ?? ""}</strong>
+        <button className="link small group-not" title="Switch between is and is not" onClick={() => onChange({ ...group, negate: !group.negate })}>
+          {group.negate ? <span className="not">is not</span> : "is"}
+        </button>
+        <span className="spacer" />
         {isTarget ? (
           <span className="accent small">New rules go here</span>
         ) : (
-          <button className="link small" onClick={() => setTarget(path)}>
+          <button className="link small add-here" onClick={() => setTarget(path)}>
             Add here
           </button>
         )}
-        <button className="link small" title="Switch between is and is not" onClick={() => onChange({ ...group, negate: !group.negate })}>
-          {group.negate ? <span className="not">is not</span> : "is"}
-        </button>
         {onRemove && (
           <button className="chip-x" aria-label="Remove this group" onClick={onRemove}>
-            ×
+            <X size={13} aria-hidden="true" />
           </button>
         )}
       </div>
