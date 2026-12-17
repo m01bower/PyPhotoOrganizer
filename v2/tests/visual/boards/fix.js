@@ -2,7 +2,7 @@
  * Needs review, Duplicates, the Edit view, the Underwater fix and Delete marked photos.
  * The grid starts oldest first: photo 1 (with the edits of state_fix.py) is the first cell.
  * Newest first puts the two dives first: dive-2 (photos 32..26), then dive-1 (25..19).
- * state_fix.py adds the edits, three more Red X marks and the depth model record; state_review.py
+ * state_fix.py adds the edits, three more Red X marks and the depth model record; state_clock.py
  * the two camera batches with a wrong clock that Needs review › Problems shows.
  */
 'use strict';
@@ -34,7 +34,9 @@ async function edit(ui) {
 
 /** Photo Review, newest first, the seven photos of dive-1 selected. */
 async function selectDive(ui) {
+  await ui.click({ selector: 'button.view-btn' });
   await ui.click({ selector: '[aria-label=Order] button', name: 'Newest first' });
+  await ui.key('Escape');
   await ui.click({ selector: '[role=gridcell][data-photo-id="25"]' });
   await ui.click({ selector: '[role=gridcell][data-photo-id="19"]' }, { modifiers: ['shift'] });
 }
@@ -47,27 +49,27 @@ async function underwater(ui) {
 
 module.exports = {
   async ReviewFolders(ui) {
-    await needsReview(ui, ['Needs review', 'Level 3 dates']);
+    await needsReview(ui, ['3Needs review', '3 Needs review', 'Level 3 dates']);
   },
   async ReviewProblems(ui) {
-    await needsReview(ui, ['Level 4 dates', 'Problems']);
+    await needsReview(ui, ['4Problems', '4 Problems', 'Level 4 dates']);
   },
   async ReviewDuplicates(ui) {
     await ui.menu('Review', 'Duplicates');
   },
   async ReviewNoIdea(ui) {
-    await needsReview(ui, ['No idea', 'Level 5 dates']);
+    await needsReview(ui, ['5No idea', '5 No idea', 'Level 5 dates']);
   },
   async DuplicateRules(ui) {
     await ui.menu('Review', 'Duplicate rules…');
   },
   async EditView(ui) {
     await edit(ui);
-    ui.note('differs: the Edit view shows a photo smaller than the screen at its own size, not fitted to the view');
   },
   async EditCrop(ui) {
     await edit(ui);
     await ui.key('c');
+    await ui.click({ selector: '.ed-shapes button', name: '4 : 3' });
   },
   async EditBeforeAfter(ui) {
     await edit(ui);

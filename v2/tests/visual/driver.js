@@ -109,8 +109,17 @@ function ui(win, notes) {
     async has(spec) { return js(`!!window.__v.find(${q(spec)})`); },
     async waitFor(spec, ms = 4000) {
       const until = Date.now() + ms;
+      // a photo further down the grid is not drawn until it is scrolled to (the grid draws only
+      // the rows on screen): after a moment, scroll the grid down a screen at a time to find it
+      const inGrid = typeof spec === 'object' && /data-photo-id/.test(spec.selector || '');
+      let tries = 0;
       while (Date.now() < until) {
         if (await api.has(spec)) return;
+        if (inGrid && ++tries > 10) {
+          const moved = await js(`(() => { const g = document.querySelector('.grid-scroll'); if (!g) return false;
+            const before = g.scrollTop; g.scrollTop = before + g.clientHeight * 0.8; return g.scrollTop !== before; })()`);
+          if (moved) await sleep(150);
+        }
         await sleep(100);
       }
       throw new Error(`not on screen: ${typeof spec === 'string' ? spec : JSON.stringify(spec)}`);

@@ -7,13 +7,17 @@
  *   touched up by hand. This photo gives every slider for one photo, with a live picture.
  * Every change goes through core.underwater; Undo goes through the edits contract.
  */
+import { ChevronLeft, ChevronRight, Layers, TriangleAlert, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call, photoImage } from "../api/client";
 import type { BatchResult, EditList, JobStatus, Touchups, TouchupsChange, UnderwaterFix, UnderwaterModel, WaterType } from "../api/types";
 import { jobFailures, usePhotoSummaries, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
-import { STANDARD_TOUCHUPS, dropPicture, editWords, fetchPicture, proposed, signed, type Picture } from "./engine";
+import { plainDate } from "../api/filters";
+import { ChangesBox, type ChangeLine } from "./ChangesBox";
+import { STANDARD_TOUCHUPS, changeWords, dropPicture, editWords, fetchPicture, proposed, signed, type Picture } from "./engine";
+import { DEPTH_LEGEND, FitPicture, ZoomButtons, useColouredDepth, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
 import { usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -69,7 +73,9 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   const [list, setList] = useState<EditList | null>(null);
   const [draft, setDraft] = useState<TouchupsChange>({});
   const [diveValues, setDiveValues] = useState<Touchups>(STANDARD_TOUCHUPS);
-  const [look, setLook] = useState<"edited" | "original">("edited");
+  const [look, setLook] = useState<"edited" | "original" | "side">("edited");
+  const [zoom, setZoom] = useState(1);
+  const [where, setWhere] = useState<string | null>(null);
   const [depthMap, setDepthMap] = useState<Picture | { error: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [gap, setGap] = useState<number | null>(null);
@@ -208,6 +214,26 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
     return proposed(list.edits, Object.keys(draft).length ? { underwater: draft as Record<string, unknown> } : {});
   }, [list, mode, phase.kind, look, draft]);
   const preview = usePreview(mode === "photo" ? photoId : null, previewList);
+  const original = usePreview(mode === "photo" && look === "side" ? photoId : null, list ? [] : null);
+  const depthUrl = useColouredDepth(depthMap && "url" in depthMap ? depthMap.url : null);
+  useEffect(() => setZoom(1), [photoId, mode]);
+
+  // The dive's place and day for the top bar ("8 photos, Flower Garden Banks, 13 August 2022").
+  const firstId = dive[0];
+  useEffect(() => {
+    let live = true;
+    setWhere(null);
+    call("filters/get_photo", { photo_id: firstId })
+      .then((d) => {
+        const place = d.place?.city ?? d.place?.region ?? d.place?.country ?? null;
+        const day = d.summary.taken && d.summary.taken.precision !== "year" && d.summary.taken.precision !== "month" ? plainDate(d.summary.taken.value.slice(0, 10)) : null;
+        if (live) setWhere([place, day].filter(Boolean).join(", ") || null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [firstId]);
 
   useEffect(() => () => {
     if (depthMap && "url" in depthMap) dropPicture(depthMap);
@@ -393,8 +419,9 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   };
 
   const close = () => onClose([...changed.current]);
-  const keys = useRef({ close, go, undo, toggleDepthMap, mode });
-  keys.current = { close, go, undo, toggleDepthMap, mode };
+  const onZoom = (dir: 1 | -1 | 0) => setZoom((z) => zoomStep(z, dir));
+  const keys = useRef({ close, go, undo, toggleDepthMap, mode, onZoom });
+  keys.current = { close, go, undo, toggleDepthMap, mode, onZoom };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       e.stopImmediatePropagation();
@@ -404,6 +431,9 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
       const ctrl = e.ctrlKey || e.metaKey;
       let handled = true;
       if (ctrl && e.key.toLowerCase() === "z") void k.undo();
+      else if (ctrl && (e.key === "+" || e.key === "=")) k.onZoom(1);
+      else if (ctrl && (e.key === "-" || e.key === "_")) k.onZoom(-1);
+      else if (ctrl && e.key === "0") k.onZoom(0);
       else if (ctrl) handled = false;
       else if (e.key === "Escape") k.close();
       else if (e.key === "ArrowLeft" && k.mode === "photo") k.go(-1);
@@ -460,13 +490,13 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
     }
     if (mode === "dive")
       return (
-        <div className="uw-grid">
+        <div className={`uw-grid cols-${Math.min(4, Math.max(2, Math.ceil(Math.sqrt(dive.length))))}`}>
           {dive.map((id) => {
             const p = photoStore.get(id);
             const f = fixes[id];
             return (
-              <button key={id} className="uw-tile" onClick={() => openPhoto(id)} aria-label={`Touch up ${p?.file_name ?? `photo ${id}`}`}>
-                {p ? look === "original" ? <OriginalThumb id={id} /> : <img src={photoImage(p, "medium")} alt="" /> : <span className="ed-hint">Loading…</span>}
+              <button key={id} className={`uw-tile${id === photoId ? " on" : ""}`} onClick={() => openPhoto(id)} aria-label={`Touch up ${p?.file_name ?? `photo ${id}`}`}>
+                {p ? look !== "edited" ? <OriginalThumb id={id} /> : <img src={photoImage(p, "medium")} alt="" /> : <span className="ed-hint">Loading…</span>}
                 <span className="uw-tile-line">
                   <span>{p?.file_name ?? `Photo ${id}`}</span>
                   {f?.needs_check ? <span className="uw-check">Check this one</span> : f?.touched_by_operator ? <span className="accent">Touched up</span> : !f?.on ? <span className="muted">Fix off</span> : null}
@@ -481,19 +511,51 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
       return "error" in depthMap ? (
         <div className="ed-message error">{depthMap.error}</div>
       ) : (
-        <div className="ed-frame">
-          <img src={depthMap.url} alt={`Depth map of ${name}`} />
-          <span className="ed-drawing">Light is near, dark is far</span>
-        </div>
+        <FitPicture src={depthUrl ?? depthMap.url} alt={`Depth map of ${name}`} zoom={zoom}>
+          <span className="uw-legend" aria-label="Near is light, far is dark">
+            Near <span className="uw-legend-bar" style={{ background: DEPTH_LEGEND }} /> Far
+          </span>
+        </FitPicture>
       );
     if (preview.error && !preview.picture) return <div className="ed-message error">The picture could not be drawn: {preview.error}</div>;
     if (!preview.picture) return <div className="ed-message">Drawing the photo…</div>;
-    return (
-      <div className="ed-frame">
-        <img src={preview.picture.url} alt={`${name}, ${look === "original" ? "original" : "with the underwater fix"}`} />
+    const fixed = (
+      <FitPicture src={preview.picture.url} alt={`${name}, ${look === "original" ? "original" : "with the underwater fix"}`} zoom={zoom} label={look === "side" ? "Edited" : undefined}>
         {preview.drawing && <span className="ed-drawing">Drawing…</span>}
+      </FitPicture>
+    );
+    if (look !== "side") return fixed;
+    return (
+      <div className="ed-side">
+        <div className="ed-side-cell">
+          {original.picture ? <FitPicture src={original.picture.url} alt={`${name}, original`} zoom={zoom} label="Original" /> : <div className="ed-message">Drawing the photo…</div>}
+        </div>
+        <div className="ed-side-cell">{fixed}</div>
       </div>
     );
+  };
+
+  // What you changed (this photo): every instruction, the fix with its water type.
+  const changes: ChangeLine[] = (list?.edits ?? []).map((e) => {
+    const w = changeWords(e, e.kind === "underwater" && !!fix?.touched_by_operator);
+    return {
+      key: `e${e.edit_id}`,
+      ...w,
+      remove: () =>
+        e.kind === "underwater"
+          ? removeFix()
+          : void run(`Remove ${w.label}`, [photoId], async () => {
+              await call("edits/remove_edit", { photo_id: photoId, edit_id: e.edit_id });
+              return { changed: 1, failed: [] };
+            }),
+    };
+  });
+  const backToOriginal = () => {
+    if (!list?.edits.length && !list?.quarter_turns) {
+      notify("This photo has no changes; it already shows the original.", "info");
+      return;
+    }
+    void run("Back to the original", [photoId], () => call("edits/delete_edits", { photo_ids: [photoId] }), () => "Back to the original. Undo brings your changes back.");
   };
 
   const ready = phase.kind === "ready";
@@ -502,15 +564,18 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
       <header className="ed-top">
         <BackToPhotos onBack={close} escHint />
         <strong className="ed-title">{mode === "dive" ? "Whole dive" : `Edit ${name}`}</strong>
-        <span className="muted">{mode === "dive" ? `${plural(dive.length, "photo")}${byHand ? ", chosen by you" : ""}` : `${dive.indexOf(photoId) + 1} of ${dive.length}`}</span>
+        <span className="muted">
+          {mode === "dive" ? [plural(dive.length, "photo"), where, byHand ? "chosen by you" : null].filter(Boolean).join(", ") : `${dive.indexOf(photoId) + 1} of ${dive.length}`}
+        </span>
         <span className="ed-spacer" />
         <button className="btn" onClick={() => void undo()} title="Undo the last change (Ctrl+Z)">
-          ↶ Undo
+          <Undo2 size={14} aria-hidden="true" /> Undo
         </button>
+        {mode === "photo" && <ZoomButtons zoom={zoom} onZoom={onZoom} />}
         <div className="seg" role="group" aria-label="Show">
-          {(["edited", "original"] as const).map((l) => (
+          {(mode === "photo" ? (["edited", "original", "side"] as const) : (["edited", "original"] as const)).map((l) => (
             <button key={l} className={look === l ? "on" : ""} aria-pressed={look === l} onClick={() => setLook(l)}>
-              {l === "edited" ? "Edited" : "Original"}
+              {l === "edited" ? "Edited" : l === "original" ? "Original" : "Side by side"}
             </button>
           ))}
         </div>
@@ -519,19 +584,19 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
         <div className="ed-stage">
           {mode === "photo" && ready && (
             <button className="ed-arrow left" aria-label="Previous photo" onClick={() => go(-1)}>
-              ‹
+              <ChevronLeft size={20} aria-hidden="true" />
             </button>
           )}
           {stage()}
           {mode === "photo" && ready && (
             <button className="ed-arrow right" aria-label="Next photo" onClick={() => go(1)}>
-              ›
+              <ChevronRight size={20} aria-hidden="true" />
             </button>
           )}
         </div>
         <aside className="ed-panel">
           <button className="link ed-back" onClick={() => onEditTools(mode === "photo" ? photoId : dive[0], [...changed.current])}>
-            ‹ All edit tools
+            <ChevronLeft size={14} aria-hidden="true" /> All edit tools
           </button>
           <div className="box">
             <div className="box-head">
@@ -552,7 +617,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
               {mode === "dive" && ready && <p>{plural(fixedInDive.length, "photo")} fixed, each one measured by itself.</p>}
               {mode === "dive" && checks.length > 0 && (
                 <button className="ed-warn" onClick={() => openPhoto(checks[0])}>
-                  ⚠ {plural(checks.length, "photo")} to check ›
+                  <TriangleAlert size={14} aria-hidden="true" /> <span className="ed-grow">{plural(checks.length, "photo")} to check</span> <ChevronRight size={14} aria-hidden="true" />
                 </button>
               )}
               {mode === "photo" && fix && !fix.on && ready && (
@@ -561,8 +626,8 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
                 </button>
               )}
               {mode === "photo" && fix?.needs_check && (
-                <div className="ed-warn">
-                  <span>Check this one: {fix.check_reason ?? "the distance here is a guess."}</span>
+                <div className="ed-warn uw-check-box">
+                  <span>Check this one: {(fix.check_reason ?? "the distance here is a guess").replace(/\.?$/, ".")} The depth map shows what the app saw.</span>
                   <button className="btn" onClick={() => void run("Looks right", [photoId], () => call("underwater/approve_underwater_checks", { photo_ids: [photoId] }))}>
                     Looks right
                   </button>
@@ -592,8 +657,8 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
                 />
               ))}
               {mode === "photo" && (
-                <button className={`btn wide${depthMap ? " on" : ""}`} onClick={() => void toggleDepthMap()}>
-                  {depthMap ? "Hide depth map" : "Show depth map"} <span className="kbd">M</span>
+                <button className={`btn wide ed-left${depthMap ? " on" : ""}`} aria-pressed={!!depthMap} onClick={() => void toggleDepthMap()}>
+                  <Layers size={14} aria-hidden="true" /> <span className="ed-grow">{depthMap ? "Hide depth map" : "Show depth map"}</span> <span className="kbd">M</span>
                 </button>
               )}
               {mode === "dive" && touched.length > 0 && <p className="ed-hint">{keptOwnWords({ kept_own: touched.length })}</p>}
@@ -649,6 +714,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
               >
                 Reset this photo
               </button>
+              <ChangesBox changes={changes} onBackToOriginal={backToOriginal} />
             </>
           )}
           {mode === "dive" && gap !== null && (

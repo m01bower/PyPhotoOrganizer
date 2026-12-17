@@ -4,7 +4,7 @@
  * the stack. Clicking it opens the compare view.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Copy } from "lucide-react";
+import { Layers } from "lucide-react";
 import { call } from "../api/client";
 import { openStack, stackStore, useInStack } from "./stacks";
 
@@ -47,7 +47,7 @@ export function StackBadge({ photoId }: { photoId: number }) {
       }}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <Copy size={11} aria-hidden="true" />
+      <Layers size={11} aria-hidden="true" />
       {count !== null && <span>{count}</span>}
     </button>
   );

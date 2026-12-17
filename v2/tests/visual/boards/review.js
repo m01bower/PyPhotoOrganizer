@@ -14,16 +14,16 @@ async function fresh(ui, first = 'No groups', then, view = 'All photos') {
   await groupBy(ui, first, then);
 }
 
-/** The grid's group picker: first level, and a second when given ('No groups' for none). */
+/** The grid's View panel: first level, and a second when given ('No groups' for none). */
 async function groupBy(ui, first, then) {
-  await ui.click({ selector: '.view-bar button', name: '▤' });
-  const item = async (name, nth) => {
-    const spec = { selector: '.group-picker [role=menuitemradio]', name, nth };
-    if (!(await ui.has(spec))) spec.name = `✓${name}`;          // the chosen one starts with its tick
-    await ui.click(spec);
-  };
-  await item(first, 0);
-  if (then) await item(then, 1);
+  await ui.click({ selector: '.view-btn' });
+  const item = (name) => (name === 'No groups' || name === 'No second level'
+    ? ui.click({ selector: '.group-picker .view-row .btn', name })
+    : ui.click({ selector: '.group-picker [role=menuitemradio]', name }));
+  await ui.click({ selector: '.group-picker [role=tab]', name: 'Group by' });
+  await item(first);
+  await ui.click({ selector: '.group-picker [role=tab]', name: 'Then by' });
+  await item(then || 'No second level');
   await ui.key('Escape');
 }
 
@@ -31,21 +31,38 @@ const side = (name) => ({ selector: '.node-label', name });
 const photo = (id) => ({ selector: `[data-photo-id="${id}"]` });
 const shortcut = (name) => ({ selector: '.shortcut', name });
 
-/**
- * The filter bar with the boards' chips: Date 14 to 21 June 2019 and Original folder D:. The date
- * range cannot be entered (see DATE_GAP), so the date chip is "after 14 June 2019".
- */
-const DATE_GAP = 'state not reachable: Date › Between hides the End field as soon as Start is filled (the '
-  + 'mode follows the values), so "14 to 21 June 2019" cannot be entered; "after 14 June 2019" is used';
+/** The filter bar with the boards' chips: Date 14 to 21 June 2019 and Original folder 2019 Tuscany. */
 async function chips(ui) {
-  ui.note(DATE_GAP);
   await fresh(ui);
   await ui.click(shortcut('Date'));
   await ui.fill('Start', '2019-06-14');
-  await ui.click({ selector: '.popover-foot button', name: 'Done' });
+  await ui.fill('End', '2019-06-21');
+  await ui.click({ selector: '.pop-head button', name: 'Done' });
   await ui.click(shortcut('Original folder'));
-  await ui.click({ selector: '.pill', name: 'D:' });
-  await ui.click({ selector: '.popover-foot button', name: 'Done' });
+  await ui.click('Original folder: 2019 Tuscany');
+  await ui.click({ selector: '.pop-head button', name: 'Done' });
+}
+
+/**
+ * The filter window as its board: Group 1 (the date, and Tags is not Family) and Group 2 (4 stars or
+ * more, or Favourite), with the Date line open.
+ */
+async function filterWindow(ui) {
+  await chips(ui);
+  await ui.key('f', ['control']);
+  await ui.waitFor({ selector: '.filter-window' });
+  const win = (spec) => ({ ...(typeof spec === 'string' ? { name: spec } : spec), within: { selector: '.filter-window' } });
+  await ui.click(win('Remove Original folder'));
+  await ui.click(win('Tags: Family'));
+  await ui.click(win({ selector: '.line-name', name: 'Tags' }));
+  await ui.click(win({ selector: '.seg button', name: 'is not' }));
+  await ui.click(win({ selector: '.line-name', name: 'Tags' }));
+  await ui.click(win('Add a group'));
+  await ui.click(win('Rating: 4 or more'));
+  await ui.click(win('Favourite: Yes'));
+  await ui.click(win({ selector: '.group-box .join', name: 'and', nth: 1 }));   // Group 2's
+  await ui.click(win({ selector: '.add-here', name: 'Add here' }));
+  await ui.click(win({ selector: '.line-name', name: 'Date' }));
 }
 
 /** Photo 1 is in an open stack of 3 similar photos (similar group 10: photos 1, 2, 3). */
@@ -63,15 +80,19 @@ module.exports = {
   },
   async PhotoReviewMany(ui) {
     await fresh(ui, 'Day');
-    await ui.click(photo(4));
-    await ui.click(photo(6), { modifiers: ['shift'] });
+    await ui.click(photo(1));                            // photos 1-3: a similar stack, so each has an issue
+    await ui.click(photo(2), { modifiers: ['control'] });
+    await ui.click(photo(3), { modifiers: ['control'] });
     await ui.key('4');                                   // stars wait in the bar for Apply
   },
   async PhotoReviewGroups(ui) {
     await fresh(ui, 'Location', 'Day');
+    await ui.photo(0);
+    await ui.click({ selector: '.view-btn' });           // the View panel open, as on the board
+    await ui.click({ selector: '.group-picker [role=tab]', name: 'Group by' });
   },
   async PhotoReviewIssue(ui) {
-    await fresh(ui, 'Day', undefined, 'Problems');
+    await fresh(ui, 'Day', undefined, 'Dates that look wrong');
     await ui.click(photo(20));                           // two issues: a similar stack and an unset clock
   },
   async PhotoReviewScans(ui) {
@@ -85,7 +106,7 @@ module.exports = {
     await ui.waitFor('Large photo view');
   },
   async LargePhotoIssue(ui) {
-    await fresh(ui, 'Day', undefined, 'Problems');
+    await fresh(ui, 'Day', undefined, 'Dates that look wrong');
     await ui.click(photo(20));
     await ui.key(' ');
     await ui.waitFor('Large photo view');
@@ -117,9 +138,7 @@ module.exports = {
     await ui.click(shortcut('Marks'));
   },
   async FilterFinalWindow(ui) {
-    await chips(ui);
-    await ui.key('f', ['control']);
-    await ui.waitFor({ selector: '.filter-window' });
+    await filterWindow(ui);
   },
   async FilterFinalAdd(ui) {
     await chips(ui);

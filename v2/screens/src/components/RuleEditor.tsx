@@ -4,16 +4,23 @@
  * onChange(null) removes the rule.
  */
 import { useEffect, useState, type ReactNode } from "react";
+import { Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { COLOURS, ISSUE_WORDS, RULE_WORDS } from "../api/filters";
-import type { ColourLabel, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
+import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS } from "../api/filters";
+import type { ColourLabel, DateRange, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
 import { usePeople } from "../people/people";
 
 interface Props {
   kind: RuleKind;
   rule: FilterRule | undefined;
   onChange: (rule: FilterRule | null) => void;
+  /** Given (filter window), "Add another <filter> rule" starts a second rule of this kind, joined with and. */
+  onAddAnother?: () => void;
 }
+
+/** The date sources and rules that can accept a date (DateSource). */
+const ACCEPTED_BY = ["camera", "iptc", "xmp", "video", "gps", "sidecar", "filename", "folder", "neighbours", "os", "operator"];
+const STATUS_KEYWORDS = ["Wrong Dates", "To Be Indexed", "Import Files"];
 
 const REVIEW_STATUSES: ReviewStatus[] = ["Pending", "Corrected", "Reorganized", "Approved", "NoDate", "Archived"];
 
@@ -54,7 +61,7 @@ function useOptions<T>(load: () => Promise<T[]>, deps: unknown[]): T[] {
   return items;
 }
 
-export function RuleEditor({ kind, rule, onChange }: Props) {
+export function RuleEditor({ kind, rule, onChange, onAddAnother }: Props) {
   const base: FilterRule = rule ?? { type: "rule", kind };
   const set = (patch: Partial<FilterRule>) => onChange({ ...base, ...patch, type: "rule", kind });
   const negate = !!base.negate;
@@ -71,14 +78,23 @@ export function RuleEditor({ kind, rule, onChange }: Props) {
             is not
           </button>
         </div>
-        <span className="spacer" />
-        {rule && (
-          <button className="link" onClick={() => onChange(null)}>
-            Remove rule
-          </button>
-        )}
       </div>
       <Body kind={kind} rule={base} set={set} isSet={!!rule} />
+      {(rule || onAddAnother) && (
+        <div className="rule-foot">
+          {onAddAnother && (
+            <button className="link add-link" onClick={onAddAnother}>
+              <Plus size={13} aria-hidden="true" /> Add another {RULE_WORDS[kind].toLowerCase()} rule
+            </button>
+          )}
+          <span className="spacer" />
+          {rule && (
+            <button className="link remove-rule" onClick={() => onChange(null)}>
+              Remove rule
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -130,6 +146,7 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
       );
     case "favourite":
     case "red_x":
+    case "date_conflict":
       return (
         <div className="pills">
           <button className={`pill${isSet && !rule.negate ? " on" : ""}`} aria-pressed={isSet && !rule.negate} onClick={() => set({ negate: false })}>
@@ -171,6 +188,32 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
       return <HolidayEditor rule={rule} set={set} />;
     case "owner":
       return <OwnerEditor rule={rule} set={set} />;
+    case "library":
+      return <LibraryEditor rule={rule} set={set} />;
+    case "date_flag":
+      return <Pills<IssueKind> options={DATE_FLAGS} chosen={rule.issues ?? []} onToggle={(i) => set({ issues: toggle(rule.issues, i) })} words={(i) => ISSUE_WORDS[i]} />;
+    case "accepted_by":
+      return (
+        <Pills<string>
+          options={ACCEPTED_BY}
+          chosen={rule.words ?? []}
+          onToggle={(w) => set({ words: toggle(rule.words, w) })}
+          words={(w) => w[0].toUpperCase() + w.slice(1)}
+        />
+      );
+    case "status_keyword":
+      return (
+        <>
+          <Pills<string> options={STATUS_KEYWORDS} chosen={rule.words ?? []} onToggle={(w) => set({ words: toggle(rule.words, w) })} />
+          <WordsEditor
+            values={(rule.words ?? []).filter((w) => !STATUS_KEYWORDS.includes(w))}
+            placeholder="Another keyword, such as Scanned"
+            onChange={(more) => set({ words: [...(rule.words ?? []).filter((w) => STATUS_KEYWORDS.includes(w)), ...more] })}
+          />
+        </>
+      );
+    case "folder_reliability":
+    case "folder_photos":
     case "date_score": {
       const g = rule.number_ranges?.[0] ?? { min: null, max: null };
       return (
@@ -181,6 +224,7 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
           <label>
             to <input className="input num" type="number" value={g.max ?? ""} onChange={(e) => set({ number_ranges: [{ ...g, max: e.target.value === "" ? null : Number(e.target.value) }] })} />
           </label>
+          <span className="muted">{kind === "folder_photos" ? "dated photos in its folder" : kind === "folder_reliability" ? "% reliable" : ""}</span>
         </div>
       );
     }
@@ -202,75 +246,110 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
 
 type DateMode = "between" | "on" | "after" | "before";
 
+/** The kind a saved range reads as; the operator's own choice wins while the editor is open. */
 function modeOf(start: string | null, end: string | null): DateMode {
   if (start && end) return start === end ? "on" : "between";
   if (start) return "after";
   return end ? "before" : "between";
 }
 
+const MODE_WORDS: Record<DateMode, string> = { between: "Between", on: "On", after: "After", before: "Before" };
+
 function DateEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
   const ranges = rule.ranges?.length ? rule.ranges : [{ start: null, end: null }];
+  // Kept per range: "Between" with only a start filled must keep its End field (it used to follow
+  // the values and turned into "After" as soon as the start was typed).
+  const [modes, setModes] = useState<DateMode[]>(() => ranges.map((r) => modeOf(r.start, r.end)));
   const now = new Date().getFullYear();
   const update = (i: number, start: string | null, end: string | null) => {
     const next = ranges.map((r, j) => (j === i ? { start: start || null, end: end || null } : r));
     set({ ranges: next });
   };
+  // The kept choice, unless the values changed elsewhere (a quick pick) so that it would hide one.
+  const modeAt = (i: number): DateMode => {
+    const { start, end } = ranges[i];
+    const m = modes[i];
+    const hides = (m === "after" && !!end) || (m === "before" && !!start) || (m === "on" && start !== end);
+    return m && !hides ? m : modeOf(start, end);
+  };
+  const quick = (range: DateRange) => {
+    setModes([modeOf(range.start, range.end)]);
+    set({ ranges: [range] });
+  };
+  const choose = (i: number, m: DateMode) => {
+    const r = ranges[i];
+    setModes(ranges.map((_, j) => (j === i ? m : modeAt(j))));
+    const s = r.start ?? r.end;
+    if (m === "on") update(i, s, s);
+    else if (m === "after") update(i, s, null);
+    else if (m === "before") update(i, null, r.end ?? r.start);
+    else update(i, r.start, r.end && r.end !== r.start ? r.end : null);
+  };
   return (
     <div className="date-editor">
       {ranges.map((r, i) => {
-        const mode = modeOf(r.start, r.end);
+        const mode = modeAt(i);
         return (
           <div key={i} className="date-range">
             <div className="seg" role="group" aria-label="Date range kind">
               {(["between", "on", "after", "before"] as DateMode[]).map((m) => (
-                <button
-                  key={m}
-                  className={mode === m ? "on" : ""}
-                  onClick={() => {
-                    const s = r.start ?? r.end;
-                    if (m === "on") update(i, s, s);
-                    else if (m === "after") update(i, s, null);
-                    else if (m === "before") update(i, null, r.end ?? r.start);
-                    else update(i, r.start, r.end && r.end !== r.start ? r.end : null);
-                  }}
-                >
-                  {m[0].toUpperCase() + m.slice(1)}
+                <button key={m} className={mode === m ? "on" : ""} aria-pressed={mode === m} onClick={() => choose(i, m)}>
+                  {MODE_WORDS[m]}
                 </button>
               ))}
             </div>
             {mode !== "before" && (
-              <input
-                className="input"
-                type="date"
-                aria-label="Start"
-                value={r.start ?? ""}
-                onChange={(e) => update(i, e.target.value, mode === "on" ? e.target.value : r.end)}
-              />
+              <label className="date-field">
+                <span className="muted small">{mode === "between" ? "Start" : "Date"}</span>
+                <input
+                  className="input"
+                  type="date"
+                  aria-label="Start"
+                  value={r.start ?? ""}
+                  onChange={(e) => update(i, e.target.value, mode === "on" ? e.target.value : r.end)}
+                />
+              </label>
             )}
-            {mode === "between" && <span className="muted">to</span>}
+            {mode === "between" && <span className="muted date-to">to</span>}
             {(mode === "between" || mode === "before") && (
-              <input className="input" type="date" aria-label="End" value={r.end ?? ""} onChange={(e) => update(i, r.start, e.target.value)} />
+              <label className="date-field">
+                <span className="muted small">{mode === "between" ? "End" : "Date"}</span>
+                <input className="input" type="date" aria-label="End" value={r.end ?? ""} onChange={(e) => update(i, r.start, e.target.value)} />
+              </label>
             )}
             {ranges.length > 1 && (
-              <button className="link" onClick={() => set({ ranges: ranges.filter((_, j) => j !== i) })}>
-                ×
+              <button
+                className="chip-x date-x"
+                aria-label="Remove this date range"
+                onClick={() => {
+                  setModes(ranges.map((_, j) => modeAt(j)).filter((_, j) => j !== i));
+                  set({ ranges: ranges.filter((_, j) => j !== i) });
+                }}
+              >
+                <X size={13} aria-hidden="true" />
               </button>
             )}
           </div>
         );
       })}
-      <button className="link" onClick={() => set({ ranges: [...ranges, { start: null, end: null }] })}>
-        + Or another date range
+      <button
+        className="link add-link"
+        onClick={() => {
+          setModes([...ranges.map((_, j) => modeAt(j)), "between"]);
+          set({ ranges: [...ranges, { start: null, end: null }] });
+        }}
+      >
+        <Plus size={13} aria-hidden="true" /> Or another date range
       </button>
       <div className="pills">
         <span className="muted">Quick picks</span>
-        <button className="pill" onClick={() => set({ ranges: [{ start: `${now}-01-01`, end: `${now}-12-31` }] })}>
+        <button className="pill" onClick={() => quick({ start: `${now}-01-01`, end: `${now}-12-31` })}>
           This year
         </button>
-        <button className="pill" onClick={() => set({ ranges: [{ start: `${now - 1}-01-01`, end: `${now - 1}-12-31` }] })}>
+        <button className="pill" onClick={() => quick({ start: `${now - 1}-01-01`, end: `${now - 1}-12-31` })}>
           Last year
         </button>
-        <button className="pill" onClick={() => set({ ranges: [{ start: null, end: "1989-12-31" }] })}>
+        <button className="pill" onClick={() => quick({ start: null, end: "1989-12-31" })}>
           Before 1990
         </button>
       </div>
@@ -464,6 +543,23 @@ function OwnerEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterR
         words={(id) => people.find((p) => p.person_id === id)?.name ?? `Person ${id}`}
       />
       {people.length < 2 && <div className="muted small">Add the people whose photos you keep in Settings › People.</div>}
+    </div>
+  );
+}
+
+/** Library: the sources photos were imported from (CC-011), such as Laptop or Picasa. */
+function LibraryEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
+  const sources = useOptions(() => call("imports/list_import_sources", { page_size: 200 }).then((p) => p.items), []);
+  sources.forEach((x) => LIBRARY_NAMES.set(x.root_id, x.name));
+  return (
+    <div>
+      <Pills
+        options={sources.map((x) => x.root_id)}
+        chosen={rule.root_ids ?? []}
+        onToggle={(id) => set({ root_ids: toggle(rule.root_ids, id) })}
+        words={(id) => sources.find((x) => x.root_id === id)?.name ?? `Library ${id}`}
+      />
+      {!sources.length && <div className="muted small">No libraries yet: they are the sources you import from.</div>}
     </div>
   );
 }

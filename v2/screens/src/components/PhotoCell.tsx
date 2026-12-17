@@ -1,8 +1,10 @@
 /**
- * One photo in a grid or strip with its marks in the corners (Spec 7, Grid): review level top left,
- * favourite top right, ★N bottom left, colour label bottom right. The red X crosses the whole
+ * One photo in a grid or strip with its marks in the corners (Spec 7, Grid): the tick, then an
+ * orange warning sign for a photo with an issue, else its date level (2-5) while it waits for review, top left;
+ * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X crosses the whole
  * photo and fades when pointed at. Badges keep a dark backing in both themes.
  */
+import { Check, Heart, Pencil, Play, Star, TriangleAlert } from "lucide-react";
 import { memo, type MouseEvent } from "react";
 import { photoImage } from "../api/client";
 import type { ImageSize, PhotoSummary } from "../api/types";
@@ -37,13 +39,31 @@ export function RedX() {
   );
 }
 
+/** The review levels' names, as the sidebar and the Dates section show them. */
+export const LEVEL_NAMES: Record<number, string> = { 2: "Quick review", 3: "Needs review", 4: "Problems", 5: "No idea" };
+
 export function LevelBadge({ level }: { level: number | null }) {
   if (!level || level < 2) return null;
   return (
-    <span className={`badge level level-${level}`} title={`Review level ${level}`}>
+    <span className={`badge level level-${level}`} title={`Date: ${LEVEL_NAMES[level] ?? `level ${level}`}`}>
       {level}
     </span>
   );
+}
+
+/** The orange warning sign of a photo with an issue (Spec 7, Grid). */
+export function IssueBadge({ big = false }: { big?: boolean }) {
+  return (
+    <span className="badge warn" title="This photo has an issue to fix" aria-label="Has an issue">
+      <TriangleAlert size={big ? 20 : 12} strokeWidth={2.2} aria-hidden="true" />
+    </span>
+  );
+}
+
+/** A level waits for review only while the photo's date is Pending (or not yet reviewed). */
+export function waitingLevel(photo: PhotoSummary): number | null {
+  if (!photo.date_level || photo.date_level < 2) return null;
+  return photo.review_status === null || photo.review_status === "Pending" ? photo.date_level : null;
 }
 
 function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = true, onClick, onDoubleClick, onContextMenu }: Props) {
@@ -67,13 +87,38 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
       {showMarks && (
         <>
           <div className="corner tl">
-            {selected && <span className="badge check" aria-hidden="true">✓</span>}
-            <LevelBadge level={photo.date_level} />
-            {photo.media_kind === "video" && <span className="badge">▶</span>}
+            {selected && (
+              <span className="badge check" aria-hidden="true">
+                <Check size={12} strokeWidth={3} />
+              </span>
+            )}
+            {photo.has_issue ? <IssueBadge /> : <LevelBadge level={waitingLevel(photo)} />}
+            {photo.media_kind === "video" && (
+              <span className="badge" title="Video">
+                <Play size={11} fill="currentColor" aria-hidden="true" />
+              </span>
+            )}
           </div>
-          <div className="corner tr">{photo.favourite && <span className="badge heart" title="Favourite">♥</span>}</div>
-          <div className="corner bl">{photo.rating > 0 && <span className="badge">★ {photo.rating}</span>}</div>
+          <div className="corner tr">
+            {photo.favourite && (
+              <span className="badge heart" title="Favourite">
+                <Heart size={12} fill="currentColor" aria-hidden="true" />
+              </span>
+            )}
+          </div>
+          <div className="corner bl">
+            {photo.rating > 0 && (
+              <span className="badge rating" title={`${photo.rating} stars`}>
+                <Star size={10} fill="currentColor" aria-hidden="true" /> {photo.rating}
+              </span>
+            )}
+          </div>
           <div className="corner br">
+            {photo.is_edited && (
+              <span className="badge" title="Edited">
+                <Pencil size={11} aria-hidden="true" />
+              </span>
+            )}
             <StackBadge photoId={photoId} />
             {photo.colour_label && (
               <span className="swatch" title={photo.colour_label} style={{ background: COLOUR_HEX[photo.colour_label] }} />

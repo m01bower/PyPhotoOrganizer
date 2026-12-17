@@ -1,24 +1,39 @@
 /**
- * The large photo view (Spec 7): Space or double-click opens it, Esc or Space goes back.
- * Arrow keys, the side arrows or the strip step through the photos (only the selected ones when
- * several are selected). Ctrl + / Ctrl − zoom, Ctrl 0 fits, double-click jumps to full size,
- * drag moves. 1–5, 0, F, D mark the photo shown; I shows the details. Behind the photo stays
- * dark grey in both themes.
+ * The large photo view (Spec 7, boards LargePhoto and LargePhotoIssue): Space or double-click opens
+ * it, Esc or Space goes back. Arrow keys, the side arrows or the strip step through the photos (only
+ * the selected ones when several are selected). Ctrl + / Ctrl − zoom, Ctrl 0 fits, double-click
+ * jumps to 300%, drag moves. 1–5, 0, F, D mark the photo shown; I shows the details; C corrects the
+ * date; R turns it; E edits it; Del offers it for deleting.
+ * The thin top bar: Back to photos, the photo's name, date and place, its issue as a coloured
+ * button, n of m, zoom, Details and Open in its own window. The marks sit on the photo in the
+ * grid's corners. Behind the photo follows the theme (D-42).
  */
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { photoImage } from "../api/client";
-import { issueWords, sortIssues } from "../api/filters";
+import {
+  Calendar, ChevronLeft, ChevronRight, ExternalLink, Heart, Info, Pencil, RotateCw, SquarePlus, Trash2, TriangleAlert, Wand2,
+  X, ZoomIn, ZoomOut,
+} from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { call, photoImage } from "../api/client";
+import { issueSeriousness, issueWords, sortIssues } from "../api/filters";
+import type { PhotoDetail } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
-import { useNotices } from "../state/notices";
 import type { Marks } from "../state/useMarks";
-import { DetailsPanel } from "./DetailsPanel";
+import { Colours, DetailsPanel, Stars, runMenu, useQuickEdits } from "./DetailsPanel";
 import { takenWords } from "./IssuesBox";
-import { Colours, Stars } from "./DetailsPanel";
-import { LevelBadge, RedX } from "./PhotoCell";
-import { call } from "../api/client";
+import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const STRIP_EACH_SIDE = 8;
+
+/** The issue button's words: the same headings as the Issues box, short. */
+const ISSUE_BUTTON: Record<string, string> = {
+  dates_disagree: "The dates disagree",
+  no_date: "No date of its own",
+  partial_date: "This date needs a quick look",
+  unset_clock: "Camera clock never set",
+  likely_duplicate: "Looks like a duplicate",
+  similar_stack: "Several almost the same",
+};
 
 interface Props {
   ids: number[];
@@ -26,19 +41,26 @@ interface Props {
   marks: Marks;
   onClose: (lastId: number) => void;
   onChanged: (ids: number[]) => void;
+  /** Del: go back to the photos and offer this one in Delete marked photos. */
+  onDelete?: (id: number) => void;
 }
 
-export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
+export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }: Props) {
   usePhotoStoreVersion();
-  const { notify } = useNotices();
   const [current, setCurrent] = useState(startId);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [details, setDetails] = useState(false);
-  const [issues, setIssues] = useState<string[]>([]);
+  const [correctToken, setCorrectToken] = useState(0);
+  const [detail, setDetail] = useState<PhotoDetail | null>(null);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const at = Math.max(0, ids.indexOf(current));
   const photo = photoStore.get(current);
+  const issues = detail && detail.summary.photo_id === current ? sortIssues(detail.issues) : [];
+  const quickEdit = useQuickEdits(onChanged);
 
   const go = useCallback(
     (step: number) => {
@@ -54,14 +76,26 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
 
   useEffect(() => {
     let live = true;
-    setIssues([]);
+    setNatural(null);
     call("filters/get_photo", { photo_id: current })
-      .then((d) => live && setIssues(sortIssues(d.issues)))
+      .then((d) => live && setDetail(d))
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [current]);
+  }, [current, photo?.thumbnail_version, photo?.date_level, photo?.review_status]);
+
+  // The photo is fitted to the stage (scaled up too), so its corners carry the marks.
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => setStage({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [details]);
 
   const setZoomStep = useCallback((dir: 1 | -1 | 0) => {
     setZoom((z) => {
@@ -72,6 +106,26 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
       return next;
     });
   }, []);
+
+  /** Leave the view, then run a Photo Review menu item on this photo (it is the selection then). */
+  const thenMenu = useCallback(
+    (command: string) => {
+      onClose(current);
+      setTimeout(() => runMenu(command), 0);
+    },
+    [current, onClose],
+  );
+
+  const correctDate = useCallback(() => {
+    setDetails(true);
+    setCorrectToken((t) => t + 1);
+  }, []);
+
+  const del = useCallback(() => {
+    onClose(current);
+    if (onDelete) onDelete(current);
+    else setTimeout(() => runMenu("review.delete"), 0);
+  }, [current, onClose, onDelete]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -93,6 +147,10 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
       else if (e.key === "f" || e.key === "F") void marks.toggleFavourite(one);
       else if (e.key === "d" || e.key === "D") void marks.toggleRedX(one);
       else if (e.key === "i" || e.key === "I") setDetails((d) => !d);
+      else if (e.key === "c" || e.key === "C") correctDate();
+      else if (e.key === "r" || e.key === "R") void quickEdit("Rotate", one);
+      else if (e.key === "e" || e.key === "E") thenMenu("review.edit");
+      else if (e.key === "Delete") del();
       else handled = false;
       if (handled) {
         e.preventDefault();
@@ -101,7 +159,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [current, go, ids.length, marks, onClose, setZoomStep]);
+  }, [current, go, ids.length, marks, onClose, setZoomStep, correctDate, quickEdit, thenMenu, del]);
 
   const stripStart = Math.max(0, at - STRIP_EACH_SIDE);
   const strip = ids.slice(stripStart, at + STRIP_EACH_SIDE + 1);
@@ -120,38 +178,73 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
     drag.current = null;
   };
 
+  // The fitted box: the whole stage height or width, keeping the photo's shape.
+  const aspect = natural ? natural.w / natural.h : detail?.width && detail?.height ? detail.width / detail.height : 4 / 3;
+  const box = stage.w && stage.h ? (stage.w / stage.h > aspect ? { w: stage.h * aspect, h: stage.h } : { w: stage.w, h: stage.w / aspect }) : null;
+  const place = detail?.place?.city ?? detail?.place?.region ?? null;
+  const name = detail?.title || photo?.file_name || "";
+  const level = photo ? waitingLevel(photo) : null;
+  const worst = issues[0];
+  // The Issues box's "n of m": the photos with an issue among those the view steps through.
+  const withIssue = ids.filter((id) => id === current ? issues.length > 0 : photoStore.get(id)?.has_issue);
+  const issueAt = withIssue.indexOf(current);
+  const issueNav =
+    issueAt < 0
+      ? null
+      : {
+          at: issueAt + 1,
+          total: withIssue.length,
+          prev: () => setCurrent(withIssue[(issueAt - 1 + withIssue.length) % withIssue.length]),
+          next: () => setCurrent(withIssue[(issueAt + 1) % withIssue.length]),
+        };
+
   return (
     <div className="large-view" role="dialog" aria-label="Large photo view" aria-modal="true">
       <div className="large-top">
         <button className="btn" onClick={() => onClose(current)}>
-          ‹ Back to photos <span className="kbd">Esc</span>
+          <ChevronLeft size={14} aria-hidden="true" /> Back to photos <span className="kbd">Esc</span>
         </button>
-        <strong className="large-name">{photo?.file_name ?? ""}</strong>
-        <span className="muted">{photo ? takenWords(photo.taken) : ""}</span>
+        <strong className="large-name" title={photo?.file_name}>
+          {name}
+        </strong>
+        <span className="muted">
+          {photo ? takenWords(photo.taken) : ""}
+          {place ? ` · ${place}` : ""}
+        </span>
         <span className="spacer" />
-        {issues.length > 0 && (
-          <button className="btn issue-btn" onClick={() => setDetails(true)}>
-            ⚠ {issueWords(issues[0])}
+        {worst && !details && (
+          <button className={`btn issue-btn ${issueSeriousness(worst)}`} onClick={() => setDetails(true)} title="Show the Issues box (I)">
+            <TriangleAlert size={14} aria-hidden="true" /> {ISSUE_BUTTON[worst] ?? issueWords(worst)}
           </button>
         )}
         <span className="muted">
           {at + 1} of {ids.length}
         </span>
-        <button className="btn" onClick={() => setZoomStep(0)} title="Fit to screen (Ctrl 0)">
-          {zoom === 1 ? "Fit" : `${Math.round(zoom * 100)}%`}
+        <span className="btn-pair">
+          <button className="btn" onClick={() => setZoomStep(0)} title="Fit to screen (Ctrl 0)">
+            {zoom === 1 ? "Fit" : `${Math.round(zoom * 100)}%`}
+          </button>
+          <button className="btn" onClick={() => setZoomStep(1)} aria-label="Zoom in" title="Zoom in (Ctrl +)">
+            <ZoomIn size={14} aria-hidden="true" />
+          </button>
+          {zoom > 1 && (
+            <button className="btn" onClick={() => setZoomStep(-1)} aria-label="Zoom out" title="Zoom out (Ctrl −)">
+              <ZoomOut size={14} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+        <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetails((d) => !d)}>
+          <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
         </button>
-        <button className="btn" onClick={() => setZoomStep(1)} aria-label="Zoom in" title="Zoom in (Ctrl +)">
-          ＋
-        </button>
-        <button className="btn" onClick={() => setZoomStep(-1)} aria-label="Zoom out" title="Zoom out (Ctrl −)">
-          －
-        </button>
-        <button className={`btn${details ? " on" : ""}`} onClick={() => setDetails((d) => !d)}>
-          ⓘ Details <span className="kbd">I</span>
-        </button>
+        {photo && (
+          <a className="btn icon-only" href={photoImage(photo, "full")} target="_blank" rel="noreferrer" aria-label="Open in its own window" title="Open in its own window">
+            <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        )}
       </div>
       <div className="large-main">
         <div
+          ref={stageRef}
           className="large-stage"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -162,19 +255,36 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
           }}
         >
           <button className="large-arrow left" aria-label="Previous photo" onClick={() => go(-1)}>
-            ‹
+            <ChevronLeft size={22} aria-hidden="true" />
           </button>
           {photo && (
-            <div className="large-photo" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`, cursor: zoom > 1 ? "grab" : "default" }}>
-              <img src={photoImage(photo, zoom > 1.5 ? "full" : "screen")} alt={photo.file_name} draggable={false} />
+            <div
+              className={`large-photo${photo.rating ? " rated" : ""}`}
+              style={{
+                width: box?.w,
+                height: box?.h,
+                transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
+                cursor: zoom > 1 ? "grab" : "default",
+              }}
+            >
+              <img
+                src={photoImage(photo, zoom > 1.5 ? "full" : "screen")}
+                alt={photo.file_name}
+                draggable={false}
+                onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+              />
               {photo.red_x && <RedX />}
               <div className="corner tl big-badges">
-                <LevelBadge level={photo.date_level} />
-                {issues.length > 0 && <span className="badge warn">⚠</span>}
+                <LevelBadge level={level} />
+                {issues.length > 0 && (
+                  <button className={`badge warn ${worst ? issueSeriousness(worst) : ""}`} aria-label="Show the issues" title="Show the issues" onClick={() => setDetails(true)}>
+                    <TriangleAlert size={20} strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                )}
               </div>
               <div className="corner tr">
-                <button className={`badge heart-btn${photo.favourite ? " on" : ""}`} aria-label="Favourite" onClick={() => void marks.toggleFavourite(one)}>
-                  {photo.favourite ? "♥" : "♡"}
+                <button className={`badge heart-btn${photo.favourite ? " on" : ""}`} aria-label="Favourite" aria-pressed={photo.favourite} onClick={() => void marks.toggleFavourite(one)}>
+                  <Heart size={18} fill={photo.favourite ? "currentColor" : "none"} aria-hidden="true" />
                 </button>
               </div>
               <div className="corner bl">
@@ -185,7 +295,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
             </div>
           )}
           <button className="large-arrow right" aria-label="Next photo" onClick={() => go(1)}>
-            ›
+            <ChevronRight size={22} aria-hidden="true" />
           </button>
         </div>
         {details && (
@@ -196,18 +306,27 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
             staged={{}}
             onStage={() => undefined}
             onOpenLarge={() => undefined}
-            onNextIssue={() => notify("Go back to the photos (Esc) and press N for the next photo with an issue.")}
+            onNextIssue={() => {
+              const next = ids.slice(at + 1).find((id) => photoStore.get(id)?.has_issue);
+              if (next !== undefined) setCurrent(next);
+              else go(1);
+            }}
             onChanged={onChanged}
+            issueNav={issueNav}
+            inLarge
+            correctToken={correctToken}
           />
         )}
       </div>
       <div className="large-strip" aria-label="Photo strip">
         {strip.map((id) => {
           const p = photoStore.get(id);
+          const lvl = p ? waitingLevel(p) : null;
           return (
             <button key={id} className={`strip-cell${id === current ? " on" : ""}`} onClick={() => setCurrent(id)} aria-label={p?.file_name ?? `Photo ${id}`}>
               {p && <img src={photoImage(p, "small")} alt="" />}
               {p?.red_x && <RedX />}
+              {p && (lvl || p.has_issue) && <span className={`strip-dot ${lvl ? `level-${lvl}` : "issue"}`} title={lvl ? `Date level ${lvl}` : "Has an issue"} />}
             </button>
           );
         })}
@@ -215,32 +334,35 @@ export function LargeView({ ids, startId, marks, onClose, onChanged }: Props) {
       <div className="large-bottom">
         <Stars value={photo?.rating ?? 0} onSet={(n) => void marks.setRating(one, n)} />
         <Colours value={photo?.colour_label} onSet={(c) => void marks.setColour(one, c)} />
-        <button className={`btn${photo?.favourite ? " on" : ""}`} onClick={() => void marks.toggleFavourite(one)}>
-          ♥ Favourite <span className="kbd">F</span>
+        <span className="bar-sep" />
+        <button className="btn" aria-pressed={!!photo?.favourite} onClick={() => void marks.toggleFavourite(one)}>
+          <Heart size={13} className={`heart-icon${photo?.favourite ? " on" : ""}`} fill={photo?.favourite ? "currentColor" : "none"} aria-hidden="true" /> Favourite <span className="kbd">F</span>
         </button>
-        <button className={`btn${photo?.red_x ? " on danger" : ""}`} onClick={() => void marks.toggleRedX(one)}>
-          ✕ Red X <span className="kbd">D</span>
+        <button className={`btn${photo?.red_x ? " on danger" : ""}`} aria-pressed={!!photo?.red_x} onClick={() => void marks.toggleRedX(one)}>
+          <X size={13} aria-hidden="true" /> Red X <span className="kbd">D</span>
+        </button>
+        <span className="bar-sep" />
+        <button className="btn ghost" onClick={() => void quickEdit("Quick Fix", one)}>
+          <Wand2 size={14} aria-hidden="true" /> Quick Fix
+        </button>
+        <button className="btn ghost" onClick={() => void quickEdit("Rotate", one)}>
+          <RotateCw size={14} aria-hidden="true" /> Rotate <span className="kbd">R</span>
+        </button>
+        <button className="btn ghost" onClick={() => thenMenu("review.edit")}>
+          <Pencil size={14} aria-hidden="true" /> Edit <span className="kbd">E</span>
         </button>
         <span className="spacer" />
-        <button className="btn ghost" onClick={() => notify("Quick Fix is not built in the screens yet; it comes with the edit view.")}>
-          ✦ Quick Fix
+        <button className="btn ghost" onClick={correctDate}>
+          <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">C</span>
         </button>
-        <button className="btn ghost" onClick={() => notify("Rotate is not built in the screens yet; it comes with the edit view.")}>
-          ↻ Rotate <span className="kbd">R</span>
+        <button className="btn ghost" onClick={() => thenMenu("albums.add")}>
+          <SquarePlus size={14} aria-hidden="true" /> Add to album
         </button>
-        <button className="btn ghost" onClick={() => notify("The edit view is not built in the screens yet.")}>
-          ✎ Edit <span className="kbd">E</span>
-        </button>
-        <button className="btn ghost" onClick={() => setDetails(true)}>
-          Correct date
-        </button>
-        <button className="btn ghost" onClick={() => notify("Add to album is not built in the screens yet.")}>
-          Add to album
-        </button>
-        <button className="btn ghost" onClick={() => notify("Delete marked photos is not built in the screens yet; mark it with Red X (D) for now.")}>
-          Delete <span className="kbd">Del</span>
+        <button className="btn ghost" onClick={del}>
+          <Trash2 size={14} aria-hidden="true" /> Delete <span className="kbd">Del</span>
         </button>
       </div>
     </div>
   );
 }
+

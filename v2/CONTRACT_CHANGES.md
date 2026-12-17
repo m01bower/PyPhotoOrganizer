@@ -263,6 +263,13 @@ the engine-only `run_set_review_status`. Owners to build:
     the date folder once filed or the staging folder while it waits; None when not copied.
   - `archive.WaitingPhoto` gains `staged_in` (the staging folder its copy waits in, relative to its
     disk) and `album` (the folder-tree album it joins, "Source › Sub-album", or None).
+  - `imports.DEFAULT_SKIPPED_FOLDERS` (added later the same day): the 15 folder names on the
+    ImportStart board (@eaDir, .git, node_modules, $RECYCLE.BIN, Thumbnails, .thumbnails, __MACOSX,
+    System Volume Information, .Trash*, cache, tmp, Previews, Lightroom Previews.lrdata,
+    .picasaoriginals, Backup*). Spec 3 has no list. `get_import_settings` returns them, and a scan
+    skips them, while the stored list is empty and has never been changed (no ChangeLog row for the
+    setting), so new and never-edited databases get them; an edited list, even an empty one, stands.
+    A name with * or ? matches as a pattern. No schema change: `ignored_directories` stays '[]'.
   Real code, stand-ins, contract tests and types.ts updated together.
 - Why: the ImportStart, ImportRunning, ImportHistory and ImportApprove boards show these (the new
   album "with 6 folders", "about 3.2 GB needed", "Dates to check", the Went to column, "Now in"
@@ -270,4 +277,51 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: imports (C1), archive (C5), the screens' generated types. No schema change.
 - Not done: the boards show each source's folder ("~/Scans/Dad's slides"); D-30 keeps paths from
   coming back out of the contracts, so the row shows the source's kind instead.
+
+### CC-009 · Day headings name their place
+- Asked by: the Photo Review board-parity build, 2026-12-16 (boards PhotoReview*, "Friday 14 June 2019 Venice")
+- Change: `filters.PhotoGroup` gains `place: NotRequired[str | None]`. A heading at the `day` level
+  carries the city most of its photos were taken in (approved PhotoGPS rows; ties by name), or None
+  when none of them has a city (also under a country, region or city heading, which already
+  names it). Other levels leave it out. Real module, stand-in, contract test
+  (`test_day_groups_name_their_place`) and types.ts.
+- Why: the boards show the place beside each day heading; the screens cannot work it out from
+  the photo summaries.
+- Who is affected: filters (C8), the screens' grid headings.
+- Status: done
+
+### CC-010 · All photos shows the photos still in Needs review
+- Asked by: the architect, 2026-12-16, after the Photo Review board parity (313 archived photos of the
+  operator's archive have flagged dates; the PhotoReview board shows their level badges in the grid)
+- Change: `filters.get_node_filter("library:all")` returns an empty filter with `include_in_review`
+  on (real module and stand-in; contract test `test_all_photos_includes_photos_in_review`). The
+  general rule is unchanged: other nodes and filters leave photos in review out unless their switch
+  is on. Photo Review starts on All photos with that switch on, and an empty filter that has it on
+  is kept when filters are combined (screens `combineFilters`).
+- Why: an archived photo whose date waits for review must still be seen, with its level badge.
+  Leaving every Pending photo out of every view (tried) breaks about 40 contract and module tests
+  that rely on the rule, so only All photos changes.
+- Who is affected: filters (C8), the screens' Photo Review. Photos waiting for approval show in
+  All photos too.
+
+### CC-011 · The filter window's Library line and Date quality lines
+- Asked by: the Filter window board-parity build (C14 screens), 2026-12-16; approved by the architect the same day
+- Change (added; nothing removed or renamed):
+  - `filters.RuleKind` gains `library` (`root_ids`, a new `FilterRule` field: imported from these sources,
+    `ImportStaging.source_root_id`), `date_conflict` (no value: date level 4, the Dates disagree issue, or a
+    `DateEvidence` row with `is_conflict` that is not ignored), `date_flag` (`issues`, only those in the new
+    `filters.DATE_FLAGS`: midnight, lone date, batch-stamped time, stale sidecar, sidecar date from the modified
+    date, unset clock, impossible date, outlier), `folder_reliability` (`number_ranges` 0..100: the original
+    folder's `FolderReliability.reliability` in per cent; a folder without a row matches none),
+    `folder_photos` (`number_ranges`: dated photos in the same original folder, the photo included, as Needs
+    review's related_min counts them), `accepted_by` (`words`: the current revision's `date_source`, or the
+    review row's `date_source` or `flag_reason`, any case) and `status_keyword` (`words`: a live tag whose name or
+    path is one of them, any case). Spec 3's review filters, on the filter window as its board shows them.
+  - Each is checked (INVALID_INPUT naming the node), compiled to SQL, described in preview sentences, and
+    served by the stand-in (library by the sample folders' sources; no folder reliability rows).
+  Real module, stand-in, contract test (`test_library_and_date_quality_rules`), module tests
+  (`tests/modules/filters/test_date_quality.py`) and types.ts.
+- Why: the FilterFinalWindow and FilterFinalAdd boards show Where › Library and these Date quality lines.
+- Who is affected: filters (C8), the screens' filter window, bar checklist and album filter builder.
+  No schema change.
 - Status: done

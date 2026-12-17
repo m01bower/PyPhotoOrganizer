@@ -208,7 +208,7 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
             if not sessions:
                 return make_filter(rule("in_album", album_ids=[0]))   # nothing yet: a filter that finds no photo
             return make_filter(rule("import_session", session_ids=sessions))
-        return make_filter()
+        return make_filter(include_in_review=True)   # All photos: those still in Needs review too (CC-010)
     if kind == "filter" and value.isdigit():
         return get_saved_filter(ctx, int(value))["filter"]
     if kind == "date" and re.fullmatch(r"\d{4}(-(0[1-9]|1[0-2])(-\d\d)?)?", value):

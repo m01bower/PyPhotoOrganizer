@@ -58,7 +58,7 @@ export type RevisionReason = "check_in" | "apply_rotations" | "replace_copy" | "
 export type RootKind = "archive" | "video" | "prior_revision" | "delete_vault" | "album" | "export" | "source" | "backup";
 export type RootStatus = "active" | "full" | "retired";
 export type RotationKind = "quarter_turns" | "straighten";
-export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids";
+export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword";
 export type SameStep = "exact" | "normal" | "loose";
 export type Scope = "parent" | "album" | "archive";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
@@ -786,6 +786,7 @@ export interface FilterRule {
   text?: string;
   person_ids?: number[];
   photo_ids?: number[];
+  root_ids?: number[];
 }
 
 export interface FilterUsage {
@@ -1385,6 +1386,7 @@ export interface PhotoGroup {
   label: string;
   level: number;
   count: number;
+  place?: string | null;
 }
 
 /** Group headings in display order (each heading followed by its own sub-headings). */

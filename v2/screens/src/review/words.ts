@@ -128,6 +128,7 @@ const LIST_BY_LABEL: Record<string, ReviewList> = {
   "level 3 dates": { kind: "queue", queue: "needs_review" },
   problems: { kind: "queue", queue: "problems" },
   "level 4 dates": { kind: "queue", queue: "problems" },
+  "dates that look wrong": { kind: "queue", queue: "problems" },
   "no idea": { kind: "queue", queue: "no_idea" },
   "level 5 dates": { kind: "queue", queue: "no_idea" },
   "before 1900": { kind: "queue", queue: "before_1900" },

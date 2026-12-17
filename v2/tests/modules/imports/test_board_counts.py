@@ -4,6 +4,7 @@ from __future__ import annotations
 from core.imports import service as imports
 from core.jobs import service as jobs
 from core.shared import runtime
+from tests.photo_factory import make_photo
 
 
 def test_preview_counts_album_folders_and_bytes(engine, source, card, ctx):
@@ -28,3 +29,20 @@ def test_files_say_where_they_went_and_totals_count_doubtful_dates(engine, sourc
     doubtful = runtime.db().query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND is_kept = 1 "
                                       "AND date_level >= 3", (sid,))[0]
     assert imports.get_import_session(ctx, sid)["totals"]["dates_to_check"] == doubtful
+
+
+def test_a_scan_skips_the_default_folders(engine, tmp_path, ctx):
+    assert imports.get_import_settings(ctx)["skipped_folder_names"] == list(imports.DEFAULT_SKIPPED_FOLDERS)
+    root = tmp_path / "Old drive"
+    make_photo(root / "Holiday" / "IMG_0001.jpg")
+    make_photo(root / ".git" / "IMG_0002.jpg")
+    make_photo(root / "Thumbnails" / "IMG_0003.jpg")
+    make_photo(root / "Backup 2019" / "IMG_0004.jpg")     # Backup* matches by pattern
+    rid = imports.add_import_source(ctx, str(root), name="Old drive", kind="folder")["root_id"]
+    [one] = imports.preview_import(ctx, {"sources": [{"root_id": rid}]})["sources"]
+    assert one["photos"] == 1
+    # Once the operator edits the list, the edit stands, even an empty one.
+    assert imports.set_skipped_folder_names(ctx, []) == []
+    assert imports.get_import_settings(ctx)["skipped_folder_names"] == []
+    [one] = imports.preview_import(ctx, {"sources": [{"root_id": rid}]})["sources"]
+    assert one["photos"] == 3                            # .git stays hidden: folders starting with a dot never count

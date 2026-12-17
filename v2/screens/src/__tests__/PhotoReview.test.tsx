@@ -53,8 +53,8 @@ describe("Photo Review", () => {
   it("shows the photos with their marks and the menu bar", async () => {
     engine.on("filters/list_photos", () => ({ items: [photo(1, { rating: 4, favourite: true }), photo(2, { red_x: true })], next_cursor: "", total: 2 }));
     await start();
-    expect(cell(1)).toHaveTextContent("★ 4");
-    expect(cell(1)).toHaveTextContent("♥");
+    expect(cell(1).querySelector(".badge.rating")).toHaveTextContent("4");
+    expect(cell(1).querySelector('[title="Favourite"]')).not.toBeNull();
     expect(cell(2).querySelector(".red-x")).not.toBeNull();
     const bar = screen.getByRole("navigation", { name: "Menu bar" });
     for (const m of ["Import", "Review", "Albums", "Settings", "Help"]) expect(within(bar).getByRole("button", { name: m })).toBeInTheDocument();
@@ -71,12 +71,12 @@ describe("Photo Review", () => {
 
     key("f");
     await waitFor(() => expect(engine.callsTo("ratings/toggle_favourite")).toEqual([{ photo_ids: [2] }]));
-    await waitFor(() => expect(cell(2)).toHaveTextContent("♥"));
+    await waitFor(() => expect(cell(2).querySelector('[title="Favourite"]')).not.toBeNull());
     key("d");
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [2] }]));
     key("4");
     await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toEqual([{ photo_ids: [2], rating: 4 }]));
-    await waitFor(() => expect(cell(2)).toHaveTextContent("★ 4"));
+    await waitFor(() => expect(cell(2).querySelector(".badge.rating")).toHaveTextContent("4"));
     key("0");
     await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toHaveLength(2));
     expect(screen.getByRole("status")).toHaveTextContent(/Undo/);
@@ -193,7 +193,7 @@ describe("Photo Review", () => {
 
   it("the filter bar sets a filter from a shortcut and shows it with ×", async () => {
     await start();
-    fireEvent.click(screen.getByRole("button", { name: /^Favourite ⌄/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Favourite$/ }));
     const pop = await screen.findByRole("dialog", { name: "Favourite" });
     fireEvent.click(within(pop).getByRole("button", { name: "Yes" }));
     await waitFor(() =>
@@ -217,7 +217,7 @@ describe("Photo Review", () => {
     fireEvent.click(within(win).getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(win).toHaveTextContent("4 of 9 photos"));
     expect(within(win).getByLabelText("Your filter")).toHaveTextContent("Favourite");
-    fireEvent.click(within(win).getByRole("button", { name: "+ Add a group" }));
+    fireEvent.click(within(win).getByRole("button", { name: "Add a group" }));
     expect(within(win).getByText("New rules go here")).toBeInTheDocument();
     fireEvent.click(within(win).getByRole("button", { name: "Show photos" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filter" })).toBeNull());
@@ -226,11 +226,17 @@ describe("Photo Review", () => {
   it("the view buttons above the grid set grouping, order, size, sidebar and details (D-41)", async () => {
     await start();
     const bar = screen.getByRole("toolbar", { name: "View" });
-    fireEvent.click(within(bar).getByRole("button", { name: "Newest first" }));
-    expect(within(bar).getByRole("button", { name: "Newest first" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(within(bar).getByRole("button", { name: /^▤ / }));
-    fireEvent.click(screen.getByRole("button", { name: "Group by place then day" }));
-    expect(within(bar).getByRole("button", { name: "▤ By location, then day ⌄" })).toBeInTheDocument();
+    fireEvent.click(within(bar).getByRole("button", { name: /^View .*oldest first/ }));
+    const panel = screen.getByRole("dialog", { name: "View" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Hidden" }));
+    expect(cell(1).querySelector(".badge.rating")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Newest first" }));
+    fireEvent.click(within(panel).getByRole("menuitemradio", { name: "Location" }));
+    fireEvent.click(within(panel).getByRole("tab", { name: /Then by/ }));
+    fireEvent.click(within(panel).getByRole("menuitemradio", { name: "Day" }));
+    expect(within(panel).getByRole("tab", { name: /Then by/ })).toHaveTextContent("Then by Day");
+    fireEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(within(bar).getByRole("button", { name: /^View By location, then day, newest first/ })).toBeInTheDocument();
     fireEvent.click(within(bar).getByRole("button", { name: "large thumbnails" }));
     expect(localStorage.getItem("pyphoto.gridSize")).toBe("large");
     expect(within(bar).getByRole("button", { name: "large thumbnails" })).toHaveAttribute("aria-pressed", "true");

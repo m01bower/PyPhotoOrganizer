@@ -431,6 +431,7 @@ describe("Photo Review menu", () => {
       p.tree === "library"
         ? page([{ node_ref: "library:all", label: "All photos", count: 3, has_children: false }])
         : page([
+            { node_ref: "filter:4", label: "Level 4 dates", count: 16, has_children: false },
             { node_ref: "filter:9", label: "Problems", count: 77, has_children: false },
             { node_ref: "filter:11", label: "Duplicates", count: 0, has_children: false },
             { node_ref: "filter:13", label: "Underwater check", count: 1, has_children: false },
@@ -453,9 +454,13 @@ describe("Photo Review menu", () => {
     expect(engine.callsTo("ratings/toggle_favourite")).toHaveLength(0);
     // a Needs review list in the sidebar: shown in Needs review, camera batches first for Problems
     await waitFor(() => expect(side("Problems")).toBeTruthy());
+    // the sidebar names the levels as the boards do: "4 Problems" is Level 4 dates
     fireEvent.click(side("Problems"));
     expect(await screen.findByRole("tab", { name: "Needs review: Problems" })).toBeTruthy();
     await waitFor(() => expect(engine.callsTo("review/list_review_groups").at(-1)).toMatchObject({ filter: { queue: "problems" }, group_by: "camera_batch" }));
+    await waitFor(() => expect(side("Problems").parentElement?.className).toMatch(/active/));
+    fireEvent.click(side("Dates that look wrong")); // the engine's Problems list: the same date list
+    expect(screen.getByRole("tab", { name: "Needs review: Problems" })).toBeTruthy();
     fireEvent.click(side("Duplicates"));
     expect(await screen.findByRole("dialog", { name: "Duplicates" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Needs review: Duplicates" })).toBeTruthy();

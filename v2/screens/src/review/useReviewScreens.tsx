@@ -169,7 +169,9 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
   const pickFromSidebar = useCallback(
     (p: Pick): boolean => {
       if (!open) return false;
-      const list: ReviewList | null = p.kind === "node" && p.ref.startsWith("filter:") ? listForLabel(p.label) : null;
+      // the engine's own name for the node when known: the sidebar shows other words ("4 Problems")
+      const engineName = p.kind === "node" ? lists.find((n) => n.node_ref === p.ref)?.label ?? p.label : "";
+      const list: ReviewList | null = p.kind === "node" && p.ref.startsWith("filter:") ? listForLabel(engineName) : null;
       if (!list) {
         setWin(null);
         return false;
