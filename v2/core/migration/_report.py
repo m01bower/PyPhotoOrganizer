@@ -172,6 +172,21 @@ def build(r: "Run") -> dict[str, Any]:
     return result
 
 
+def add_archive_read(job_id: int, summary: dict[str, Any]) -> None:
+    """Add what reading the archive's files gave (CC-012) to the end of the text report."""
+    levels = ", ".join(f"level {n}: {c}" for n, c in enumerate(summary["levels"], 1))
+    lines = ["", "Archive files read (only read; camera, size and dates as 3.0's import reads them):",
+             f"  files read: {summary['files']}, could not be read: {summary['failed']}",
+             f"  photos with a camera: {summary['with_camera']}, with a width and height: {summary['with_size']}",
+             f"  dates scored by 3.0's rules: {levels}",
+             f"  put in Needs review: {summary['to_review']} (level 3 or worse, no date, or before 1900)",
+             f"  dates the operator corrected or accepted in 2.x, kept as they are: {summary['kept_dates']}"]
+    path = _report_path(job_id)
+    if path.exists():
+        with path.open("a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def _report_path(job_id: int) -> Path:
     v2 = Path(runtime.db().path)
     return v2.with_name(f"{v2.stem} migration report {job_id}.txt")
@@ -215,9 +230,8 @@ def _text(r: "Run", tables: list[dict[str, Any]], totals: dict[str, int], sample
     out += [f"  {f['table']} {f['key']}: {f['text']}" for f in failures]
     out += ["", f"Notes ({len(notes)}): rows migrated, with something to know"]
     out += [f"  {n['table']} {n['key']}: {n['text']}" for n in notes]
-    out += ["", "Not done by the migration: dates are not rescored (run Rescore dates when ready); camera, size "
-            "and other searchable fields are not read from the files; album copy folders on disk are not "
-            "scanned (Spec 3: open for the migration review)."]
+    out += ["", "Not done by the migration: album copy folders on disk are not scanned (Spec 3: open for the "
+            "migration review). The archive's files are read next; their counts follow below when done."]
     return "\n".join(out) + "\n"
 
 
@@ -235,10 +249,12 @@ def get(ctx: RequestContext, job_id: int | None) -> dict[str, Any]:
         raise not_found("migration", "latest" if job_id is None else job_id)
     params = json.loads(row["params"])
     result = json.loads(row["result"]) if row["result"] else {}
+    cp = json.loads(row["checkpoint"]) if row["checkpoint"] else {}
     if "report" in result:
         rep = result["report"]
+    elif "report" in cp:                # copied; the archive's files are being read
+        rep = cp["report"]["report"]
     else:                               # running (or stopped): what is done so far
-        cp = json.loads(row["checkpoint"]) if row["checkpoint"] else {}
         rep = {"old_database_name": params["name"], "sample_files": [],
                "tables": [{"table": t, "old_rows": s["migrated"] + s["failed"], "new_rows": s["migrated"],
                            "action": s["action"], "matches": s["failed"] == 0} for t, s in cp.get("tables", {}).items()]}
@@ -246,4 +262,5 @@ def get(ctx: RequestContext, job_id: int | None) -> dict[str, Any]:
     return {"job_id": row["id"], "state": row["state"], "finished": row["finished_timestamp"],
             "old_database_name": rep["old_database_name"], "tables": rep["tables"],
             "sample_files": rep["sample_files"],
-            "ok": done and all(t["matches"] for t in rep["tables"]) and all(s["found"] for s in rep["sample_files"])}
+            "ok": done and all(t["matches"] for t in rep["tables"]) and all(s["found"] for s in rep["sample_files"]),
+            "archive_read": result.get("archive_read")}

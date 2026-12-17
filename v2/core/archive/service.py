@@ -246,6 +246,16 @@ def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
 
 
 @contract
+def run_reread_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """For files read again where they are in the archive (a migration from 2.x, CC-012): each 'scored' file whose file_hash is in UniquePhotos fills its photo's empty PhotoFields from what was read; the photo's current version also sets its date score, level and precision, and a photo at level 3 or worse, with no date found or a date before 1900, gets a Pending UnreliableDates row as filing makes one (a Pending row it has takes the new score and suggestion instead). A photo whose date the operator corrected or accepted keeps its date, score and review rows. No file is read, moved or changed. Sets step 'filed', status Archived.
+
+    Engine-only. Errors: NOT_FOUND (session); per file failures in failed (NOT_FOUND: the file is not in the archive).
+    """
+    from core.archive import _reread
+    return _reread.reread_step(ctx, session_id, limit)
+
+
+@contract
 def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     """Move archived photos whose approved date changed to their new date folder, renamed if Date-based file names is on (C11 calls this after a date decision).
 

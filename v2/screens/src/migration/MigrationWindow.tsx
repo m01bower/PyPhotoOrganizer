@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import { call } from "../api/client";
-import type { JobStatus, MigrationCheck, MigrationReport, TableAction } from "../api/types";
+import type { ArchiveRead, JobStatus, MigrationCheck, MigrationReport, TableAction } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
@@ -75,7 +75,7 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
         <>
           <span className="muted small">
             {busy
-              ? `Copying: ${progress?.progress_done ?? 0} of ${progress?.progress_total ?? "?"} rows. ${progress?.message ?? ""}`
+              ? progressText(progress)
               : "Today's database and the archive files are only read. A new migration replaces the last one."}
           </span>
           <span className="spacer" />
@@ -109,6 +109,27 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </Modal>
+  );
+}
+
+/** "Copying: n of m rows. Copying UniquePhotos" while tables are copied, then each archive step by name:
+ * "Reading the archive's files: n of m" (CC-012). */
+export function progressText(progress: JobStatus | null): string {
+  const done = progress?.progress_done ?? 0;
+  const total = progress?.progress_total ?? "?";
+  const message = progress?.message ?? "";
+  if (!message || message.startsWith("Copying")) return `Copying: ${done} of ${total} rows. ${message}`;
+  return `${message}: ${done} of ${total}`;
+}
+
+function ArchiveReadText({ read }: { read: ArchiveRead }) {
+  return (
+    <p className="small">
+      Archive files read: {read.files}{read.failed ? ` (${read.failed} could not be read)` : ""}. {read.with_camera} photos
+      have a camera and {read.with_size} a size. Dates scored by 3.0's rules: {read.levels
+        .map((n, i) => `level ${i + 1}: ${n}`).join(", ")}. {read.to_review} photos were put in Needs review; {read.kept_dates}{" "}
+      dates you corrected or accepted in 2.x were kept.
+    </p>
   );
 }
 
@@ -155,6 +176,7 @@ function Report({ report, job }: { report: MigrationReport; job: JobStatus }) {
             ? "Everything matches and every sampled file was found."
             : "Something needs a look: see the tables marked below and the report file."}
       </p>
+      {report.archive_read && <ArchiveReadText read={report.archive_read} />}
       <p className="muted small">
         Sample of {report.sample_files.length} files: {found} found.
         {file && ` The full report is "${file}", beside the PyPhotoOrganizer 3.0 database.`}

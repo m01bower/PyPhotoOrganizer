@@ -236,3 +236,9 @@ def test_totals_count_dates_to_check_and_files_say_where_they_went(impl, ctx):  
             assert f["went_to"] and not f["went_to"].startswith("/") and f["went_to"][:4].isdigit()
         elif f["status"] in ("NotKept", "Filtered", "Unpaired", "Skipped"):
             assert f["went_to"] is None
+
+
+def test_read_step_for_a_listed_session(impl, ctx):                    # CC-012
+    sid = _session(ctx, "Canon card")["session_id"]
+    assert imports.run_read_step(ctx, sid) == {"done": 0, "remaining": 0, "failed": []}   # read at import already
+    assert _code(imports.run_read_step, ctx, "no-such-session") is ErrorCode.NOT_FOUND
