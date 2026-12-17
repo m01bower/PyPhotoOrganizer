@@ -4,18 +4,23 @@
  * right, Ready to import (imports.preview_import, updated as ticks change), Originals: Copy or Move,
  * Speed, and the one button "Import 272 photos" (Ctrl+Enter).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BookImage, CardSim, Folder, HardDrive, Smartphone, X } from "lucide-react";
 import { ApiCallError, call, callAll } from "../api/client";
 import type { ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { Section } from "../components/Section";
 import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
-import { desktopFolderPicker } from "./engine";
+import { desktopFolderPicker, type AfterImport } from "./engine";
 import { dayWords, plural, sizeWords } from "./words";
 
 const KIND_WORDS: Record<SourceKind, string> = { card: "Camera card", folder: "Folder", phone: "Phone" };
-const KIND_ICON: Record<SourceKind, string> = { card: "▭", folder: "▱", phone: "▯" };
+const KIND_ICON: Record<SourceKind, ReactNode> = {
+  card: <CardSim size={16} aria-hidden="true" />,
+  folder: <Folder size={16} aria-hidden="true" />,
+  phone: <Smartphone size={16} aria-hidden="true" />,
+};
 
 export const SPEED_WORDS: Record<ImportSpeed, { name: string; note: string }> = {
   background: { name: "Background", note: "Uses about a quarter of the cores. You will hardly notice it." },
@@ -35,7 +40,7 @@ const ORIGINALS_WORDS: Record<OriginalsMode, { note: string; foot: string }> = {
 interface Props {
   archive: StorageRoot | null;
   running: JobStatus | null;
-  onStarted: (job: JobStatus) => void;
+  onStarted: (job: JobStatus, after: AfterImport) => void;
   onShowRunning: () => void;
   /** Open Settings › Archive and disks, offered when there is no archive disk to import into. */
   onOpenDisks?: () => void;
@@ -59,6 +64,8 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
   const [adding, setAdding] = useState<SourceKind | null>(null);
   const [removing, setRemoving] = useState<ImportSource | null>(null);
   const [starting, setStarting] = useState(false);
+  const [after, setAfter] = useState<AfterImport>({ findSimilar: true, showPhotos: true });
+  const [overnight, setOvernight] = useState(false);
   const { people } = usePeople();
 
   const loadSources = useCallback(async (tickRoot?: number) => {
@@ -147,7 +154,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
     setStarting(true);
     try {
       const jobId = await call("imports/start_import", { request });
-      onStarted(await call("jobs/get_job", { job_id: jobId }));
+      onStarted(await call("jobs/get_job", { job_id: jobId }), after);
     } catch (e) {
       if (onOpenDisks && e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" && /archive disk/i.test(e.message)) {
         notify(`The import did not start: ${e.plain}. Add an archive disk, or say where it is on this computer.`, "error", {
@@ -158,7 +165,35 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
     } finally {
       setStarting(false);
     }
-  }, [request, running, starting, notify, fail, onStarted, onShowRunning, onOpenDisks]);
+  }, [request, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks]);
+
+  const scheduleOvernight = async (time: string) => {
+    if (!request) return;
+    if (!request.sources.length) {
+      notify("Tick at least one source to import from.", "warn");
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(time)) {
+      notify("Choose the time to start at first, such as 01:00.", "warn");
+      return;
+    }
+    const [hh, mm] = time.split(":").map(Number);
+    const at = new Date();
+    if (at.getHours() * 60 + at.getMinutes() >= hh * 60 + mm) at.setDate(at.getDate() + 1);
+    const day = (at.getDay() + 6) % 7; // the engine counts Monday as 0
+    try {
+      await call("utilities/create_schedule", {
+        spec: { utility: "import", options: { ...request, speed: "full" }, time_of_day: time, days: [day], day_of_month: null, enabled: true },
+      });
+      setOvernight(false);
+      notify(
+        `The import runs at ${time} ${at.getDate() === new Date().getDate() ? "tonight" : `on ${WEEKDAYS[day]}`}, using the whole computer. It runs again each ${WEEKDAYS[day]} until you turn it off in Utilities › Schedules.`,
+        "done",
+      );
+    } catch (e) {
+      fail(e, "Run overnight");
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -276,6 +311,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
       ? `Check ${plural(tickedCount, "source")} again`
       : `Import ${plural(toImport, "photo")}`;
   const albums = (preview?.sources ?? []).filter((p) => p.new_album);
+  const tickedNoReview = (request?.sources ?? []).some((c) => !c.review_first);
 
   return (
     <div className="iw-split">
@@ -284,16 +320,17 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
         <section className="box open">
           <div className="box-head">
             <span className="box-toggle">Import from</span>
+            <span className="spacer" />
             <button className="btn" onClick={() => void addFolder("folder")}>
-              ▱ Add folder…
+              <Folder size={14} aria-hidden="true" /> Add folder…
             </button>
             <button className="btn" onClick={() => void addFolder("card")}>
-              ▭ Add camera, card or phone…
+              <CardSim size={14} aria-hidden="true" /> Add camera, card or phone…
             </button>
           </div>
           {card && (
             <div className="iw-banner">
-              ▭ A camera card is connected: <strong>{card.name}</strong>. It is at the top of the list, ready to import.
+              <CardSim size={14} aria-hidden="true" /> A camera card is connected: <strong>{card.name}</strong>. It is at the top of the list, ready to import.
             </div>
           )}
           <table className="table iw-sources">
@@ -337,7 +374,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
                       </td>
                       <td>
                         <div className="iw-source">
-                          <span aria-hidden="true">{KIND_ICON[s.kind]}</span>
+                          <span className="iw-kind">{KIND_ICON[s.kind]}</span>
                           <div>
                             <strong>{s.name}</strong>
                             <div className="muted small">{s.is_reachable ? KIND_WORDS[s.kind] : `${KIND_WORDS[s.kind]} · not connected`}</div>
@@ -353,6 +390,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
                         ) : (
                           <strong>{plural(s.new_photo_count, "new photo")}</strong>
                         )}
+                        {pv && pv.already_imported > 0 && <div className="muted small">{pv.already_imported.toLocaleString()} already in the archive</div>}
                       </td>
                       <td>
                         <select className="input" aria-label={`Whose photos ${s.name} holds`} value={s.owner_id} onChange={(e) => void setOwner(s, Number(e.target.value))}>
@@ -366,10 +404,21 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
                       <td>
                         <input type="checkbox" checked={rf} aria-label={`Review first for ${s.name}`} onChange={() => tickReview(s)} />
                       </td>
-                      <td>{pv?.new_album ? <span>▣ {pv.new_album}</span> : <span className="muted">No album</span>}</td>
+                      <td>
+                        {pv?.new_album ? (
+                          <div>
+                            <span className="iw-with-icon">
+                              <BookImage size={14} aria-hidden="true" /> {pv.new_album}
+                            </span>
+                            {pv.album_folders > 0 && <div className="muted small">with {plural(pv.album_folders, "folder")}</div>}
+                          </div>
+                        ) : (
+                          <span className="muted">No album</span>
+                        )}
+                      </td>
                       <td>
                         <button className="btn ghost" aria-label={`Remove ${s.name} from the list`} onClick={() => setRemoving(s)}>
-                          ×
+                          <X size={14} aria-hidden="true" />
                         </button>
                       </td>
                     </tr>
@@ -397,7 +446,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
                   <span key={n} className="chip">
                     {n}
                     <button className="chip-x" aria-label={`Stop skipping ${n}`} onClick={() => void saveFolderNames(folderNames.filter((x) => x !== n))}>
-                      ×
+                      <X size={12} aria-hidden="true" />
                     </button>
                   </span>
                 ))}
@@ -443,6 +492,29 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
             </div>
           </div>
         </Section>
+
+        <section className="box open">
+          <div className="box-head">
+            <span className="box-toggle">After the import</span>
+          </div>
+          <div className="col iw-after">
+            <label className="row-gap">
+              <input type="checkbox" checked={after.findSimilar} onChange={(e) => setAfter((a) => ({ ...a, findSimilar: e.target.checked }))} />
+              <span>
+                Find similar photos <span className="muted">· for sources without Review first, in the background after the import</span>
+                {after.findSimilar && request && request.sources.length > 0 && !tickedNoReview && (
+                  <span className="muted"> (every ticked source has Review first, so its similar shots are grouped for approval instead)</span>
+                )}
+              </span>
+            </label>
+            <label className="row-gap">
+              <input type="checkbox" checked={after.showPhotos} onChange={(e) => setAfter((a) => ({ ...a, showPhotos: e.target.checked }))} />
+              <span>
+                Show the new photos in Photo Review <span className="muted">· as a filter on this import</span>
+              </span>
+            </label>
+          </div>
+        </section>
       </div>
 
       <aside className="iw-right" aria-label="Ready to import">
@@ -503,17 +575,22 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
             <div className="iw-album">
               <div className="muted">New album{albums.length > 1 ? "s" : ""}</div>
               {albums.map((a) => (
-                <div key={a.root_id}>
-                  ▣ <strong>{a.new_album}</strong>
+                <div key={a.root_id} className="iw-with-icon">
+                  <BookImage size={14} aria-hidden="true" /> <strong>{a.new_album}</strong>
+                  {a.album_folders > 0 && <span className="muted"> with {plural(a.album_folders, "folder")}</span>}
                 </div>
               ))}
               <div className="muted small">Its folders become an album and searchable tags. On disk, every photo goes into the date folders.</div>
             </div>
           )}
           {archive && (
-            <div className="muted small iw-disk">
-              ⛁ {archive.name}
-              {archive.free_bytes !== null ? `: ${sizeWords(archive.free_bytes)} free` : ""}
+            <div className="muted small iw-disk iw-with-icon">
+              <HardDrive size={14} aria-hidden="true" />
+              <span>
+                {archive.name}
+                {archive.free_bytes !== null ? `: ${sizeWords(archive.free_bytes)} free` : ""}
+                {preview && preview.bytes > 0 ? `, about ${sizeWords(preview.bytes)} needed` : ""}
+              </span>
             </div>
           )}
         </div>
@@ -531,7 +608,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
         <div className="iw-choice">
           <div className="row-split">
             <span className="iw-label">Speed</span>
-            <button className="link" onClick={() => notify("Running an import overnight is not offered by the engine yet: start it now, at Background speed if you are working.")}>
+            <button className="link" onClick={() => setOvernight(true)}>
               Run overnight instead…
             </button>
           </div>
@@ -552,6 +629,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
         </div>
       </aside>
 
+      {overnight && <Overnight ticked={tickedCount} onClose={() => setOvernight(false)} onSchedule={(t) => void scheduleOvernight(t)} />}
       {adding && <AddSource kind={adding} onClose={() => setAdding(null)} onAdd={addSource} />}
       {removing && (
         <Modal
@@ -573,6 +651,42 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
         </Modal>
       )}
     </div>
+  );
+}
+
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** Run overnight instead: the same import, at a quiet time, using the whole computer (a schedule, Utilities). */
+function Overnight({ ticked, onClose, onSchedule }: { ticked: number; onClose: () => void; onSchedule: (time: string) => void }) {
+  const [time, setTime] = useState("01:00");
+  return (
+    <Modal
+      title="Run this import overnight"
+      onClose={onClose}
+      foot={
+        <>
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => onSchedule(time)}>
+            Schedule it
+          </button>
+        </>
+      }
+    >
+      <div className="col iw-form">
+        <p>
+          The {plural(ticked, "ticked source")}, with these choices, are imported at a quiet time. A scheduled import uses the whole computer, so it is
+          done sooner. The computer must be on.
+        </p>
+        <label className="row-gap">
+          Start at
+          <input className="input" type="time" aria-label="Start at" value={time} onChange={(e) => setTime(e.target.value)} />
+        </label>
+        <p className="muted small">It is added to Utilities › Schedules, where you can change it or turn it off.</p>
+      </div>
+    </Modal>
   );
 }
 

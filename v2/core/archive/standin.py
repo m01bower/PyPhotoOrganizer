@@ -148,7 +148,7 @@ def list_waiting_photos(ctx: RequestContext, session_id: SessionId, cursor: str 
         p = w["photo"]
         rows.append({"photo": fakes.summary(p), "date_folder": _folder(p),
                      "new_file_name": _name(p, _state["template"], used), "reason": w["reason"],
-                     "has_similar": w["similar"]})
+                     "has_similar": w["similar"], "staged_in": f"_Import/{session_id}", "album": None})
     return _page(rows, cursor, page_size)
 
 

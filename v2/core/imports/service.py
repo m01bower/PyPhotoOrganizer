@@ -112,6 +112,8 @@ class SourcePreview(TypedDict):
     straight_to_archive: int
     waiting_for_approval: int
     new_album: str | None          # the folder-tree album the import will make
+    album_folders: int             # folders below the source that become albums inside new_album (CC-008)
+    bytes: int                     # the size of the photos and videos to import (CC-008)
 
 
 class ImportPreview(TypedDict):
@@ -122,6 +124,7 @@ class ImportPreview(TypedDict):
     already_imported: int
     skipped: int
     to_import: int                 # the number on the button: "Import 272 photos"
+    bytes: int                     # the size of everything to import, for "about 3.2 GB needed" (CC-008)
 
 
 class ImportTotals(TypedDict):
@@ -139,6 +142,7 @@ class ImportTotals(TypedDict):
     failed: int
     rejected: int
     favourites_found: int
+    dates_to_check: int            # kept photos with a doubtful date (level 3 or worse): shown in Needs review (CC-008)
 
 
 class ImportSession(TypedDict):
@@ -177,6 +181,8 @@ class ImportFile(TypedDict):
     already_in_archive: bool
     filter_reason: str | None       # Filtered: which check it failed
     problem: str | None             # set when the file failed (it can be tried again)
+    went_to: str | None             # the folder its photo is in now: "2026/11/28" in the archive, or the staging
+                                    # folder while it waits; None when it was not copied (CC-008)
 
 
 class ImportSettings(TypedDict):

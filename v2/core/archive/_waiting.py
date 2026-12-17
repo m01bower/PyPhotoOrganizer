@@ -18,7 +18,8 @@ Rules:
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import posixpath
+from typing import TYPE_CHECKING, Any, Callable
 
 from core.archive import _filing, _naming, _records, _sidecars, _store
 from core.contracts.context import RequestContext
@@ -100,14 +101,37 @@ def list_photos(session_id: str, cursor: str | None, page_size: int | None) -> P
     similar = {r[0] for r in db.query(
         "SELECT m.photo_id FROM SimilarGroupMembers m JOIN SimilarGroups g ON g.id = m.group_id "
         "WHERE g.kind = 'similar' AND g.status = 'open' AND g.session_id = ?", (session_id,))}
+    albums = _albums(session_id)
     items: list[WaitingPhoto] = [
         {"photo": _summary(r), "date_folder": folder, "new_file_name": stem + ext, "reason": _records.reason_text(r),
-         "has_similar": r["photo_id"] in similar} for (folder, stem, ext), r in keyed[:size]]
+         "has_similar": r["photo_id"] in similar,
+         "staged_in": posixpath.dirname(r["staging_relative_path"].replace("\\", "/")),
+         "album": albums(r["source_relative_path"])} for (folder, stem, ext), r in keyed[:size]]
     nxt = ""
     if len(keyed) > size:
         last = keyed[size - 1]
         nxt = encode_cursor({"f": last[0][0], "p": last[1]["photo_id"]})
     return {"items": items, "next_cursor": nxt, "total": len(rows)}
+
+
+def _albums(session_id: str) -> Callable[[str | None], str | None]:
+    """The folder-tree album a waiting photo joins, from its place in the source: the source's album,
+    and the sub-album of its folder when there is one ("Grandma's albums › Tuscany 1982")."""
+    db = runtime.db()
+    src = db.query_one(
+        "SELECT d.id, a.album_name FROM ImportSession i JOIN SourceDirectories d "
+        "ON d.root_id = json_extract(i.source_directories, '$[0]') JOIN Albums a ON a.id = d.album_id "
+        "WHERE i.session_id = ?", (session_id,))
+    if src is None:
+        return lambda _rel: None
+    subs = {r[0]: r[1] for r in db.query(
+        "SELECT s.relative_subdir_path, a.album_name FROM SourceDirectorySubAlbums s JOIN Albums a "
+        "ON a.id = s.sub_album_id WHERE s.source_directory_id = ?", (src[0],))}
+
+    def album(rel: str | None) -> str | None:
+        folder = posixpath.dirname((rel or "").replace("\\", "/"))
+        return f"{src[1]} › {subs[folder]}" if folder in subs else src[1]
+    return album
 
 
 def check_ids(photo_ids: list[PhotoId]) -> list[PhotoId]:

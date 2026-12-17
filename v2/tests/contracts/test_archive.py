@@ -130,3 +130,9 @@ def test_move_archive_files_keeps_names(impl, ctx):
     assert {f["id"]: f["code"] for f in r["failed"]} == {999_999: "NOT_FOUND", 2: "INVALID_INPUT"}
     assert archive.run_move_archive_files(ctx, [{"photo_id": 1, "folder": "2019/06/00"}])["changed"] == 0
     assert _code(archive.run_move_archive_files, ctx, []) is ErrorCode.INVALID_INPUT
+
+
+def test_waiting_photos_say_where_they_wait_and_their_album(impl, ctx):    # CC-008
+    for r in archive.list_waiting_photos(ctx, SESSION)["items"]:
+        assert r["staged_in"] and not r["staged_in"].startswith("/") and SESSION in r["staged_in"]
+        assert r["album"] is None or isinstance(r["album"], str)

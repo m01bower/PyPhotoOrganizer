@@ -921,6 +921,7 @@ export interface ImportFile {
   already_in_archive: boolean;
   filter_reason: string | null;
   problem: string | null;
+  went_to: string | null;
 }
 
 /** One file an import found that did not become a photo. */
@@ -943,6 +944,7 @@ export interface ImportPreview {
   already_imported: number;
   skipped: number;
   to_import: number;
+  bytes: number;
 }
 
 /** What the Start an import view sends. */
@@ -1009,6 +1011,7 @@ export interface ImportTotals {
   failed: number;
   rejected: number;
   favourites_found: number;
+  dates_to_check: number;
 }
 
 export interface JobStatus {
@@ -1813,6 +1816,8 @@ export interface SourcePreview {
   straight_to_archive: number;
   waiting_for_approval: number;
   new_album: string | null;
+  album_folders: number;
+  bytes: number;
 }
 
 export interface StorageRoot {
@@ -2094,6 +2099,8 @@ export interface WaitingPhoto {
   new_file_name: string;
   reason: string | null;
   has_similar: boolean;
+  staged_in: string;
+  album: string | null;
 }
 
 export interface WaitingWork {

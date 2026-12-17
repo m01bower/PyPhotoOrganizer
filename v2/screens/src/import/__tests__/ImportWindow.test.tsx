@@ -6,6 +6,9 @@ import { NoticeArea, NoticeProvider } from "../../state/notices";
 import { FakeError, fakeEngine, photo, type FakeEngine } from "../../test/fakeEngine";
 import { ImportWindow, type ImportView } from "../ImportWindow";
 import { importProgress } from "../progress";
+import { afterTiming } from "../engine";
+import { paceWords } from "../Running";
+import { similarWhen } from "../Waiting";
 import { folderWords } from "../words";
 
 let engine: FakeEngine;
@@ -24,7 +27,7 @@ function job(extra: Partial<JobStatus> = {}): JobStatus {
 
 const TOTALS = {
   found: 20, added: 12, waiting: 3, already_in_archive: 4, copies_in_import: 1, similar_shots: 2, looks_like_archived: 1,
-  filtered: 1, skipped: 1, unpaired: 0, failed: 2, rejected: 0, favourites_found: 0,
+  filtered: 1, skipped: 1, unpaired: 0, failed: 2, rejected: 0, favourites_found: 0, dates_to_check: 3,
 };
 
 function session(extra: Partial<ImportSession> = {}): ImportSession {
@@ -36,7 +39,7 @@ function session(extra: Partial<ImportSession> = {}): ImportSession {
 }
 
 function waiting(id: number, folder: string, extra: Partial<WaitingPhoto> = {}, level = 1): WaitingPhoto {
-  return { photo: photo(id, { stage: "queued", date_level: level }), date_folder: folder, new_file_name: `IMG_${1000 + id}.jpg`, reason: null, has_similar: false, ...extra };
+  return { photo: photo(id, { stage: "queued", date_level: level }), date_folder: folder, new_file_name: `IMG_${1000 + id}.jpg`, reason: null, has_similar: false, staged_in: "_Import/s9", album: null, ...extra };
 }
 
 beforeEach(() => {
@@ -319,10 +322,10 @@ describe("Import history", () => {
     engine.on("imports/list_import_files", (p) =>
       page<ImportFile>(
         p.failed_only
-          ? [{ file_id: 40, session_id: "s1", file_name: "IMG_4480.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Staged", status_time: "", photo_id: null, is_kept: true, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: null, problem: "The file is damaged: it ends early" }]
+          ? [{ file_id: 40, session_id: "s1", file_name: "IMG_4480.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Staged", status_time: "", photo_id: null, is_kept: true, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: null, problem: "The file is damaged: it ends early", went_to: null }]
           : [
-              { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null },
-              { file_id: 42, session_id: "s1", file_name: "icon.png", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Filtered", status_time: "", photo_id: null, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: "smaller than 50 KB", problem: null },
+              { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/11/28" },
+              { file_id: 42, session_id: "s1", file_name: "icon.png", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Filtered", status_time: "", photo_id: null, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: "smaller than 50 KB", problem: null, went_to: null },
             ],
       ),
     );
@@ -406,5 +409,142 @@ describe("Open Utilities", () => {
     const { onOpenUtilities } = open();
     fireEvent.click(screen.getByRole("button", { name: /Open Utilities/ }));
     expect(onOpenUtilities).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("board parity (Spec 7 boards)", () => {
+  it("asks to carry on an interrupted import as soon as the app opens", async () => {
+    engine.on("jobs/list_jobs", () => page([job({ state: "interrupted" })]));
+    engine.on("jobs/resume_job", () => job());
+    engine.on("jobs/get_job", () => job());
+    render(<App />);
+    const ask = await screen.findByRole("dialog", { name: "An import was interrupted. Carry on?" });
+    expect(within(ask).getByText(/from EOS_DIGITAL/)).toBeInTheDocument();
+    fireEvent.click(within(ask).getByRole("button", { name: "Carry on" }));
+    await waitFor(() => expect(engine.callsTo("jobs/resume_job")).toEqual([{ job_id: 7 }]));
+    expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Importing/ })).toBeInTheDocument();
+  });
+
+  it("does not ask when the last import ended normally", async () => {
+    engine.on("jobs/list_jobs", () => page([job({ state: "succeeded" })]));
+    render(<App />);
+    await screen.findByRole("gridcell", { name: /IMG_1001/ });
+    expect(screen.queryByRole("dialog", { name: /interrupted/ })).toBeNull();
+  });
+
+  it("After the import: finds similar photos among the new ones and offers to show them", async () => {
+    afterTiming.every = 5;
+    try {
+      engine.on("imports/start_import", () => 7);
+      engine.on("jobs/get_job", () => job({ state: "succeeded", result: { session_ids: ["s1"] } }));
+      engine.on("imports/get_import_session", () => session());
+      engine.on("imports/list_import_files", () =>
+        page<ImportFile>([
+          { file_id: 1, session_id: "s1", file_name: "a.jpg", original_folder: "x", media_kind: "photo", file_size: 1, status: "Archived", status_time: "", photo_id: 31, is_kept: true, keep_reason: "only_copy", own_date_score: 90, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/12/01" },
+        ]),
+      );
+      engine.on("similar/start_find_similar", () => 9);
+      const { onShowPhotos } = open();
+      expect(screen.getByLabelText(/Find similar photos/)).toBeChecked();
+      fireEvent.click(await screen.findByRole("button", { name: /Import 214 photos/ }));
+      await waitFor(() => expect(engine.callsTo("similar/start_find_similar")).toEqual([{ scope: "photos", photo_ids: [31] }]));
+      fireEvent.click(await screen.findByRole("button", { name: "Show the new photos" }));
+      expect(onShowPhotos).toHaveBeenCalledWith(expect.objectContaining({ root: expect.anything() }), "The new photos");
+    } finally {
+      afterTiming.every = 2000;
+    }
+  });
+
+  it("Run overnight instead schedules the same import", async () => {
+    engine.on("utilities/create_schedule", (p) => ({ ...(p.spec as object), schedule_id: 3, next_run: null, last_run: null, last_job_id: null, last_state: null }));
+    open();
+    await screen.findByRole("button", { name: /Import 214 photos/ });
+    fireEvent.click(screen.getByRole("button", { name: "Run overnight instead…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Run this import overnight" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Schedule it" }));
+    await waitFor(() => expect(engine.callsTo("utilities/create_schedule")).toHaveLength(1));
+    const spec = engine.callsTo("utilities/create_schedule")[0].spec as Record<string, unknown>;
+    expect(spec).toMatchObject({ utility: "import", time_of_day: "01:00", enabled: true, day_of_month: null });
+    expect((spec.options as { sources: unknown[] }).sources).toEqual([{ root_id: 1, review_first: false }]);
+    expect(await screen.findByText(/It runs again each/)).toBeInTheDocument();
+  });
+
+  it("Running: steps say what they found, and the dates to check so far", async () => {
+    engine.on("jobs/list_jobs", () => page([job({ message: "EOS_DIGITAL: Judging dates" })]));
+    engine.on("jobs/get_job", () => job({ message: "EOS_DIGITAL: Judging dates" }));
+    engine.on("imports/list_import_sessions", () => page([session({ state: "running", finished: null, safe_to_delete_originals: false })]));
+    open("running");
+    expect(await screen.findByText("3 doubtful so far")).toBeInTheDocument();
+    expect(screen.getByText("1 source, 20 files")).toBeInTheDocument();
+    expect(screen.getByText("2 skipped")).toBeInTheDocument();
+    expect(screen.getByText(/Dates to check so far: 3/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Importing 19 photos" })).toBeInTheDocument();
+  });
+
+  it("works out the time left and the speed from what it watched", () => {
+    const first = { at: 0, share: 0.5, step: 5, done: 100 };
+    expect(paceWords(first, { at: 1000, share: 0.6, step: 5, done: 140 })).toBe("");
+    expect(paceWords(first, { at: 10000, share: 0.6, step: 5, done: 480 })).toBe("About 1 minute left · 38 photos a second");
+    expect(paceWords(first, { at: 10000, share: 0.6, step: 6, done: 10 })).toBe("About 1 minute left");
+  });
+
+  it("names a burst with its seconds", () => {
+    const members = [0, 1, 2, 3, 4].map((i) => ({ photo_id: i + 1, file_name: `b${i}`, in_archive: false, closeness_bits: i, decision: null }));
+    const byId = new Map(members.map((m, i) => [m.photo_id, waiting(m.photo_id, "2026/12/13", { photo: photo(m.photo_id, { taken: { value: `2026-12-13T16:40:0${2 + i}`, precision: "time", source: "camera", is_limit: false } }) })]));
+    expect(similarWhen({ group_id: 1, session_id: "s", suggested_photo_id: 3, looks_like_archived: false, status: "open", members }, byId)).toBe("13 December 2026, 16:40:02 to 16:40:06 · a burst");
+  });
+
+  it("Import history: where each file went, counts on the filters and Dates to check", async () => {
+    engine.on("imports/list_import_files", () =>
+      page<ImportFile>([
+        { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/11/28" },
+        { file_id: 43, session_id: "s1", file_name: "IMG_3310.JPG", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "NotKept", status_time: "", photo_id: 9, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null },
+      ]),
+    );
+    engine.on("imports/list_import_sessions", () => page([session({ totals: { ...TOTALS, waiting: 0, rejected: 0 } })]));
+    const { onShowPhotos } = open("history");
+    expect(await screen.findByText("2026/11/28")).toBeInTheDocument();
+    expect(screen.getByText("Not copied")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Added 12" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Problems 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /^Waiting/ })).toBeNull();
+    expect(screen.queryByText("Waiting for approval", { selector: ".iw-total strong" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Needs review" }));
+    expect(onShowPhotos).toHaveBeenCalledWith(
+      expect.objectContaining({ root: expect.objectContaining({ items: expect.arrayContaining([{ join: "and", node: { type: "rule", kind: "date_level", levels: [3, 4, 5] } }]) }) }),
+      expect.stringContaining("Dates to check"),
+    );
+  });
+
+  it("Waiting: says where a photo waits, its album and its place among similar shots; Side by side compares", async () => {
+    engine.on("archive/list_waiting_imports", () => page([{ session_id: "s9", started: "2026-12-12T19:40:00", source_name: "Grandma's albums", waiting: 2 }]));
+    engine.on("archive/list_waiting_photos", () =>
+      page([waiting(1, "1982/08/14", { has_similar: true, album: "Grandma's albums › Tuscany 1982" }), waiting(2, "1982/08/14", { has_similar: true })]),
+    );
+    engine.on("copies/list_import_similar_groups", () =>
+      page([
+        {
+          group_id: 5, session_id: "s9", suggested_photo_id: 2, looks_like_archived: false, status: "open",
+          members: [
+            { photo_id: 2, file_name: "b", in_archive: false, closeness_bits: 0, decision: null },
+            { photo_id: 1, file_name: "a", in_archive: false, closeness_bits: 3, decision: null },
+          ],
+        },
+      ]),
+    );
+    engine.on("copies/list_copy_groups", () => page([]));
+    engine.on("merge/get_merge_view", () => {
+      throw new FakeError(404, "NOT_FOUND", "similar group 5 was not found");
+    });
+    open("waiting");
+    fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1001/ }));
+    const right = screen.getByRole("complementary", { name: "Selected" });
+    expect(within(right).getByText("_Import/s9")).toBeInTheDocument();
+    expect(within(right).getByText("Grandma's albums › Tuscany 1982")).toBeInTheDocument();
+    fireEvent.click(within(right).getByRole("button", { name: /Similar shot 1 of 2/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Side by side" }));
+    expect(await screen.findByRole("dialog", { name: "Compare side by side" })).toBeInTheDocument();
+    await waitFor(() => expect(engine.callsTo("merge/get_merge_view")).toEqual([{ kind: "similar_group", target_id: 5 }]));
   });
 });

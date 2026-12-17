@@ -75,6 +75,8 @@ class WaitingPhoto(TypedDict):
     new_file_name: str             # its name in the archive
     reason: str | None             # why it needs a look ("dates disagree", "no date") or None
     has_similar: bool              # has similar shots: Approve all Good leaves it out until one is picked
+    staged_in: str                 # the staging folder its copy waits in, on its disk: "_Import/2024-07-01_090000" (CC-008)
+    album: str | None              # the folder-tree album it joins: "Grandma's albums › Tuscany 1982" (CC-008)
 
 
 class FilenameTemplate(TypedDict):

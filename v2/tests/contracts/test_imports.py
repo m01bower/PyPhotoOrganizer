@@ -212,3 +212,27 @@ def test_watched_folders_import_every_reachable_source(impl, ctx):
     assert job["type"] == "auto_import"
     names = {imports.get_import_session(ctx, sid)["source_name"] for sid in job["result"]["session_ids"]}
     assert "Old laptop" not in names and names                 # not connected: skipped
+
+
+def test_preview_says_how_much_it_copies_and_how_many_album_folders(impl, ctx):    # CC-008
+    card = _source(ctx, "Canon card")
+    preview = imports.preview_import(ctx, {"sources": [{"root_id": card["root_id"]}]})
+    for s in preview["sources"]:
+        assert isinstance(s["bytes"], int) and s["bytes"] >= 0
+        assert isinstance(s["album_folders"], int) and s["album_folders"] >= 0
+        assert s["bytes"] > 0 or s["photos"] + s["videos"] == 0
+        assert s["album_folders"] == 0 or s["new_album"]
+    assert preview["bytes"] == sum(s["bytes"] for s in preview["sources"])
+
+
+def test_totals_count_dates_to_check_and_files_say_where_they_went(impl, ctx):    # CC-008
+    for s in imports.list_import_sessions(ctx)["items"]:
+        assert isinstance(s["totals"]["dates_to_check"], int)
+        assert 0 <= s["totals"]["dates_to_check"] <= s["totals"]["found"]
+    assert _session(ctx, "Old laptop")["totals"]["dates_to_check"] > 0     # its scans have doubtful dates
+    sid = _session(ctx, "Canon card")["session_id"]
+    for f in imports.list_import_files(ctx, sid)["items"]:
+        if f["status"] == "Archived":
+            assert f["went_to"] and not f["went_to"].startswith("/") and f["went_to"][:4].isdigit()
+        elif f["status"] in ("NotKept", "Filtered", "Unpaired", "Skipped"):
+            assert f["went_to"] is None

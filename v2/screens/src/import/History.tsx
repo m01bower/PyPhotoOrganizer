@@ -5,8 +5,10 @@
  * files the photo filter left out.
  */
 import { useCallback, useEffect, useState } from "react";
+import { CircleCheck, Image, Search, TriangleExclamationPoint, Upload } from "lucide-react";
+import { makeFilter } from "../api/filters";
 import { call, callAll } from "../api/client";
-import type { FileStatus, Filter, ImportFile, ImportSession, JobStatus } from "../api/types";
+import type { FileStatus, Filter, ImportFile, ImportSession, ImportTotals, JobStatus } from "../api/types";
 import { useNotices } from "../state/notices";
 import { sessionFilter } from "./Running";
 import { plural, rateWords, tookWords, whenWords } from "./words";
@@ -25,6 +27,34 @@ const SHOWS: { key: Show; label: string; status?: FileStatus; failed?: boolean }
 ];
 
 const PAGE = 200;
+
+/** How many files each Show choice holds, from the import's totals. */
+function showCount(key: Show, t: ImportTotals): number {
+  switch (key) {
+    case "all":
+      return t.found;
+    case "added":
+      return t.added;
+    case "waiting":
+      return t.waiting;
+    case "copies":
+      return t.already_in_archive + t.copies_in_import;
+    case "filtered":
+      return t.filtered;
+    case "skipped":
+      return t.skipped + t.unpaired;
+    case "rejected":
+      return t.rejected;
+    case "problems":
+      return t.failed;
+  }
+}
+
+/** Where the file went: the archive's date folder, staging, or not copied. */
+export function wentWords(f: ImportFile): string {
+  if (!f.went_to) return f.status === "Staged" && !f.problem ? "Not yet" : "Not copied";
+  return f.status === "Queued" ? `Staging: ${f.went_to}` : f.went_to;
+}
 
 const KEEP_WORDS: Record<string, string> = {
   best_own_date: "the kept copy has the better date",
@@ -203,7 +233,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
     if (!session) return;
     try {
       const all = await callAll<"imports/list_import_files", ImportFile>("imports/list_import_files", { session_id: session.session_id, page_size: 500 }, 200000);
-      const rows = [["File", "Came from", "Result", "Why", "Photo ID"], ...all.map((f) => [f.file_name, f.original_folder, resultWords(f), whyWords(f), f.photo_id ?? ""])];
+      const rows = [["File", "Came from", "Went to", "Result", "Why", "Photo ID"], ...all.map((f) => [f.file_name, f.original_folder, wentWords(f), resultWords(f), whyWords(f), f.photo_id ?? ""])];
       const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -225,11 +255,23 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
     onShowPhotos(sessionFilter([session.session_id]), `Import ${whenWords(session.started)}`);
   };
 
+  const showDates = () => {
+    if (!session) return;
+    onShowPhotos(
+      makeFilter([
+        { type: "rule", kind: "import_session", session_ids: [session.session_id] },
+        { type: "rule", kind: "date_level", levels: [3, 4, 5] },
+      ]),
+      `Dates to check, import ${whenWords(session.started)}`,
+    );
+  };
+
   const t = session?.totals;
   const boxes = t
     ? [
         { n: t.added, title: "Added to the archive", go: showPhotos, goWords: "Show in Photo Review" },
-        { n: t.waiting, title: "Waiting for approval", go: onWaiting, goWords: "Open" },
+        { n: t.dates_to_check, title: "Dates to check", go: showDates, goWords: "Open Needs review" },
+        ...(t.waiting || session?.review_before_archive ? [{ n: t.waiting, title: "Waiting for approval", go: onWaiting, goWords: "Open" }] : []),
         { n: t.already_in_archive, title: "Already in the archive", go: () => setShow("copies"), goWords: "Show them" },
         { n: t.copies_in_import, title: "Copies found", note: "The best copy of each was kept", go: () => setShow("copies"), goWords: "Show them" },
         { n: t.skipped + t.filtered + t.unpaired, title: "Skipped", go: () => setShow(t.filtered ? "filtered" : "skipped"), goWords: "Show why" },
@@ -289,26 +331,35 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
               </div>
               <div className="row-gap">
                 <button className="btn" onClick={showPhotos}>
-                  ▣ Show these photos
+                  <Image size={14} aria-hidden="true" /> Show these photos
                 </button>
                 <button className="btn" onClick={() => void saveList()}>
-                  ⇪ Save the list…
+                  <Upload size={14} aria-hidden="true" /> Save the list…
                 </button>
               </div>
             </div>
             {session.originals === "move" ? (
               <div className={`iw-callout ${session.state === "finished" ? "green" : "amber"}`}>
-                {session.state === "finished"
-                  ? `Move: ${plural(session.originals_deleted, "original")} deleted after their copies were read back and matched. Anything that failed stays where it was.`
-                  : "Move: originals are deleted only after the whole import has finished and each copy is checked."}
+                {session.state === "finished" ? <CircleCheck size={16} aria-hidden="true" /> : <TriangleExclamationPoint size={16} aria-hidden="true" />}{" "}
+                <span>
+                  {session.state === "finished"
+                    ? `Move: ${plural(session.originals_deleted, "original")} deleted after their copies were read back and matched. Anything that failed stays where it was.`
+                    : "Move: originals are deleted only after the whole import has finished and each copy is checked."}
+                </span>
               </div>
             ) : session.safe_to_delete_originals ? (
               <div className="iw-callout green">
-                ✓ <strong>Safe to delete the originals.</strong> Every file from this import has a copy in the archive or in staging.
+                <CircleCheck size={16} aria-hidden="true" />{" "}
+                <span>
+                  <strong>Safe to delete the originals.</strong> Every file from this import has a copy in the archive or in staging.
+                </span>
               </div>
             ) : (
               <div className="iw-callout amber">
-                ⚠ <strong>Don't delete the originals yet.</strong> Not every file from this import has a checked copy{t?.failed ? `: ${plural(t.failed, "file")} had a problem` : ""}.
+                <TriangleExclamationPoint size={16} aria-hidden="true" />{" "}
+                <span>
+                  <strong>Don't delete the originals yet.</strong> Not every file from this import has a checked copy{t?.failed ? `: ${plural(t.failed, "file")} had a problem` : ""}.
+                </span>
               </div>
             )}
             <div className="iw-totals six">
@@ -331,19 +382,23 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                   Every file <span className="muted">{total !== null ? plural(total, "file") : ""}</span>
                 </span>
                 <div className="seg" role="tablist" aria-label="Show">
-                  {SHOWS.map((s) => (
+                  {SHOWS.filter((s) => s.key === "all" || s.key === show || !t || showCount(s.key, t) > 0).map((s) => (
                     <button key={s.key} role="tab" aria-selected={show === s.key} className={show === s.key ? "on" : ""} onClick={() => setShow(s.key)}>
-                      {s.label}
+                      {s.label} {t && <span className="iw-count">{showCount(s.key, t).toLocaleString()}</span>}
                     </button>
                   ))}
                 </div>
-                <input className="input" aria-label="Find a file or folder" placeholder="⌕ Find a file or folder" value={text} onChange={(e) => setText(e.target.value)} />
+                <label className="iw-find">
+                  <Search size={13} aria-hidden="true" />
+                  <input className="input" aria-label="Find a file or folder" placeholder="Find a file or folder" value={text} onChange={(e) => setText(e.target.value)} />
+                </label>
               </div>
               <table className="table">
                 <thead>
                   <tr>
                     <th>File</th>
                     <th>Came from</th>
+                    <th>Went to</th>
                     <th>Result</th>
                     <th>Why</th>
                     <th aria-label="Action" />
@@ -352,14 +407,14 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                 <tbody>
                   {files === null && (
                     <tr>
-                      <td colSpan={5} className="muted">
+                      <td colSpan={6} className="muted">
                         Loading…
                       </td>
                     </tr>
                   )}
                   {files?.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="muted">
+                      <td colSpan={6} className="muted">
                         No files {show === "all" && !text ? "in this import" : "match"}.
                       </td>
                     </tr>
@@ -371,6 +426,9 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                         <td className="iw-cut">{f.file_name}</td>
                         <td className="iw-cut muted" title={f.original_folder}>
                           {shortFolder(f.original_folder)}
+                        </td>
+                        <td className="iw-cut" title={f.went_to ?? undefined}>
+                          {wentWords(f)}
                         </td>
                         <td className={f.problem ? "red" : f.status === "Archived" ? "green" : ""}>{result}</td>
                         <td className="iw-cut" title={whyWords(f)}>

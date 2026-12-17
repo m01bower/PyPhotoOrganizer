@@ -14,6 +14,7 @@ became that photo.
 from __future__ import annotations
 
 import json
+import posixpath
 import sqlite3
 from typing import Any
 
@@ -102,7 +103,8 @@ def totals(session_id: str) -> ImportTotals:
         f"SUM(status = 'NotKept' AND photo_id IS NOT NULL AND {_KEPT_HERE}) AS copies, "
         f"SUM(status = 'Filtered') AS filtered, SUM(status = 'Skipped') AS skipped, "
         f"SUM(status = 'Unpaired') AS unpaired, SUM(problem IS NOT NULL OR step = 'failed') AS failed, "
-        f"SUM(status = 'Rejected') AS rejected FROM ImportStaging s WHERE s.session_id = ?", (session_id,))
+        f"SUM(status = 'Rejected') AS rejected, SUM(is_kept = 1 AND date_level >= 3) AS doubtful "
+        f"FROM ImportStaging s WHERE s.session_id = ?", (session_id,))
     groups = {g["kind"]: g["n"] for g in db.query(
         "SELECT kind, COUNT(*) AS n FROM SimilarGroups WHERE session_id = ? GROUP BY kind", (session_id,))}
     return {"found": r["found"], "added": r["added"] or 0, "waiting": r["waiting"] or 0,
@@ -110,7 +112,7 @@ def totals(session_id: str) -> ImportTotals:
             "similar_shots": groups.get("similar", 0), "looks_like_archived": groups.get("duplicate", 0),
             "filtered": r["filtered"] or 0, "skipped": r["skipped"] or 0, "unpaired": r["unpaired"] or 0,
             "failed": r["failed"] or 0, "rejected": r["rejected"] or 0,
-            "favourites_found": _favourites(session_id)}
+            "favourites_found": _favourites(session_id), "dates_to_check": r["doubtful"] or 0}
 
 
 def _favourites(session_id: str) -> int:
@@ -209,6 +211,8 @@ def list_files(ctx: RequestContext, session_id: str, status: str | None, text: s
     size = check_page_size(page_size)
     pos = decode_cursor(cursor)
     sql = (f"SELECT s.*, NOT {_KEPT_HERE} AS elsewhere, "
+           f"(SELECT u.relative_path FROM UniquePhotos u WHERE u.photo_id = s.photo_id AND s.is_kept = 1 "
+           f"AND s.status IN ('Approved', 'Archived') ORDER BY u.rowid DESC LIMIT 1) AS filed_at, "
            f"(SELECT l.filter_reason FROM FileProcessingLog l WHERE l.session_id = s.session_id "
            f"AND l.source_path = s.source_path AND l.filter_reason IS NOT NULL ORDER BY l.id DESC LIMIT 1) "
            f"AS filter_reason FROM ImportStaging s WHERE s.session_id = ?")
@@ -234,9 +238,18 @@ def list_files(ctx: RequestContext, session_id: str, status: str | None, text: s
         "status": r["status"], "status_time": r["status_timestamp"], "photo_id": r["photo_id"],
         "is_kept": bool(r["is_kept"]), "keep_reason": r["keep_reason"], "own_date_score": r["own_date_score"],
         "already_in_archive": bool(r["status"] == "NotKept" and r["photo_id"] is not None and r["elsewhere"]),
-        "filter_reason": r["filter_reason"], "problem": r["problem"]} for r in rows[:size]]
+        "filter_reason": r["filter_reason"], "problem": r["problem"], "went_to": _went_to(r)} for r in rows[:size]]
     nxt = encode_cursor({"after": rows[size - 1]["id"]}) if len(rows) > size else ""
     return {"items": items, "next_cursor": nxt, "total": count}
+
+
+def _went_to(r: sqlite3.Row) -> str | None:
+    """The folder the file's photo is in now: in the archive once filed, in staging while it waits."""
+    if r["filed_at"]:
+        return posixpath.dirname(r["filed_at"].replace("\\", "/")) or None
+    if r["status"] == "Queued" and r["is_kept"] and r["staging_relative_path"]:
+        return posixpath.dirname(r["staging_relative_path"].replace("\\", "/")) or None
+    return None
 
 
 # -- evidence ---------------------------------------------------------------------------

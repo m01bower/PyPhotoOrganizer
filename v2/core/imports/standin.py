@@ -160,7 +160,9 @@ def _totals(files: list[dict[str, Any]], sid: str) -> dict[str, int]:
             "copies_in_import": sum(1 for f in files if f["status"] == "NotKept" and not f["already_in_archive"]),
             "similar_shots": 5 if sid == LAPTOP else 0, "looks_like_archived": 1 if sid == LAPTOP else 0,
             "filtered": n("Filtered"), "skipped": n("Skipped"), "unpaired": n("Unpaired"),
-            "failed": sum(1 for f in files if f["problem"]), "rejected": n("Rejected"), "favourites_found": fav}
+            "failed": sum(1 for f in files if f["problem"]), "rejected": n("Rejected"), "favourites_found": fav,
+            "dates_to_check": sum(1 for f in files if f["is_kept"] and f["photo_id"] in lib.photos
+                                  and (lib.photos[f["photo_id"]].date_level or 0) >= 3)}
 
 
 def _session_shape(s: dict[str, Any]) -> ImportSession:
@@ -238,7 +240,8 @@ def _sample_counts(rid: int, skip_videos: bool, review: bool) -> dict[str, Any]:
             "unpaired_sidecars": 0, "skipped": (1 if photos else 0) + (1 if skip_videos and photos else 0),
             "already_imported": already, "straight_to_archive": 0 if review else to_import,
             "waiting_for_approval": to_import if review else 0,
-            "new_album": src["name"] if to_import else None}
+            "new_album": src["name"] if to_import else None, "album_folders": 2 if to_import else 0,
+            "bytes": to_import * 3_100_000}
 
 
 def _new_photo(name: str, folder: str, kind: str, review: bool, owner_id: int) -> int:
@@ -346,7 +349,8 @@ def preview_import(ctx: RequestContext, request: ImportRequest) -> ImportPreview
             "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
             "already_imported": sum(s["already_imported"] for s in per),
             "skipped": sum(s["skipped"] for s in per),
-            "to_import": sum(s["photos"] + s["videos"] for s in per)}
+            "to_import": sum(s["photos"] + s["videos"] for s in per),
+            "bytes": sum(s["bytes"] for s in per)}
 
 
 def start_retry_import_files(ctx: RequestContext, session_id: SessionId, file_ids: list[FileId],
@@ -381,10 +385,23 @@ def list_import_files(ctx: RequestContext, session_id: SessionId, status: FileSt
     if status is not None and status not in STATUSES:
         raise invalid("status", f"unknown status {status}")
     t = (text or "").strip().lower()
-    rows = [dict(f) for f in sorted(_session_files(session_id), key=lambda f: f["file_id"])
+    rows = [{**f, "went_to": _went_to(f)} for f in sorted(_session_files(session_id), key=lambda f: f["file_id"])
             if (status is None or f["status"] == status) and (not failed_only or f["problem"])
             and (not t or t in f["file_name"].lower() or t in f["original_folder"].lower())]
     return _page(rows, cursor, page_size)
+
+
+def _went_to(f: dict[str, Any]) -> str | None:
+    """The date folder of a filed photo, the staging folder of a waiting one (CC-008)."""
+    p = fakes.library().photos.get(f["photo_id"]) if f["is_kept"] else None
+    if p is None:
+        return None
+    if f["status"] == "Queued":
+        return f"_Import/{f['session_id']}"
+    if f["status"] not in ("Approved", "Archived"):
+        return None
+    y, m, d = ((p.taken or "")[:10].split("-") + ["", "", ""])[:3]
+    return f"{y or '0000'}/{m or '00'}/{d or '00'}"
 
 
 # -- import sources ------------------------------------------------------------------
