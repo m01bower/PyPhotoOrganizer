@@ -984,7 +984,7 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
             return _filter(_rule("issue", issues=["no_date"]), include_in_review=True)
         if value == "recent":
             return _filter(_rule("import_session", session_ids=sorted(SESSIONS.values())[-2:]))
-        return _filter()
+        return _filter(include_in_review=True)   # All photos: those still in Needs review too (CC-010)
     if kind == "filter":
         return get_saved_filter(ctx, int(value) if value.isdigit() else -1)["filter"]
     if kind == "date" and re.fullmatch(r"\d{4}(-\d\d){0,2}", value):

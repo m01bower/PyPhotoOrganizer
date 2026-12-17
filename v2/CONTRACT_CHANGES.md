@@ -289,3 +289,18 @@ the engine-only `run_set_review_status`. Owners to build:
   the photo summaries.
 - Who is affected: filters (C8), the screens' grid headings.
 - Status: done
+
+### CC-010 · All photos shows the photos still in Needs review
+- Asked by: the architect, 2026-12-16, after the Photo Review board parity (313 archived photos of the
+  operator's archive have flagged dates; the PhotoReview board shows their level badges in the grid)
+- Change: `filters.get_node_filter("library:all")` returns an empty filter with `include_in_review`
+  on (real module and stand-in; contract test `test_all_photos_includes_photos_in_review`). The
+  general rule is unchanged: other nodes and filters leave photos in review out unless their switch
+  is on. Photo Review starts on All photos with that switch on, and an empty filter that has it on
+  is kept when filters are combined (screens `combineFilters`).
+- Why: an archived photo whose date waits for review must still be seen, with its level badge.
+  Leaving every Pending photo out of every view (tried) breaks about 40 contract and module tests
+  that rely on the rule, so only All photos changes.
+- Who is affected: filters (C8), the screens' Photo Review. Photos waiting for approval show in
+  All photos too.
+- Status: done
