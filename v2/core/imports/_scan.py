@@ -14,6 +14,7 @@ safe to run again after an interruption (files already recorded are skipped).
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -64,6 +65,12 @@ class WalkOptions:
         return WalkOptions(frozenset(e.lower() for e in s.file_endings),
                            tuple(sorted((e.lower() for e in s.sidecar_extensions), key=len, reverse=True)),
                            skip_videos, include_subfolders, frozenset(n.lower() for n in names))
+
+
+def skipped_folder(name: str, patterns: frozenset[str]) -> bool:
+    """The folder's name is one to skip: exactly, ignoring case, or by a pattern (* any letters, ? one)."""
+    low = name.lower()
+    return low in patterns or any(fnmatch.fnmatchcase(low, p) for p in patterns if "*" in p or "?" in p)
 
 
 def sidecar_ending(name: str, endings: tuple[str, ...]) -> str | None:
@@ -164,7 +171,7 @@ def walk(root: Path, opts: WalkOptions) -> Iterator[Found]:
     for folder, dirs, files in os.walk(root, onerror=None):
         here = Path(folder)
         dirs[:] = sorted(d for d in dirs if opts.include_subfolders and not d.startswith(".")
-                         and d.lower() not in opts.skip_folder_names)
+                         and not skipped_folder(d, opts.skip_folder_names))
         sidecars: list[tuple[Path, str]] = []
         media: list[Path] = []
         for name in sorted(files):

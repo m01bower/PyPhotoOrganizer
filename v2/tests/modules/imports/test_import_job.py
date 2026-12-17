@@ -116,7 +116,7 @@ def test_preview_counts_without_reading(engine, source, ctx):
     assert one["sidecars"] == 4 and one["new_album"] == "Canon card"
     assert p["to_import"] == p["straight_to_archive"] == 7 and p["already_imported"] == 0
     assert engine.query_one("SELECT COUNT(*) FROM ImportStaging")[0] == 0
-    assert imports.list_import_sources(ctx)["items"][0]["new_photo_count"] == 8   # @eaDir not skipped by default
+    assert imports.list_import_sources(ctx)["items"][0]["new_photo_count"] == 6   # @eaDir is skipped by default
 
 
 def _code(fn, *args, **kw):  # type: ignore[no-untyped-def]
