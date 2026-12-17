@@ -6,7 +6,7 @@
  * Accept, Move, Set place…, Reject and Skip; keys A or Enter accept, R rejects, N or S skips.
  * Nothing is placed without the operator.
  */
-import { MapPin, X } from "lucide-react";
+import { MapPin, Search, X } from "lucide-react";
 import { Marker, type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, callAll, photoImage } from "../api/client";
@@ -23,7 +23,8 @@ import type {
   TrackPoint,
 } from "../api/types";
 import { useNotices } from "../state/notices";
-import { MapCanvas } from "./MapCanvas";
+import { MapCanvas, frameOnPhotos } from "./MapCanvas";
+import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
 
 const METHOD_WORDS: Record<Method, string> = {
@@ -76,6 +77,8 @@ export function LocationReview({ onBack, onClose }: Props) {
   const mapRef = useRef<MlMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const pins = useRef<Marker[]>([]);
+  /** Photos with no position at all (null until known): what the empty list talks about. */
+  const [unplaced, setUnplaced] = useState<number | null>(null);
 
   const loadGroups = useCallback(async () => {
     try {
@@ -93,6 +96,54 @@ export function LocationReview({ onBack, onClose }: Props) {
   useEffect(() => {
     void loadGroups();
   }, [loadGroups]);
+
+  const find = useFindPositions(() => void loadGroups());
+
+  // With nothing to review, the map shows where the photos with a position are, and the list
+  // says how many have none.
+  const empty = groups !== null && !groups.length;
+  useEffect(() => {
+    if (!empty) return;
+    call("places/get_map_summary", { bounds: { south: -90, west: -180, north: 90, east: 180 }, query: null })
+      .then((s) => setUnplaced(s.no_position_count))
+      .catch(() => setUnplaced(null));
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    let gone = false;
+    void frameOnPhotos(map)
+      .catch(() => false)
+      .then(() =>
+        callAll<"places/list_map_bubbles", MapBubble>("places/list_map_bubbles", {
+          bounds: { south: -90, west: -180, north: 90, east: 180 },
+          zoom: Math.round(map.getZoom()) + 2,
+          page_size: 1000,
+        }),
+      )
+      .then((known) => {
+        if (gone) return;
+        for (const b of known) {
+          const el = document.createElement("div");
+          el.className = "map-pin solid";
+          el.title = b.count === 1 ? "Known position" : `${b.count} known positions`;
+          pins.current = [...pins.current, new Marker({ element: el }).setLngLat([b.longitude, b.latitude]).addTo(map)];
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [empty, mapReady]);
+
+  /** Why a review button cannot act when no suggestion is waiting (null when one is). */
+  const nothing = useCallback((): boolean => {
+    if (groups?.length) return false;
+    notify(
+      groups === null
+        ? "The suggestions are still loading."
+        : "No suggestions are waiting, so there is nothing to accept, move or skip. Look for positions now finds more.",
+    );
+    return true;
+  }, [groups, notify]);
 
   useEffect(() => {
     setMoved(new Map());
@@ -179,12 +230,13 @@ export function LocationReview({ onBack, onClose }: Props) {
   const tickedItems = useMemo(() => items.filter((s) => ticked.has(s.suggestion_id)), [items, ticked]);
 
   const next = useCallback(() => {
-    if (!groups?.length) return;
+    if (nothing() || !groups) return;
     const i = groups.findIndex((g) => g.group_id === current);
     setCurrent(groups[(i + 1) % groups.length].group_id);
-  }, [groups, current]);
+  }, [groups, current, nothing]);
 
   const accept = useCallback(async () => {
+    if (nothing()) return;
     if (!tickedItems.length) {
       notify("Tick the photos to accept first.");
       return;
@@ -203,9 +255,10 @@ export function LocationReview({ onBack, onClose }: Props) {
     } catch (e) {
       fail(e, "The positions could not be accepted");
     }
-  }, [tickedItems, moved, notify, fail, loadGroups]);
+  }, [tickedItems, moved, notify, fail, loadGroups, nothing]);
 
   const reject = useCallback(async () => {
+    if (nothing()) return;
     if (!tickedItems.length) {
       notify("Tick the suggestions to reject first.");
       return;
@@ -219,7 +272,7 @@ export function LocationReview({ onBack, onClose }: Props) {
     } catch (e) {
       fail(e, "The suggestions could not be rejected");
     }
-  }, [tickedItems, notify, fail, loadGroups]);
+  }, [tickedItems, notify, fail, loadGroups, nothing]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -293,19 +346,36 @@ export function LocationReview({ onBack, onClose }: Props) {
               </li>
             ))}
           </ul>
-          {groups && !groups.length && (
-            <p className="muted pad">
-              No suggestions are waiting. Run Location suggestions in Utilities to look for more.
-            </p>
+          {empty && (
+            <div className="map-empty review-empty" role="note">
+              <strong>No suggestions are waiting</strong>
+              <p>
+                {unplaced
+                  ? `${unplaced.toLocaleString()} photo${unplaced === 1 ? " has" : "s have"} no position. Location suggestions looks for clues to where they were taken.`
+                  : unplaced === 0
+                    ? "No photo is without a position, so there is nothing to place."
+                    : "Location suggestions looks for clues to where photos without a position were taken."}
+              </p>
+              <button className="btn primary map-icon-btn" onClick={find.start}>
+                <Search size={14} aria-hidden /> {find.running ? "Looking for positions…" : "Look for positions now"}
+              </button>
+            </div>
           )}
           <p className="muted pad">Nothing is placed without you. Every accepted position records how it was found.</p>
         </aside>
         <section className="review-main">
-          {group && (
+          {group ? (
             <div className="review-title">
               <strong>{group.label}</strong>
               <span className="muted">{items[0]?.reason}</span>
             </div>
+          ) : (
+            empty && (
+              <div className="review-title">
+                <strong>Nothing to review</strong>
+                <span className="muted">The map shows where your photos with a position were taken. Suggested positions appear here, one group at a time, for you to accept.</span>
+              </div>
+            )
           )}
           <div className="review-map">
             <MapCanvas
@@ -319,7 +389,7 @@ export function LocationReview({ onBack, onClose }: Props) {
               <span className="legend-track" /> Track
             </div>
           </div>
-          <div className="review-thumbs">
+          <div className="review-thumbs" hidden={!items.length} style={items.length ? undefined : { display: "none" }}>
             {items.map((s) => (
               <label
                 key={s.suggestion_id}
@@ -355,11 +425,11 @@ export function LocationReview({ onBack, onClose }: Props) {
             </button>
             <button
               className="btn"
-              onClick={() => notify("Drag a hollow pin on the map to where the photo was taken, then accept.")}
+              onClick={() => !nothing() && notify("Drag a hollow pin on the map to where the photo was taken, then accept.")}
             >
               Move
             </button>
-            <button className="btn" onClick={() => setPlacing(true)}>
+            <button className="btn" onClick={() => !nothing() && setPlacing(true)}>
               Set place…
             </button>
             <button className="btn primary" onClick={() => void accept()}>

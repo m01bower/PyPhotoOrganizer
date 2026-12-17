@@ -51,3 +51,8 @@
 .ut-rule { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
 .ut-date { width: 150px; margin: 0 4px; }
 .ut-arrow { width: 40px; text-align: center; }
+/* No double rule under the title when a utility has no settings; the pane uses the window's width, as on the boards. */
+.ut-pane { max-width: none; }
+.ut-title + .ut-facts, .ut-rule + .ut-facts { border-top: 0; padding-top: 0; }
+.ut-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border: 1.5px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
+.ut-empty p { margin: 0; color: var(--text-2); }

@@ -5,10 +5,10 @@
  * Run now, Schedule…, the run in progress (Pause, Stop) and its last run and result. At the foot
  * of the list, Schedules: the one list of every schedule, and whether the scheduler service runs.
  */
-import { AlertTriangle, Clock, Play, Wrench, X } from "lucide-react";
+import { AlertTriangle, Clock, HardDrive, Play, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { call } from "../api/client";
-import type { JobStatus, Schedule, SchedulerStatus, Utility, UtilityGroup, UtilityKey } from "../api/types";
+import { call, callAll } from "../api/client";
+import type { JobStatus, Schedule, SchedulerStatus, StorageRoot, Utility, UtilityGroup, UtilityKey } from "../api/types";
 import { useNotices } from "../state/notices";
 import { UTILITY_PANES, type Options } from "./panes";
 import { ScheduleDialog } from "./ScheduleDialog";
@@ -20,10 +20,22 @@ const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and plac
 const POLL_MS = 1000;
 type Chosen = UtilityKey | "schedules";
 
-export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, onShowPhoto, onClose }: {
+/** The utilities that work on the archive's files: with no archive disk yet they have nothing to work on. */
+export const NEEDS_ARCHIVE: UtilityKey[] = [
+  "import", "check_archive", "find_similar", "rename_archive_files", "apply_rotations", "rebuild_thumbnails",
+  "refresh_filter_albums", "write_to_files", "location_suggestions",
+];
+export const NO_ARCHIVE_WORDS =
+  "There is no archive disk yet, so there are no photos for this to work on. Add an archive disk under Settings, Archive and disks, then import photos.";
+
+export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, onOpenImport, onOpenDisks, onShowPhoto, onClose }: {
   selectedIds?: number[];
   start?: UtilityKey;
   onOpenImportHistory: () => void;
+  /** Close Utilities and open the Import window (Import's own pane). */
+  onOpenImport?: () => void;
+  /** Close Utilities and open Settings, Archive and disks (with no archive disk yet). */
+  onOpenDisks?: () => void;
   /** Show a photo a run found a problem with (the large view over Photo Review). */
   onShowPhoto?: (photoId: number) => void;
   onClose: () => void;
@@ -34,6 +46,13 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
   const [jobs, setJobs] = useState<Record<number, JobStatus>>({});
   const [chosen, setChosen] = useState<Chosen | null>(start ?? null);
   const [runs, setRuns] = useState<Partial<Record<UtilityKey, number>>>({});
+  /** Whether the library has an archive disk (null until known). */
+  const [hasArchive, setHasArchive] = useState<boolean | null>(null);
+  useEffect(() => {
+    callAll<"storage/list_storage_roots", StorageRoot>("storage/list_storage_roots", { kind: "archive", page_size: 50 })
+      .then((roots) => setHasArchive(roots.length > 0))
+      .catch(() => setHasArchive(null));
+  }, []);
   /** A utility's latest run: the one started here, or the owner's latest job. */
   const jobOf = (u: Utility): JobStatus | null => {
     const id = Math.max(runs[u.utility] ?? -1, u.last_job_id ?? -1);
@@ -146,6 +165,9 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
               onStarted={(j) => started(u.utility, j)}
               onChanged={load}
               onOpenImportHistory={onOpenImportHistory}
+              onOpenImport={onOpenImport}
+              onOpenDisks={onOpenDisks}
+              noArchive={hasArchive === false && NEEDS_ARCHIVE.includes(u.utility)}
               onShowPhoto={onShowPhoto}
             />
           ) : (
@@ -172,8 +194,12 @@ function ListMark({ utility, job, scheduled }: { utility: Utility; job: JobStatu
   );
 }
 
-function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChanged, onOpenImportHistory, onShowPhoto }: {
+function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChanged, onOpenImportHistory, onOpenImport, onOpenDisks, noArchive = false, onShowPhoto }: {
   utility: Utility;
+  onOpenImport?: () => void;
+  onOpenDisks?: () => void;
+  /** No archive disk yet, and this utility works on the archive. */
+  noArchive?: boolean;
   job: JobStatus | null;
   schedules: Schedule[];
   selectedIds: number[];
@@ -191,6 +217,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
 
   const runNow = async () => {
     if (!utility.can_run) return notify(`${utility.name} is a view; there is nothing to run.`);
+    if (noArchive) return notify(NO_ARCHIVE_WORDS, "warn", onOpenDisks && { label: "Archive and disks", run: onOpenDisks });
     if (running) return notify(`${utility.name} is already running; its progress is shown below.`);
     const why = pane.check?.(options);
     if (why) return notify(why);
@@ -210,6 +237,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
   const schedule = () => {
     if (!utility.can_run) return notify(`${utility.name} is a view; there is nothing to schedule.`);
     if (!utility.can_schedule) return notify(`${utility.name} is never scheduled; it runs only when you run it.`);
+    if (noArchive) return notify(NO_ARCHIVE_WORDS, "warn", onOpenDisks && { label: "Archive and disks", run: onOpenDisks });
     const why = pane.check?.(options);
     if (why) return notify(why);
     setScheduling(schedules[0] ?? "new");
@@ -246,8 +274,19 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
           )}
         </div>
       </div>
+      {noArchive && (
+        <div className="ut-empty" role="note">
+          <strong>No archive disk yet</strong>
+          <p>{NO_ARCHIVE_WORDS}</p>
+          {onOpenDisks && (
+            <button className="btn primary ut-icon-btn" onClick={onOpenDisks}>
+              <HardDrive size={14} aria-hidden /> Archive and disks…
+            </button>
+          )}
+        </div>
+      )}
       {pane.full ? (
-        pane.full({ selectedIds, openImportHistory: onOpenImportHistory })
+        pane.full({ selectedIds, openImportHistory: onOpenImportHistory, openImport: onOpenImport })
       ) : (
         <>
           {pane.Settings && <pane.Settings options={options} setOptions={setOptions} selectedIds={selectedIds} />}

@@ -5,7 +5,7 @@ import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { UtilitiesWindow } from "./UtilitiesWindow";
 import { useUtilitiesScreens } from "./useUtilitiesScreens";
-import { scheduleWords } from "./words";
+import { resultWords, scheduleWords } from "./words";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
@@ -219,5 +219,61 @@ describe("schedule words", () => {
     expect(scheduleWords({ ...base, days: [6] })).toBe("Every Sunday at 02:00");
     expect(scheduleWords({ ...base, days: [0, 2] })).toBe("Mon and Wed at 02:00");
     expect(scheduleWords({ ...base, days: [], day_of_month: 1 })).toBe("The 1st of each month at 02:00");
+  });
+});
+
+describe("a fresh library", () => {
+  it("with no archive disk, says so on a utility that works on the archive, and Run now says why instead of running", async () => {
+    engine.on("storage/list_storage_roots", () => page([]));
+    engine.on("utilities/start_utility", () => 3);
+    const onOpenDisks = vi.fn();
+    render(
+      <NoticeProvider>
+        <UtilitiesWindow start="rename_archive_files" onOpenImportHistory={() => undefined} onOpenDisks={onOpenDisks} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText("No archive disk yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
+    expect(await screen.findAllByText(/There is no archive disk yet, so there are no photos for this to work on/)).toHaveLength(2);
+    expect(engine.callsTo("utilities/start_utility")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /Archive and disks…/ }));
+    expect(onOpenDisks).toHaveBeenCalled();
+  });
+
+  it("Import points to the Import window, and Schedule… says why it cannot be scheduled from here", async () => {
+    utilities = [util("import", "Import", "Import"), ...utilities];
+    engine.on("storage/list_storage_roots", () => page([{ root_id: 1, kind: "archive", name: "Archive" }]));
+    const onOpenImport = vi.fn();
+    render(
+      <NoticeProvider>
+        <UtilitiesWindow start="import" onOpenImportHistory={() => undefined} onOpenImport={onOpenImport} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open Import…" }));
+    expect(onOpenImport).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Run now/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Schedule…/ }));
+    expect(await screen.findByText(/Import runs from the Import window/)).toBeInTheDocument();
+    expect(screen.queryByText("No archive disk yet")).not.toBeInTheDocument();
+  });
+
+  it("Rename says there is nothing to rename when every name already follows the template", async () => {
+    engine.on("archive/preview_rename_archive_files", () => ({ files_to_rename: 0, files_unchanged: 66, sample: [] }));
+    show({ start: "rename_archive_files" });
+    expect(await screen.findByText(/0 of 66 files change name/)).toBeInTheDocument();
+    expect(screen.getByText(/Every file already has its name from this template/)).toBeInTheDocument();
+    expect(document.querySelector(".ut-sample")).toBeNull();
+  });
+
+  it("words what Find similar photos and Location suggestions found", () => {
+    expect(resultWords(job(1, { type: "find_similar", result: { changed: 1, failed: [], groups_found: 1 } })).text).toBe(
+      "1 group of similar photos found",
+    );
+    expect(resultWords(job(1, { type: "find_similar", result: { changed: 0, failed: [], groups_found: 0 } })).text).toBe("No similar photos found");
+    expect(resultWords(job(1, { type: "location_suggestions", result: { changed: 0, failed: [], suggested: 0 } })).text).toBe(
+      "No new positions suggested",
+    );
   });
 });
