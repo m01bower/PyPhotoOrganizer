@@ -142,6 +142,7 @@ SCENES: dict[str, dict] = {
             ("CropForMeSubjectDone", "EditView", "The suggestion accepted"),
             ("CropForMeCorners", "EditView", "Cropped square, then straightened by hand: the corners crop offered live"),
             ("CropForMeCornersDone", "EditView", "The corners crop shown and accepted: the crop now after the straighten, as it was shown"),
+            ("StraightenAgain", "EditView", "The crooked print turned, Straighten for me, Crop for me in 4 : 3 accepted, then Straighten for me again: still drawn"),
         ],
     },
     "sidebar": {

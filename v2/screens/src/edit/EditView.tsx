@@ -209,12 +209,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const save = useCallback(
     (kind: EditKind, params: Record<string, unknown>, label: string) => {
       const now = edits.find((e) => e.kind === kind);
-      if (now && JSON.stringify({ ...now.params, ...params }) === JSON.stringify(now.params)) {
-        setDraft((d) => ({ ...d, [kind]: undefined }));
-        return;
-      }
-      if (!now && isNeutral(kind, params)) {
-        setDraft((d) => ({ ...d, [kind]: undefined }));
+      // Nothing to save (Straighten for me finding the angle already saved, a slider let go where it
+      // was): the setting leaves the moving ones altogether, so the picture is the saved one again.
+      if ((now && JSON.stringify({ ...now.params, ...params }) === JSON.stringify(now.params)) || (!now && isNeutral(kind, params))) {
+        setDraft(({ [kind]: _left, ...rest }) => rest);
         return;
       }
       if (now && isNeutral(kind, params)) void change(label, () => call("edits/remove_edit", { photo_id: photoId, edit_id: now.edit_id }));
@@ -272,6 +270,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       }
       if (a.angle === 0) {
         notify("This photo already looks level.", "done");
+        return;
+      }
+      if (Number(find("straighten")?.params.angle) === a.angle) {
+        notify(`This photo is already straightened by ${signed(a.angle, "°")}.`, "done");
         return;
       }
       save("straighten", { angle: a.angle }, "Straighten for me");
