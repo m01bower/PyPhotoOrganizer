@@ -8,13 +8,14 @@
  * the last choice is kept in this browser. RAW files and videos always go out as they are.
  */
 import { useEffect, useState } from "react";
-import { call } from "../api/client";
-import type { ExportMode, ExportPicture, ExportPreview } from "../api/types";
+import { call, photoImage } from "../api/client";
+import type { ExportMode, ExportPicture, ExportPreview, PhotoSummary } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
-import { PICTURE_WORDS, countKinds, keepPicture, readPicture, type SelectionKinds } from "./picture";
-import { FORMATS, FORMAT_WORDS, IMAGE_WORDS, SIDECAR_WORDS, plural } from "./words";
+import { PICTURE_WORDS, keepPicture, readPicture, readSelection, type SelectionKinds } from "./picture";
+import { photoLines, summarise } from "./summary";
+import { FORMATS, FORMAT_WORDS, SIDECAR_WORDS, plural } from "./words";
 import "./export.css";
 
 interface Props {
@@ -29,6 +30,8 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const [mode, setMode] = useState<ExportMode>("enriched");
   const [picture, setPictureState] = useState<ExportPicture>(readPicture);
   const [kinds, setKinds] = useState<SelectionKinds | null>(null);
+  const [photos, setPhotos] = useState<Map<number, PhotoSummary>>(new Map());
+  const [eachPhoto, setEachPhoto] = useState(false);
   const [checkOut, setCheckOut] = useState(true);
   const [formats, setFormats] = useState<string[] | null>(null);
   const [folder, setFolder] = useState("");
@@ -43,7 +46,14 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   useEffect(() => {
     let live = true;
     setKinds(null);
-    if (photoIds.length) countKinds(photoIds).then((k) => live && setKinds(k)).catch(() => undefined);
+    if (photoIds.length)
+      readSelection(photoIds)
+        .then((r) => {
+          if (!live) return;
+          setKinds(r.kinds);
+          setPhotos(r.photos);
+        })
+        .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -240,44 +250,48 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
               <p>
                 <strong>{plural(preview.photos, "photo")}</strong>, {plural(preview.files, "file")} in all
               </p>
-              {picture === "original" && editedCount(kinds, preview) > 0 && (
-                <p className="ex-warning" role="note">
-                  {editedWords(kinds, preview)}
-                </p>
-              )}
-              {kinds && kinds.asIs > 0 && (
-                <p className="ex-asis" role="note">
-                  {kinds.asIs === photoIds.length
-                    ? `${kinds.asIs === 1 ? "This is a RAW file or video. It always goes" : "These are RAW files or videos. They always go"} out as they are, without edits drawn in.`
-                    : `${plural(kinds.asIs, "photo")} ${kinds.asIs === 1 ? "is a RAW file or video" : "are RAW files or videos"}. They always go out as they are, without edits drawn in.`}
-                </p>
-              )}
-              {preview.warnings.map((w) => (
-                <p key={w} className="ex-warning" role="note">
-                  {w}
-                </p>
-              ))}
-              <ul className="ex-items">
-                {preview.sample.map((it) => (
-                  <li key={it.photo_id}>
-                    <div>
-                      Photo {it.photo_id}: {IMAGE_WORDS[it.image_action]}
-                    </div>
-                    {it.sidecars.map((s) => (
-                      <div key={s.name} className={`muted small${s.action === "not_exported" ? " ex-skipped" : ""}`}>
-                        {s.name}: {SIDECAR_WORDS[s.action]}
-                      </div>
-                    ))}
-                    {it.warnings.map((w) => (
-                      <div key={w} className="ex-warning small">
-                        {w}
-                      </div>
-                    ))}
+              <ul className="ex-summary" aria-label="In short">
+                {summarise({ preview, mode, picture, kinds, photos }).map((l) => (
+                  <li key={l.key} className={l.warn ? "ex-warning" : "ex-note"} role="note">
+                    {l.text}
                   </li>
                 ))}
               </ul>
-              {preview.photos > preview.sample.length && (
-                <p className="muted small">The first {preview.sample.length} are shown.</p>
+              <button className="link small" aria-expanded={eachPhoto} onClick={() => setEachPhoto((v) => !v)}>
+                {eachPhoto ? "Hide each photo" : "Show each photo"}
+              </button>
+              {eachPhoto && (
+                <>
+                  <ul className="ex-items" aria-label="Each photo">
+                    {preview.sample.map((it) => {
+                      const ph = photos.get(it.photo_id);
+                      const lines = photoLines(it, preview, picture);
+                      const sidecars = it.sidecars.filter((sc) => sc.name);
+                      return (
+                        <li key={it.photo_id} className="ex-item">
+                          {ph ? <img className="co-thumb" alt="" src={photoImage(ph, "small")} /> : <span className="co-thumb ex-nothumb" aria-hidden="true" />}
+                          <div className="col">
+                            <span className="ex-name">{ph?.file_name ?? "Reading its name…"}</span>
+                            {lines.map((l) => (
+                              <span key={l.key} className={`small ${l.warn ? "ex-photo-note" : "muted"}`}>
+                                {l.text}
+                              </span>
+                            ))}
+                            {sidecars.map((sc) => (
+                              <span key={sc.name} className={`muted small${sc.action === "not_exported" ? " ex-skipped" : ""}`}>
+                                {sc.name}: {SIDECAR_WORDS[sc.action]}
+                              </span>
+                            ))}
+                            {!lines.length && !sidecars.length && <span className="muted small">Nothing more than the summary says.</span>}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {preview.photos > preview.sample.length && (
+                    <p className="muted small">The first {preview.sample.length} are shown; the summary counts all {preview.photos.toLocaleString()}.</p>
+                  )}
+                </>
               )}
             </>
           )}
@@ -285,18 +299,4 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       </div>
     </Modal>
   );
-}
-
-const ORIGINAL_WARNING = "The original picture goes out, without the edits made in the app";
-
-/** How many photos lose their edits with the originals: counted over the whole selection, else over the sample. */
-function editedCount(kinds: SelectionKinds | null, preview: ExportPreview): number {
-  return kinds ? kinds.edited : preview.sample.filter((it) => it.warnings.includes(ORIGINAL_WARNING)).length;
-}
-
-function editedWords(kinds: SelectionKinds | null, preview: ExportPreview): string {
-  const n = editedCount(kinds, preview);
-  const who = n === 1 ? "1 of these photos has edits" : `${n.toLocaleString()} of these photos have edits`;
-  const partial = !kinds && preview.photos > preview.sample.length ? ` (counted in the first ${preview.sample.length})` : "";
-  return `${who}${partial}. The original files go out without them: what you see in the app is not what goes out.`;
 }

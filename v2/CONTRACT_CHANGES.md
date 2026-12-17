@@ -847,3 +847,31 @@ the engine-only `run_set_review_status`. Owners to build:
   with one Undo); "This photo is not in a stack" shows only for one photo's stack, and offers the selection.
 - Who is affected: similar (L4), merge (C4); Photo Review's compare, stack badge, Issues box and details panel.
 - Status: done
+
+### CC-048 · The export preview counts each outcome once, and says the Lightroom note only when it applies
+- Asked by: the operator through the export builder, 2026-12-17 ("4 photos, 4 files in all ... Photo 970: Copied, with
+  the archive's knowledge written in / The date is waiting for review ... Photo 971: ..."): the preview showed internal
+  photo numbers, the same lines again for every photo, and the Lightroom catalog note when nothing came from
+  Lightroom. Built by the export builder, acting for the architect.
+- Why: the preview's `sample` holds only the first 50 photos, so the screen cannot say "12 dates are still waiting for
+  review" or "2 of them have edits" for a larger selection; and the Lightroom note was added to every preview.
+- Change (checkout L5, `preview_export`):
+  - `ExportPreview` gains `images: dict[str, int]` (how many photos go out each way, by `image_action`) and
+    `notes: list[ExportNote]` (each photo note once, in the order first met, with `photos`, how many photos it is
+    about), both counted over every photo, not only the sample. New shape `ExportNote {text: str, photos: int}`.
+  - The Lightroom note ("Edits made in Lightroom with "Automatically write changes into XMP" off stay in its catalog
+    and cannot come back") is in `warnings` only when a photo's own XMP sidecar goes out (XMP chosen) and was written
+    by Lightroom or Camera Raw (its first 64 KB name Lightroom, or hold the camera-raw-settings namespace). The
+    stand-in's made-up sidecars are not Lightroom's, so it never sends the note.
+  - `warnings`, `sample` and the per-photo `warnings` are unchanged (an unknown photo is still named in `warnings`; the
+    screen shows its file name instead). types.ts regenerated.
+- Tests: contract test `test_preview_counts_every_photo_and_says_each_note_once` (stand-in and real); module tests
+  tests/modules/checkout/test_preview_notes.py (four photos, three dates waiting: one note counted 3, no Lightroom note;
+  the note with a Lightroom XMP, once for the selection, and not when XMP is not chosen).
+- Screens (src/export): the preview says, at the top, one line per outcome with its count ("4 photos go out as their
+  original files, with the app's dates, keywords and ratings written in." / "2 of them have edits in the app; the edits
+  do not go out." / "4 dates are still waiting for review, so they go out as they were imported."), then the export's
+  own warnings; "Show each photo" (closed at first) lists each photo by thumbnail and file name with only what the
+  summary does not already say for all of them, and its sidecars. No photo number is shown anywhere.
+- Who is affected: checkout (L5); the Export dialog.
+- Status: done

@@ -32,13 +32,22 @@ module.exports = {
   async ExportPictureEdited(ui) {
     await exportDialog(ui);
     await ui.click({ selector: '.ex-choices label', name: 'Photos as you see them (with your edits)' });
-    await ui.waitFor({ selector: '.ex-asis' });
+    await ui.waitFor({ selector: '.ex-summary' });
   },
   async ExportPictureOriginal(ui) {
     await exportDialog(ui);
     await ui.click({ selector: '.ex-choices label', name: 'The original files, without edits' });
     await ui.waitFor({ selector: '.ex-preview .ex-warning' });
     await ui.settle(300);
+  },
+  // The originals chosen, then Show each photo: each by thumbnail and file name, with only what the summary does not say.
+  async ExportPictureOriginalEach(ui) {
+    await module.exports.ExportPictureOriginal(ui);
+    await ui.click({ selector: '.ex-preview button', name: 'Show each photo' });
+    await ui.waitFor({ selector: '.ex-items img' });
+    await ui.settle(600);
+    const text = await ui.eval(`document.querySelector('.ex-preview').textContent`);
+    if (/Photo \d+|photo \d+/.test(text)) ui.note('FAILED: a photo is named by its number');
   },
   async ExportRefreshMirror(ui) {
     await exportWindow(ui);

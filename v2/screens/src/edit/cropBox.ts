@@ -132,15 +132,15 @@ export function nudgeBox<T extends Box>(s: T, h: Handle, dx: number, dy: number,
 }
 
 /**
- * Where the loupe goes in the stage: in the quarter opposite the pointer, so it never covers what
- * is being looked at. `at` and `room` are in the stage's pixels.
+ * Where the loupe goes in the stage: centred on the pointer, so it is right where the eye already
+ * is; its cross is the point under the pointer, magnified. Near an edge of the stage it shifts just
+ * enough to stay whole ("shifted"). `at` and `room` are in the stage's pixels; left and top are the
+ * loupe's top left corner.
  */
-export function loupePlace(at: Point, room: { w: number; h: number }, size: number, gap = 16): { left: number; top: number; place: string } {
-  const right = at.x < room.w / 2;
-  const below = at.y < room.h / 2;
-  return {
-    left: right ? Math.max(gap, room.w - size - gap) : gap,
-    top: below ? Math.max(gap, room.h - size - gap) : gap,
-    place: `${below ? "bottom" : "top"}-${right ? "right" : "left"}`,
-  };
+export function loupePlace(at: Point, room: { w: number; h: number }, size: number): { left: number; top: number; place: "pointer" | "shifted" } {
+  const keep = (v: number, most: number) => Math.round(Math.min(Math.max(v, 0), Math.max(0, most)));
+  const left = keep(at.x - size / 2, room.w - size);
+  const top = keep(at.y - size / 2, room.h - size);
+  const centred = Math.abs(left - (at.x - size / 2)) < 1 && Math.abs(top - (at.y - size / 2)) < 1;
+  return { left, top, place: centred ? "pointer" : "shifted" };
 }

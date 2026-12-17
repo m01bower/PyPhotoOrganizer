@@ -708,6 +708,11 @@ export interface ExportItemPreview {
   warnings: string[];
 }
 
+export interface ExportNote {
+  text: string;
+  photos: number;
+}
+
 /** What a Refresh or Rebuild would do, counted in files. */
 export interface ExportPlan {
   add: number;
@@ -725,6 +730,8 @@ export interface ExportPreview {
   files: number;
   warnings: string[];
   sample: ExportItemPreview[];
+  images: Record<string, number>;
+  notes: ExportNote[];
 }
 
 export interface ExportRecord {
