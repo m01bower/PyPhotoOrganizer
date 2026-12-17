@@ -15,9 +15,14 @@
  * Everything shown comes from the engine and is loaded again whenever `token` changes, and the ticks
  * are cleared then, so the list always shows what a reopen would show (the Erased files group opens
  * by itself after an erase, so the erased rows are seen to stay).
+ *
+ * Its actions go into Trash's pinned bar (`bar`) while it is the section in view, and the erase
+ * confirmations right above the bar (`ask`), so neither is ever scrolled out of view however long
+ * the list. When `collapsed`, a long list shows its first rows and "Show all N".
  */
 import { Archive, ChevronDown, ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { call, photoImage } from "../api/client";
 import type { DeletedPhoto, JobStatus, Page } from "../api/types";
 import { useNotices } from "../state/notices";
@@ -25,16 +30,27 @@ import { MAX_BATCH, REASON_WORDS, chunks, dayWords, failedWords, fileWords, phot
 
 const POLL_MS = 400;
 
+/** Rows shown while the section is collapsed. */
+export const VAULT_FEW = 6;
+
 type Kind = "selected" | "all" | "forget";
 type Confirm = null | { kind: "selected"; ids: number[]; bytes: number } | { kind: "all"; files: number; bytes: number; oldest: string | null } | { kind: "forget"; ids: number[]; erased: number };
 
-export function VaultSection({ token, onChanged, onLoaded }: {
+export function VaultSection({ token, onChanged, onLoaded, collapsed = false, bar = null, ask = null, onCount }: {
   /** Changes after every action in either section: everything is loaded again from the engine. */
   token: number;
   /** Photos were restored, erased or forgotten: both sections and the grid reload. */
   onChanged: () => void;
   /** The list has loaded (again). */
   onLoaded?: () => void;
+  /** Show only the first rows of a long list, with "Show all N" (Trash opened by the Delete key). */
+  collapsed?: boolean;
+  /** Trash's pinned action bar while this section is the one in view; null otherwise. */
+  bar?: HTMLElement | null;
+  /** Right above the pinned bar: where the erase confirmations show. */
+  ask?: HTMLElement | null;
+  /** How many photos are in the vault (null while loading), for the bar's switch. */
+  onCount?: (n: number | null) => void;
 }) {
   const { notify, fail } = useNotices();
   const [rows, setRows] = useState<DeletedPhoto[] | null>(null);
@@ -44,6 +60,7 @@ export function VaultSection({ token, onChanged, onLoaded }: {
   const [erasedOpen, setErasedOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const jobKind = useRef<Kind>("selected");
+  const [all, setAll] = useState(!collapsed);
 
   useEffect(() => {
     let live = true;
@@ -65,6 +82,7 @@ export function VaultSection({ token, onChanged, onLoaded }: {
       if (!live) return;
       fail(e, "The delete vault");
       setRows([]);
+      onLoaded?.();
     });
     return () => {
       live = false;
@@ -72,6 +90,8 @@ export function VaultSection({ token, onChanged, onLoaded }: {
   }, [fail, token]); // eslint-disable-line react-hooks/exhaustive-deps -- onLoaded is read when the list arrives
 
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  useEffect(() => onCount?.(rows ? rows.length : null), [rows, onCount]);
 
   const restorable = rows?.filter((r) => !r.purged) ?? [];
   const erased = rows?.filter((r) => r.purged) ?? [];
@@ -285,7 +305,7 @@ export function VaultSection({ token, onChanged, onLoaded }: {
           {rows ? `${photoWords(restorable.length)} can be restored · ${sizeWords(restorableBytes)}${erased.length ? ` · ${fileWords(erased.length)} erased` : ""}` : "Loading the delete vault…"}
         </span>
       </h2>
-      {confirmWords}
+      {confirmWords && (ask ? createPortal(confirmWords, ask) : confirmWords)}
       {rows && !rows.length ? (
         <p className="dl-none" role="status" aria-label="The delete vault is empty">
           <strong>The delete vault is empty.</strong> <span className="muted">Photos you delete come here and can be brought back until you erase them.</span>
@@ -309,7 +329,16 @@ export function VaultSection({ token, onChanged, onLoaded }: {
                 </td>
               </tr>
             )}
-            {restorable.map(row)}
+            {(all ? restorable : restorable.slice(0, VAULT_FEW)).map(row)}
+            {!all && restorable.length > VAULT_FEW && (
+              <tr className="dl-show-row">
+                <td colSpan={5}>
+                  <button className="btn dl-show-all" onClick={() => setAll(true)}>
+                    Show all {photoWords(restorable.length)}
+                  </button>
+                </td>
+              </tr>
+            )}
             {erased.length > 0 && (
               <tr className="dl-erased-head">
                 <td colSpan={5}>
@@ -324,9 +353,17 @@ export function VaultSection({ token, onChanged, onLoaded }: {
           </tbody>
         </table>
       ) : null}
-      {rows && rows.length > 0 && (
-        <div className="dl-bar">
-          <div className="dl-foot-words">
+      {bar &&
+        createPortal(
+          !rows ? (
+            <div className="dl-foot-words muted">Loading the delete vault…</div>
+          ) : !rows.length ? (
+            <div className="dl-foot-words">
+              <span className="muted">The delete vault is empty: nothing to restore or erase.</span>
+            </div>
+          ) : (
+        <>
+          <div className="dl-foot-words dl-words-row">
             {running ? (
               <div className="dl-progress" role="status">
                 <span>
@@ -353,8 +390,10 @@ export function VaultSection({ token, onChanged, onLoaded }: {
           <button className="btn dl-danger" onClick={() => void askEmpty()}>
             Empty the vault…
           </button>
-        </div>
-      )}
+        </>
+          ),
+          bar,
+        )}
     </section>
   );
 }

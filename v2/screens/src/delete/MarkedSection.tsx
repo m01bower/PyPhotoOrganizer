@@ -17,9 +17,14 @@
  *
  * Everything shown comes from the engine and is loaded again whenever `token` changes, so the
  * section always shows what a reopen would show.
+ *
+ * Its actions go into Trash's pinned bar (`bar`) while it is the section in view, so Delete N photos
+ * is always on screen however many photos are marked; the "where deleted photos go" question goes
+ * right above the bar (`ask`). When `collapsed`, a long list shows its first rows and "Show all N".
  */
 import { Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiCallError, call, photoImage } from "../api/client";
 import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
 import { RedX } from "../components/PhotoCell";
@@ -36,6 +41,9 @@ const GROUPS: { reason: RedXReason["reason"]; title: string; line: (r: RedXReaso
 
 const STEP = 100;
 
+/** Photos shown while the section is collapsed: two rows of the grid. */
+export const MARKED_FEW = 12;
+
 /** Settings › Archive and disks, where the delete vault is shown and moved. */
 const openDisks = () => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "settings.disks" }));
 
@@ -45,7 +53,7 @@ let toldUntidy = false;
 /** Why the delete vault is not ready, and what to do: choose a place, or say where the vault is. */
 type NoVault = { needs: "choose_folder" | "locate"; rootId: number | null; why: string };
 
-export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
+export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, collapsed = false, bar: barSlot = null, ask = null, onCount }: {
   /** Selected photos to offer when nothing has the red X (the Delete key); empty otherwise. */
   offerIds: number[];
   /** Changes after every action in either section: everything is loaded again from the engine. */
@@ -54,6 +62,16 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
   onChanged: () => void;
   /** Photos went to the delete vault: show section 2, where they now are. */
   onMoved: () => void;
+  /** The photos have loaded (again). */
+  onLoaded?: () => void;
+  /** Show only the first rows of a long list, with "Show all N" (Trash opened at the vault). */
+  collapsed?: boolean;
+  /** Trash's pinned action bar while this section is the one in view; null otherwise. */
+  bar?: HTMLElement | null;
+  /** Right above the pinned bar: where the "where deleted photos go" question shows. */
+  ask?: HTMLElement | null;
+  /** How many photos are marked (null while loading), for the bar's switch. */
+  onCount?: (n: number | null) => void;
 }) {
   const { notify, fail } = useNotices();
   const [photos, setPhotos] = useState<PhotoSummary[] | null>(null);
@@ -66,6 +84,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
   const [offer, setOffer] = useState<number[]>(offerIds);
   /** What Delete was doing when the vault was not ready: run again once a place is chosen. */
   const waiting = useRef<(() => void) | null>(null);
+  const [all, setAll] = useState(!collapsed);
 
   /** The delete vault is ready, made beside the archive when there was none; false when the operator must choose. */
   const vaultReady = useCallback(
@@ -123,16 +142,20 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
         setReasons(why);
         setKept(new Set());
         setPhotos(all);
+        onLoaded?.();
       }
     })().catch((e) => {
       if (!live) return;
       fail(e, "Marked to delete");
       setPhotos([]);
+      onLoaded?.();
     });
     return () => {
       live = false;
     };
-  }, [fail, token]);
+  }, [fail, token]); // eslint-disable-line react-hooks/exhaustive-deps -- onLoaded is read when the list arrives
+
+  useEffect(() => onCount?.(photos ? photos.length : null), [photos, onCount]);
 
   const ticked = photos ? photos.filter((p) => !kept.has(p.photo_id)).map((p) => p.photo_id) : [];
   /** The size of what goes: every marked photo's size less the unmarked ones (the total covers every page). */
@@ -245,6 +268,19 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
       return n;
     });
 
+  /** The groups in the board's order; collapsed, only the first MARKED_FEW photos across them. */
+  const groupsShown = () => {
+    let left = all ? Infinity : MARKED_FEW;
+    const out: { g: (typeof GROUPS)[number]; members: PhotoSummary[]; count: number }[] = [];
+    for (const g of GROUPS) {
+      const members = (photos ?? []).filter((p) => (reasons.get(p.photo_id)?.reason ?? "marked") === g.reason);
+      if (!members.length || left <= 0) continue;
+      out.push({ g, members: members.slice(0, left), count: members.length });
+      left -= members.length;
+    }
+    return out;
+  };
+
   const offering = !!photos && !photos.length && offer.length > 0;
   const progressLine = progress && (
     <div className="dl-progress" role="status">
@@ -267,7 +303,15 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
         {offer.length === 1 ? "Mark this photo and delete" : `Mark these ${photoWords(offer.length)} and delete`}
       </button>
     </>
-  ) : photos && !photos.length ? null : (
+  ) : !photos ? (
+    <div className="dl-foot-words muted">Loading the photos with the red X…</div>
+  ) : !photos.length ? (
+    <div className="dl-foot-words">
+      <span className="muted">
+        Nothing is marked to delete. Press <span className="kbd">D</span> on a photo in the grid to give it the red X.
+      </span>
+    </div>
+  ) : (
     <>
       <div className="dl-foot-words">
         {progressLine ?? (
@@ -306,7 +350,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
           {photos?.length ? `${photoWords(photos.length)} · not deleted yet: a last look before they go to the delete vault` : "not deleted yet: a last look before they go to the delete vault"}
         </span>
       </h2>
-      {noVault && <NoVaultPanel noVault={noVault} onReady={placeChosen} />}
+      {noVault && (ask ? createPortal(<NoVaultPanel noVault={noVault} onReady={placeChosen} />, ask) : <NoVaultPanel noVault={noVault} onReady={placeChosen} />)}
       {!photos ? (
         <div className="muted">Loading the photos with the red X…</div>
       ) : offering ? (
@@ -323,13 +367,11 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
           </span>
         </p>
       ) : (
-        GROUPS.map((g) => {
-          const members = photos.filter((p) => (reasons.get(p.photo_id)?.reason ?? "marked") === g.reason);
-          if (!members.length) return null;
-          return (
+        <>
+          {groupsShown().map(({ g, members, count }) => (
             <section key={g.reason} className="dl-group" aria-label={g.title}>
               <h3 className="dl-group-title">
-                {g.title} <span className="muted">{members.length}</span>
+                {g.title} <span className="muted">{count}</span>
               </h3>
               <div className="dl-grid" role="list" aria-label={g.title}>
                 {members.map((p) => {
@@ -362,10 +404,15 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved }: {
                 })}
               </div>
             </section>
-          );
-        })
+          ))}
+          {!all && photos.length > MARKED_FEW && (
+            <button className="btn dl-show-all" onClick={() => setAll(true)}>
+              Show all {photoWords(photos.length)}
+            </button>
+          )}
+        </>
       )}
-      {bar && <div className="dl-bar">{bar}</div>}
+      {barSlot && createPortal(bar, barSlot)}
     </section>
   );
 }
