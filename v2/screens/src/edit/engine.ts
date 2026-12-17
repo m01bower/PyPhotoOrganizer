@@ -129,3 +129,60 @@ export function changeWords(e: Edit, touchedUp = false): { label: string; detail
       return { label: e.name, detail: "" };
   }
 }
+
+/** A crop box as the edit view holds it: edges as fractions of the picture as shown. */
+export interface CropBox {
+  shape: string;
+  orientation: "wide" | "tall";
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const RATIO_SHAPES = ["4:3", "3:2", "7:5", "16:9"];
+
+/** The crop after the shown photo turns quarterTurns times clockwise: on the same part of the photo,
+ * and a 4 : 3 wide crop becomes 4 : 3 tall on a quarter turn (as the engine turns a saved crop). */
+export function turnCrop<C extends CropBox>(c: C, quarterTurns: number): C {
+  let { left: l, top: t, right: r, bottom: b } = c;
+  const q = ((quarterTurns % 4) + 4) % 4;
+  for (let i = 0; i < q; i++) [l, t, r, b] = [1 - b, l, 1 - t, r]; // one turn right: (x, y) -> (1 - y, x)
+  const swap = q % 2 === 1 && RATIO_SHAPES.includes(c.shape);
+  const orientation = swap ? (c.orientation === "wide" ? "tall" : "wide") : c.orientation;
+  return { ...c, orientation, left: l, top: t, right: r, bottom: b };
+}
+
+const angleOf = (list: NewEdit[]) => list.filter((e) => e.kind === "straighten").reduce((a, e) => a + Number(e.params.angle ?? 0), 0);
+const amountOf = (list: NewEdit[], kind: EditKind) => Number(list.find((e) => e.kind === kind)?.params.amount ?? 0);
+const LIVE_FILTERS: [EditKind, string][] = [
+  ["brightness", "brightness"],
+  ["contrast", "contrast"],
+  ["saturation", "saturate"],
+];
+
+/**
+ * While a slider moves, the picture already on screen shows the move at once: turned by the
+ * straighten angle still to draw (made just large enough that no corner shows, as the engine crops
+ * them away) and lightened, given contrast or colour by CSS filters. The engine's picture replaces
+ * it once the slider rests. undefined when the drawn picture already is what is wanted.
+ */
+export function liveLook(drawn: NewEdit[], wanted: NewEdit[], size: { w: number; h: number }): { transform?: string; filter?: string } | undefined {
+  const turn = angleOf(wanted) - angleOf(drawn);
+  const filters: string[] = [];
+  for (const [kind, css] of LIVE_FILTERS) {
+    const before = 1 + amountOf(drawn, kind) / 100;
+    const after = 1 + amountOf(wanted, kind) / 100;
+    if (before !== after) filters.push(`${css}(${(before > 0 ? after / before : after).toFixed(3)})`);
+  }
+  if (!turn && !filters.length) return undefined;
+  const look: { transform?: string; filter?: string } = {};
+  if (turn) {
+    const a = (Math.abs(turn) * Math.PI) / 180;
+    const { w, h } = size;
+    const cover = Math.max((w * Math.cos(a) + h * Math.sin(a)) / w, (w * Math.sin(a) + h * Math.cos(a)) / h);
+    look.transform = `rotate(${turn}deg) scale(${cover.toFixed(4)})`;
+  }
+  if (filters.length) look.filter = filters.join(" ");
+  return look;
+}

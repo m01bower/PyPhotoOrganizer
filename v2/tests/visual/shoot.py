@@ -105,6 +105,18 @@ SCENES: dict[str, dict] = {
             ("ExportRefreshCopiesOnly", "AlbumExport", "Copies only: files already in the folder are left as they are"),
         ],
     },
+    "edit-turn": {
+        "library": "boards",
+        "title": "The Edit view: Turn, a crop that turns with the photo, and the Straighten slider dragged",
+        "shots": [  # (script in boards/editfix.js, board compared, what the shot shows)
+            ("EditTurnBefore", "EditView", "The Edit view on the first photo, before Turn"),
+            ("EditTurnAfter", "EditView", "Turn pressed once: the photo shows turned right at once"),
+            ("EditCropBeforeTurn", "EditCrop", "A 4 : 3 crop on the top left of the photo, saved, the crop box open again"),
+            ("EditCropAfterTurn", "EditCrop", "The same crop after Turn: it stays on the same part of the photo, now 3 : 4"),
+            ("EditStraightenDrag", "EditView", "The Straighten slider in the middle of a drag: the photo turns on screen"),
+            ("EditStraightenEnd", "EditView", "The Straighten slider let go: the engine's straightened photo"),
+        ],
+    },
     "sidebar": {
         "library": "fresh",
         "title": "The sidebar's width: dragged wider, and hidden with Ctrl+B",

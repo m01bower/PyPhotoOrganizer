@@ -110,3 +110,7 @@
 .uw-first-card strong { font-size: 15px; }
 .uw-first-card p { margin: 0; color: var(--text-2); line-height: 17px; }
 .uw-first-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+/* while a slider moves: the picture turned or filtered on screen until the engine draws it */
+.ed-frame.live { overflow: hidden; }
+.ed-frame.live img { will-change: transform, filter; }
+.ed-guide { position: absolute; inset: 0; pointer-events: none; }

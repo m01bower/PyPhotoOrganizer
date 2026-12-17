@@ -21,6 +21,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, ImageSize, JobId, Page, PhotoId
 from core.edits.service import (EditList, EyePosition, NewEdit, PreviewImage, RotationKind, RotationPreview,
                                 StraightenAngle)
+from core.edits import _rules
 from core.shared import fakes, runtime
 
 MAX_IDS = 10_000
@@ -294,6 +295,7 @@ def update_orientation(ctx: RequestContext, photo_ids: list[PhotoId], quarter_tu
 
     def change(p):  # type: ignore[no-untyped-def]
         _turns[p.photo_id] = (_turns.get(p.photo_id, 0) + quarter_turns) % 4
+        p.edits = _rules.turned(p.edits, quarter_turns, None)   # a crop stays on the same part of the photo
         return True
     return _batch(photo_ids, change, allow_video=True)
 

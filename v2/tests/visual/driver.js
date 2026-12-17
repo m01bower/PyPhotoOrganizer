@@ -247,6 +247,15 @@ function ui(win, notes) {
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(${q(params)}) })
         .then((r) => r.json())`);
     },
+    /** Run code in the page (after the helpers are installed) and return its value. */
+    async eval(code) {
+      return js(code);
+    },
+    /** One raw mouse event at (x, y): 'mouseDown', 'mouseMove' (with the button held) or 'mouseUp'. */
+    mouse(type, x, y) {
+      wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
+    },
+    sleep,
     async scroll(selector, top) {
       await js(`(() => { const e = document.querySelector(${q(selector)}); if (e) e.scrollTop = ${top}; })()`);
       await api.settle();

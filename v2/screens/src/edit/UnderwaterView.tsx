@@ -19,7 +19,7 @@ import { ChangesBox, type ChangeLine } from "./ChangesBox";
 import { STANDARD_TOUCHUPS, changeWords, dropPicture, editWords, fetchPicture, proposed, signed, type Picture } from "./engine";
 import { DEPTH_LEGEND, FitPicture, ZoomButtons, useColouredDepth, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
-import { usePreview } from "./usePreview";
+import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { reasonsWords } from "../state/failureWords";
 
@@ -214,8 +214,10 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
     if (look === "original") return [];
     return proposed(list.edits, Object.keys(draft).length ? { underwater: draft as Record<string, unknown> } : {});
   }, [list, mode, phase.kind, look, draft]);
-  const preview = usePreview(mode === "photo" ? photoId : null, previewList);
-  const original = usePreview(mode === "photo" && look === "side" ? photoId : null, list ? [] : null);
+  // a touch-up slider moving: the engine draws it once the slider rests, keeping the picture on screen meanwhile
+  const turns = list?.quarter_turns ?? 0;
+  const preview = usePreview(mode === "photo" ? photoId : null, previewList, { revision: turns, delay: Object.keys(draft).length ? REST_MS : 0 });
+  const original = usePreview(mode === "photo" && look === "side" ? photoId : null, list ? [] : null, { revision: turns });
   const depthUrl = useColouredDepth(depthMap && "url" in depthMap ? depthMap.url : null);
   useEffect(() => setZoom(1), [photoId, mode]);
 
