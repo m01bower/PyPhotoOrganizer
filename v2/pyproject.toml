@@ -26,7 +26,10 @@ include = ["core*", "api*"]
 [tool.setuptools.package-data]
 "core.shared" = ["exiftool.config"]
 "core.db" = ["schema.sql"]
+# Crop for me's print finder (core/edits/_printfinder.py, CC-044): U-2-Net-p, Apache 2.0, run by cv2.dnn.
+"core.edits" = ["models/u2netp.onnx", "models/u2netp.LICENSE.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["slow: long benchmarks, skipped unless PYPHOTO_SLOW=1 (tests/modules/edits/test_print_finder_bench.py)"]

@@ -785,3 +785,30 @@ the engine-only `run_set_review_status`. Owners to build:
   photos already brought back, as it did before.
 - Not changed: duplicate groups (kind duplicate, decided through Duplicates); the vault.
 - Status: done
+
+### CC-044 · Crop for me finds the print on a desk, and gives its corners
+- Asked by: the operator through the print-finder builder, 2026-12-17 ("crop for me ... can't find photos in
+  background very well"; "it just guesses and does not find a picture on a desk top with a brown background");
+  built by the print-finder builder, acting for the architect.
+- Change, in `core/edits/service.py` (real module and stand-in):
+  - `CropSuggestion` gains `print_corners: NotRequired[list[list[float]]]`, set on border suggestions only: the
+    print's four corners, top left first and clockwise, as [x, y] fractions of the photo upright (before any
+    straighten). It may be no rectangle: a print photographed at an angle is given as it is.
+  - The border kind now means a print lying on a desk, carpet, fabric, stone or a scanner (core/edits/
+    _printfinder.py): the crop is the largest straight box inside the print once squared by `angle`. Reasons:
+    "Finds the print and squares it" / "Finds the print and crops to it". Notes: "No print with clear edges was
+    found." (none found: never a guess; replaces "No scanner border was found."), "This print is photographed at
+    an angle; a perspective fix is not available yet", "N prints were found; splitting them into separate photos
+    is not available yet" (the largest is the suggestion).
+  - New bundled file `core/edits/models/u2netp.onnx` (U-2-Net-p salient-object model, Apache 2.0, 4.6 MB, licence
+    and source in `u2netp.LICENSE.txt`), run by OpenCV's own dnn module: no new dependency, nothing downloaded.
+    pyproject.toml package data and `packaging/pyphoto-engine.spec` ship it.
+- Tests: contract tests `_check_suggestion` (print_corners on border suggestions only) and
+  `test_crop_suggestions_for_a_print` in `tests/contracts/test_edits.py`; module tests in
+  `tests/modules/edits/test_autocrop.py` (desk photos on wood and carpet, a print seen at an angle, two prints,
+  the notes); the benchmark `tests/modules/edits/print_finder_bench` with `test_print_finder_bench.py` (a fast
+  subset in the suite; the whole held-out set when PYPHOTO_SLOW=1); types in `screens/src/api/types.ts`.
+- Who is affected: edits (C12); the Edit view's Crop for me (may draw `print_corners`, and its words still say
+  "a scanner's border" in places: screens to update).
+- Not built: a perspective fix (a new edit kind) and splitting a scan of several prints into separate photos.
+- Status: done

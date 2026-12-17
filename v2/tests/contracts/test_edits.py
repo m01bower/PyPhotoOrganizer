@@ -185,6 +185,11 @@ def _check_suggestion(ctx, photo_id, s):  # type: ignore[no-untyped-def]
     assert c["orientation"] in ("wide", "tall")
     assert s["angle"] is None or -45 <= s["angle"] <= 45
     assert s["angle"] is None or s["kind"] == "border"
+    if s["kind"] == "border":      # CC-044: the print's four corners, as fractions of the upright photo
+        assert len(s["print_corners"]) == 4 and all(len(p) == 2 and 0 <= p[0] <= 1 and 0 <= p[1] <= 1
+                                                    for p in s["print_corners"])
+    else:
+        assert "print_corners" not in s
 
 
 def test_crop_suggestions(impl, ctx):
@@ -208,6 +213,16 @@ def test_crop_suggestions(impl, ctx):
     # the slider's angle, not yet saved
     assert edits.find_crop_suggestions(ctx, 2, ["corners"], angle=-3.5)["suggestions"][0]["kind"] == "corners"
     assert edits.find_crop_suggestions(ctx, 2, ["corners"])["suggestions"] == []
+
+
+def test_crop_suggestions_for_a_print(impl, ctx):
+    """CC-044: a scan of a print gets the print, with its corners, or the note that none was found."""
+    from core.shared import fakes
+    scan = next(p.photo_id for p in fakes.library().photos.values() if p.file_name.startswith("scan_"))
+    out = edits.find_crop_suggestions(ctx, scan, ["border"])
+    for s in out["suggestions"]:
+        _check_suggestion(ctx, scan, s)
+    assert out["suggestions"] or "No print with clear edges was found." in out["notes"]
 
 
 def test_crop_suggestions_refuse_bad_input(impl, ctx):

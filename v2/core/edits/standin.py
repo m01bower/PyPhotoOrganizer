@@ -321,9 +321,10 @@ def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[Cr
     if "border" in kinds:
         if p.file_name.startswith("scan_"):
             out.append({"kind": "border", "crop": _crop("free", "wide", 0.06, 0.07), "angle": -1.5,
-                        "reason": "Removes the scanner's white border and squares the crooked print"})
+                        "reason": "Finds the print and squares it",
+                        "print_corners": [[0.05, 0.08], [0.93, 0.05], [0.95, 0.92], [0.07, 0.95]]})
         else:
-            notes.append("No scanner border was found.")
+            notes.append("No print with clear edges was found.")
     if "framing" in kinds:
         out.append({"kind": "framing", "crop": {"shape": "as_taken", "orientation": "wide", "left": 0.1,
                                                 "top": 0.05, "right": 0.95, "bottom": 0.9},

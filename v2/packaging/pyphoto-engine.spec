@@ -3,7 +3,8 @@
 
 What: freezes desktop/python/engine_launcher.py (create the database if missing, watch stdin,
 then run `python -m api`'s main) into one folder, dist/engine/, with the pyphoto-engine program,
-the engine packages, core/db/schema.sql, core/shared/exiftool.config and the built screens.
+the engine packages, core/db/schema.sql, core/shared/exiftool.config, the print finder's model
+(core/edits/models/u2netp.onnx) and the built screens.
 Why: the installed app must run without Python or the repository's .venv (Stack decisions,
 "Frozen engine plus Electron Builder installers"). One-folder mode, not one-file: a one-file
 program unpacks itself to a temporary folder on every start, which is slow for an app this size.
@@ -45,6 +46,9 @@ a = Analysis(
         *collect_data_files("holidays", includes=["locale/**/*.mo"]),
         # Crop for me's face detector (core/edits/_framing.py): the one Haar cascade file it loads.
         *collect_data_files("cv2", includes=["data/haarcascade_frontalface_alt2.xml"]),
+        # Crop for me's print finder (core/edits/_printfinder.py): its salient-object model, run by cv2.dnn.
+        (str(V2 / "core" / "edits" / "models" / "u2netp.onnx"), "core/edits/models"),
+        (str(V2 / "core" / "edits" / "models" / "u2netp.LICENSE.txt"), "core/edits/models"),
     ],
     # The holidays library imports each country and market module by name when it is first asked for it.
     hiddenimports=engine_modules + collect_submodules("uvicorn") + collect_submodules("holidays"),

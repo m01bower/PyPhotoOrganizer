@@ -1,8 +1,9 @@
-"""C12 Crop for me (CC-028): corners, scanner borders and framing, on synthetic pictures only.
+"""C12 Crop for me (CC-028, CC-044): corners, the print and framing, on synthetic pictures only.
 
 Corners are checked by drawing through the engine (edit_maths.apply and preview_edit): the
 suggested crop must leave no blank pixel. Scans are generated: a print on a white, black or grey
-border, tilted a few degrees, saved as JPEG.
+border, tilted a few degrees, saved as JPEG; photos of prints on a desk come from the print finder's
+benchmark generator (tests/modules/edits/print_finder_bench), never from the operator's photos.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import hashlib
 import io
 import time
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
@@ -21,6 +23,8 @@ from core.edits import _autocrop, _border, _draw, _framing
 from core.edits import service as edits
 from core.shared import fakes, runtime, storage
 from core.shared.edit_maths import apply
+from tests.modules.edits.print_finder_bench import generate as bench
+from tests.modules.edits.print_finder_bench.score import iou
 from tests.photo_factory import make_photo
 
 
@@ -199,7 +203,8 @@ def test_scan_gives_the_print_and_its_angle(bg, tilt):
 def test_white_and_black_border_together():
     found = _border.find_border(scan(3.0, (250, 250, 250), right_edge=(8, 8, 8)))
     assert found is not None and found.angle == pytest.approx(-3.0, abs=0.3)
-    assert found.reason == "Removes the scanner's white and black border and squares the crooked print"
+    assert found.reason == "Finds the print and squares it"
+    assert not found.at_an_angle and found.prints == 1
 
 
 def _plain_photos() -> list[Image.Image]:
@@ -219,16 +224,82 @@ def test_ordinary_photos_have_no_border(i):
     assert _border.find_border(jpeg(_plain_photos()[i])) is None
 
 
+def desk(kind: str, seed: int, n: int = 1, keystone: tuple[float, float] = (0, 0), tilt: tuple[float, float] = (4, 12),
+         border: float = 0.0) -> tuple[Image.Image, list[bench.Quad]]:
+    """A phone photo of n prints lying on a desk (the benchmark's generator), as a JPEG."""
+    rng = np.random.default_rng(seed)
+    a, quads = bench.compose(rng, kind, n, 1050, 1400, {"share": (0.3, 0.45) if n == 1 else (0.2, 0.3),
+                                                       "tilt": tilt, "keystone": keystone,
+                                                       "light": 0.3, "border": border, "look": "sepia"})
+    return bench.to_jpeg(a, 85), quads
+
+
+def test_lean_and_corner_error():
+    square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+    assert _border.lean(square) == pytest.approx(0.0, abs=1e-9) and _border.corner_error(square) < 1e-6
+    turned = _autocrop.turn_points(square, 10, 10, 7.0)
+    assert _border.lean(turned) == pytest.approx(7.0, abs=1e-6)
+    assert _border.corner_error([(2.0, 0.0), (8.0, 0.0), (10.0, 10.0), (0.0, 10.0)]) > 10   # a trapezoid
+
+
+def test_inner_box_of_a_trapezoid_lies_inside_it():
+    quad = [(120.0, 100.0), (880.0, 110.0), (950.0, 700.0), (40.0, 690.0)]       # seen at an angle
+    left, top, right, bottom = _border.inner_box(quad, 1000, 800)
+    assert (left, right) == pytest.approx((120 + 0.004 * 760 + 1, 880 - 0.004 * 760 - 1), abs=1e-6)
+    poly = np.array(quad, np.float32)
+    for x, y in ((left, top), (right, top), (right, bottom), (left, bottom)):
+        assert cv2.pointPolygonTest(poly, (float(x), float(y)), False) >= 0
+
+
+@pytest.mark.parametrize("kind,seed", [("wood_dark", 3), ("wood_mid", 4), ("wood_light", 5), ("carpet", 6)])
+def test_print_on_a_desk_is_found_and_squared(kind, seed):
+    img, (truth,) = desk(kind, seed)
+    found = _border.find_border(img)
+    assert found is not None and found.prints == 1 and not found.at_an_angle
+    assert iou(found.corners, truth) >= 0.95
+    assert found.angle == pytest.approx(-_border.lean(truth), abs=0.5)
+    frame = _autocrop.Frame(img.width, img.height, [found.angle])
+    box = _border.inner_box(frame.to_frame(found.corners), frame.w, frame.h)
+    # the crop, squared, lies inside the print
+    inside = frame.to_frame(truth)
+    poly = np.array(inside, np.float32)
+    for x, y in ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])):
+        assert cv2.pointPolygonTest(poly, (float(x), float(y)), True) >= -2
+
+
+def test_a_print_seen_at_an_angle_is_found_as_it_is():
+    img, (truth,) = desk("wood_mid", 7, keystone=(13, 15), tilt=(2, 6))
+    found = _border.find_border(img)
+    assert found is not None and found.at_an_angle and iou(found.corners, truth) >= 0.92
+
+
 def test_border_through_the_service(archive, ctx):
     pid = archive("scan_001.jpg", scan(3.0, (250, 250, 250)))
     out = edits.find_crop_suggestions(ctx, pid, ["border"])
     (s,) = out["suggestions"]
     assert s["kind"] == "border" and s["angle"] == pytest.approx(-3.0, abs=0.3)
-    assert s["reason"] == "Removes the scanner's white border and squares the crooked print"
+    assert s["reason"] == "Finds the print and squares it" and out["notes"] == []
+    # the print's corners, as fractions of the photo: it was pasted 1200 by 850 turned 3 degrees, at the middle
+    xs, ys = [p[0] * 1600 for p in s["print_corners"]], [p[1] * 1200 for p in s["print_corners"]]
+    assert sum(xs) / 4 == pytest.approx(820, abs=6) and sum(ys) / 4 == pytest.approx(590, abs=6)
     assert edits.add_edit(ctx, [pid], {"kind": "crop", "params": s["crop"]})["changed"] == 1
     plain = archive("plain.jpg", textured(1600, 1200))
     out = edits.find_crop_suggestions(ctx, plain, ["border"])
-    assert out["suggestions"] == [] and out["notes"] == ["No scanner border was found."]
+    assert out["suggestions"] == [] and out["notes"] == ["No print with clear edges was found."]
+
+
+def test_desk_photos_through_the_service_say_what_cannot_be_done(archive, ctx):
+    img, _ = desk("wood_mid", 7, keystone=(13, 15), tilt=(2, 6))
+    out = edits.find_crop_suggestions(ctx, archive("angled.jpg", img), ["border"])
+    assert [s["kind"] for s in out["suggestions"]] == ["border"]
+    assert out["notes"] == ["This print is photographed at an angle; a perspective fix is not available yet"]
+    img, quads = desk("wood_light", 12, n=2, tilt=(0, 10))
+    out = edits.find_crop_suggestions(ctx, archive("three.jpg", img), ["border"])
+    (s,) = out["suggestions"]
+    w, h = img.size
+    assert max(iou([(x * w, y * h) for x, y in s["print_corners"]], q) for q in quads) >= 0.92   # one of them
+    assert len(quads) == 2
+    assert "2 prints were found; splitting them into separate photos is not available yet" in out["notes"]
 
 
 # -- framing -----------------------------------------------------------------
@@ -328,6 +399,10 @@ def test_timing_at_preview_size(archive, ctx):
     edits.find_crop_suggestions(ctx, pid, ["corners"])
     assert time.perf_counter() - t < 0.3
     t = time.perf_counter()
-    out = edits.find_crop_suggestions(ctx, pid)
+    out = edits.find_crop_suggestions(ctx, pid, ["corners", "framing"])
     assert time.perf_counter() - t < 0.6
+    assert {s["kind"] for s in out["suggestions"]} == {"corners", "framing"}
+    t = time.perf_counter()
+    out = edits.find_crop_suggestions(ctx, pid)                   # with the print finder
+    assert time.perf_counter() - t < 3.0
     assert {s["kind"] for s in out["suggestions"]} == {"corners", "framing"}

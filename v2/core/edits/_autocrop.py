@@ -3,8 +3,8 @@
 What: for one photo, up to three kinds of suggestion, each a ready crop instruction:
 - corners: the largest crop of the photo's shape (or the crop shape chosen) with none of the
   empty wedges a straighten would leave; exact geometry, not image analysis;
-- border: a scanned print's plain scanner border cropped away, with the straighten angle that
-  squares a print lying crooked on the glass (core/edits/_border.py);
+- border: a photo of a print lying on a desk or a scanner cropped to the print, with the straighten
+  angle that squares it and the print's four corners (core/edits/_border.py, _printfinder.py, CC-044);
 - framing: a crop that places the faces, or the most eye-catching part, on the thirds or in the
   centre, in the photo's own shape and in 4:3, 3:2, 16:9 and square (core/edits/_framing.py).
 Why: the operator asked for an automatic crop he can accept or adjust (2026-12-17).
@@ -220,16 +220,20 @@ def find_crop_suggestions(ctx: Any, photo_id: PhotoId, kinds: Any = None, angle:
     if "border" in kinds:
         from core.edits import _border
         found = _border.find_border(img)
-        if found is None:
-            notes.append("No scanner border was found.")
+        bframe = Frame(img.width, img.height, [found.angle if found else 0.0])
+        inner = _border.inner_box(bframe.to_frame(found.corners), bframe.w, bframe.h) if found else None
+        if found is None or inner is None:
+            notes.append(_border.NO_PRINT)
         else:
-            bframe = Frame(img.width, img.height, [found.angle])
-            inner = _border.inner_box(bframe.to_frame(found.corners), bframe.w, bframe.h)
-            if inner is None:
-                notes.append("No scanner border was found.")
-            else:
-                suggestions.append({"kind": "border", "crop": crop_params(inner, bframe.w, bframe.h, "free"),
-                                    "angle": found.angle, "reason": found.reason})
+            suggestions.append({"kind": "border", "crop": crop_params(inner, bframe.w, bframe.h, "free"),
+                                "angle": found.angle, "reason": found.reason,
+                                "print_corners": [[round(x / img.width, 4), round(y / img.height, 4)]
+                                                  for x, y in found.corners]})
+            if found.at_an_angle:
+                notes.append(_border.AT_AN_ANGLE)
+            if found.prints > 1:
+                notes.append(f"{found.prints} prints were found; splitting them into separate photos is "
+                             "not available yet")
 
     if "framing" in kinds:
         from core.edits import _framing
