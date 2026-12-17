@@ -38,6 +38,9 @@ function vault(rows: DeletedPhoto[]) {
 
 const markedPart = () => screen.getByRole("region", { name: /Marked to delete/ });
 const vaultPart = () => screen.getByRole("region", { name: /In the delete vault/ });
+/** The pinned action bar at the bottom of the window: the buttons of the section in view. */
+const barPart = () => screen.getByRole("region", { name: "Buttons for the section in view" });
+const switchTo = (name: RegExp) => fireEvent.click(within(screen.getByRole("group", { name: "Which section the buttons act on" })).getByRole("button", { name }));
 
 /**
  * A small engine that keeps its state, as the real one does: the red-X photos, the vault's records,
@@ -97,9 +100,9 @@ describe("Trash: one window, two ways in (D-46)", () => {
     expect(within(dialog).getByText(TRASH_LINE)).toBeInTheDocument();
     expect(await within(markedPart()).findByRole("listitem", { name: "IMG_1001.jpg: delete" })).toBeInTheDocument();
     expect(within(markedPart()).getByText(/not deleted yet/)).toBeInTheDocument();
-    expect(within(markedPart()).getByText(/will go to the delete vault · 6.0 MB/)).toBeInTheDocument();
+    expect(within(barPart()).getByText(/will go to the delete vault · 6.0 MB/)).toBeInTheDocument();
     expect(await within(vaultPart()).findByText("IMG_1007.jpg")).toBeInTheDocument();
-    expect(within(markedPart()).getByRole("button", { name: /Delete 3 photos/ })).toBeInTheDocument();
+    expect(within(barPart()).getByRole("button", { name: /Delete 3 photos/ })).toBeInTheDocument();
   });
 
   it("the sidebar way opens at In the delete vault; an empty section says so in plain words", async () => {
@@ -158,7 +161,7 @@ describe("Trash: one window, two ways in (D-46)", () => {
   it("Empty the vault does the same: every record stays, in the Erased files group", async () => {
     library([], [vaultRow(1), vaultRow(2)]);
     shown("vault");
-    fireEvent.click(await within(vaultPart()).findByRole("button", { name: "Empty the vault…" }));
+    fireEvent.click(await within(barPart()).findByRole("button", { name: "Empty the vault…" }));
     expect(await screen.findByText(/erase 2 files \(6.0 MB\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, erase 2 files for good" }));
     expect(await within(vaultPart()).findByRole("button", { name: /Erased files \(2\): records kept, files gone/ })).toBeInTheDocument();
@@ -173,7 +176,8 @@ describe("Trash: one window, two ways in (D-46)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Erase 1 file for good…" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, erase 1 file for good" }));
     await within(vaultPart()).findByText("File erased 17 Dec 2026");
-    fireEvent.click(within(markedPart()).getByRole("button", { name: /Delete 1 photo/ }));
+    switchTo(/^Marked to delete/);
+    fireEvent.click(within(barPart()).getByRole("button", { name: /Delete 1 photo/ }));
     await within(vaultPart()).findByText("IMG_1004.jpg");
     await screen.findByText(/1 photo moved to the delete vault/);
     const before = words();
@@ -208,7 +212,7 @@ describe("Trash: one window, two ways in (D-46)", () => {
   it("Erase and forget completely spells out the difference, then the rows leave the list, erased ones too", async () => {
     library([], [vaultRow(1), vaultRow(2), vaultRow(3, { purged: "2026-04-03T09:00:00" })]);
     shown("vault");
-    fireEvent.click(await within(vaultPart()).findByRole("button", { name: "Erase and forget completely…" }));
+    fireEvent.click(await within(barPart()).findByRole("button", { name: "Erase and forget completely…" }));
     expect(await screen.findByText(/Tick the photos to forget first/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Tick IMG_1001.jpg" }));
     fireEvent.click(screen.getByRole("button", { name: /Erased files \(1\)/ }));
@@ -243,6 +247,108 @@ describe("Trash: one window, two ways in (D-46)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Empty the vault…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, erase 1 file for good" }));
     expect(await screen.findByText(/a vault purge is already running/)).toBeInTheDocument();
+  });
+});
+
+describe("Trash with many photos: every action within reach (the operator: \"the button is way down\")", () => {
+  const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
+  const long = () => library(range(1, 200), range(1001, 300).map((id) => vaultRow(id)));
+  const inFoot = (el: HTMLElement) => {
+    expect(el.closest(".modal-foot")).not.toBeNull();       // the pinned bar, outside the scrolling list
+    expect(el.closest(".modal-body")).toBeNull();
+  };
+
+  it("opened by the Delete key: the Delete button is pinned, not at the end of 200 photos; the vault list is collapsed", async () => {
+    long();
+    shown("marked");
+    const del = await within(barPart()).findByRole("button", { name: /Delete 200 photos/ });
+    inFoot(del);
+    expect(within(barPart()).getByText(/will go to the delete vault/)).toBeInTheDocument();
+    expect(within(markedPart()).getAllByRole("listitem")).toHaveLength(200);           // the section opened at is whole
+    await within(vaultPart()).findByText("IMG_2001.jpg");
+    expect(within(vaultPart()).getAllByRole("checkbox")).toHaveLength(6);              // the other is a few rows
+    fireEvent.click(within(vaultPart()).getByRole("button", { name: "Show all 300 photos" }));
+    expect(within(vaultPart()).getAllByRole("checkbox")).toHaveLength(300);
+    expect(within(vaultPart()).queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  it("opened from the delete vault: its buttons are pinned; the marked photos are collapsed", async () => {
+    long();
+    const into: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      into.push(this);
+    };
+    shown("vault");
+    const restore = await within(barPart()).findByRole("button", { name: "Restore 0 photos" });
+    await waitFor(() => expect(into).toContain(vaultPart().parentElement));   // once both lists are in
+    inFoot(restore);
+    for (const name of ["Tick all", "Erase 0 files for good…", "Erase and forget completely…", "Empty the vault…"]) inFoot(within(barPart()).getByRole("button", { name }));
+    expect(await within(vaultPart()).findAllByRole("checkbox")).toHaveLength(300);
+    expect(await within(markedPart()).findAllByRole("listitem")).toHaveLength(12);
+    fireEvent.click(within(markedPart()).getByRole("button", { name: "Show all 200 photos" }));
+    expect(within(markedPart()).getAllByRole("listitem")).toHaveLength(200);
+  });
+
+  it("the switch on the bar changes its buttons, and shows each section's count", async () => {
+    long();
+    shown("marked");
+    await within(barPart()).findByRole("button", { name: /Delete 200 photos/ });
+    await waitFor(() => expect(screen.getByRole("button", { name: "In the vault · 300" })).toHaveAttribute("aria-pressed", "false"));
+    expect(screen.getByRole("button", { name: "Marked to delete · 200" })).toHaveAttribute("aria-pressed", "true");
+    switchTo(/^In the vault/);
+    expect(within(barPart()).queryByRole("button", { name: /Delete 200 photos/ })).toBeNull();
+    expect(within(barPart()).getByRole("button", { name: "Empty the vault…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "In the vault · 300" })).toHaveAttribute("aria-pressed", "true");
+    switchTo(/^Marked to delete/);
+    expect(within(barPart()).getByRole("button", { name: /Delete 200 photos/ })).toBeInTheDocument();
+    expect(within(barPart()).getByRole("button", { name: "Unmark all" })).toBeInTheDocument();
+  });
+
+  it("the bar follows the section last clicked, and the section scrolled into view", async () => {
+    long();
+    shown("marked");
+    fireEvent.click(await within(vaultPart()).findByRole("checkbox", { name: "Tick IMG_2001.jpg" }));
+    expect(within(barPart()).getByText("1 ticked")).toBeInTheDocument();
+    expect(within(barPart()).getByRole("button", { name: "Restore 1 photo" })).toBeInTheDocument();
+    fireEvent.click(within(markedPart()).getByRole("listitem", { name: "IMG_1001.jpg: delete" }));
+    expect(within(barPart()).getByRole("button", { name: /Delete 199 photos/ })).toBeInTheDocument();
+    // scrolled so the vault fills the list: the bar shows the vault's buttons
+    const body = document.querySelector(".modal-body") as HTMLElement;
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    body.getBoundingClientRect = () => rect(0, 600);
+    markedPart().parentElement!.getBoundingClientRect = () => rect(-3000, 80);
+    vaultPart().parentElement!.getBoundingClientRect = () => rect(80, 4000);
+    fireEvent.scroll(body);
+    expect(within(barPart()).getByRole("button", { name: "Empty the vault…" })).toBeInTheDocument();
+  });
+
+  it("Ctrl+Delete deletes the marked photos even while the bar shows the vault", async () => {
+    long();
+    shown("vault");
+    await within(barPart()).findByRole("button", { name: "Empty the vault…" });
+    await within(markedPart()).findAllByRole("listitem");
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", ctrlKey: true, bubbles: true }));
+    });
+    await waitFor(() => expect(engine.callsTo("ratings/delete_red_x_photos").flatMap((c) => c.photo_ids as number[])).toHaveLength(200));
+    expect(await screen.findByText(/200 photos moved to the delete vault/)).toBeInTheDocument();
+    await waitFor(() => expect(within(barPart()).getByRole("button", { name: "Empty the vault…" })).toBeInTheDocument());
+  });
+
+  it("the erase confirmations show right above the pinned bar, never scrolled away", async () => {
+    long();
+    shown("vault");
+    fireEvent.click(await within(vaultPart()).findByRole("checkbox", { name: "Tick IMG_2001.jpg" }));
+    fireEvent.click(within(barPart()).getByRole("button", { name: "Erase 1 file for good…" }));
+    inFoot(screen.getByRole("alertdialog", { name: "Erase for good" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep them" }));
+    fireEvent.click(within(barPart()).getByRole("button", { name: "Erase and forget completely…" }));
+    inFoot(screen.getByRole("alertdialog", { name: "Erase and forget completely" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep them" }));
+    fireEvent.click(within(barPart()).getByRole("button", { name: "Empty the vault…" }));
+    const empty = await screen.findByRole("alertdialog", { name: "Erase for good" });
+    inFoot(empty);
+    expect(empty).toHaveTextContent("erase 300 files");
   });
 });
 
