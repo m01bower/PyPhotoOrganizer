@@ -22,7 +22,8 @@ the very first start (a new database, no archive disk). albums: the Albums tab o
 library, frame by frame of the approved album mockup (designs AlbumsCoverWall... in docs/v2/screens).
 fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-start: the first start, area by area. fresh-all: every
 other area after the first import, then marking, and importing a second time. fresh-delete, vault-by-hand, vault-unplugged:
-Delete always has a delete vault (CC-026); a scene's "prepare" (tests/visual/scene_vault.py) makes its state on its copy.
+Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
+"module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -115,6 +116,20 @@ SCENES: dict[str, dict] = {
             ("EditCropAfterTurn", "EditCrop", "The same crop after Turn: it stays on the same part of the photo, now 3 : 4"),
             ("EditStraightenDrag", "EditView", "The Straighten slider in the middle of a drag: the photo turns on screen"),
             ("EditStraightenEnd", "EditView", "The Straighten slider let go: the engine's straightened photo"),
+        ],
+    },
+    "crop-for-me": {
+        "library": "boards",
+        "prepare": "scene_crop:paint",
+        "title": "Crop for me (CC-028): a crooked scanned print on a white lid, and a photo with one clear subject",
+        "shots": [  # (script in boards/cropforme.js, board compared, what the shot shows)
+            ("CropForMeScan", "EditCrop", "A scanned print, Crop for me pressed: the scanner border suggestion over the photo"),
+            ("CropForMeScanDone", "EditView", "The border suggestion accepted: straightened, then cropped to the print"),
+            ("CropForMeSubject", "EditCrop", "A photo with one clear subject, Crop for me: the framing suggestions to step through"),
+            ("CropForMeSubjectNext", "EditCrop", "The next suggestion chosen"),
+            ("CropForMeSubjectDone", "EditView", "The suggestion accepted"),
+            ("CropForMeCorners", "EditView", "Cropped square, then straightened by hand: the corners crop offered live"),
+            ("CropForMeCornersDone", "EditView", "The corners crop shown and accepted: the crop now after the straighten, as it was shown"),
         ],
     },
     "sidebar": {
@@ -244,8 +259,9 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
         os.environ.update(env)
         prepare = SCENES.get(scene, {}).get("prepare")
         if prepare:                            # the scene's own state, on this copy of the library
-            from tests.visual import scene_vault
-            getattr(scene_vault, prepare)(db, folder)
+            import importlib
+            module, _, fn = prepare.rpartition(":")
+            getattr(importlib.import_module(f"tests.visual.{module or 'scene_vault'}"), fn)(db, folder)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
                "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
                "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}

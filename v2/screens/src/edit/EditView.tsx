@@ -1,18 +1,21 @@
 /**
  * The Edit view (Spec 7, Edit view; key E, Actions › Edit): one side panel with Quick Fix, Auto
  * Enhance, crop, turn, red-eye, straighten with Straighten for me, brightness, contrast and
- * saturation, and the Underwater fix. The picture is drawn by the engine as sliders move; letting
+ * saturation, and the Underwater fix. Crop for me (Shift+C) opens the crop tool on the engine's
+ * suggested crops (a scanner's border, the subject well framed, the corners a straighten leaves),
+ * one after another; Crop saves the one shown, as it was moved. The picture is drawn by the engine as sliders move; letting
  * go saves the change (there is no Save button). Every change is listed with its own remove
  * button; Back to the original removes them all. The original file is never changed.
  */
-import { ChevronLeft, ChevronRight, Crop as CropIcon, Eye, Redo2, RotateCcw, RotateCw, Ruler, Sparkles, Undo2, WandSparkles, Waves } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crop as CropIcon, Eye, Focus, Frame, Redo2, RotateCcw, RotateCw, Ruler, ScanLine, Sparkles, Undo2, WandSparkles, Waves } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { call, photoImage } from "../api/client";
-import type { BatchResult, EditKind, EditList } from "../api/types";
+import { ApiCallError, call, photoImage } from "../api/client";
+import type { BatchResult, CropSuggestion, EditKind, EditList } from "../api/types";
 import { usePhotoSummaries } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { ChangesBox, type ChangeLine } from "./ChangesBox";
+import { angleWords, inShape, RATIO_OF, ranked, saveCropAfterStraighten, useCornersOffer } from "./cropForMe";
 import { changeWords, editWords, isNeutral, liveLook, proposed, signed, turnCrop } from "./engine";
 import { FitPicture, stageSize, useRoom, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
@@ -48,6 +51,23 @@ const LIGHT: { kind: EditKind; label: string }[] = [
   { kind: "saturation", label: "Saturation" },
 ];
 const TURN_WORDS = ["", "Right", "Upside down", "Left"];
+const KIND_ICON = { border: ScanLine, framing: Focus, corners: Frame } as const;
+
+/** Crop for me's suggestions in the crop tool: the one shown, and whether its box was moved. */
+interface Suggested {
+  list: CropSuggestion[];
+  notes: string[];
+  at: number;
+  moved: boolean;
+}
+
+/** One suggestion's words: its reason, its shape ("as taken", "3 : 2 wide"), and any straighten it brings. */
+function suggestionWords(s: CropSuggestion): string {
+  const c = s.crop;
+  const shape = c.shape === "free" ? "" : c.shape === "as_taken" ? "as taken" : c.shape === "square" ? "square" : `${c.shape.replace(":", " : ")} ${c.orientation}`;
+  const turn = s.angle !== null && s.angle !== 0 && !/squares/.test(s.reason) ? `, straightened ${angleWords(s.angle)}` : "";
+  return `${s.reason}${turn}${shape ? ` (${shape})` : ""}`;
+}
 
 /** Width ÷ height of the crop, as fractions of the picture; null when free. */
 function fractionRatio(c: Crop, size: { w: number; h: number }): number | null {
@@ -95,6 +115,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const [size, setSize] = useState({ w: 4, h: 3 });
   const [zoom, setZoom] = useState(1);
   const [title, setTitle] = useState<string | null>(null);
+  const [suggested, setSuggested] = useState<Suggested | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [handStraightened, setHandStraightened] = useState(false);
+  const askSeq = useRef(0);
   const changed = useRef(new Set<number>());
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -117,6 +141,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     setList(null);
     setDraft({});
     setCrop(null);
+    setSuggested(null);
+    setAsking(false);
+    setHandStraightened(false);
+    askSeq.current++;
     setRedEyeClicks(false);
     setZoom(1);
     void load();
@@ -137,7 +165,13 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const edits = useMemo(() => list?.edits ?? [], [list]);
   const find = (kind: EditKind) => edits.find((e) => e.kind === kind);
 
-  const shownList = useMemo(() => (list ? proposed(edits, draft, crop ? ["crop"] : []) : null), [list, edits, draft, crop]);
+  // A border suggestion is drawn straightened by its own angle (its box is on that picture).
+  const shownSuggestion = crop && suggested ? (suggested.list[suggested.at] ?? null) : null;
+  const tryAngle = shownSuggestion?.angle ?? null;
+  const shownList = useMemo(
+    () => (list ? proposed(edits, tryAngle === null ? draft : { ...draft, straighten: { angle: tryAngle } }, crop ? ["crop"] : []) : null),
+    [list, edits, draft, crop, tryAngle],
+  );
   // A slider moving: the engine is asked once it rests; the picture on screen shows the move meanwhile.
   // The quarter turns are not in the list, so they name the picture too (a turn must draw it again).
   const moving = Object.values(draft).some(Boolean);
@@ -192,6 +226,12 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
 
   const amount = (kind: EditKind): number => Number((draft[kind] ?? find(kind)?.params ?? {}).amount ?? 0);
   const angle = Number((draft.straighten ?? find("straighten")?.params ?? {}).angle ?? 0);
+  // Straightening by hand a photo cropped to another shape than its own: the corners crop is offered live.
+  const savedCrop = find("crop");
+  const savedShape = savedCrop && RATIO_OF[savedCrop.params.shape as Shape]
+    ? { shape: savedCrop.params.shape as Shape, orientation: (savedCrop.params.orientation === "tall" ? "tall" : "wide") as Crop["orientation"] }
+    : null;
+  const cornersOffer = useCornersOffer(photoId, angle, savedShape, handStraightened && !crop && summary?.media_kind !== "video");
 
   const isVideo = summary?.media_kind === "video";
   const guard = (): boolean => {
@@ -240,6 +280,74 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       notify(`Straighten for me: ${editWords(e)}`, "error");
     }
   };
+  /** Ask the engine for suggested crops; an older answer is thrown away once a newer ask is made. */
+  const askCrops = async (params: { shape?: Shape; orientation?: Crop["orientation"] }): Promise<{ suggestions: CropSuggestion[]; notes: string[] } | null> => {
+    const mine = ++askSeq.current;
+    setAsking(true);
+    try {
+      const out = await call("edits/find_crop_suggestions", { photo_id: photoId, ...params });
+      return mine === askSeq.current ? out : null;
+    } catch (e) {
+      if (mine !== askSeq.current) return null;
+      if (e instanceof ApiCallError && e.code === "INVALID_INPUT") notify(`Crop for me cannot work on this photo: ${editWords(e)}`, "info");
+      else notify(`Crop for me: ${editWords(e)}`, "error");
+      return null;
+    } finally {
+      if (mine === askSeq.current) setAsking(false);
+    }
+  };
+  const showSuggestions = (list: CropSuggestion[], notes: string[]) => {
+    setRedEyeClicks(false);
+    setSuggested({ list, notes, at: 0, moved: false });
+    setCrop({ ...FULL, ...(list[0].crop as Partial<Crop>) });
+  };
+  const cropForMe = async () => {
+    if (!guard()) return;
+    const out = await askCrops({});
+    if (!out) return;
+    const list = ranked(out.suggestions);
+    if (!list.length) {
+      notify(["Crop for me has no crop to suggest for this photo.", ...out.notes].join(" "), "info");
+      return;
+    }
+    showSuggestions(list, out.notes);
+  };
+  const pickSuggestion = (step: number) => {
+    if (!suggested || !crop) return;
+    const n = suggested.list.length;
+    if (n < 2) {
+      notify(n ? "This is the only suggestion for this photo." : "There is no suggestion in this shape. Pick another shape, or drag the box.", "info");
+      return;
+    }
+    const at = (suggested.at + step + n) % n;
+    setSuggested({ ...suggested, at, moved: false });
+    setCrop({ ...FULL, ...(suggested.list[at].crop as Partial<Crop>) });
+  };
+  /** A shape chosen in the crop tool: the box takes that shape; with Crop for me, the engine is asked again in that shape. */
+  const chooseShape = async (shape: Shape, orientation: Crop["orientation"]) => {
+    if (!crop) return;
+    const fitted = fitShape({ ...crop, shape, orientation }, size);
+    setCrop(fitted);
+    if (!suggested) return;
+    setSuggested({ list: [], notes: [], at: 0, moved: false });
+    const out = await askCrops({ shape, orientation });
+    if (!out) return;
+    const list = inShape(out.suggestions, shape, orientation, size.w / size.h);
+    const words = SHAPES.find((s) => s.shape === shape)!.label;
+    const none = `Nothing to suggest in the ${words} shape; the box is the largest one in the middle.`;
+    setSuggested({ list, notes: [...out.notes, ...(list.length ? [] : [none])], at: 0, moved: false });
+    if (list.length) setCrop({ ...FULL, ...(list[0].crop as Partial<Crop>) });
+  };
+  const showCornersOffer = () => {
+    if (!cornersOffer || !guard()) return;
+    showSuggestions([cornersOffer.suggestion], []);
+  };
+  const cancelCrop = () => {
+    askSeq.current++;
+    setAsking(false);
+    setCrop(null);
+    setSuggested(null);
+  };
   const redEye = async () => {
     if (!guard()) return;
     setBusy("Red-eye");
@@ -270,20 +378,29 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     if (!guard()) return;
     const now = find("crop");
     setRedEyeClicks(false);
+    cancelCrop();
     setCrop(now ? ({ ...FULL, ...now.params } as Crop) : FULL);
   };
+  /** Crop (Enter): save the box shown, after the straighten (a border suggestion's angle first). */
   const useCrop = () => {
     if (!crop) return;
     const { shape, orientation, left, top, right, bottom } = crop;
     const full = left <= 0.0001 && top <= 0.0001 && right >= 0.9999 && bottom >= 0.9999;
     const now = find("crop");
-    setCrop(null);
-    if (full) {
-      if (now) void change("Crop", () => call("edits/remove_edit", { photo_id: photoId, edit_id: now.edit_id }));
-      else notify("The crop takes in the whole photo, so nothing was cropped. Drag the corners in first.", "info");
+    const st = find("straighten");
+    const label = suggested ? "Crop for me" : "Crop";
+    const turnTo = tryAngle;
+    cancelCrop();
+    if (full && turnTo === null && !now) {
+      notify("The crop takes in the whole photo, so nothing was cropped. Drag the corners in first.", "info");
       return;
     }
-    save("crop", { shape, orientation, left: round(left), top: round(top), right: round(right), bottom: round(bottom) }, "Crop");
+    const params = full ? null : { shape, orientation, left: round(left), top: round(top), right: round(right), bottom: round(bottom) };
+    const unchanged =
+      turnTo === null && now && params && JSON.stringify({ ...now.params, ...params }) === JSON.stringify(now.params) && (!st || now.position > st.position);
+    if (unchanged) return;
+    setHandStraightened(false);
+    void change(label, () => saveCropAfterStraighten(photoId, params, turnTo));
   };
 
   const undo = useCallback(async () => {
@@ -330,8 +447,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
 
   // Keys: captured so Photo Review's own keys wait while the edit view is open.
   const onZoom = (dir: 1 | -1 | 0) => setZoom((z) => zoomStep(z, dir));
-  const keys = useRef({ close, go, undo, redo, quickFix, turn, startCrop, useCrop, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom });
-  keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom };
+  const keys = useRef({ close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom });
+  keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".uw-view")) return; // the underwater fix opened from here has the keys
@@ -349,14 +466,16 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       else if (ctrl && key === "0") k.onZoom(0);
       else if (ctrl) handled = false;
       else if (e.key === "Escape") {
-        if (k.crop) setCrop(null);
+        if (k.crop) k.cancelCrop();
         else if (k.redEyeClicks) setRedEyeClicks(false);
         else k.close();
       } else if (e.key === "Enter" && k.crop) k.useCrop();
+      else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && k.crop && k.suggested) k.pickSuggestion(e.key === "ArrowDown" ? 1 : -1);
       else if (e.key === "ArrowLeft") k.go(-1);
       else if (e.key === "ArrowRight") k.go(1);
       else if (key === "q") k.quickFix();
       else if (key === "r") k.turn(1);
+      else if (key === "c" && e.shiftKey) void k.cropForMe();
       else if (key === "c") k.startCrop();
       else if (key === "s") void k.straightenForMe();
       else if (key === "u") k.toUnderwater();
@@ -384,6 +503,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const onCropMove = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || !crop) return;
+    if (suggested && !suggested.moved) setSuggested({ ...suggested, moved: true });
     const p = at(e);
     const s = d.start;
     if (d.corner === "move") {
@@ -436,7 +556,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     if (st.error && !st.picture) return <div className="ed-message error">The picture could not be drawn: {st.error}</div>;
     if (!st.picture) return <div className="ed-message">Drawing the photo…</div>;
     const mine = which === "edited";
-    const live = mine && moving && shownList ? liveLook(st.picture.edits, shownList, size) : undefined;
+    const live = mine && (moving || tryAngle !== null) && shownList ? liveLook(st.picture.edits, shownList, size) : undefined;
     return (
       <FitPicture
         src={st.picture.url}
@@ -536,13 +656,53 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
           {crop ? (
             <div className="box">
               <div className="box-head">
-                <span className="box-title ed-box-title">Crop</span>
+                <span className="box-title ed-box-title">{suggested ? "Crop for me" : "Crop"}</span>
               </div>
               <div className="box-body ed-col">
+                {suggested && (
+                  <div className="ed-sugg" aria-label="Suggested crops">
+                    {suggested.list.length > 1 && (
+                      <div className="ed-sugg-step">
+                        <button className="btn" aria-label="Previous suggestion" title="Previous suggestion (Up arrow)" onClick={() => pickSuggestion(-1)}>
+                          <ChevronLeft size={14} aria-hidden="true" />
+                        </button>
+                        <span className="ed-grow">
+                          Suggestion {suggested.at + 1} of {suggested.list.length}
+                        </span>
+                        <button className="btn" aria-label="Next suggestion" title="Next suggestion (Down arrow)" onClick={() => pickSuggestion(1)}>
+                          <ChevronRight size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                    {suggested.list.map((s, i) => {
+                      const Icon = KIND_ICON[s.kind];
+                      return (
+                        <button
+                          key={i}
+                          className={`ed-sugg-item${i === suggested.at ? " on" : ""}`}
+                          aria-pressed={i === suggested.at}
+                          onClick={() => {
+                            setSuggested({ ...suggested, at: i, moved: false });
+                            setCrop({ ...FULL, ...(s.crop as Partial<Crop>) });
+                          }}
+                        >
+                          <Icon size={14} aria-hidden="true" /> <span>{suggestionWords(s)}</span>
+                        </button>
+                      );
+                    })}
+                    {asking && <p className="ed-hint">Looking for a good crop…</p>}
+                    {suggested.moved && <p className="ed-hint">You moved the box: Crop saves it as it is now.</p>}
+                    {suggested.notes.map((n) => (
+                      <p key={n} className="ed-hint ed-note">
+                        {n}
+                      </p>
+                    ))}
+                  </div>
+                )}
                 <p className="ed-hint">Drag a corner, or drag the middle to move it.</p>
                 <div className="ed-shapes">
                   {SHAPES.map((s) => (
-                    <button key={s.shape} className={`btn${crop.shape === s.shape ? " on" : ""}`} aria-pressed={crop.shape === s.shape} onClick={() => setCrop(fitShape({ ...crop, shape: s.shape }, size))}>
+                    <button key={s.shape} className={`btn${crop.shape === s.shape ? " on" : ""}`} aria-pressed={crop.shape === s.shape} onClick={() => void chooseShape(s.shape, crop.orientation)}>
                       {s.label}
                     </button>
                   ))}
@@ -554,7 +714,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                       notify("Tall or wide is for the 4 : 3, 3 : 2, 7 : 5 and 16 : 9 shapes. Pick one of those first.", "info");
                       return;
                     }
-                    setCrop(fitShape({ ...crop, orientation: crop.orientation === "wide" ? "tall" : "wide" }, size));
+                    void chooseShape(crop.shape, crop.orientation === "wide" ? "tall" : "wide");
                   }}
                 >
                   {crop.orientation === "wide" ? "Make it tall" : "Make it wide"}
@@ -563,7 +723,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                   <button className="btn primary" onClick={useCrop}>
                     Crop <span className="kbd">Enter</span>
                   </button>
-                  <button className="btn" onClick={() => setCrop(null)}>
+                  <button className="btn" onClick={cancelCrop}>
                     Cancel
                   </button>
                 </div>
@@ -621,13 +781,30 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                     standard={0}
                     words={(v) => signed(v, "°")}
                     onMove={(v) => {
-                      if (guard()) setDraft((d) => ({ ...d, straighten: { angle: v } }));
+                      if (!guard()) return;
+                      setHandStraightened(true);
+                      setDraft((d) => ({ ...d, straighten: { angle: v } }));
                     }}
                     onSave={(v) => list && save("straighten", { angle: v }, "Straighten")}
                   />
                   <button className="btn wide ed-left" onClick={() => void straightenForMe()}>
                     <Ruler size={14} aria-hidden="true" /> <span className="ed-grow">Straighten for me</span> <span className="kbd">S</span>
                   </button>
+                  <button className="btn wide ed-left" onClick={() => void cropForMe()}>
+                    <CropIcon size={14} aria-hidden="true" /> <span className="ed-grow">Crop for me</span> <span className="kbd">Shift+C</span>
+                  </button>
+                  {asking && <p className="ed-hint">Looking for a good crop…</p>}
+                  {cornersOffer && (
+                    <p className="ed-hint ed-offer">
+                      <Frame size={14} aria-hidden="true" />
+                      <span className="ed-grow">
+                        Crop for me: {cornersOffer.suggestion.reason.toLowerCase()}, keeping the {SHAPES.find((s) => s.shape === cornersOffer.suggestion.crop.shape)?.label ?? "crop's"} shape.
+                      </span>
+                      <button className="link" onClick={showCornersOffer}>
+                        Show it
+                      </button>
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="box">

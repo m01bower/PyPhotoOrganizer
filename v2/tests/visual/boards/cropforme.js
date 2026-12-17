@@ -1,0 +1,100 @@
+/*
+ * Scene scripts for `--scene crop-for-me` (shoot.py SCENES): Crop for me on a crooked scanned print
+ * and on a photo with one clear subject, each with its suggestion shown and then accepted, and the
+ * corners crop offered live while a square-cropped photo is straightened by hand. The two photos are
+ * painted by tests/visual/scene_crop.py, which names them in PYPHOTO_CROP_SCENE. A shot that changes a
+ * photo returns a clean-up that takes every change off again.
+ */
+'use strict';
+
+const DIALOG = { selector: '[role=dialog][aria-label="Edit view"]' };
+const PHOTOS = JSON.parse(process.env.PYPHOTO_CROP_SCENE || '{}');
+
+async function openEdit(ui, which) {
+  const id = PHOTOS[which];
+  if (!id) throw new Error('PYPHOTO_CROP_SCENE does not name the photos (run the crop-for-me scene)');
+  await ui.click({ selector: `[role=gridcell][data-photo-id="${id}"]` });
+  await ui.key('e');
+  await ui.waitFor(DIALOG);
+  await ui.waitFor({ selector: '.ed-frame img' }, 8000);
+  await ui.settle(300);
+  return id;
+}
+
+function cleanup(ui, id) {
+  return async () => {
+    await ui.post('edits/delete_edits', { photo_ids: [id] });
+  };
+}
+
+async function cropForMe(ui) {
+  await ui.key('C', ['shift']);
+  await ui.waitFor({ selector: '.ed-crop' }, 15000);
+  await ui.settle(800);
+}
+
+async function accept(ui) {
+  await ui.key('Enter');
+  await ui.settle(1200);
+}
+
+module.exports = {
+  async CropForMeScan(ui) {
+    const id = await openEdit(ui, 'scan');
+    await cropForMe(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeScanDone(ui) {
+    const id = await openEdit(ui, 'scan');
+    await cropForMe(ui);
+    await accept(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeSubject(ui) {
+    const id = await openEdit(ui, 'subject');
+    await cropForMe(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeSubjectNext(ui) {
+    const id = await openEdit(ui, 'subject');
+    await cropForMe(ui);
+    if (await ui.has({ selector: 'button', name: 'Next suggestion' })) await ui.click({ selector: 'button', name: 'Next suggestion' });
+    else ui.note('only one suggestion for this photo');
+    await ui.settle(800);
+    return cleanup(ui, id);
+  },
+  async CropForMeSubjectDone(ui) {
+    const id = await openEdit(ui, 'subject');
+    await cropForMe(ui);
+    await accept(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeCorners(ui) {
+    const id = await openEdit(ui, 'subject');
+    await ui.key('c');
+    await ui.click({ selector: '.ed-shapes button', name: 'Square' });
+    await accept(ui);
+    // the Angle slider dragged a little to the right and let go
+    const r = await ui.eval(`(() => { const e = document.querySelector('input[aria-label=Angle]');
+      const b = e.getBoundingClientRect(); return { x: b.left, y: b.top + b.height / 2, w: b.width }; })()`);
+    const x0 = r.x + r.w / 2;
+    ui.mouse('mouseMove', x0, r.y);
+    ui.mouse('mouseDown', x0, r.y);
+    for (let i = 1; i <= 20; i++) {
+      ui.mouse('mouseMove', x0 + (r.w * 0.08 * i) / 20, r.y);
+      await ui.sleep(16);
+    }
+    ui.mouse('mouseUp', x0 + r.w * 0.08, r.y);
+    await ui.settle(1200);
+    if (!(await ui.has({ selector: 'button', name: 'Show it' }))) ui.note('the corners crop was not offered');
+    return cleanup(ui, id);
+  },
+  async CropForMeCornersDone(ui) {
+    const id = PHOTOS.subject;
+    await module.exports.CropForMeCorners(ui);
+    await ui.click({ selector: 'button', name: 'Show it' });
+    await ui.settle(800);
+    await accept(ui);
+    return cleanup(ui, id);
+  },
+};

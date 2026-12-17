@@ -61,6 +61,18 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     ],
   },
   {
+    group: "Edit view",
+    items: [
+      { keys: "Q", words: "Quick Fix (Edit view)" },
+      { keys: "C", words: "Crop by hand (Edit view)" },
+      { keys: "Shift+C", words: "Crop for me: suggested crops (Edit view)" },
+      { keys: "Up and Down arrows", words: "Step through Crop for me's suggestions" },
+      { keys: "Enter, Esc", words: "Crop as shown, or cancel the crop (Edit view)" },
+      { keys: "S", words: "Straighten for me (Edit view)" },
+      { keys: "R", words: "Turn right (Edit view)" },
+    ],
+  },
+  {
     group: "Review and compare",
     items: [
       { keys: "A, D, C", words: "Approve, reject, correct the date (Waiting for approval)" },
