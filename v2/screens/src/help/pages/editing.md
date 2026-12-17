@@ -13,11 +13,15 @@ The picture changes as you move a slider; letting go saves the change. There is 
 
 ## Crop for me
 
-Press **Crop for me** (or `Shift+C`) and the crop tool opens with a suggested crop over the photo, and the reason in plain words, for example "Removes the scanner's white border" or "Puts the two faces on the upper third". When there are several, step through them with the arrows by **Suggestion 1 of 3** (or the `↑` and `↓` keys), or click one. A note says what was not found, such as "No scanner border was found."
+Press **Crop for me** (or `Shift+C`). It looks for a print in the photo: a photo of an old print lying on a desk, a table, carpet or a scanner. While it looks, which takes about half a second, the button and the picture say "Looking for the print…". Then the crop tool opens with a suggested crop over the photo, and the reason in plain words, for example "Finds the print and squares it" or "Puts the two faces on the upper third". When there are several, step through them with the arrows by **Suggestion 1 of 3** (or the `↑` and `↓` keys), or click one.
+
+When it finds a print, a thin bright line with a dot at each corner shows the edges it found, and the crop box sits inside that line. A note says what it cannot do yet, for example "This print is photographed at an angle; a perspective fix is not available yet" (shown next to the line) or that several prints were found and only the largest is suggested.
+
+When it finds nothing, it says so plainly, for example "No print with clear edges was found.", and the crop tool stays open on the whole photo so you can crop by hand.
 
 - You can still drag the box or its corners before you accept.
 - A shape button (Free, As taken, Square, 4 : 3 …) asks again for a crop in that shape.
-- **Crop** (`Enter`) saves the crop shown. A scanner border suggestion also straightens the crooked print first. **Cancel** (`Esc`) changes nothing.
+- **Crop** (`Enter`) saves the crop shown. When a print was found, it is also turned square first. **Cancel** (`Esc`) changes nothing.
 - When the photo is cropped to another shape, such as Square, and you straighten it by hand, a line under the slider offers the largest crop of that shape with no empty corners. **Show it** opens it in the crop tool.
 
 ## The underwater fix

@@ -1,6 +1,6 @@
 /*
- * Scene scripts for `--scene crop-for-me` (shoot.py SCENES): Crop for me on a crooked scanned print
- * and on a photo with one clear subject, each with its suggestion shown and then accepted, and the
+ * Scene scripts for `--scene crop-for-me` (shoot.py SCENES): Crop for me on a print lying on a brown
+ * desk (flat, and seen at an angle), on a crooked scanned print and on an ordinary photo with one clear subject, each with its suggestion shown and then accepted, and the
  * corners crop offered live while a square-cropped photo is straightened by hand. The two photos are
  * painted by tests/visual/scene_crop.py, which names them in PYPHOTO_CROP_SCENE. A shot that changes a
  * photo returns a clean-up that takes every change off again.
@@ -39,6 +39,45 @@ async function accept(ui) {
 }
 
 module.exports = {
+  async CropForMeDeskLooking(ui) {
+    const id = await openEdit(ui, 'desk');
+    // The engine's answer (about half a second) is held back in the page, so the shot, taken once
+    // the page is quiet, catches the waiting state; the page is loaded afresh for the next shot.
+    await ui.eval(`(() => { const real = window.fetch; window.fetch = (u, init) => String(u).includes('find_crop_suggestions')
+      ? new Promise((ok) => setTimeout(() => ok(real(u, init)), 60000)) : real(u, init); return true; })()`);
+    await ui.eval(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'C', shiftKey: true, bubbles: true })), true`);
+    await ui.waitFor({ selector: '.ed-looking' }, 3000);
+    return null;
+  },
+  async CropForMeDesk(ui) {
+    const id = await openEdit(ui, 'desk');
+    await cropForMe(ui);
+    if (!(await ui.has({ selector: '.ed-outline' }))) ui.note('no print outline drawn');
+    return cleanup(ui, id);
+  },
+  async CropForMeDeskDone(ui) {
+    const id = await openEdit(ui, 'desk');
+    await cropForMe(ui);
+    await accept(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeAngled(ui) {
+    const id = await openEdit(ui, 'angled');
+    await cropForMe(ui);
+    if (!(await ui.has({ selector: '.ed-outline-note' }))) ui.note('no note beside the outline');
+    return cleanup(ui, id);
+  },
+  async CropForMeOrdinary(ui) {
+    const id = await openEdit(ui, 'subject');
+    await cropForMe(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeNothing(ui) {
+    const id = await openEdit(ui, 'plain');
+    await cropForMe(ui);
+    if (!(await ui.has({ selector: '.ed-found-none' }))) ui.note('the nothing-found note is not on the picture');
+    return cleanup(ui, id);
+  },
   async CropForMeScan(ui) {
     const id = await openEdit(ui, 'scan');
     await cropForMe(ui);

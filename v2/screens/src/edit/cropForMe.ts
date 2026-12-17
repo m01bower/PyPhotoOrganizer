@@ -12,7 +12,7 @@ import { call } from "../api/client";
 import type { CropOrientation, CropShape, CropSuggestion, EditList } from "../api/types";
 import { REST_MS } from "./usePreview";
 
-/** The order offered: a scanner border first (a scan is what it is for), then framing, then corners. */
+/** The order offered: the print found first (a photo of a print is what it is for), then framing, then corners. */
 const RANK: Record<CropSuggestion["kind"], number> = { border: 0, framing: 1, corners: 2 };
 
 /** A box keeping this much of each side does nothing worth offering. */
@@ -47,6 +47,38 @@ export function inShape(list: CropSuggestion[], shape: CropShape, orientation: C
     .map((s) => ({ ...s, crop: { ...s.crop, shape, orientation: shape === "as_taken" || shape === "square" || shape === "free" ? s.crop.orientation : orientation } }));
 }
 
+/**
+ * Where the print's corners found by the engine (`print_corners`: fractions of the photo upright,
+ * before any straighten) land on the crop tool's picture, straightened by `angle`, as fractions of it:
+ * the same place the crop box is drawn. `ratio` is the crop tool picture's width over height (the
+ * straighten keeps the photo's own shape, so it is the upright photo's too). The engine's own sums
+ * (core/edits/_autocrop.py, Frame.to_frame): turned clockwise about the middle, then the middle part
+ * kept by the straighten.
+ */
+export function outlineOnPicture(corners: number[][], angle: number | null, ratio: number): { x: number; y: number }[] {
+  const w = ratio;
+  const h = 1;
+  const pts = corners.map(([x, y]) => ({ x: x * w, y: y * h }));
+  if (!angle) return pts.map((p) => ({ x: p.x / w, y: p.y / h }));
+  const a = (angle * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const t = Math.abs(a);
+  const scale = Math.min(w / (w * Math.cos(t) + h * Math.sin(t)), h / (w * Math.sin(t) + h * Math.cos(t)));
+  const cw = w * scale;
+  const ch = h * scale;
+  return pts.map(({ x, y }) => {
+    const tx = w / 2 + (x - w / 2) * c - (y - h / 2) * s;
+    const ty = h / 2 + (x - w / 2) * s + (y - h / 2) * c;
+    return { x: (tx - (w - cw) / 2) / cw, y: (ty - (h - ch) / 2) / ch };
+  });
+}
+
+/** The notes about the print found that belong beside its outline: at an angle, several prints. */
+export function printNotes(notes: string[]): string[] {
+  return notes.filter((n) => /at an angle|prints were found/i.test(n));
+}
+
 type Params = Record<string, unknown>;
 
 /** Plain words for a straighten angle: "−2.5°". */
@@ -54,7 +86,7 @@ const degrees = (a: number) => `${a > 0 ? "+" : a < 0 ? "−" : ""}${Math.abs(Ma
 export { degrees as angleWords };
 
 /**
- * Save a crop as the crop tool shows it: first the straighten (a border suggestion's angle), then the
+ * Save a crop as the crop tool shows it: first the straighten (the angle that squares a print found), then the
  * crop, after the straighten in the photo's list. Several engine calls; each failure stops the rest.
  */
 export async function saveCropAfterStraighten(photoId: number, crop: Params | null, angle: number | null): Promise<EditList> {

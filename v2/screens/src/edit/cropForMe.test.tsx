@@ -4,7 +4,7 @@ import { App } from "../App";
 import type { CropSuggestion, Edit, EditList } from "../api/types";
 import { KEY_GROUPS } from "../help/keys";
 import { detail, FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
-import { inShape, ranked } from "./cropForMe";
+import { inShape, outlineOnPicture, printNotes, ranked } from "./cropForMe";
 
 let engine: FakeEngine;
 let pictures: { fn: string; params: Record<string, unknown> }[];
@@ -59,7 +59,7 @@ function editsEngine(start: Omit<Edit, "position">[] = []) {
 const box = (left: number, top: number, right: number, bottom: number, shape: CropSuggestion["crop"]["shape"] = "free", orientation: "wide" | "tall" = "wide") => ({ shape, orientation, left, top, right, bottom });
 const FACES: CropSuggestion = { kind: "framing", crop: box(0.1, 0, 0.9, 0.8, "as_taken"), angle: null, reason: "Puts the two faces on the upper third" };
 const SQUARE: CropSuggestion = { kind: "framing", crop: box(0.2, 0, 0.8, 0.8, "square"), angle: null, reason: "Puts the two faces in the centre" };
-const BORDER: CropSuggestion = { kind: "border", crop: box(0.05, 0.06, 0.95, 0.93), angle: -2.5, reason: "Removes the scanner's white border and squares the crooked print" };
+const BORDER: CropSuggestion = { kind: "border", crop: box(0.05, 0.06, 0.95, 0.93), angle: -2.5, reason: "Finds the print and squares it", print_corners: [[0.03, 0.05], [0.96, 0.02], [0.98, 0.95], [0.02, 0.97]] };
 const WHOLE: CropSuggestion = { kind: "corners", crop: box(0, 0, 1, 1, "as_taken"), angle: null, reason: "Trims the empty corners left by straightening" };
 
 async function openEdit() {
@@ -94,17 +94,48 @@ describe("Crop for me: the order and shapes", () => {
   });
 });
 
+describe("Crop for me: the print found, on the crop tool's picture", () => {
+  it("is where the engine found it when nothing is straightened", () => {
+    expect(outlineOnPicture([[0.1, 0.2], [0.9, 0.2], [0.9, 0.8], [0.1, 0.8]], null, 4 / 3)).toEqual([
+      { x: 0.1, y: 0.2 }, { x: 0.9, y: 0.2 }, { x: 0.9, y: 0.8 }, { x: 0.1, y: 0.8 },
+    ]);
+  });
+
+  it("is squared by the angle that straightens it, as the engine draws the picture", () => {
+    // a print 0.6 by 0.5 of a 4 : 3 photo, turned 5 degrees clockwise about the middle
+    const w = 4 / 3;
+    const a = (5 * Math.PI) / 180;
+    const rect = [[-0.3, -0.25], [0.3, -0.25], [0.3, 0.25], [-0.3, 0.25]].map(([x, y]) => [x * w, y]);
+    const turned = rect.map(([x, y]) => [(w / 2 + x * Math.cos(a) - y * Math.sin(a)) / w, 0.5 + x * Math.sin(a) + y * Math.cos(a)]);
+    const out = outlineOnPicture(turned, -5, w);
+    // square again: the top edge level, the sides upright, and still in the middle
+    expect(out[0].y).toBeCloseTo(out[1].y, 6);
+    expect(out[0].x).toBeCloseTo(out[3].x, 6);
+    expect((out[0].x + out[2].x) / 2).toBeCloseTo(0.5, 6);
+    expect((out[0].y + out[2].y) / 2).toBeCloseTo(0.5, 6);
+    // larger than before: the straighten keeps the middle of the turned picture, enlarged
+    expect(out[1].x - out[0].x).toBeGreaterThan(0.6);
+  });
+
+  it("keeps the notes that belong beside the outline", () => {
+    expect(printNotes(["No print with clear edges was found.", "This print is photographed at an angle; a perspective fix is not available yet", "3 prints were found; splitting them into separate photos is not available yet"])).toEqual([
+      "This print is photographed at an angle; a perspective fix is not available yet",
+      "3 prints were found; splitting them into separate photos is not available yet",
+    ]);
+  });
+});
+
 describe("Crop for me in the edit view", () => {
   it("shows the best suggestion's box and reason, steps through the others, and shows the notes", async () => {
     editsEngine();
-    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [WHOLE, FACES, SQUARE], notes: ["No scanner border was found."] }));
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [WHOLE, FACES, SQUARE], notes: ["No print with clear edges was found."] }));
     const view = await openEdit();
     fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
     expect(await within(view).findByText("Suggestion 1 of 2")).toBeInTheDocument();
     expect(engine.callsTo("edits/find_crop_suggestions")).toEqual([{ photo_id: 1 }]);
     expect(within(view).getByText("Crop for me", { selector: ".box-title" })).toBeInTheDocument();
     expect(within(view).getByRole("button", { name: "Puts the two faces on the upper third (as taken)" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(view).getByText("No scanner border was found.")).toBeInTheDocument();
+    expect(within(view).getByText("No print with clear edges was found.")).toBeInTheDocument();
     expect(within(view).queryByText(/empty corners/)).toBeNull(); // trims nothing, so not offered
     expect(cropBox(view)).toEqual([10, 0, 80, 80]);
 
@@ -141,7 +172,7 @@ describe("Crop for me in the edit view", () => {
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 3, suggestions: [FACES, BORDER], notes: [] }));
     const view = await openEdit();
     key("C", { shiftKey: true });
-    expect(await within(view).findByText(/Removes the scanner's white border/)).toBeInTheDocument();
+    expect(await within(view).findByText(/Finds the print and squares it/)).toBeInTheDocument();
     // the box is on the picture straightened by the border's angle, without the photo's crop
     await waitFor(() => expect(previews().at(-1)!.params.edits).toEqual([{ kind: "straighten", params: { angle: -2.5 } }]));
     expect(cropBox(view)).toEqual([5, 6, 90, 87]);
@@ -195,11 +226,25 @@ describe("Crop for me in the edit view", () => {
 
   it("says plainly when there is nothing to suggest, for a video, and when the engine refuses the photo", async () => {
     editsEngine();
-    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [], notes: ["No scanner border was found."] }));
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [], notes: ["No print with clear edges was found."] }));
     const view = await openEdit();
     fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
-    expect(await screen.findByText("Crop for me has no crop to suggest for this photo. No scanner border was found.")).toBeInTheDocument();
-    expect(view.querySelector(".ed-crop")).toBeNull();
+    // said plainly, in the panel and on the picture; the crop tool stays open on the whole photo
+    expect(await within(view).findByText("Crop for me found nothing to suggest. The box takes in the whole photo: drag its corners to crop by hand.")).toBeInTheDocument();
+    expect(within(view).getByText("No print with clear edges was found.", { selector: ".ed-note" })).toBeInTheDocument();
+    expect(view.querySelector(".ed-found-none")!.textContent).toBe("No print with clear edges was found. Drag the corners to crop by hand.");
+    expect(cropBox(view)).toEqual([0, 0, 100, 100]);
+    expect(view.querySelector(".ed-outline")).toBeNull();
+    // cropping by hand from there works as the crop tool always does
+    if (typeof window.PointerEvent === "undefined") vi.stubGlobal("PointerEvent", class extends MouseEvent {});
+    const frame = view.querySelector(".ed-frame") as HTMLElement;
+    frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(view.querySelector(".ed-corner.br")!, { clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(frame, { clientX: 70, clientY: 60 });
+    fireEvent.pointerUp(frame);
+    key("Enter");
+    await waitFor(() => expect(engine.callsTo("edits/add_edit")).toHaveLength(1));
+    expect(engine.callsTo("edits/add_edit")[0]).toEqual({ photo_ids: [1], edit: { kind: "crop", params: { shape: "free", orientation: "wide", left: 0, top: 0, right: 0.7, bottom: 0.6 } } });
 
     engine.on("edits/find_crop_suggestions", () => {
       throw new FakeError(400, "INVALID_INPUT", "This photo cannot be read as a picture.");
@@ -306,8 +351,80 @@ describe("Crop for me in the edit view", () => {
     expect(changes()).toHaveLength(0);
   });
 
+  it("draws the print found as an outline with corner dots, the crop box inside it", async () => {
+    editsEngine();
+    const flat: CropSuggestion = { ...BORDER, angle: 0, reason: "Finds the print and crops to it" };
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [flat, FACES], notes: [] }));
+    const view = await openEdit();
+    fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
+    expect(await within(view).findByRole("button", { name: "Finds the print and crops to it" })).toHaveAttribute("aria-pressed", "true");
+    const outline = within(view).getByRole("img", { name: "The print found" });
+    const points = outline.querySelector("polygon.line")!.getAttribute("points")!.split(" ").map((p) => p.split(",").map((n) => Math.round(Number(n))));
+    expect(points).toEqual([[3, 5], [96, 2], [98, 95], [2, 97]]);
+    const dots = [...view.querySelectorAll<HTMLElement>(".ed-outline-dot")].map((d) => [Math.round(parseFloat(d.style.left)), Math.round(parseFloat(d.style.top))]);
+    expect(dots).toEqual(points);
+    expect(cropBox(view)).toEqual([5, 6, 90, 87]);
+    // a framing suggestion has no outline
+    fireEvent.click(within(view).getByRole("button", { name: "Next suggestion" }));
+    expect(within(view).queryByRole("img", { name: "The print found" })).toBeNull();
+    key("ArrowUp");
+    expect(within(view).getByRole("img", { name: "The print found" })).toBeInTheDocument();
+  });
+
+  it("shows the note beside the outline when the print is seen at an angle", async () => {
+    editsEngine();
+    const angled: CropSuggestion = { ...BORDER, angle: 0, reason: "Finds the print and crops to it", print_corners: [[0.12, 0.3], [0.88, 0.32], [0.95, 0.9], [0.04, 0.88]] };
+    const note = "This print is photographed at an angle; a perspective fix is not available yet";
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [angled], notes: [note] }));
+    const view = await openEdit();
+    key("C", { shiftKey: true });
+    await within(view).findByRole("img", { name: "The print found" });
+    const beside = view.querySelector<HTMLElement>(".ed-outline-note")!;
+    expect(beside.textContent).toBe(note);
+    expect(parseFloat(beside.style.left)).toBeCloseTo(4, 0); // at the outline's left edge, just above its top
+    expect(parseFloat(beside.style.bottom)).toBeCloseTo(71, 0);
+    expect(within(view).getByText(note, { selector: ".ed-note" })).toBeInTheDocument(); // and in the panel
+  });
+
+  it("says it is looking for the print while the engine works, and a late answer is ignored", async () => {
+    editsEngine();
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [BORDER], notes: [] }));
+    const view = await openEdit();
+    fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
+    // at once, before the answer: the button and the picture say so; the button still answers clicks
+    const button = within(view).getByRole("button", { name: /Crop for me: looking for the print…/ });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).not.toBeDisabled();
+    expect(view.querySelector(".ed-looking")!.textContent).toContain("Looking for the print…");
+    await within(view).findByRole("img", { name: "The print found" });
+    expect(view.querySelector(".ed-looking")).toBeNull();
+    expect(within(view).queryByText(/looking for the print/i)).toBeNull();
+
+    // asked again, then cancelled before the answer: the answer is thrown away
+    key("Escape");
+    fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
+    expect(view.querySelector(".ed-looking")).not.toBeNull();
+    key("Escape"); // the crop tool is not open yet: Esc cancels the asking
+    await new Promise((r) => setTimeout(r, 50));
+    expect(view.querySelector(".ed-crop")).toBeNull();
+    expect(view.querySelector(".ed-looking")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Edit view" })).toBe(view); // still open
+  });
+
+  it("only the latest ask counts: two quick presses show one answer", async () => {
+    editsEngine();
+    let n = 0;
+    engine.on("edits/find_crop_suggestions", () => (++n === 1 ? { photo_id: 1, angle: 0, suggestions: [FACES], notes: [] } : { photo_id: 1, angle: 0, suggestions: [BORDER], notes: [] }));
+    const view = await openEdit();
+    fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
+    fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
+    expect(await within(view).findByRole("button", { name: /Finds the print and squares it/ })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(view).queryByRole("button", { name: /upper third/ })).toBeNull();
+  });
+
   it("lists Shift+C with the edit view's keys in Help and Settings › Keys", () => {
     const edit = KEY_GROUPS.find((g) => g.group === "Edit view")!;
-    expect(edit.items).toContainEqual({ keys: "Shift+C", words: "Crop for me: suggested crops (Edit view)" });
+    expect(edit.items).toContainEqual({ keys: "Shift+C", words: "Crop for me: finds a print on a desk, carpet or scanner, or suggests a crop (Edit view)" });
   });
 });

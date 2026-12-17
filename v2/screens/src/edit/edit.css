@@ -124,3 +124,16 @@
 .ed-sugg-item.on svg { color: var(--accent); }
 .ed-offer { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: var(--radius); }
 .ed-offer svg { flex: none; margin-top: 1px; color: var(--accent); }
+/* Crop for me: the print found (CC-044), drawn as a thin bright line with corner dots over the picture */
+.ed-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ed-outline polygon { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ed-outline .halo { stroke: rgba(0, 0, 0, 0.55); stroke-width: 4; }
+.ed-outline .line { stroke: #3ee0ff; stroke-width: 2; }
+.ed-outline-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #3ee0ff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.ed-outline-note { position: absolute; max-width: 60%; background: rgba(20, 22, 26, 0.85); color: #ffd479; padding: 4px 8px; border-radius: 3px; font-size: 12.5px; font-weight: 600; pointer-events: none; }
+.ed-found-none, .ed-looking { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 80%; display: inline-flex; align-items: center; gap: 6px; background: rgba(20, 22, 26, 0.85); color: #f2f3f5; padding: 6px 12px; border-radius: 4px; font-size: 13px; font-weight: 600; pointer-events: none; text-align: center; }
+.ed-spin { animation: ed-spin 1s linear infinite; flex: none; }
+@keyframes ed-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ed-spin { animation: none; } }
+.ed-asking { display: flex; align-items: center; gap: 6px; }
+.btn.ed-busy { border-color: var(--accent); }
