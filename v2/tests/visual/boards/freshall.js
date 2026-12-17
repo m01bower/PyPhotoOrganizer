@@ -41,6 +41,7 @@ module.exports = {
   async FreshStart() {},
   async FreshStartImport(ui) { await ui.menu('Import', 'Import…'); },
   async FreshStartDisks(ui) { await ui.menu('Settings', 'Archive and disks'); },
+  async FreshStartHolidays(ui) { await ui.menu('Settings', 'Holidays'); await ui.settle(400); },
   async FreshStartReview(ui) { await ui.menu('Review', 'Needs review'); },
   async FreshStartMap(ui) { await ui.menu('Review', 'Map'); },
   async FreshStartUtilities(ui) { await ui.menu('Import', 'Utilities…'); },
@@ -96,6 +97,13 @@ module.exports = {
   FreshSettingsDisks: settings('Archive and disks'),
   FreshSettingsImport: settings('Import'),
   async FreshSettingsMap(ui) { await ui.menu('Settings', 'Map storage'); await ui.settle(800); },
+  async FreshSettingsHolidays(ui) { await ui.menu('Settings', 'Holidays'); await ui.settle(400); },
+  async FreshSettingsHolidaysFind(ui) {
+    await ui.menu('Settings', 'Holidays');
+    await ui.fill('Search the holidays', 'Diwali');
+    await ui.settle(800);
+    await ui.scroll('.st-pad', 380);
+  },
   FreshSettingsFeatures: settings('Features'),
   FreshSettingsKeys: settings('Keys'),
   FreshSettingsAccounts: settings('Accounts'),
@@ -106,6 +114,14 @@ module.exports = {
   async FreshHelpKeys(ui) { await ui.key('?'); },
 
   // -- these change the library ----------------------------------------------------------------
+  async FreshSettingsHolidaysUS(ui) {
+    await ui.menu('Settings', 'Holidays');
+    await ui.fill('Country or religion', 'US');
+    await ui.click({ selector: '.st-page button', name: 'Add all holidays of United States' }, { after: 600 });
+    await closeNotices(ui);
+    await ui.click({ within: { selector: '.hd-item', name: 'Thanksgiving Day' }, name: 'Change…' }, { after: 300 });
+    await ui.scroll('.st-pad', 700);
+  },
   async FreshDeleteMarked(ui) {
     for (const n of [0, 1, 2]) {
       await ui.photo(n);

@@ -18,9 +18,10 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import FilterId, Page, PhotoDetail, PhotoId, PhotoSummary
-from core.filters.service import (DATE_FLAGS, DEFAULT_SHORTCUTS, FILTER_VERSION, Filter, FilterBarShortcuts,
-                                  FilterDefaults, FilterDefaultsChange, FilterPreview, FilterRule, FilterUsage, FoundPhotos,
-                                  GroupLevel, Holiday, HolidayChange, HolidayDate, IssueKind, LibraryHoliday,
+from core.filters.service import (DATE_FLAGS, DEFAULT_SHORTCUTS, FILTER_VERSION, CalendarHolidaysAdded, Filter,
+                                  FilterBarShortcuts, FilterDefaults, FilterDefaultsChange, FilterPreview, FilterRule,
+                                  FilterUsage, FoundPhotos, GroupLevel, Holiday, HolidayCalendar, HolidayChange,
+                                  HolidayDate, IssueKind, LibraryHoliday,
                                   NewHoliday, NewViewerTab, PhotoGroups, RuleKind, SavedFilter, SavedFilterInfo,
                                   SavedFilterSaved, SearchChip, SearchSuggestion, SortField, SortKey, TreeName,
                                   TreeNode, ViewerTab, ViewerTabChange, AlbumEffect)
@@ -97,28 +98,41 @@ def _nth_weekday(y: int, month: int, weekday: int, n: int) -> date:
     return d + timedelta(weeks=n - 1)
 
 
+def _lib(name: str, day: Any, country: str | None = None, category: str = "public", religion: str | None = None,
+         before: int = 0, after: int = 0, start: str | None = None) -> dict[str, Any]:
+    return {"name": name, "country": country, "category": category, "religion": religion, "day": day,
+            "days_before": before, "days_after": after, "start_time": start}
+
+
+# Keys as the real catalogue's, "<calendar>:<name>" (CC-017).
 LIBRARY: dict[str, dict[str, Any]] = {
-    "christmas": {"name": "Christmas", "country": None, "category": "religious", "religion": "Christian",
-                  "day": lambda y: date(y, 12, 25), "days_before": 1, "days_after": 1, "start_time": None},
-    "new_year": {"name": "New Year", "country": None, "category": "public", "religion": None,
-                 "day": lambda y: date(y, 1, 1), "days_before": 1, "days_after": 0, "start_time": "18:00"},
-    "easter": {"name": "Easter", "country": None, "category": "religious", "religion": "Christian",
-               "day": _easter, "days_before": 2, "days_after": 1, "start_time": None},
-    "thanksgiving_us": {"name": "Thanksgiving", "country": "US", "category": "public", "religion": None,
-                        "day": lambda y: _nth_weekday(y, 11, 3, 4), "days_before": 0, "days_after": 3,
-                        "start_time": None},
-    "independence_day_us": {"name": "Independence Day", "country": "US", "category": "public", "religion": None,
-                            "day": lambda y: date(y, 7, 4), "days_before": 0, "days_after": 0, "start_time": None},
-    "midsommar_se": {"name": "Midsommar", "country": "SE", "category": "public", "religion": None,
-                     "day": lambda y: date(y, 6, 19) + timedelta(days=(4 - date(y, 6, 19).weekday()) % 7),
-                     "days_before": 0, "days_after": 1, "start_time": None},
-    "ferragosto_it": {"name": "Ferragosto", "country": "IT", "category": "public", "religion": None,
-                      "day": lambda y: date(y, 8, 15), "days_before": 0, "days_after": 0, "start_time": None},
-    "festa_della_repubblica_it": {"name": "Festa della Repubblica", "country": "IT", "category": "public",
-                                  "religion": None, "day": lambda y: date(y, 6, 2), "days_before": 0,
-                                  "days_after": 0, "start_time": None},
+    "Christian:Christmas": _lib("Christmas", lambda y: date(y, 12, 25), None, "religious", "Christian", 1, 1),
+    "World:New Year": _lib("New Year", lambda y: date(y, 1, 1), before=1, start="18:00"),
+    "Christian:Easter": _lib("Easter", _easter, None, "religious", "Christian", 2, 1),
+    "US:Thanksgiving Day": _lib("Thanksgiving Day", lambda y: _nth_weekday(y, 11, 3, 4), "US", after=3),
+    "US:Independence Day": _lib("Independence Day", lambda y: date(y, 7, 4), "US"),
+    "SE:Midsummer Eve": _lib("Midsummer Eve",
+                             lambda y: date(y, 6, 19) + timedelta(days=(4 - date(y, 6, 19).weekday()) % 7),
+                             "SE", after=1),
+    "IT:Assumption Of Mary Day": _lib("Assumption Of Mary Day", lambda y: date(y, 8, 15), "IT"),
+    "IT:Republic Day": _lib("Republic Day", lambda y: date(y, 6, 2), "IT"),
+    "Jewish:Hanukkah": _lib("Hanukkah", lambda y: {2019: date(2019, 12, 22), 2020: date(2020, 12, 10),
+                                                   2021: date(2021, 11, 28), 2022: date(2022, 12, 18)}.get(y),
+                            None, "religious", "Jewish", after=7),
 }
-COUNTRY_NAMES = {"US": "United States", "SE": "Sweden", "IT": "Italy"}
+CALENDARS = {"World": ("Everywhere", "world"), "Christian": ("Christian", "religion"),
+             "Jewish": ("Jewish", "religion"), "IT": ("Italy", "country"), "SE": ("Sweden", "country"),
+             "US": ("United States", "country")}
+COUNTRY_NAMES = {k: v[0] for k, v in CALENDARS.items() if v[1] == "country"}
+ALIASES = {"christmas": "Christian:Christmas", "new_year": "World:New Year", "easter": "Christian:Easter",
+           "thanksgiving_us": "US:Thanksgiving Day", "independence_day_us": "US:Independence Day",
+           "midsommar_se": "SE:Midsummer Eve", "ferragosto_it": "IT:Assumption Of Mary Day",
+           "festa_della_repubblica_it": "IT:Republic Day"}
+"""The first catalogue's keys, still taken."""
+
+
+def _calendar_of(key: str) -> str:
+    return key.split(":", 1)[0]
 
 
 # --- Module state ----------------------------------------------------------------------------
@@ -135,7 +149,7 @@ _state: dict[str, Any] = _fresh_state()
 def _reset() -> None:
     global _state
     _state = _fresh_state()
-    for key in ("christmas", "new_year", "easter"):
+    for key in ("Christian:Christmas", "World:New Year", "Christian:Easter"):
         _new_holiday_from_library(key)
     _add_system_filters()
 
@@ -402,7 +416,9 @@ def _haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def _holiday_window(h: dict[str, Any], year: int) -> tuple[str, str] | None:
     if h["source"] == "library":
-        base = LIBRARY[h["library_key"]]["day"](year)
+        base = LIBRARY[ALIASES.get(h["library_key"], h["library_key"])]["day"](year)
+        if base is None:
+            return None
     else:
         if h.get("since_year") and year < h["since_year"]:
             return None
@@ -1384,13 +1400,13 @@ def find_library_holidays(ctx: RequestContext, text: str, cursor: str | None = N
     _require("holidays")
     if not isinstance(text, str) or not text.strip():
         raise invalid("text", "type a name, country or religion")
-    t = text.strip().lower()
+    words = text.strip().lower().split()
     in_cal = {h["library_key"] for h in _state["holidays"].values()}
     rows = []
     for key, e in sorted(LIBRARY.items(), key=lambda kv: kv[1]["name"]):
         hay = " ".join(filter(None, [e["name"], e["country"], COUNTRY_NAMES.get(e["country"] or ""),
-                                     e["religion"]])).lower()
-        if t in hay:
+                                     e["religion"], "hebrew" if e["religion"] == "Jewish" else None])).lower()
+        if all(w in hay for w in words):
             rows.append({"library_key": key, "name": e["name"], "country": e["country"], "category": e["category"],
                          "religion": e["religion"], "in_calendar": key in in_cal})
     return _page(rows, cursor, page_size)
@@ -1405,11 +1421,37 @@ def list_holidays(ctx: RequestContext, cursor: str | None = None,
 
 def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
     _require("holidays")
-    if library_key not in LIBRARY:
+    key = ALIASES.get(library_key, library_key) if isinstance(library_key, str) else None
+    if key not in LIBRARY:
         raise not_found("library holiday", library_key)
-    if any(h["library_key"] == library_key for h in _state["holidays"].values()):
+    if any(h["library_key"] == key for h in _state["holidays"].values()):
         raise ServiceError(ErrorCode.CONFLICT, "that holiday is already in the calendar")
-    return _holiday_shape(_new_holiday_from_library(library_key))
+    return _holiday_shape(_new_holiday_from_library(key))
+
+
+def list_holiday_calendars(ctx: RequestContext, cursor: str | None = None,
+                           page_size: int | None = None) -> Page[HolidayCalendar]:
+    _require("holidays")
+    mine = [_calendar_of(h["library_key"]) for h in _state["holidays"].values() if h["source"] == "library"]
+    order = {"world": 0, "religion": 1, "country": 2, "market": 3}
+    rows: list[HolidayCalendar] = [
+        {"calendar": code, "name": name, "kind": kind,  # type: ignore[typeddict-item]
+         "holidays": sum(_calendar_of(k) == code for k in LIBRARY), "in_calendar": mine.count(code)}
+        for code, (name, kind) in sorted(CALENDARS.items(), key=lambda kv: (order[kv[1][1]], kv[1][0]))]
+    return _page(rows, cursor, page_size)
+
+
+def add_calendar_holidays(ctx: RequestContext, calendar: str, include_optional: bool = False) -> CalendarHolidaysAdded:
+    _require("holidays")
+    keys = [k for k in sorted(LIBRARY, key=lambda k: LIBRARY[k]["name"]) if _calendar_of(k) == calendar]
+    if not keys:
+        raise not_found("holiday calendar", calendar)
+    if not isinstance(include_optional, bool):
+        raise invalid("include_optional", "true or false")
+    keys = [k for k in keys if include_optional or LIBRARY[k]["category"] != "optional"]
+    have = {h["library_key"] for h in _state["holidays"].values()}
+    added = [_holiday_shape(_new_holiday_from_library(k)) for k in keys if k not in have]
+    return {"added": added, "already": len(keys) - len(added)}
 
 
 def create_holiday(ctx: RequestContext, holiday: NewHoliday) -> Holiday:

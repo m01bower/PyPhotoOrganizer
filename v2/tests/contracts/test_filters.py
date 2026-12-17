@@ -226,11 +226,14 @@ def test_filter_bar_shortcuts_and_defaults(impl, ctx):
 
 def test_holidays_calendar_and_rule(impl, ctx):
     found = filters.find_library_holidays(ctx, "sweden")["items"]
-    assert [h["library_key"] for h in found] == ["midsommar_se"]
-    h = filters.add_holiday_from_library(ctx, "midsommar_se")
-    with pytest.raises(ServiceError) as e:
-        filters.add_holiday_from_library(ctx, "midsommar_se")
-    assert e.value.code is ErrorCode.CONFLICT
+    assert "SE:Midsummer Eve" in [h["library_key"] for h in found]          # CC-017: "<calendar>:<name>" keys
+    assert all(h["country"] == "SE" for h in found)
+    h = filters.add_holiday_from_library(ctx, "SE:Midsummer Eve")
+    assert h["library_key"] == "SE:Midsummer Eve" and h["days_after"] == 1
+    for key in ("SE:Midsummer Eve", "midsommar_se"):                       # the first catalogue's key still works
+        with pytest.raises(ServiceError) as e:
+            filters.add_holiday_from_library(ctx, key)
+        assert e.value.code is ErrorCode.CONFLICT
     birthday = filters.create_holiday(ctx, {"name": "Anna's birthday", "source": "personal", "month": 6, "day": 15})
     f = flt(group(rule("holidays", holiday_ids=[birthday["holiday_id"]])))
     assert filters.list_photos(ctx, f)["total"] == 7
@@ -247,11 +250,40 @@ def test_holidays_calendar_and_rule(impl, ctx):
     assert e.value.code is ErrorCode.INVALID_INPUT
 
 
+def test_holiday_calendars_and_adding_a_whole_calendar(impl, ctx):
+    """CC-017: the catalogue's calendars, and every holiday of one added at once."""
+    cals = filters.list_holiday_calendars(ctx, page_size=1000)["items"]
+    by = {c["calendar"]: c for c in cals}
+    assert cals[0]["calendar"] == "World" and by["US"]["name"] == "United States" and by["US"]["kind"] == "country"
+    assert by["Jewish"]["kind"] == "religion" and by["Christian"]["in_calendar"] == 2      # Christmas and Easter
+    assert "Jewish:Hanukkah" in [h["library_key"] for h in filters.find_library_holidays(ctx, "hebrew")["items"]]
+    us = filters.add_calendar_holidays(ctx, "US")
+    keys = [h["library_key"] for h in us["added"]]
+    assert "US:Thanksgiving Day" in keys and us["already"] == 0
+    thanksgiving = next(h for h in us["added"] if h["library_key"] == "US:Thanksgiving Day")
+    assert (thanksgiving["country"], thanksgiving["days_after"]) == ("US", 3)
+    again = filters.add_calendar_holidays(ctx, "US")
+    assert again["added"] == [] and again["already"] == len(keys)
+    after = {c["calendar"]: c for c in filters.list_holiday_calendars(ctx, page_size=1000)["items"]}
+    assert after["US"]["in_calendar"] == len(keys)
+    dates = {d["label"] for d in filters.list_holiday_dates(ctx, 2021)["items"]}
+    assert "Thanksgiving Day 2021" in dates
+    for bad, why in (("Narnia", ErrorCode.NOT_FOUND), (None, ErrorCode.NOT_FOUND)):
+        with pytest.raises(ServiceError) as e:
+            filters.add_calendar_holidays(ctx, bad)
+        assert e.value.code is why
+    with pytest.raises(ServiceError) as e:
+        filters.add_calendar_holidays(ctx, "US", "yes")
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
 def test_holidays_feature_off(impl, ctx):
     runtime.db().write(lambda c: c.execute("UPDATE DatabaseMetadata SET enabled_features = ?", ('["tags"]',)))
-    with pytest.raises(ServiceError) as e:
-        filters.list_holidays(ctx)
-    assert e.value.code is ErrorCode.NOT_AVAILABLE
+    for call in (lambda: filters.list_holidays(ctx), lambda: filters.list_holiday_calendars(ctx),
+                 lambda: filters.add_calendar_holidays(ctx, "US")):
+        with pytest.raises(ServiceError) as e:
+            call()
+        assert e.value.code is ErrorCode.NOT_AVAILABLE
     with pytest.raises(ServiceError) as e:
         filters.list_photos(ctx, flt(group(rule("holidays", holiday_ids=[1]))))
     assert e.value.code is ErrorCode.NOT_AVAILABLE

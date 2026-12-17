@@ -38,7 +38,6 @@ import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
 import { readShowMarks } from "./settings/appearance";
-import { SETTINGS_PAGES } from "./settings/SettingsWindow";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
@@ -97,6 +96,7 @@ export const MENU_COMMANDS: Record<string, [string, string]> = {
   "file.utilities": ["Import", "Utilities…"],
   "file.settings": ["Settings", "Appearance"],
   "settings.disks": ["Settings", "Archive and disks"],
+  "settings.holidays": ["Settings", "Holidays"],
   "filter.window": ["Review", "Filter window…"],
   "view.grid": ["Review", "Photo grid"],
   "view.map": ["Review", "Map"],
@@ -582,7 +582,7 @@ export function PhotoReview() {
       ...exportScreens.menuItems,
     ],
     Settings: [
-      ...SETTINGS_PAGES.map((p) => ({ label: p.label, keys: p.key === "appearance" ? "Ctrl+," : undefined, run: () => settingsScreens.open(p.key) })),
+      ...settingsScreens.pages.map((p) => ({ label: p.label, keys: p.key === "appearance" ? "Ctrl+," : undefined, run: () => settingsScreens.open(p.key) })),
       "-",
       ...peopleScreens.settingsItems,
     ],

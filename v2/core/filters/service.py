@@ -317,6 +317,21 @@ class LibraryHoliday(TypedDict):
     in_calendar: bool
 
 
+class HolidayCalendar(TypedDict):
+    """One calendar of the holidays library's catalogue (CC-017): everywhere, a religion, a country or a market."""
+    calendar: str                          # "World", "Jewish", "US", "XNYS"; a library holiday's country or religion
+    name: str                              # "Everywhere", "Jewish", "United States", "New York Stock Exchange"
+    kind: Literal["world", "religion", "country", "market"]
+    holidays: int                          # how many holidays it offers
+    in_calendar: int                       # how many of them are in the operator's calendar
+
+
+class CalendarHolidaysAdded(TypedDict):
+    """What add_calendar_holidays did (CC-017)."""
+    added: list[Holiday]
+    already: int                           # holidays of that calendar that were in the calendar already
+
+
 class Holiday(TypedDict):
     holiday_id: int
     name: str
@@ -723,6 +738,11 @@ def find_library_holidays(ctx: RequestContext, text: str, cursor: str | None = N
                           page_size: int | None = None) -> Page[LibraryHoliday]:
     """Search the holidays library by name, country or religion ("Hanukkah", "Sweden", "Islamic").
 
+    The catalogue is the open-source holidays library (about 250 countries, stock markets, and the Christian,
+    Catholic, Orthodox, Jewish, Islamic, Hindu, Sikh, Jain, Buddhist and Chinese lunar calendars) plus a few
+    well-known days it lacks. Keys are "<calendar>:<name>" ("US:Thanksgiving Day", "Jewish:Hanukkah"); the first
+    catalogue's keys ("thanksgiving_us") still work everywhere a key is taken (CC-017).
+
     Errors: INVALID_INPUT (empty text), NOT_AVAILABLE (holidays off).
     """
     from core.filters import _holidays
@@ -811,6 +831,32 @@ def check_holiday_dates(ctx: RequestContext) -> int:
     """
     from core.filters import _holidays
     return _holidays.check_holiday_dates(ctx)
+
+
+@contract
+def list_holiday_calendars(ctx: RequestContext, cursor: str | None = None,
+                           page_size: int | None = None) -> Page[HolidayCalendar]:
+    """The catalogue's calendars, for "Add all holidays of ..." (CC-017): Everywhere, then the religions, then the
+    countries and the stock markets by name; each with how many holidays it offers and how many are in the calendar.
+
+    Errors: NOT_AVAILABLE (holidays off).
+    """
+    from core.filters import _holidays
+    return _holidays.list_holiday_calendars(ctx, cursor, page_size)
+
+
+@contract
+def add_calendar_holidays(ctx: RequestContext, calendar: str, include_optional: bool = False) -> CalendarHolidaysAdded:
+    """Add every holiday of one calendar (a country, a religion, a market, Everywhere) that is not in the operator's
+    calendar yet, each with its default window (CC-017). include_optional adds the calendar's optional days too
+    (Groundhog Day, Halloween); without it only its public and religious holidays are added.
+
+    Outcome: the holidays added, with their dates for every year in the archive, in one change.
+    Errors: NOT_FOUND (unknown calendar), INVALID_INPUT (include_optional not true or false),
+    NOT_AVAILABLE (holidays off).
+    """
+    from core.filters import _holidays
+    return _holidays.add_calendar_holidays(ctx, calendar, include_optional)
 
 
 # --- Viewer tabs -----------------------------------------------------------------------------

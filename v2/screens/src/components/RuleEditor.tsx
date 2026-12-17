@@ -9,6 +9,7 @@ import { call } from "../api/client";
 import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS } from "../api/filters";
 import type { ColourLabel, DateRange, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
 import { usePeople } from "../people/people";
+import { HOLIDAYS_CHANGED } from "../settings/holidaysFeature";
 
 interface Props {
   kind: RuleKind;
@@ -519,15 +520,35 @@ function SessionEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<Filte
   );
 }
 
+/** The holidays switched on in Settings › Holidays (and any this rule already names); "Edit holiday calendar…"
+ * opens that page over the Filter window, and the list follows its changes. */
 function HolidayEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
-  const holidays = useOptions(() => call("filters/list_holidays", { page_size: 100 }).then((p) => p.items), []);
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    const again = () => setChanges((n) => n + 1);
+    window.addEventListener(HOLIDAYS_CHANGED, again);
+    return () => window.removeEventListener(HOLIDAYS_CHANGED, again);
+  }, []);
+  const holidays = useOptions(() => call("filters/list_holidays", { page_size: 1000 }).then((p) => p.items), [changes]);
+  const chosen = rule.holiday_ids ?? [];
+  const shown = holidays.filter((h) => h.enabled || chosen.includes(h.holiday_id));
+  const edit = () => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "settings.holidays" }));
   return (
-    <Pills
-      options={holidays.map((h) => h.holiday_id)}
-      chosen={rule.holiday_ids ?? []}
-      onToggle={(h) => set({ holiday_ids: toggle(rule.holiday_ids, h) })}
-      words={(h) => holidays.find((x) => x.holiday_id === h)?.name ?? String(h)}
-    />
+    <div>
+      <Pills
+        options={shown.map((h) => h.holiday_id)}
+        chosen={chosen}
+        onToggle={(h) => set({ holiday_ids: toggle(rule.holiday_ids, h) })}
+        words={(h) => {
+          const x = holidays.find((y) => y.holiday_id === h);
+          return x ? (x.enabled ? x.name : `${x.name} (switched off)`) : String(h);
+        }}
+      />
+      {!shown.length && <div className="muted small">No holidays are switched on. Choose them in your holiday calendar.</div>}
+      <button className="btn ghost small" onClick={edit}>
+        Edit holiday calendar…
+      </button>
+    </div>
   );
 }
 

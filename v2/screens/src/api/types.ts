@@ -299,6 +299,12 @@ export interface Blocker {
   message: string;
 }
 
+/** What add_calendar_holidays did (CC-017). */
+export interface CalendarHolidaysAdded {
+  added: Holiday[];
+  already: number;
+}
+
 export interface CameFrom {
   kept_folder: string | null;
   added_folders: string[];
@@ -885,6 +891,15 @@ export interface Holiday {
   name_template: string;
   default_keywords: string[];
   enabled: boolean;
+}
+
+/** One calendar of the holidays library's catalogue (CC-017): everywhere, a religion, a country or a market. */
+export interface HolidayCalendar {
+  calendar: string;
+  name: string;
+  kind: "world" | "religion" | "country" | "market";
+  holidays: number;
+  in_calendar: number;
 }
 
 export interface HolidayChange {
@@ -2430,6 +2445,8 @@ export interface ApiFunctions {
   "filewriter/preview_write_to_files": { params: { scope: WriteScope }; result: WritePreview };
   /** Write pending changes into the files: Run now, or a selection or saved filter. */
   "filewriter/start_write_to_files": { params: { scope: WriteScope }; result: number };
+  /** Add every holiday of one calendar (a country, a religion, a market, Everywhere) that is not in the operator's calendar yet, each with its default window (CC-017). include_optional adds the calendar's optional days too (Groundhog Day, Halloween); without it only its public and religious holidays are added. */
+  "filters/add_calendar_holidays": { params: { calendar: string; include_optional?: boolean }; result: CalendarHolidaysAdded };
   /** Add a library holiday to the calendar, with its default window (Christmas 24 to 26 December, New Year 31 December 18:00 to 1 January, Easter Good Friday to Easter Monday, and so on). */
   "filters/add_holiday_from_library": { params: { library_key: string }; result: Holiday };
   /** Make sure every holiday has its dates for every year in the archive; returns how many were added. */
@@ -2470,6 +2487,8 @@ export interface ApiFunctions {
   "filters/list_filter_usage": { params: { filter_id: number; cursor?: string | null; page_size?: number | null }; result: Page<FilterUsage> };
   /** Every photo ID in the chosen groups, each once. */
   "filters/list_group_photo_ids": { params: { filter: Filter | null; group_by: GroupLevel[]; groups: string[][]; cursor?: string | null; page_size?: number | null }; result: Page<number> };
+  /** The catalogue's calendars, for "Add all holidays of ..." (CC-017): Everywhere, then the religions, then the countries and the stock markets by name; each with how many holidays it offers and how many are in the calendar. */
+  "filters/list_holiday_calendars": { params: { cursor?: string | null; page_size?: number | null }; result: Page<HolidayCalendar> };
   /** Every enabled holiday's window in one year, in date order. */
   "filters/list_holiday_dates": { params: { year: number; cursor?: string | null; page_size?: number | null }; result: Page<HolidayDate> };
   /** The operator's calendar: every holiday added from the library and every custom and personal date, by name. */
@@ -2861,6 +2880,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "filters/get_photo",
   "filters/get_saved_filter",
   "filters/list_filter_usage",
+  "filters/list_holiday_calendars",
   "filters/list_holiday_dates",
   "filters/list_holidays",
   "filters/list_saved_filters",

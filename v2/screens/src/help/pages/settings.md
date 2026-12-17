@@ -8,4 +8,15 @@ The Settings window has its pages down the left. The **Settings** menu opens it 
 
 Every disk the archive uses: where photos go, backups, the delete vault and earlier versions. See [Settings › Archive and disks](#archive-disks).
 
+## Holidays
+
+Your holiday calendar: the holidays the **Holidays** rule in the Filter window and grouping by holiday use. Shown while **Holidays** is on under **Features**.
+
+- **Your calendar:** each holiday with a switch (off leaves it out without losing its settings), where it comes from and this year's dates. **Change…** sets the days before and after, the start time and the name in groups, such as "{name} {year}" for Christmas 2019. **Remove** takes it out; a holiday a saved filter uses is kept until you change that filter, and you are told which.
+- **Find a holiday:** search every country and religion by a holiday's name, a country or a religion (Thanksgiving, Sweden, Jewish, Diwali). Holidays that move, such as Thanksgiving, Easter, Hanukkah, Eid or Lunar New Year, get the right day in every year of your archive.
+- **Add all holidays of a country or religion:** adds them at once; switch off the ones you don't want.
+- **Add your own date:** birthdays, anniversaries or any yearly day, with the year it started.
+
+The Filter window's Holidays rule has **Edit holiday calendar…**, which opens this page.
+
 **Settings › People** lists who the archive keeps photos for. See [People and whose photos](#people).

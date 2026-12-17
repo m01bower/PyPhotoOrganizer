@@ -6,6 +6,7 @@
 import { call } from "../api/client";
 import type { Feature, FeatureInfo } from "../api/types";
 import { useNotices } from "../state/notices";
+import { FEATURES_CHANGED } from "./holidaysFeature";
 import { Page, SwitchLine, useSetting } from "./parts";
 
 export const FEATURE_WORDS: Record<Feature, string> = {
@@ -26,6 +27,7 @@ export function FeaturesPage() {
   const { value: features, save } = useSetting<FeatureInfo[]>(() => call("settings/get_features", {}), "Reading the features");
   const flip = async (f: FeatureInfo) => {
     const ok = await save(() => call("settings/set_feature", { feature: f.feature, on: !f.on }), `Turning ${f.name} ${f.on ? "off" : "on"}`);
+    if (ok) window.dispatchEvent(new Event(FEATURES_CHANGED));
     if (ok) notify(`${f.name} is ${f.on ? "off: it is hidden everywhere, and nothing was deleted" : "on"}.`, "done");
   };
   return (

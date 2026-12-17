@@ -19,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 PACKAGING = Path(SPECPATH)
 V2 = PACKAGING.parent
@@ -41,8 +41,11 @@ a = Analysis(
         (str(V2 / "core" / "db" / "schema.sql"), "core/db"),
         (str(V2 / "core" / "shared" / "exiftool.config"), "core/shared"),
         (str(SCREENS), "screens"),
+        # The holidays library's translations: holiday names in English come from its .mo files.
+        *collect_data_files("holidays", includes=["locale/**/*.mo"]),
     ],
-    hiddenimports=engine_modules + collect_submodules("uvicorn"),
+    # The holidays library imports each country and market module by name when it is first asked for it.
+    hiddenimports=engine_modules + collect_submodules("uvicorn") + collect_submodules("holidays"),
     hookspath=[],
     runtime_hooks=[str(PACKAGING / "hooks" / "rthook_subprocess_env.py")],
     # The repository's .venv also holds version 1 (PySide6, SciPy); the engine never uses them.

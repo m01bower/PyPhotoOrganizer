@@ -28,7 +28,7 @@ export function FilterWindow({ initial, base, onShow, onClose }: Props) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".popover")) {
+      if (e.key === "Escape" && !document.querySelector(".popover, .st-window")) {   // Settings over it closes first
         e.stopPropagation();
         onClose();
       }
