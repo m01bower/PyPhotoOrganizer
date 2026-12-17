@@ -602,4 +602,37 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: storage (L7), vault, archive (C5), Delete marked photos (asks for a place when the vault cannot be
   made), Settings › Archive and disks (shows the defaults, moves them, tidies a vault), every screen that said
   "(and others)" or showed only the first failure's reason (state/failureWords.ts).
+
+### CC-028 · Crop for me: suggested crops in the edit view
+- Asked by: the operator, 2026-12-17 ("Auto crop would be a nice feature"; all three kinds approved); built by
+  the crop-suggestions builder.
+- Change, in `core/edits/service.py` (real module and stand-in):
+  - New function `find_crop_suggestions(ctx, photo_id, kinds: list[CropSuggestionKind] | None = None,
+    angle: float | None = None, shape: CropShape | None = None, orientation: CropOrientation | None = None)
+    -> CropSuggestions`. Read-only: nothing is saved and no file is written. Errors: NOT_FOUND, INVALID_INPUT (a
+    video, an empty or unknown kinds list, angle outside -45..45, an unknown shape or orientation),
+    EXTERNAL_FAILED.
+  - New shapes `CropSuggestions` {photo_id, angle, suggestions: list[CropSuggestion], notes: list[str]},
+    `CropSuggestion` {kind, crop: CropParams, angle: float | None, reason}, `CropParams` {shape, orientation,
+    left, top, right, bottom} (a crop instruction's settings, taken by add_edit and update_edit as they are);
+    choice lists `CropSuggestionKind` ("corners" | "border" | "framing"), `CropShape`, `CropOrientation`.
+  - Kinds: corners (offered whenever the photo is straightened: the largest crop with no empty corner, in the
+    photo's shape or the crop shape chosen; exact geometry mirroring `edit_maths.straighten`); border (a scanned
+    print's plain white, black or grey border, with `angle` set to the straighten angle that squares the print;
+    none on ordinary photos, with the note "No scanner border was found."); framing (the faces, else the most
+    eye-catching part, on the thirds or in the centre; a face is never cut; at least 70% of the photo kept
+    unless the subject is tiny; the photo's own shape, then 4:3, 3:2, 16:9 and square, a shape the same as the
+    photo's own left out).
+  - The crop's frame: fractions of the crop tool's picture, the photo upright with every active instruction
+    but its crop, straightened by `angle` (the photo's saved straighten when None; a border suggestion's own
+    angle for that suggestion). This is how the photo is drawn when its crop comes after its straighten.
+  - New dependency `opencv-python-headless==4.14.0.94` (pinned in pyproject.toml; 5.x no longer ships the Haar
+    face cascade). Offline: the face detector is OpenCV's own `haarcascade_frontalface_alt2.xml`, bundled by
+    `packaging/pyphoto-engine.spec`; saliency is computed with numpy. Frozen engine grows by about 150 MB
+    on disk (about 60 MB compressed).
+- Tests: contract tests `test_crop_suggestions` and `test_crop_suggestions_refuse_bad_input` in
+  `tests/contracts/test_edits.py`; module tests `tests/modules/edits/test_autocrop.py` (corners drawn through
+  the engine with no blank pixel, generated scans, ordinary photos with no border, framing, timing, read-only);
+  types in `screens/src/api/types.ts`.
+- Who is affected: edits (C12), the Edit view (a "Crop for me" button: not built yet).
 - Status: done
