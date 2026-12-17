@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import re
 import sqlite3
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -16,7 +17,7 @@ from core.filters import _catalogue
 from core.filters._check import HHMM, check_text, require, small_page, walk_rules
 from core.filters._query import stored_filter
 from core.filters.service import (CalendarHolidaysAdded, Holiday, HolidayCalendar, HolidayChange, HolidayDate,
-                                  LibraryHoliday, NewHoliday)
+                                  LibraryHoliday, NewHoliday, SameDayHoliday)
 from core.shared import runtime
 from core.shared.audit_route import record_change
 
@@ -197,6 +198,40 @@ def _name(value: Any) -> str:
 
 # --- Calls -----------------------------------------------------------------------------------
 
+SAME_YEARS = range(2020, 2031)
+"""Two library holidays are one holiday when they fall on the same day in every one of these years and their names
+share a word: the United States' Christmas Day and Christianity's Christmas. Two that only share a day by chance (once,
+or by rule, as Canada's Thanksgiving and the United States' Columbus Day, both the second Monday of October) are not."""
+COMMON_WORDS = {"day", "the", "of", "and", "national", "holiday", "s", "eve", "sunday", "monday", "observed"}
+
+
+def same_days(key: str) -> tuple[Any, ...] | None:
+    """The holiday's day in each of SAME_YEARS, or None when it has too few to compare (a new holiday)."""
+    days = tuple(_catalogue.day(key, y) for y in SAME_YEARS)
+    return days if sum(d is not None for d in days) >= 5 else None
+
+
+def _words(name: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", name.casefold().replace("'s", ""))) - COMMON_WORDS
+
+
+def same_as(days: tuple[Any, ...] | None, name: str, taken: dict[tuple[Any, ...], list[str]]) -> str | None:
+    """The calendar's holiday this one copies, if any."""
+    return next((n for n in taken.get(days, []) if _words(n) & _words(name)), None) if days else None
+
+
+def _calendar_days(conn: sqlite3.Connection) -> dict[tuple[Any, ...], list[str]]:
+    """The days of every library holiday in the calendar -> their names. The operator's own dates are left out: a
+    birthday on 25 December does not make Christmas a copy."""
+    out: dict[tuple[Any, ...], list[str]] = {}
+    for r in conn.execute("SELECT name, library_key FROM Holidays WHERE source = 'library' ORDER BY id").fetchall():
+        key = _catalogue.resolve(r["library_key"])
+        days = same_days(key) if key else None
+        if days:
+            out.setdefault(days, []).append(r["name"])
+    return out
+
+
 def _in_calendar() -> set[str]:
     """The catalogue keys of the operator's library holidays (old keys read as today's)."""
     return {k for r in _db().query("SELECT library_key FROM Holidays WHERE source = 'library'")
@@ -239,9 +274,22 @@ def add_calendar_holidays(ctx: RequestContext, calendar_code: str, include_optio
     def add(conn: sqlite3.Connection) -> CalendarHolidaysAdded:
         have = {k for r in conn.execute("SELECT library_key FROM Holidays WHERE source = 'library'").fetchall()
                 if (k := _catalogue.resolve(r[0]))}
+        taken = _calendar_days(conn)
         years = holiday_years()
-        added = [_insert(ctx, conn, _library_values(e["key"]), years) for e in wanted if e["key"] not in have]
-        return {"added": added, "already": len(wanted) - len(added)}
+        added: list[Holiday] = []
+        same: list[SameDayHoliday] = []
+        for e in wanted:
+            if e["key"] in have:
+                continue
+            days = same_days(e["key"])
+            copy_of = same_as(days, e["name"], taken)
+            if copy_of:
+                same.append({"library_key": e["key"], "name": e["name"], "same_as": copy_of})
+                continue
+            added.append(_insert(ctx, conn, _library_values(e["key"]), years))
+            if days:
+                taken.setdefault(days, []).append(e["name"])
+        return {"added": added, "already": len(wanted) - len(added) - len(same), "same_days": same}
     return _db().write(add)
 
 
@@ -262,6 +310,11 @@ def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
         if conn.execute(f"SELECT 1 FROM Holidays WHERE source = 'library' AND library_key IN "
                         f"({', '.join('?' * (len(old) + 1))})", (key, *old)).fetchone():
             raise ServiceError(ErrorCode.CONFLICT, "that holiday is already in the calendar", {"library_key": key})
+        name = _catalogue.catalogue()[key]["name"]
+        copy_of = same_as(same_days(key), name, _calendar_days(conn))
+        if copy_of:
+            raise ServiceError(ErrorCode.CONFLICT, f"{name} falls on the same days as {copy_of}, which is in your "
+                               f"calendar already", {"library_key": key, "same_as": copy_of})
         return _insert(ctx, conn, _library_values(key))
     return _db().write(add)
 

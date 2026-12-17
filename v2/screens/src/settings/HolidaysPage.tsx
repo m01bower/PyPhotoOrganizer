@@ -8,7 +8,7 @@
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
-import type { Holiday, HolidayCalendar, HolidayDate, LibraryHoliday } from "../api/types";
+import type { Holiday, HolidayCalendar, HolidayDate, LibraryHoliday, SameDayHoliday } from "../api/types";
 import { useNotices } from "../state/notices";
 import { HOLIDAYS_CHANGED } from "./holidaysFeature";
 import { Page, Row, Section } from "./parts";
@@ -349,7 +349,9 @@ function FindHolidays({ names, onAdded }: { names: Map<string, string>; onAdded:
       setFound((f) => f && { ...f, items: f.items.map((x) => (x.library_key === h.library_key ? { ...x, in_calendar: true } : x)) });
       onAdded();
     } catch (e) {
-      fail(e, `Adding ${h.name}`);
+      const copyOf = e instanceof ApiCallError && e.code === "CONFLICT" ? (e.details.same_as as string | undefined) : undefined;
+      if (!copyOf) return fail(e, `Adding ${h.name}`);
+      notify(`${h.name} falls on the same days as ${copyOf}, which is in your calendar already, so it was not added. Remove ${copyOf} first if you want this one instead.`, "info");
     }
   };
 
@@ -406,6 +408,14 @@ function FindHolidays({ names, onAdded }: { names: Map<string, string>; onAdded:
   );
 }
 
+/** "Christmas Day and New Year's Day were already in your calendar, as Christmas and New Year." */
+export function sameDayWords(same: SameDayHoliday[]): string {
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const names = list(same.map((s) => s.name));
+  const as = list(same.map((s) => s.same_as));
+  return `${names} ${same.length === 1 ? "was" : "were"} already in your calendar, as ${as}.`;
+}
+
 const KIND_GROUPS: [HolidayCalendar["kind"], string][] = [
   ["world", "Everywhere"],
   ["religion", "Religions"],
@@ -425,12 +435,15 @@ function AddCalendar({ calendars, onAdded }: { calendars: HolidayCalendar[]; onA
     try {
       const r = await call("filters/add_calendar_holidays", { calendar: pick.calendar, include_optional: optional });
       const n = r.added.length;
-      notify(
+      const parts = [
         n
           ? `${n} ${n === 1 ? "holiday" : "holidays"} of ${pick.name} ${n === 1 ? "was" : "were"} added${r.already ? `; ${r.already} ${r.already === 1 ? "was" : "were"} in your calendar already` : ""}.`
-          : `Every ${optional ? "" : "public and religious "}holiday of ${pick.name} is in your calendar already.`,
-        "done",
-      );
+          : r.same_days.length
+            ? `Nothing new was added from ${pick.name}.`
+            : `Every ${optional ? "" : "public and religious "}holiday of ${pick.name} is in your calendar already.`,
+      ];
+      if (r.same_days.length) parts.push(sameDayWords(r.same_days));
+      notify(parts.join(" "), "done");
       onAdded();
     } catch (e) {
       fail(e, `Adding the holidays of ${pick.name}`);

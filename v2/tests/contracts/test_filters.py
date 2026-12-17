@@ -260,10 +260,16 @@ def test_holiday_calendars_and_adding_a_whole_calendar(impl, ctx):
     us = filters.add_calendar_holidays(ctx, "US")
     keys = [h["library_key"] for h in us["added"]]
     assert "US:Thanksgiving Day" in keys and us["already"] == 0
+    # the calendar's Christmas falls on the same days: the United States' Christmas Day is left out, and said so
+    assert {"library_key": "US:Christmas Day", "name": "Christmas Day", "same_as": "Christmas"} in us["same_days"]
+    assert "US:Christmas Day" not in keys
+    with pytest.raises(ServiceError) as e:
+        filters.add_holiday_from_library(ctx, "US:Christmas Day")
+    assert e.value.code is ErrorCode.CONFLICT and e.value.details["same_as"] == "Christmas"
     thanksgiving = next(h for h in us["added"] if h["library_key"] == "US:Thanksgiving Day")
     assert (thanksgiving["country"], thanksgiving["days_after"]) == ("US", 3)
     again = filters.add_calendar_holidays(ctx, "US")
-    assert again["added"] == [] and again["already"] == len(keys)
+    assert again["added"] == [] and again["already"] == len(keys) and again["same_days"] == us["same_days"]
     after = {c["calendar"]: c for c in filters.list_holiday_calendars(ctx, page_size=1000)["items"]}
     assert after["US"]["in_calendar"] == len(keys)
     dates = {d["label"] for d in filters.list_holiday_dates(ctx, 2021)["items"]}
