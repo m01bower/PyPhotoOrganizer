@@ -31,6 +31,7 @@ SCHEMA_VERSION = 4
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES).
 
+Before the first step, open_database makes a checked safety copy beside the database (safety_copy.py).
 Upgrade notes, one step each, every step one transaction that leaves the database as it was if it fails:
 - 1 to 2 (CC-006): Sidecars.content may be NULL (the table rebuilt, rows kept).
 - 2 to 3 (CC-020): saved filters become smart albums (upgrade_v3.py).
@@ -246,7 +247,8 @@ def open_database(path: str | os.PathLike[str]) -> Database:
 
     Refuses a network share, a missing file (NOT_FOUND) and a database made by
     today's app or by another schema version (PRECONDITION_FAILED: run the
-    migration tool). An earlier version 2 schema is upgraded in place first.
+    migration tool). An earlier version 2 schema is upgraded in place first, after a checked safety copy
+    (safety_copy.py); when that copy cannot be made the database is left as it is (EXTERNAL_FAILED).
     """
     p = Path(path)
     if _looks_like_network_share(p):
@@ -256,6 +258,8 @@ def open_database(path: str | os.PathLike[str]) -> Database:
         raise ServiceError(ErrorCode.NOT_FOUND, "no database at that place", {"kind": "database"})
     db = Database(p)
     version = db.query_one("PRAGMA user_version")[0]
+    if version in _UPGRADES:
+        _safety_copy(db, version)
     while version in _UPGRADES:
         _UPGRADES[version](db.connection())
         before, version = version, db.query_one("PRAGMA user_version")[0]
@@ -270,6 +274,22 @@ def open_database(path: str | os.PathLike[str]) -> Database:
 
 
 # -- upgrades of earlier version 2 databases ------------------------------------------------
+
+SAFETY_COPY_FAILED = ("Your library needs a small update, but a safety copy could not be made first ({reason}). "
+                      "Free some space and start again.")
+
+
+def _safety_copy(db: Database, version: int) -> None:
+    """Before any upgrade step: a checked copy of the database beside it (safety_copy.py). When it cannot
+    be made, nothing is upgraded and the database is not opened (EXTERNAL_FAILED, plain words for the screens).
+    Every step in _UPGRADES gets this protection; a new step needs nothing more."""
+    from core.db import safety_copy
+    try:
+        safety_copy.make(db.connection(), db.path, version, SCHEMA_VERSION)
+    except safety_copy.CopyFailed as exc:
+        db.close()
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, SAFETY_COPY_FAILED.format(reason=exc),
+                           {"found_version": version, "expected_version": SCHEMA_VERSION}) from exc
 
 
 def _schema_part(table: str) -> tuple[str, list[str]]:
