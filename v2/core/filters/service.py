@@ -57,7 +57,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import (AlbumId, ColourLabel, FilterId, IssueKind, JobId, Page, PersonId, PhotoDetail,
-                                   PhotoId, PhotoSummary, ReviewStatus, SessionId)
+                                   PhotoId, PhotoSummary, ReviewStatus, RootId, SessionId)
 from core.shared.runtime import contract
 
 # --- The filter shape (stored as SavedQueries.query_json) -----------------------------------
@@ -88,7 +88,19 @@ RuleKind = Literal[
     "text",              # text: words in title, caption or tags ("Tag or caption: sunset")
     "owner",             # person_ids: whose photos (CC-004, D-39); negate for "is not"
     "photo_ids",         # photo_ids: exactly these photos (CC-004; albums' check of filter albums)
+    # CC-010: the filter window's Library line and its Date quality lines (Spec 3 review filters)
+    "library",           # root_ids: imported from these sources (ImportStaging.source_root_id)
+    "date_conflict",     # no value: the dates found disagree (level 4, Dates disagree, or a DateEvidence conflict)
+    "date_flag",         # issues, of DATE_FLAGS only: midnight, lone date, batch-stamped time and the rest
+    "folder_reliability",  # number_ranges, 0..100: the original folder's reliability in per cent (FolderReliability)
+    "folder_photos",     # number_ranges, 0..: dated photos in the same original folder, the photo included
+    "accepted_by",       # words: the date source or rule that accepted the date (camera, filename, folder...)
+    "status_keyword",    # words: a tag such as "Wrong Dates" or "To Be Indexed" (name or path, any case)
 ]
+
+DATE_FLAGS: tuple[IssueKind, ...] = ("midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
+                                     "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier")
+"""The issues a date_flag rule may name (CC-010); the Issues line names the others."""
 
 GroupLevel = Literal[
     "year", "month", "day", "holiday",                                     # When
@@ -161,6 +173,7 @@ class FilterRule(TypedDict):
     text: NotRequired[str]
     person_ids: NotRequired[list[PersonId]]
     photo_ids: NotRequired[list[PhotoId]]
+    root_ids: NotRequired[list[RootId]]    # library rule (CC-010)
 
 
 class FilterItem(TypedDict):

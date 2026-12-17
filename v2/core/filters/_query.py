@@ -390,6 +390,8 @@ class Compiler:
                              "AND tx.removed_timestamp IS NULL AND tx.tag_path LIKE ? ESCAPE '\\'))")
                 params += [_like(w)] * 3
             return "(" + " AND ".join(parts) + ")", params
+        if k in DATE_QUALITY_SQL:
+            return DATE_QUALITY_SQL[k](r)
         raise AssertionError(f"rule kind {k} has no SQL")  # check_filter refuses unknown kinds first
 
     def _area(self, a: dict[str, Any]) -> Sql:
@@ -419,6 +421,73 @@ class Compiler:
                              "power(sin((radians(g.longitude) - radians(?)) / 2), 2))) <= ?")
                 params += [lat, lat, lon, rad]
         return among(f"SELECT photo_id FROM PhotoGPS g WHERE {' AND '.join(conds)}"), params
+
+
+def _in_ranges(expr: str, ranges: list[dict[str, Any]]) -> Sql:
+    """expr (never NULL here) within any of the number ranges, ends included."""
+    parts, params = [], []
+    for rg in ranges:
+        lo, hi = rg.get("min"), rg.get("max")
+        cond = ([f"{expr} >= ?"] if lo is not None else []) + ([f"{expr} <= ?"] if hi is not None else [])
+        parts.append("(" + (" AND ".join(cond) or "1") + ")")
+        params += [v for v in (lo, hi) if v is not None]
+    return "(" + " OR ".join(parts) + ")", params
+
+
+# --- CC-010: the Library line and the Date quality lines (Spec 3's review filters) -------------
+# Each answers from the evidence the import and the date scorer keep: ImportStaging (which source
+# a copy came from), PhotoIssues and DateEvidence (conflicts and flags), FolderReliability, and
+# the date source of the photo's current revision or its review row.
+
+def _library(r: dict[str, Any]) -> Sql:
+    return among(f"SELECT photo_id FROM ImportStaging WHERE source_root_id IN ({_marks(len(r['root_ids']))})"), \
+        list(r["root_ids"])
+
+
+def _date_conflict(_r: dict[str, Any]) -> Sql:
+    issue = among("SELECT photo_id FROM PhotoIssues WHERE issue = 'dates_disagree'")
+    evidence = among("SELECT photo_id FROM DateEvidence WHERE is_conflict = 1 AND role <> 'ignored'")
+    return f"(IFNULL({DATE_LEVEL}, 0) = 4 OR {issue} OR {evidence})", []
+
+
+def _date_flag(r: dict[str, Any]) -> Sql:
+    return among(f"SELECT photo_id FROM PhotoIssues WHERE issue IN ({_marks(len(r['issues']))})"), list(r["issues"])
+
+
+def _folder_reliability(r: dict[str, Any]) -> Sql:
+    cond, params = _in_ranges("CAST(round(fr.reliability * 100) AS INTEGER)", r["number_ranges"])
+    return among("SELECT pf.photo_id FROM PhotoFolders pf JOIN FolderReliability fr ON fr.folder_path = pf.folder_path "
+                 f"WHERE pf.is_original = 1 AND {cond}"), params
+
+
+def _folder_photos(r: dict[str, Any]) -> Sql:
+    cond, params = _in_ranges("c.n", r["number_ranges"])
+    dated = ("SELECT f2.folder_path AS folder, COUNT(*) AS n FROM PhotoFolders f2 "
+             "JOIN PhotoFields d ON d.photo_id = f2.photo_id "
+             "WHERE f2.is_original = 1 AND d.taken_local IS NOT NULL GROUP BY f2.folder_path")
+    return among(f"SELECT pf.photo_id FROM PhotoFolders pf JOIN ({dated}) c ON c.folder = pf.folder_path "
+                 f"WHERE pf.is_original = 1 AND {cond}"), params
+
+
+def _accepted_by(r: dict[str, Any]) -> Sql:
+    words = [w.strip().lower() for w in r["words"]]
+    ms = _marks(len(words))
+    archived = f"lower(IFNULL({current('date_source')}, '')) IN ({ms})"
+    reviewed = among(f"SELECT photo_id FROM UnreliableDates WHERE lower(IFNULL(date_source, '')) IN ({ms}) "
+                     f"OR lower(IFNULL(flag_reason, '')) IN ({ms})")
+    return f"({archived} OR {reviewed})", words * 3
+
+
+def _status_keyword(r: dict[str, Any]) -> Sql:
+    words = [w.strip().lower() for w in r["words"]]
+    ms = _marks(len(words))
+    return among(f"SELECT photo_id FROM PhotoTags WHERE removed_timestamp IS NULL "
+                 f"AND (lower(tag) IN ({ms}) OR lower(tag_path) IN ({ms}))"), words * 2
+
+
+DATE_QUALITY_SQL = {"library": _library, "date_conflict": _date_conflict, "date_flag": _date_flag,
+                    "folder_reliability": _folder_reliability, "folder_photos": _folder_photos,
+                    "accepted_by": _accepted_by, "status_keyword": _status_keyword}
 
 
 def _marked(column: str, allowed: list[Any], unset: Any) -> Sql:

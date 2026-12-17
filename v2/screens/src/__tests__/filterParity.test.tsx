@@ -51,6 +51,12 @@ beforeEach(() => {
   engine.on("filters/list_holidays", () => page([]));
   engine.on("filters/list_tree_nodes", () => page([]));
   engine.on("albums/list_albums", () => page([]));
+  engine.on("imports/list_import_sources", () =>
+    page([
+      { root_id: 21, name: "Picasa", kind: "folder", is_reachable: true, last_imported: null, new_photo_count: null },
+      { root_id: 22, name: "Laptop", kind: "folder", is_reachable: true, last_imported: null, new_photo_count: null },
+    ]),
+  );
 });
 afterEach(() => engine.restore());
 
@@ -155,6 +161,58 @@ describe("the filter window's builder", () => {
     expect(screen.getByRole("button", { name: "Rating" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Marks" }));
     expect(screen.queryByRole("button", { name: "Rating" })).toBeNull();
+  });
+});
+
+describe("the Library and Date quality lines (CC-010)", () => {
+  it("Library lists the sources by name and makes a library rule; its chip names it", async () => {
+    let value: Filter = makeFilter();
+    const onChange = vi.fn((f: Filter) => (value = f));
+    shown(<FilterBuilder value={value} onChange={onChange} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Library: Picasa" }));
+    expect(value.root.items[0].node).toEqual({ type: "rule", kind: "library", root_ids: [21] });
+    expect(filterSentence(value)).toBe("Library is Picasa");
+  });
+
+  it("every board line of Date quality is there, with its common choices", () => {
+    let value: Filter = makeFilter();
+    const view = () => (
+      <NoticeProvider>
+        <FilterBuilder value={value} onChange={(f) => (value = f)} />
+      </NoticeProvider>
+    );
+    const { rerender } = render(view());
+    for (const name of ["Date level", "Date Score", "Review status", "Issues", "Date conflict", "Date flags", "Folder reliability", "Photos in folder", "Accepted by", "Status keywords"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Folder reliability: 90% or more" }));
+    expect(value.root.items[0].node).toEqual({ type: "rule", kind: "folder_reliability", number_ranges: [{ min: 90, max: null }] });
+    rerender(view());
+    fireEvent.click(screen.getByRole("button", { name: "Status keywords: Wrong Dates" }));
+    expect(filterSentence(value)).toBe("Folder reliability is 90% or more, and Status keywords is Wrong Dates");
+  });
+});
+
+describe("Add another date rule", () => {
+  it("starts a second date rule in the same group, joined with and, once it has a date", () => {
+    let value: Filter = makeFilter([{ type: "rule", kind: "date_window", ranges: [{ start: "2019-01-01", end: "2019-12-31" }] }]);
+    const onChange = vi.fn((f: Filter) => (value = f));
+    const view = () => (
+      <NoticeProvider>
+        <FilterBuilder value={value} onChange={onChange} />
+      </NoticeProvider>
+    );
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Date" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add another date rule" }));
+    const starts = screen.getAllByLabelText("Start");
+    expect(starts).toHaveLength(2);
+    fireEvent.change(starts[1], { target: { value: "2019-06-14" } });
+    rerender(view());
+    // Still Between: the End field of the new rule stays.
+    fireEvent.change(screen.getAllByLabelText("End")[1], { target: { value: "2019-06-21" } });
+    expect(value.root.items).toHaveLength(2);
+    expect(value.root.items[1]).toMatchObject({ join: "and", node: { kind: "date_window", ranges: [{ start: "2019-06-14", end: "2019-06-21" }] } });
   });
 });
 

@@ -47,6 +47,16 @@ function setRuleIn(g: FilterGroup, kind: RuleKind, rule: FilterRule | null): Fil
   return { ...g, items };
 }
 
+/** The n-th rule of a kind in a group set to rule (null removes it); n past the end adds one, joined with and. */
+function setNthRuleIn(g: FilterGroup, kind: RuleKind, n: number, rule: FilterRule | null): FilterGroup {
+  const at = g.items.map((it, i) => (it.node.type === "rule" && it.node.kind === kind ? i : -1)).filter((i) => i >= 0)[n];
+  if (at === undefined) return rule ? { ...g, items: [...g.items, { join: "and", node: rule }] } : g;
+  const items = [...g.items];
+  if (rule) items[at] = { ...items[at], node: rule };
+  else items.splice(at, 1);
+  return { ...g, items };
+}
+
 export interface FilterPreviewState {
   /** Photos matching the filter combined with the base; null while counting or unreadable. */
   count: number | null;
@@ -123,6 +133,12 @@ export function FilterBuilder({ value, onChange, find = "" }: {
     };
     return has(targetGroup) ? target : walk(value.root, []);
   };
+  // Date may hold several rules in one group ("Add another date rule"): the first is the line's own.
+  const moreOf = (kind: RuleKind) => {
+    const all = targetGroup.items.map((i) => i.node).filter((n): n is FilterRule => n.type === "rule" && n.kind === kind);
+    const change = (n: number, r: FilterRule | null) => onChange({ ...value, root: updateGroup(value.root, target, (g) => setNthRuleIn(g, kind, n, r)) });
+    return { rules: all.slice(1), onChangeAt: (i: number, r: FilterRule | null) => change(i + 1, r), onAdd: (r: FilterRule) => change(all.length, r) };
+  };
   const ruleIn = (path: Path | null, kind: RuleKind) =>
     path ? groupAt(value.root, path).items.map((i) => i.node).find((n): n is FilterRule => n.type === "rule" && n.kind === kind) : undefined;
 
@@ -189,6 +205,7 @@ export function FilterBuilder({ value, onChange, find = "" }: {
                         kind={k}
                         rule={rule}
                         elsewhere={rule ? undefined : ruleIn(placeOf(k), k)}
+                        more={k === "date_window" ? moreOf(k) : undefined}
                         onChange={(r) => setRule(k, r)}
                         open={openLine === k}
                         onToggle={() => setOpenLine(openLine === k ? null : k)}
