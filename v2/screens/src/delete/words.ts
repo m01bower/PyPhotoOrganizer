@@ -1,4 +1,4 @@
-/** Plain words shared by Delete marked photos and the delete vault. */
+/** Plain words shared by the two sections of Trash: Marked to delete and In the delete vault (D-46). */
 import type { VaultReason } from "../api/types";
 
 export { sizeWords } from "../import/words";

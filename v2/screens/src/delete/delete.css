@@ -1,4 +1,4 @@
-/* Delete marked photos and the delete vault (Spec 7; boards DeleteMarked, DeleteKept, DeleteVault).
+/* Trash: Marked to delete and In the delete vault in one window (D-46; Spec 7; boards DeleteMarked, DeleteKept, DeleteVault).
    Colours come from theme.css tokens only; behind photos follows the theme (D-42). */
 
 .modal.dl-window { width: min(1100px, 96vw); height: 86vh; }
@@ -43,3 +43,14 @@
 /* The delete vault cannot be made beside the archive (CC-026): choose where deleted photos go. */
 .dl-novault { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--amber); border-radius: 6px; padding: 12px 14px; margin: 0 0 12px; }
 .dl-novault p { margin: 0; }
+
+/* Trash (D-46): one window, two sections, each with its own action bar in the board's footer look. */
+.dl-explain { margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+.dl-section { display: flex; flex-direction: column; flex-shrink: 0; margin-bottom: 22px; }
+.dl-section-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.dl-section-sub { font-size: 13px; font-weight: normal; }
+.dl-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 4px; }
+.dl-none { margin: 0 0 10px; }
+.dl-anchor { scroll-margin-top: 8px; }
+.dl-erased-toggle { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 0; color: var(--text); font-weight: 600; cursor: pointer; }
+.dl-table tr.dl-erased-head td { background: none; }

@@ -208,7 +208,7 @@ describe("Review", () => {
     sent = [];
     fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Delete vault/ }));
     expect(sent).toEqual(["file.delete-vault"]);
-    expect(COMMAND_HOMES["file.delete-vault"]).toBe("the sidebar's Review › Trash › Delete vault");
+    expect(COMMAND_HOMES["file.delete-vault"]).toBe("the sidebar's Review › Trash › Delete vault (Trash, at In the delete vault)");
   });
 
   it("Marked with Red X shows the marked photos", async () => {

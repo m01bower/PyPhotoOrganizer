@@ -3,8 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExportWindow } from "../albumexport/ExportWindow";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { Modal } from "../components/Dialogs";
-import { DeleteMarked } from "../delete/DeleteMarked";
-import { DeleteVault } from "../delete/DeleteVault";
+import { Trash } from "../delete/Trash";
 import { EditView } from "../edit/EditView";
 import { UnderwaterView } from "../edit/UnderwaterView";
 import { CheckOutsWindow } from "../export/CheckOutsWindow";
@@ -51,8 +50,7 @@ const windows: [string, (back: () => void) => JSX.Element][] = [
   ["Utilities", (b) => <UtilitiesWindow onOpenImportHistory={nothing} onClose={b} />],
   ["Map", (b) => <MapWindow start="map" onClose={b} />],
   ["Location review", (b) => <LocationReview onBack={nothing} onClose={b} />],
-  ["Delete marked", (b) => <DeleteMarked offerIds={[]} onClose={b} onDone={nothing} />],
-  ["Delete vault", (b) => <DeleteVault onClose={b} onChanged={nothing} />],
+  ["Trash", (b) => <Trash start="marked" offerIds={[]} onClose={b} onChanged={nothing} />],
   ["Help", (b) => <HelpWindow page={null} onPage={nothing} onClose={b} onCommand={nothing} onEnter={{ current: nothing }} />],
   ["Settings", (b) => <SettingsWindow page="appearance" onPage={nothing} theme={{ choice: "system", setChoice: nothing }} onClose={b} />],
   ["People", (b) => <PeopleWindow onClose={b} />],

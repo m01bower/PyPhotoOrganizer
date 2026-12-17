@@ -172,6 +172,18 @@ def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
 
 
 @contract
+def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
+    """Drop the cached thumbnails of these files: their rows on every machine and this machine's
+    files. Returns how many cache rows went.
+
+    Why: a photo forgotten completely (vault.start_forget_deleted_photos, CC-041) leaves no record,
+    so a file imported again later is drawn afresh as a new photo.
+    Engine-only (CC-041). Errors: INVALID_INPUT (not a list of hashes).
+    """
+    return _impl().run_forget_thumbnails(ctx, file_hashes)
+
+
+@contract
 def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
     """Write the photo at full size exactly as the app shows it to destination, an absolute file path (CC-029).
 

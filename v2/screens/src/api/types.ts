@@ -2890,6 +2890,8 @@ export interface ApiFunctions {
   "vault/preview_purge_vault": { params: {  }; result: VaultPurgePreview };
   /** Bring photos back from the delete vault. */
   "vault/restore_deleted_photos": { params: { photo_ids: number[] }; result: BatchResult };
+  /** Erase and forget completely: chosen vault photos, their files erased or not (CC-041, D-46). */
+  "vault/start_forget_deleted_photos": { params: { photo_ids: number[] }; result: number };
   /** Erase the files of chosen photos in the vault (today's Permanently Delete Selected). */
   "vault/start_purge_deleted_photos": { params: { photo_ids: number[] }; result: number };
   /** Empty the vault: erase every file in it that is not yet purged. */

@@ -21,7 +21,8 @@ real import of made-up photos (no albums, saved filters or marks of the operator
 the very first start (a new database, no archive disk). albums: the Albums tab on the boards'
 library, frame by frame of the approved album mockup (designs AlbumsCoverWall... in docs/v2/screens).
 fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-start: the first start, area by area. fresh-all: every
-other area after the first import, then marking, and importing a second time. fresh-delete, vault-by-hand, vault-unplugged:
+other area after the first import, then marking, and importing a second time. trash: Trash's two ways in (D-46).
+fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
 "module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
@@ -162,6 +163,18 @@ SCENES: dict[str, dict] = {
             ("FreshDeleteDisks", "SettingsAppearance", "Settings › Archive and disks: the delete vault made beside the archive"),
             ("FreshRotateApplied", "UtilRunning", "A photo turned with R, then Utilities › Apply rotations run: needs prior revisions"),
             ("FreshPriorDisks", "SettingsAppearance", "Settings › Archive and disks: prior revisions made beside the archive"),
+        ],
+    },
+    "trash": {
+        "library": "fresh",
+        "title": "Trash (D-46): one window with two ways in, Marked to delete and In the delete vault",
+        "shots": [  # (script in boards/vault.js, board compared, what the shot shows); in this order
+            ("TrashEmpty", "DeleteVault", "Review › Trash › Delete vault on a fresh library: both sections say they are empty"),
+            ("TrashFromDelete", "DeleteMarked", "Three photos selected, the Delete key: Trash at Marked to delete, offering to mark them"),
+            ("TrashAfterDelete", "DeleteVault", "Mark these 3 photos and delete: the window stays open, the photos in the delete vault"),
+            ("TrashFromVault", "DeleteVault", "Two more marked with D, then the sidebar's Delete vault: Trash at In the delete vault"),
+            ("TrashErased", "DeleteVault", "Erase 1 file for good: the record stays, in the Erased files group, opened"),
+            ("TrashForgetAsk", "DeleteVault", "Erase and forget completely…: the confirmation spells out the difference"),
         ],
     },
     "vault-by-hand": {

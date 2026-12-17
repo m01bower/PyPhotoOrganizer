@@ -40,7 +40,7 @@ const RULES: Rule[] = [
   [/^Settings › People$|^Set owner$/, "people"],
   [/^Settings$/, (el) => SETTINGS_PARTS[current(el, ".st-nav-item")] ?? "settings"],
   [/^Migrate from/, "migration"],
-  [/^Delete marked photos|^Delete vault/, "deleting"],
+  [/^Trash$|^Delete marked photos|^Delete vault/, "deleting"],
 ];
 
 function pageOf(el: Element): string | null {

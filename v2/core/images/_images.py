@@ -293,6 +293,12 @@ def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
     return _edit_state(db, find_photo(db, photo_id))
 
 
+def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
+    if not isinstance(file_hashes, list) or not all(isinstance(h, str) and h for h in file_hashes):
+        raise invalid("file_hashes", "must be a list of file hashes")
+    return _cache.forget(runtime.db(), list(dict.fromkeys(file_hashes)))
+
+
 def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
     if not isinstance(destination, str) or not Path(destination).is_absolute():
         raise invalid("destination", "must be an absolute file path")

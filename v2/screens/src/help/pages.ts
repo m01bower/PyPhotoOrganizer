@@ -66,7 +66,7 @@ export const PAGES: HelpPage[] = [
   { id: "needs-review", title: "Needs review and dates", topic: "Dates and Needs review", text: needsReview, related: ["import-waiting", "copies"], opens: { label: "Open Needs review", command: "actions.needs-review" } },
   { id: "copies", title: "Copies, duplicates and similar shots", topic: "Copies and similar photos", text: copies, related: ["compare", "import-waiting", "deleting"], opens: { label: "Open Duplicates", command: "actions.duplicates" } },
   { id: "compare", title: "Compare side by side", topic: "Copies and similar photos", text: compare, related: ["copies", "deleting"] },
-  { id: "deleting", title: "Deleting and the delete vault", topic: "Copies and similar photos", text: deleting, related: ["compare", "import-waiting", "archive-disks"], opens: { label: "Open the delete vault", command: "file.delete-vault" } },
+  { id: "deleting", title: "Deleting: Trash and the delete vault", topic: "Copies and similar photos", text: deleting, related: ["compare", "import-waiting", "archive-disks"], opens: { label: "Open Trash at the delete vault", command: "file.delete-vault" } },
   { id: "albums", title: "Albums and photo frames", topic: "Albums and exports", text: albums, related: ["finding", "export"], opens: { label: "Open the album editor", command: "albums.editor" } },
   { id: "export", title: "Export and check-out", topic: "Albums and exports", text: exporting, related: ["albums"], opens: { label: "Open Checked-out photos", command: "export.checkouts" } },
   { id: "editing", title: "Editing and the underwater fix", topic: "Editing", text: editing, related: ["utilities"] },

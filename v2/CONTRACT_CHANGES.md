@@ -703,3 +703,39 @@ the engine-only `run_set_review_status`. Owners to build:
 - Not changed: albums, places, similar, ratings, review and other modules that build a PhotoSummary without
   `is_edited` (the screen reads it as false there); album export already uses the edit state (CC-029).
 - Status: done
+
+### CC-041 · Erase and forget completely
+- Asked by: the operator through the Trash builder, 2026-12-17 (D-46); built by the Trash builder, acting for the
+  architect.
+- Change:
+  - `vault.start_forget_deleted_photos(ctx, photo_ids) -> JobId` (new). A `purge_vault` job (params
+    `{"photo_ids": [...], "forget": true}`), so it never runs beside a purge and is refused with CONFLICT while one
+    runs. Per photo in the vault (its file erased or not), in one transaction: the vault file (if still there) and
+    its prior revisions' files on a prior-revision disk are renamed aside, every row naming the photo, its staged
+    import files or its file hashes is deleted, and the renamed files are erased just before the commit. A file
+    that cannot be erased puts the others back and leaves the photo as it was (failed, EXTERNAL_FAILED); a photo
+    not in the vault is NOT_FOUND. Result: BatchResult plus bytes_freed, as the purge.
+  - Rows removed (core/vault/_forget.py): DeletedFiles, UniquePhotos, PhotoIds, ImportStaging, Sidecars,
+    MetadataEvidence, MetadataResolutions, DateEvidence, EventClues, AlbumMembers, AlbumPhotos,
+    AlbumCandidateMembers, SimilarGroupMembers (SimilarGroups.pick_photo_id cleared), PhotoGPS (others'
+    based_on_photo_id cleared), PhotoLinks, PhotoMarks, PhotoTags, PhotoEdits, PhotoFields, PhotoFolders,
+    PhotoIssues, UnderwaterState, PendingFileWrites, TriageActions, UnreliableDates, CheckOuts, CheckOutFields,
+    ExportLog, CloudSyncStatus, CloudUploadQueue, FileLocations, FileRenameHistory, PendingOperations,
+    MetadataUpgradeHistory, DuplicateMapping, ProcessedFiles, FileProcessingLog; ThumbnailCache through images.
+    This is the one write outside the vault's own table that removes other modules' rows; it is allowed here
+    because the rows must go in the photo's own transaction.
+  - History: ChangeLog entries that name the photo (target photo, the import session's `file <staging id>`
+    entries, and entries whose value carries its `photo_id`) are deleted rather than anonymised: an entry with
+    the photo blanked out says nothing and cannot be undone. Entries that undid one lose the link. The job
+    records one entry, target `job`, field `vault_forgotten`, `{"photos": N, "words": "N photos forgotten
+    completely"}`. ImportSession totals are kept.
+  - Not removed: Jobs rows (job parameters may list the IDs), and sidecar files filed beside the photo in the
+    archive (the archive is never touched); their rows go.
+  - `images.run_forget_thumbnails(ctx, file_hashes) -> int` (new, engine-only): deletes the ThumbnailCache rows of
+    those files on every machine and this machine's cached files.
+  - Stand-ins: vault removes the photo from the made-up vault; images returns 0. Contract test
+    `test_forget_removes_the_photo_from_the_vault_list` (stand-in and real); types.ts regenerated.
+- Tests: tests/modules/vault/test_forget.py (a vault photo, an erased record, a file that cannot be erased, imported
+  again as a new photo, refused while a purge runs; no row left in any table with a photo ID or file hash column).
+- Who calls it: the Trash window's "Erase and forget completely…" (screens/src/delete/VaultSection.tsx).
+- Status: done

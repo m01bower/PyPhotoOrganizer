@@ -67,6 +67,22 @@ def _unlink(rel: str) -> None:
     (folder() / rel).unlink(missing_ok=True)
 
 
+def forget(db: Database, file_hashes: list[str]) -> int:
+    """Drop every cached image of these files (every machine's rows, this machine's files): the photo was
+    forgotten completely (CC-041). Returns how many rows went."""
+    marks = ",".join("?" * len(file_hashes))
+
+    def write(c: sqlite3.Connection) -> list[str]:
+        mine = [r[0] for r in c.execute(f"SELECT thumbnail_path FROM ThumbnailCache WHERE machine_id = ? "
+                                        f"AND file_hash IN ({marks})", (machine_id(), *file_hashes))]
+        gone = c.execute(f"DELETE FROM ThumbnailCache WHERE file_hash IN ({marks})", file_hashes).rowcount
+        return [*mine, str(gone)]
+    *files, gone = db.write(write) if file_hashes else ["0"]
+    for rel in files:
+        _unlink(rel)
+    return int(gone)
+
+
 def lookup(db: Database, file_hash: str, version: int) -> dict[int, sqlite3.Row]:
     """The cached rows of one photo version, by thumbnail_size."""
     rows = db.query("SELECT id, thumbnail_size, thumbnail_path, file_modified_timestamp, last_accessed_timestamp "
