@@ -7,13 +7,14 @@
  * again only when the map stops moving (about 0.2 seconds) and keeps answers per view, so going
  * back is instant.
  */
-import { Filter, MapPin, X } from "lucide-react";
+import { Download, Filter, MapPin, Search, X } from "lucide-react";
 import { Marker, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, callAll, photoImage } from "../api/client";
 import type { MapBounds, MapBubble, MapSummary, PhotoSummary } from "../api/types";
 import { useNotices } from "../state/notices";
-import { MapCanvas, viewBounds, viewZoom } from "./MapCanvas";
+import { MapCanvas, frameOnPhotos, viewBounds, viewZoom } from "./MapCanvas";
+import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
 
 const SETTLE_MS = 200;
@@ -39,6 +40,49 @@ export function bubbleClass(b: MapBubble, selected: boolean): string {
   return ["map-bubble", b.count === 1 ? "single" : "", guessed ? "guessed" : "", selected ? "selected" : ""]
     .filter(Boolean)
     .join(" ");
+}
+
+/** A bubble's width on screen: 16 px for one photo, 30 px for 2, up to 54 px for 100 or more. */
+export function bubbleSize(count: number): number {
+  return count === 1 ? 16 : Math.round(30 + Math.min(24, 8 * Math.log10(count)));
+}
+
+/**
+ * Bubbles that would overlap on screen joined into one (the engine's cells can sit side by side,
+ * so two bubbles of neighbouring cells drew on top of each other): the count added up, the place
+ * weighted by count, the bounds joined. project gives a bubble's screen point.
+ */
+export function joinOverlapping(bubbles: MapBubble[], project: (b: MapBubble) => { x: number; y: number }): MapBubble[] {
+  const out: { b: MapBubble; x: number; y: number }[] = [];
+  for (const b of [...bubbles].sort((p, q) => q.count - p.count)) {
+    const at = project(b);
+    const near = out.find((o) => Math.hypot(o.x - at.x, o.y - at.y) < (bubbleSize(o.b.count) + bubbleSize(b.count)) / 2 + 2);
+    if (!near) {
+      out[out.length] = { b, ...at };
+      continue;
+    }
+    const a = near.b;
+    const n = a.count + b.count;
+    near.b = {
+      latitude: (a.latitude * a.count + b.latitude * b.count) / n,
+      longitude: (a.longitude * a.count + b.longitude * b.count) / n,
+      count: n,
+      photo_id: null,
+      bounds: {
+        south: Math.min(a.bounds.south, b.bounds.south),
+        west: Math.min(a.bounds.west, b.bounds.west),
+        north: Math.max(a.bounds.north, b.bounds.north),
+        east: Math.max(a.bounds.east, b.bounds.east),
+      },
+      precision: {
+        exact: a.precision.exact + b.precision.exact,
+        estimated: a.precision.estimated + b.precision.estimated,
+        area: a.precision.area + b.precision.area,
+        operator: a.precision.operator + b.precision.operator,
+      },
+    };
+  }
+  return out.map((o) => o.b);
 }
 
 /** True when no photo has a position at all, so the map can only show the base map. */
@@ -129,12 +173,12 @@ export function MapView({
     markers.current.forEach((m) => m.remove());
     markers.current = [];
     if (!map) return;
-    for (const b of bubbles) {
+    const shown = joinOverlapping(bubbles, (b) => map.project([b.longitude, b.latitude]));
+    for (const b of shown) {
       const el = document.createElement("button");
       el.className = bubbleClass(b, picked?.key === JSON.stringify(b.bounds));
       if (b.count > 1) {
-        // Bigger bubbles for more photos: 30 px for 2, up to 54 px for 100 or more.
-        const size = Math.round(30 + Math.min(24, 8 * Math.log10(b.count)));
+        const size = bubbleSize(b.count);
         el.style.height = `${size}px`;
         el.style.minWidth = `${size}px`;
         el.style.borderRadius = `${size / 2}px`;
@@ -154,14 +198,29 @@ export function MapView({
     }
   }, [bubbles, picked, open]);
 
+  // The map opens on where the photos are (the boards open on Italy, not the world); with no
+  // positions it stays on the world.
   const ready = useCallback(
     (map: MlMap) => {
       mapRef.current = map;
       map.on("moveend", settle);
-      void load();
+      void frameOnPhotos(map, query)
+        .catch(() => false)
+        .then(() => load());
     },
-    [settle, load],
+    [settle, load, query],
   );
+
+  const find = useFindPositions(() => {
+    cache.current.clear();
+    const map = mapRef.current;
+    if (map) void frameOnPhotos(map, query).catch(() => false).then(() => load());
+  });
+
+  const importPhotos = () => {
+    onClose();
+    window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.import" }));
+  };
 
   const years = summary?.years ?? [];
   const most = Math.max(1, ...years.map((y) => y.count));
@@ -222,19 +281,26 @@ export function MapView({
             </>
           ) : (
             <div className="map-panel-info">
-              {summary && <strong>{photoCount(summary.photos_in_view)} in view</strong>}
-              {summary && noPositions(summary) ? (
-                <p>
-                  No photo has a position yet, so there are no bubbles. Positions are read from the camera when photos
-                  are imported; for photos already in the archive, run{" "}
-                  <button
-                    className="link"
-                    onClick={() => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.utilities" }))}
-                  >
-                    Utilities › Location suggestions
+              {summary && !noPositions(summary) && <strong>{photoCount(summary.photos_in_view)} in view</strong>}
+              {summary && noPositions(summary) && summary.no_position_count === 0 ? (
+                <div className="map-empty" role="note">
+                  <strong>No photos yet</strong>
+                  <p>Photos whose camera or phone saved where they were taken show here as numbered bubbles once they are imported.</p>
+                  <button className="btn primary map-icon-btn" onClick={importPhotos}>
+                    <Download size={14} aria-hidden /> Import photos…
                   </button>
-                  .
-                </p>
+                </div>
+              ) : summary && noPositions(summary) ? (
+                <div className="map-empty" role="note">
+                  <strong>No photo has a position yet</strong>
+                  <p>
+                    Positions are read from the camera when photos are imported. Location suggestions looks for clues to the
+                    others: a phone&apos;s location track, photos taken just before or after, place names in folders.
+                  </p>
+                  <button className="btn primary map-icon-btn" onClick={find.start}>
+                    <Search size={14} aria-hidden /> {find.running ? "Looking for positions…" : "Look for positions now"}
+                  </button>
+                </div>
               ) : (
                 <p>Click a bubble to see its photos. Bubbles split as you zoom in.</p>
               )}
@@ -258,6 +324,11 @@ export function MapView({
           <span className="bar" style={{ height: 0 }} />
           All
         </button>
+        {summary && !years.length && (
+          <span className="muted map-years-none">
+            {summary.no_position_count ? "Each year with photos on the map shows here." : "Each year with photos on the map shows here once photos are imported."}
+          </span>
+        )}
         {years.map((y) => (
           <button
             key={y.year}

@@ -59,6 +59,14 @@ export function useUtilitiesScreens(selectedIds: number[], openImportHistory: ()
         setShown(null);
         openImportHistory();
       }}
+      onOpenImport={() => {
+        setShown(null);
+        window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.import" }));
+      }}
+      onOpenDisks={() => {
+        setShown(null);
+        window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "settings.disks" }));
+      }}
       onShowPhoto={
         showPhoto &&
         ((id) => {

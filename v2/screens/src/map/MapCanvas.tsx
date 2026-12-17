@@ -9,7 +9,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { useEffect, useRef } from "react";
 import { callAll } from "../api/client";
-import type { MapArea, MapBounds } from "../api/types";
+import type { MapArea, MapBounds, MapBubble } from "../api/types";
 import { MAPS_BASE, mapStyle } from "./mapStyle";
 
 let protocolAdded = false;
@@ -97,4 +97,45 @@ export function MapCanvas({ onReady, center = [10, 30], zoom = 1.5, className }:
   }, []);
 
   return <div ref={box} className={className ?? "map-canvas"} data-testid="map-canvas" />;
+}
+
+/** The area all the bubbles' photos lie in (null when there are none), a little wider than the photos. */
+export function photoExtent(bubbles: MapBubble[]): MapBounds | null {
+  if (!bubbles.length) return null;
+  const pad = 0.05;
+  return {
+    south: Math.max(-85, Math.min(...bubbles.map((b) => b.bounds.south)) - pad),
+    north: Math.min(85, Math.max(...bubbles.map((b) => b.bounds.north)) + pad),
+    west: Math.max(-180, Math.min(...bubbles.map((b) => b.bounds.west)) - pad),
+    east: Math.min(180, Math.max(...bubbles.map((b) => b.bounds.east)) + pad),
+  };
+}
+
+const WORLD: MapBounds = { south: -90, west: -180, north: 90, east: 180 };
+/** Coarse cells: enough to find where the photos are without asking for every position. */
+const EXTENT_ZOOM = 3;
+/** The world map goes down to town level (zoom 10); framing stops short of it. */
+const FRAME_MAX_ZOOM = 9;
+
+/**
+ * Open the map on where the photos are (the photos of query, null for all), as the boards do
+ * (MapItaly opens on Italy, not on the world). Returns false when no photo has a position, so
+ * the map stays on the world.
+ */
+export async function frameOnPhotos(map: MlMap, query: Record<string, unknown> | null = null): Promise<boolean> {
+  const cells = await callAll<"places/list_map_bubbles", MapBubble>(
+    "places/list_map_bubbles",
+    { bounds: WORLD, zoom: EXTENT_ZOOM, query, year: null, page_size: 1000 },
+    5000,
+  );
+  const area = photoExtent(cells);
+  if (!area) return false;
+  map.fitBounds(
+    [
+      [area.west, area.south],
+      [area.east, area.north],
+    ],
+    { padding: 60, maxZoom: FRAME_MAX_ZOOM, duration: 0 },
+  );
+  return true;
 }

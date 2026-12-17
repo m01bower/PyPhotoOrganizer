@@ -76,6 +76,12 @@ export function resultWords(job: JobStatus | null): { text: string; tone: "fine"
         const fine = `${Math.max(0, checked - problems).toLocaleString()} file${checked - problems === 1 ? "" : "s"} fine`;
         return problems ? { text: `${fine}, ${problems.toLocaleString()} problem${problems === 1 ? "" : "s"}`, tone: "warn" } : { text: fine, tone: "fine" };
       }
+      const groups = typeof job.result?.groups_found === "number" ? (job.result.groups_found as number) : null;
+      if (groups != null && !problems)
+        return { text: groups ? `${groups.toLocaleString()} group${groups === 1 ? "" : "s"} of similar photos found` : "No similar photos found", tone: "fine" };
+      const suggested = typeof job.result?.suggested === "number" ? (job.result.suggested as number) : null;
+      if (suggested != null && !problems)
+        return { text: suggested ? `${suggested.toLocaleString()} position${suggested === 1 ? "" : "s"} suggested; they wait in Location review` : "No new positions suggested", tone: "fine" };
       const done = changed != null ? `${changed.toLocaleString()} done` : "Finished";
       if (problems) return { text: `${done}, ${problems.toLocaleString()} problem${problems === 1 ? "" : "s"}`, tone: "warn" };
       return { text: done, tone: "fine" };

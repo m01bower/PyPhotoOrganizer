@@ -32,6 +32,8 @@ export interface PaneProps {
 export interface FullPaneProps {
   selectedIds: number[];
   openImportHistory: () => void;
+  /** Close Utilities and open the Import window. */
+  openImport?: () => void;
 }
 
 export interface UtilityPane {
@@ -166,7 +168,14 @@ function RenamePreviewPane({ template }: { template: string }) {
                 {v.sample.length ? " · a sample" : ""}
               </span>
             </p>
-            <table className="ut-sample">
+            {!v.files_to_rename && (
+              <p className="muted">
+                {all
+                  ? "Every file already has its name from this template, so there is nothing to rename. Choose another template to see what would change."
+                  : "There are no files in the archive yet."}
+              </p>
+            )}
+            {v.sample.length > 0 && <table className="ut-sample">
               <tbody>
                 {v.sample.slice(0, SAMPLE_ROWS).map((s) => (
                   <tr key={s.photo_id}>
@@ -178,7 +187,7 @@ function RenamePreviewPane({ template }: { template: string }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table>}
           </section>
         );
       }}
@@ -442,7 +451,28 @@ function ExportsPreviewPane() {
   );
 }
 
+/** Why Import cannot run from here: it runs from the Import window, which keeps its sources. */
+export const IMPORT_HERE_WORDS =
+  "Import runs from the Import window: tick the sources there and click Import photos, or Run overnight… to schedule it.";
+
 export const UTILITY_PANES: Partial<Record<UtilityKey, UtilityPane>> = {
+  import: {
+    full: ({ openImport }) => (
+      <div className="ut-view">
+        <p>
+          Import copies new photos from your folders, cards and phones into the archive. The sources, what to skip and
+          Copy or Move are chosen in the Import window; Run overnight… there schedules it.
+        </p>
+        <button
+          className="btn primary"
+          onClick={() => (openImport ? openImport() : window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.import" })))}
+        >
+          Open Import…
+        </button>
+      </div>
+    ),
+    check: (o) => ((o.sources as unknown[] | undefined)?.length ? null : IMPORT_HERE_WORDS),
+  },
   import_logs: {
     full: ({ openImportHistory }) => (
       <div className="ut-view">

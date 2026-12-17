@@ -95,6 +95,7 @@ export const MENU_COMMANDS: Record<string, [string, string]> = {
   "file.import-history": ["Import", "Import history"],
   "file.utilities": ["Import", "Utilities…"],
   "file.settings": ["Settings", "Appearance"],
+  "settings.disks": ["Settings", "Archive and disks"],
   "filter.window": ["Review", "Filter window…"],
   "view.grid": ["Review", "Photo grid"],
   "view.map": ["Review", "Map"],
