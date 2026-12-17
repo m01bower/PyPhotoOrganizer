@@ -134,7 +134,10 @@ export function FindToAdd({ albumId, albumName, added, onAdd }: { albumId: numbe
           <input className="input" aria-label="Find photos" placeholder="Find photos: words, a place, a tag, a year…" value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <span className="spacer" />
-        <button className="btn primary" onClick={() => (ticked.size ? (onAdd([...ticked]), setTicks([])) : undefined)}>
+        <button className="btn primary" onClick={() => {
+            onAdd([...ticked]);
+            setTicks([]);
+          }}>
           {ticked.size ? `Add ${photoWords(ticked.size)} to ${albumName}` : "Tick photos to add"}
         </button>
       </div>
