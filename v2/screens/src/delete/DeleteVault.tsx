@@ -6,6 +6,7 @@
  * "Empty the vault…" each ask twice on screen, never in a browser dialog, then run the engine's
  * purge job with progress (vault.start_purge_deleted_photos, vault.start_purge_vault).
  */
+import { RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, photoImage } from "../api/client";
 import type { DeletedPhoto, JobStatus, Page } from "../api/types";
@@ -185,11 +186,11 @@ export function DeleteVault({ onClose, onChanged }: { onClose: () => void; onCha
       <button className="btn" onClick={() => setTicked(ticked.size ? new Set() : new Set(restorable.map((r) => r.photo.photo_id)))}>
         {ticked.size ? "Untick all" : "Tick all"}
       </button>
-      <button className="btn primary" onClick={() => void restore()}>
-        Restore {photoWords(tickedRows.length)}
+      <button className="btn primary dl-icon-btn" onClick={() => void restore()}>
+        <RotateCcw size={14} aria-hidden /> Restore {photoWords(tickedRows.length)}
       </button>
-      <button className="btn" onClick={askErase}>
-        Erase {fileWords(tickedRows.length)} for good…
+      <button className="btn dl-icon-btn" onClick={askErase}>
+        <Trash2 size={14} aria-hidden /> Erase {fileWords(tickedRows.length)} for good…
       </button>
       <button className="btn dl-danger" onClick={() => void askEmpty()}>
         Empty the vault…

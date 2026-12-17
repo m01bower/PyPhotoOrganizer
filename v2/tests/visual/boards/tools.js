@@ -36,17 +36,10 @@ module.exports = {
   },
 
   async SettingsAppearance(ui) { await ui.menu('Settings', 'Appearance'); },
-  async SettingsFeatures(ui) {
-    await ui.menu('Settings', 'Features');
-    ui.note('state not reachable: Settings › Features says "This page is not built yet"');
-  },
+  async SettingsFeatures(ui) { await ui.menu('Settings', 'Features'); },
   async SettingsMap(ui) {
     await ui.menu('Settings', 'Map storage');
-    ui.note('state not reachable: Settings › Map storage says "This page is not built yet"; '
-      + 'the map window\'s Map storage dialog is shown instead');
-    await ui.click('Close Settings');
-    await map(ui);
-    await ui.click('Map storage');
+    await ui.waitFor({ selector: '.storage-table tbody tr' }, 8000);
   },
 
   async HelpHome(ui) { await ui.menu('Help', 'Help'); },

@@ -1,16 +1,22 @@
 /**
  * Everything Photo Review needs from Needs review and Duplicates in one hook, so its own code holds
  * one small block:
- * - openNeedsReview(): Actions › Needs review;
- * - openDuplicates(): Actions › Duplicates; openRules(): Actions › Duplicate rules…;
- * - element: the windows and the compare view they open, rendered once at the end of Photo Review.
+ * - openNeedsReview(): Review › Needs review;
+ * - openDuplicates(): Review › Duplicates; openRules(): Review › Duplicate rules…;
+ * - pickFromSidebar(pick): while Needs review is open, the sidebar's Needs review lists choose what
+ *   it shows (true: handled); any other sidebar pick goes back to the photos (false: Photo Review
+ *   shows it as usual);
+ * - activeKey: the sidebar node to show as chosen while Needs review is open (null otherwise);
+ * - element: the views and the compare view they open, rendered once at the end of Photo Review.
+ * Needs review and Duplicates open in Photo Review's layout, beside the sidebar (ReviewPane).
  * Compare is the existing compare view (src/similar), opened on a duplicate group, on a photo and
  * its notes file, or from the Issues box (openCopies); Underwater check opens the Underwater fix
  * screen (src/edit) on the photos waiting for a check.
  */
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
-import type { MergeKind, TreeNode } from "../api/types";
+import type { MergeKind, ReviewQueue, TreeNode } from "../api/types";
+import { pickKey, type Pick } from "../components/Sidebar";
 import { UnderwaterView } from "../edit/UnderwaterView";
 import "../edit/edit.css";
 import { CompareWindow } from "../similar/CompareWindow";
@@ -18,6 +24,7 @@ import { OPEN_COPIES_EVENT } from "./copies";
 import { DuplicatesWindow, allGroups } from "./DuplicatesWindow";
 import { NeedsReviewWindow, type OtherList } from "./NeedsReviewWindow";
 import { useNotices } from "../state/notices";
+import { listForLabel, type ReviewList } from "./words";
 
 interface Options {
   /** Dates or photos changed: reload the grid. */
@@ -27,17 +34,33 @@ interface Options {
   onOpenSimilar: () => void;
   /** Actions › Location review. */
   onLocationReview: () => void;
+  /** The sidebar is shown: it chooses the list; without it Needs review shows a list picker. */
+  sidebarShown?: boolean;
 }
 
-type Window = null | { kind: "review" } | { kind: "duplicates"; rules: boolean } | { kind: "underwater"; ids: number[] };
+type Window = null | { kind: "review"; queue: ReviewQueue | null } | { kind: "sidecars" } | { kind: "duplicates"; rules: boolean } | { kind: "underwater"; ids: number[] };
 
-export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLocationReview }: Options) {
+export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLocationReview, sidebarShown = true }: Options) {
   const { notify, fail } = useNotices();
   const [win, setWin] = useState<Window>(null);
   const [compare, setCompare] = useState<{ kind: MergeKind; id: number } | null>(null);
   const [token, setToken] = useState(0);
 
+  const [lists, setLists] = useState<TreeNode[]>([]);
   const close = useCallback(() => setWin(null), []);
+  const open = win !== null && win.kind !== "underwater";
+
+  // The sidebar's Needs review lists, to show the one open as chosen.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    call("filters/list_tree_nodes", { tree: "needs_review", page_size: 100 })
+      .then((p) => live && setLists(p.items))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, token]);
 
   // The Issues box's Compare side by side on a photo that looks like a duplicate.
   useEffect(() => {
@@ -71,6 +94,7 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
   const onOther = useCallback(
     (list: OtherList, node: TreeNode | null) => {
       if (list === "Duplicates") setWin({ kind: "duplicates", rules: false });
+      else if (list === "Notes files disagree") setWin({ kind: "sidecars" });
       else if (list === "Similar photos") {
         setWin(null);
         onOpenSimilar();
@@ -84,8 +108,12 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
 
   const element = (
     <>
-      {win?.kind === "review" && (
+      {(win?.kind === "review" || win?.kind === "sidecars") && (
         <NeedsReviewWindow
+          queue={win.kind === "review" ? win.queue : null}
+          sidecars={win.kind === "sidecars"}
+          onQueue={(queue) => setWin({ kind: "review", queue })}
+          showLists={!sidebarShown}
           onClose={close}
           onOther={onOther}
           onCompareSidecar={(id) => setCompare({ kind: "sidecar_conflict", id })}
@@ -111,7 +139,7 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
           startId={win.ids[0]}
           onClose={(changed) => {
             if (changed.length) onChanged();
-            setWin({ kind: "review" });
+            setWin({ kind: "review", queue: null });
           }}
           onEditTools={(_id, changed) => {
             if (changed.length) onChanged();
@@ -124,7 +152,7 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
           key={`${compare.kind}:${compare.id}`}
           kind={compare.kind}
           targetId={compare.id}
-          subtitle={compare.kind === "duplicate_group" ? "Copies of the same picture" : "The photo and its notes file"}
+          subtitle={compare.kind === "duplicate_group" ? "Same picture, saved in different places" : "The photo and its notes file"}
           onClose={() => setCompare(null)}
           onFinished={(next) => {
             onChanged();
@@ -137,8 +165,36 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
     </>
   );
 
+  /** Which list a sidebar pick is, while Needs review is open. */
+  const pickFromSidebar = useCallback(
+    (p: Pick): boolean => {
+      if (!open) return false;
+      // the engine's own name for the node when known: the sidebar shows other words ("4 Problems")
+      const engineName = p.kind === "node" ? lists.find((n) => n.node_ref === p.ref)?.label ?? p.label : "";
+      const list: ReviewList | null = p.kind === "node" && p.ref.startsWith("filter:") ? listForLabel(engineName) : null;
+      if (!list) {
+        setWin(null);
+        return false;
+      }
+      if (list.kind === "queue") setWin({ kind: "review", queue: list.queue });
+      else if (list.kind === "duplicates") setWin({ kind: "duplicates", rules: false });
+      else if (list.kind === "sidecars") setWin({ kind: "sidecars" });
+      else onOther(list.label as OtherList, lists.find((n) => n.node_ref === (p.kind === "node" ? p.ref : "")) ?? null);
+      return true;
+    },
+    [open, onOther, lists],
+  );
+
+  // The sidebar node of the list shown.
+  const shownList: ReviewList | null =
+    win?.kind === "review" && win.queue ? { kind: "queue", queue: win.queue } : win?.kind === "duplicates" ? { kind: "duplicates" } : win?.kind === "sidecars" ? { kind: "sidecars" } : null;
+  const node = shownList ? lists.find((n) => JSON.stringify(listForLabel(n.label)) === JSON.stringify(shownList)) : undefined;
+  const activeKey = node ? pickKey({ kind: "node", ref: node.node_ref, label: node.label }) : null;
+
   return {
-    openNeedsReview: useCallback(() => setWin({ kind: "review" }), []),
+    pickFromSidebar,
+    activeKey: open ? activeKey : null,
+    openNeedsReview: useCallback(() => setWin({ kind: "review", queue: null }), []),
     openDuplicates: useCallback(() => setWin({ kind: "duplicates", rules: false }), []),
     openRules: useCallback(() => setWin({ kind: "duplicates", rules: true }), []),
     element,

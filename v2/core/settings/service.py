@@ -41,7 +41,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import Feature, FeatureState, Person, PersonId
 from core.shared import runtime
 from core.shared.runtime import contract
-from core.settings import _people, _settings
+from core.settings import _keys, _people, _settings
 
 
 class FeatureInfo(FeatureState):
@@ -121,6 +121,28 @@ def update_archive_settings(ctx: RequestContext, changes: ArchiveSettingsChange)
     or '..' part, album_copies_mode other than live or snapshot).
     """
     return _settings.update_archive_settings(ctx, changes)
+
+
+# --- Keys (CC-013) -----------------------------------------------------------------------------
+
+@contract
+def get_key_bindings(ctx: RequestContext) -> dict[str, str]:
+    """The keys the operator changed in Settings › Keys: screen action name to key (CC-013).
+
+    Outcome: only the changed actions; every other action keeps its standard key.
+    """
+    return _keys.get_key_bindings()
+
+
+@contract
+def set_key_bindings(ctx: RequestContext, bindings: dict[str, str]) -> dict[str, str]:
+    """Replace the changed keys; an empty map puts every key back to its standard (CC-013).
+
+    Outcome: the new map, recorded through the audit route; the same map again records nothing.
+    Errors: INVALID_INPUT (not a dictionary, more than 200 actions, an empty or too long action
+    name or key, or one key given to two actions, ignoring case).
+    """
+    return _keys.set_key_bindings(ctx, bindings)
 
 
 # --- People (CC-004, D-39) --------------------------------------------------------------------

@@ -1,0 +1,98 @@
+/**
+ * Every Photo Review key, by task (board HelpKeys): the ? window, Help's Keyboard shortcuts page and
+ * Settings › Keys all show this list. A key with an `id` is a single key that Settings › Keys can
+ * change (CC-013); `std` is its standard key in the words the screens show ("Ctrl+F", "D").
+ */
+export interface KeyItem {
+  keys: string;
+  words: string;
+  /** The action's name when its key can be changed. */
+  id?: string;
+  std?: string;
+}
+
+export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
+  {
+    group: "Moving around",
+    items: [
+      { keys: "Arrow keys", words: "Next or previous photo" },
+      { keys: "Click, Ctrl+click, Shift+click", words: "Select one, add one, select a range" },
+      { keys: "Space, double-click", words: "Large view, and back" },
+      { keys: "Esc", words: "Clear the selection, or go back" },
+      { keys: "N", words: "Next photo with an issue", id: "next_issue", std: "N" },
+      { keys: "Ctrl + and Ctrl −", words: "Thumbnail size; zoom in the large view" },
+      { keys: "Ctrl 0", words: "Medium thumbnails; fit to screen" },
+      { keys: "Ctrl+A", words: "Select every loaded photo", id: "select_all", std: "Ctrl+A" },
+    ],
+  },
+  {
+    group: "Marking photos",
+    items: [
+      { keys: "1–5, 0", words: "Stars, or clear them" },
+      { keys: "F", words: "Favourite on or off", id: "favourite", std: "F" },
+      { keys: "D", words: "Red X on or off (delete later)", id: "red_x", std: "D" },
+      { keys: "A", words: "Add to album", id: "add_to_album", std: "A" },
+    ],
+  },
+  {
+    group: "Windows",
+    items: [
+      { keys: "Ctrl+F", words: "Filter window", id: "filter_window", std: "Ctrl+F" },
+      { keys: "Ctrl+K", words: "Search", id: "search", std: "Ctrl+K" },
+      { keys: "Ctrl+I", words: "Import window", id: "import", std: "Ctrl+I" },
+      { keys: "M", words: "Map", id: "map", std: "M" },
+      { keys: "E", words: "Edit the photo", id: "edit", std: "E" },
+      { keys: "U", words: "Underwater fix", id: "underwater", std: "U" },
+      { keys: "C", words: "Compare side by side", id: "compare", std: "C" },
+      { keys: "Ctrl+,", words: "Settings", id: "settings", std: "Ctrl+," },
+      { keys: "F1, ?", words: "Help, and this list of keys" },
+    ],
+  },
+  {
+    group: "Changing things",
+    items: [
+      { keys: "Ctrl+Z", words: "Undo the last marks change", id: "undo", std: "Ctrl+Z" },
+      { keys: "Ctrl+Del", words: "Delete marked photos", id: "delete_marked", std: "Ctrl+Delete" },
+      { keys: "Delete", words: "Delete the marked or selected photos (asks first)" },
+    ],
+  },
+  {
+    group: "In the large view",
+    items: [{ keys: "I", words: "Show or hide details", id: "details", std: "I" }],
+  },
+];
+
+/** Every key as [keys, words], in order. */
+export const KEY_LIST: [string, string][] = KEY_GROUPS.flatMap((g) => g.items.map((i) => [i.keys, i.words] as [string, string]));
+
+export const CHANGEABLE: KeyItem[] = KEY_GROUPS.flatMap((g) => g.items.filter((i) => i.id));
+
+export interface KeySpec {
+  key: string;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+}
+
+/** "Ctrl+Shift+F" → its parts; the key in lower case for letters. */
+export function parseKey(spec: string): KeySpec {
+  const parts = spec.split("+");
+  // "Ctrl++" ends with an empty part: the key is "+".
+  const last = spec.endsWith("++") ? "+" : (parts.pop() ?? "");
+  const mods = new Set(parts.map((p) => p.toLowerCase()));
+  return { key: last.length === 1 ? last.toLowerCase() : last, ctrl: mods.has("ctrl"), alt: mods.has("alt"), shift: mods.has("shift") };
+}
+
+/** The words for a key press, as Settings › Keys saves it: "Ctrl+Shift+F", "G", "F5"; null for a modifier alone. */
+export function keyWords(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): string | null {
+  if (["Control", "Shift", "Alt", "Meta", "OS"].includes(e.key)) return null;
+  const key = e.key === " " ? "Space" : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const mods = [e.ctrlKey || e.metaKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.shiftKey && e.key.length > 1 ? "Shift" : ""].filter(Boolean);
+  return [...mods, key].join("+");
+}
+
+/** Whether a key press is this key. */
+export function matches(spec: KeySpec, e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  return key === spec.key && (e.ctrlKey || e.metaKey) === spec.ctrl && e.altKey === spec.alt && (spec.key.length === 1 || e.shiftKey === spec.shift);
+}

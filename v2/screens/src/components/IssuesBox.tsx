@@ -12,6 +12,7 @@ import { issueSeriousness, issueWords, plainDate, sortIssues } from "../api/filt
 import type { DateAnswer, DateFlag, DateReview, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { openCopies } from "../review/copies";
+import { SimilarIssue } from "../similar/SimilarIssue";
 import { openStack } from "../similar/stacks";
 
 const DATE_ISSUES = new Set([
@@ -357,17 +358,17 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
             </>
           )}
         </>
+      ) : worst === "similar_stack" ? (
+        <SimilarIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : (
         <button
           className="btn primary wide"
           onClick={() =>
-            worst === "similar_stack"
-              ? openStack(id)
-              : worst === "underwater_check"
-                ? window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "review.underwater" }))
-                : worst === "places_disagree"
-                  ? window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "review.location" }))
-                  : openCopies(id)
+            worst === "underwater_check"
+              ? window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "review.underwater" }))
+              : worst === "places_disagree"
+                ? window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "review.location" }))
+                : openCopies(id)
           }
         >
           {worst === "underwater_check" ? "Open the underwater fix" : worst === "places_disagree" ? "Open location review" : "Compare side by side"}

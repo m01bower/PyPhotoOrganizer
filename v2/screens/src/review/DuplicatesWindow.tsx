@@ -5,8 +5,9 @@
  * be unticked first, and one Undo brings everything back. Groups where something really differs
  * open one at a time in compare. Nothing is settled at import or by itself.
  *
- * The Rules button opens the duplicate rules on the right. Keys: Enter compares the first group
- * that needs you, Space shows the focused group large, Esc closes.
+ * It opens in Photo Review's layout (ReviewPane), as the sidebar's Needs review › Duplicates. The
+ * Rules button opens the duplicate rules in the right-hand column. Keys: Enter compares the first
+ * group that needs you, Space shows the focused group large, Esc goes back to the photos.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, photoImage } from "../api/client";
@@ -14,9 +15,11 @@ import type { DuplicateGroupSummary, SettlePreview } from "../api/types";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { DuplicateRulesPanel } from "./DuplicateRules";
-import { differWords, fillWords, keepWords, plural } from "./words";
+import { differWords, fillWords, keepWords, plural, tabWords } from "./words";
+import { KeyHint, ReviewPane } from "./ReviewPane";
+import { RedX } from "../components/PhotoCell";
+import { Filter } from "lucide-react";
 import "./review.css";
-import { BackToPhotos } from "../components/BackToPhotos";
 
 interface Props {
   startWithRules?: boolean;
@@ -162,137 +165,149 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
 
   const photoCount = (groups ?? []).reduce((s, g) => s + g.photos.length, 0);
 
-  const card = (g: DuplicateGroupSummary, withTick: boolean) => (
-    <div key={g.group_id} className={`dp-card${focus === g.group_id ? " focused" : ""}`} onClick={() => setFocus(g.group_id)}>
-      {withTick && (
-        <input
-          type="checkbox"
-          aria-label={`Settle ${g.photos[0]?.file_name ?? "this group"}`}
-          checked={!unticked.has(g.group_id)}
-          onChange={(e) =>
-            setUnticked((s) => {
-              const next = new Set(s);
-              if (e.target.checked) next.delete(g.group_id);
-              else next.add(g.group_id);
-              return next;
-            })
-          }
-        />
-      )}
-      {g.photos.slice(0, 3).map((p) => (
-        <span key={p.photo_id} className={`dp-photo${withTick ? (p.photo_id === g.kept_photo_id ? " kept" : " trash") : ""}`}>
-          <img alt={p.file_name} src={photoImage(p, "small")} onDoubleClick={() => onOpenLarge(g.photos.map((x) => x.photo_id), p.photo_id)} />
+  const card = (g: DuplicateGroupSummary, withTick: boolean) => {
+    const largest = g.keep_rule === "largest";
+    return (
+      <div key={g.group_id} className={`dp-card${focus === g.group_id ? " focused" : ""}`} onClick={() => setFocus(g.group_id)}>
+        {withTick && (
+          <input
+            type="checkbox"
+            aria-label={`Settle ${g.photos[0]?.file_name ?? "this group"}`}
+            checked={!unticked.has(g.group_id)}
+            onChange={(e) =>
+              setUnticked((s) => {
+                const next = new Set(s);
+                if (e.target.checked) next.delete(g.group_id);
+                else next.add(g.group_id);
+                return next;
+              })
+            }
+          />
+        )}
+        {g.photos.slice(0, 3).map((p) => {
+          const trash = withTick && p.photo_id !== g.kept_photo_id;
+          return (
+            <span key={p.photo_id} className={`dp-photo${withTick ? (trash ? " trash" : " kept") : ""}`} title={withTick ? (trash ? "Goes to Trash" : "Kept") : undefined}>
+              <img alt={p.file_name} src={photoImage(p, "small")} onDoubleClick={() => onOpenLarge(g.photos.map((x) => x.photo_id), p.photo_id)} />
+              {trash && <RedX />}
+            </span>
+          );
+        })}
+        <span className="words">
+          <span>
+            <strong>{g.photos.find((p) => p.photo_id === g.kept_photo_id)?.file_name ?? g.photos[0]?.file_name}</strong>{" "}
+            <span className="muted">{withTick ? (largest ? keepWords(g) : "Same size") : differWords(g.differences)}</span>
+          </span>
+          <span className="muted">{withTick ? (largest ? fillWords(g) : keepWords(g).replace(/^Same size\. /, "")) : "Needs your choice"}</span>
         </span>
-      ))}
-      <span className="words">
-        <span>
-          <strong>{g.photos.find((p) => p.photo_id === g.kept_photo_id)?.file_name ?? g.photos[0]?.file_name}</strong>{" "}
-          <span className="muted">{withTick ? keepWords(g) : differWords(g.differences)}</span>
-        </span>
-        <span className="muted">{withTick ? fillWords(g) : "Needs your choice"}</span>
-      </span>
-      <button className="btn" onClick={() => onCompare(g.group_id)}>
-        Compare
-      </button>
-    </div>
-  );
+        <button className="btn" onClick={() => onCompare(g.group_id)}>
+          Compare
+        </button>
+      </div>
+    );
+  };
 
   return (
-    <div className="rv-window" role="dialog" aria-label="Duplicates">
-      <header className="rv-top">
-        <BackToPhotos onBack={onClose} escHint />
-        <strong>Duplicates</strong>
-        <span className="muted">{groups ? `${plural(photoCount, "photo")} in ${plural(groups.length, "group")}` : "Loading…"}</span>
-        <span className="spacer" />
-        <span className="keys">
-          <span><span className="kbd">Enter</span> Compare</span>
-          <span><span className="kbd">Space</span> Full view</span>
-        </span>
-        <button className="btn" onClick={() => setRules((r) => !r)}>
-          Rules
-        </button>
-        <button className="btn ghost" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </header>
-      <div className="rv-main two">
-        <section className="rv-middle" aria-label="Duplicate groups">
-          <span className="muted">Copies of the same picture. Where there is nothing to choose between, all the groups can be settled together.</span>
-          {groups && !groups.length && (
-            <p className="rv-empty">No duplicates to settle. Copies found at import were already kept once; the rules on the right decide what else counts as the same picture.</p>
-          )}
-          {easy.length > 0 && (
-            <>
-              <div className="dp-section">
-                <span>{plural(easy.length, "group")} with nothing to choose</span>
-                <button className="link" onClick={() => setUnticked(unticked.size ? new Set() : new Set(easy.map((g) => g.group_id)))}>
-                  {unticked.size ? "Tick all" : "Untick all"}
-                </button>
+    <ReviewPane
+      label="Duplicates"
+      tab={tabWords({ kind: "duplicates" })}
+      onClose={onClose}
+      head={
+        <>
+          <strong className="rv-title">Duplicates</strong>
+          <span className="muted">{groups ? `${plural(photoCount, "photo")} in ${plural(groups.length, "group")}` : "Loading…"}</span>
+          <span className="spacer" />
+          <KeyHint keys={["Enter"]}>Compare</KeyHint>
+          <KeyHint keys={["Space"]}>Full view</KeyHint>
+          <button className={`btn${rules ? " on" : ""}`} aria-pressed={rules} onClick={() => setRules((r) => !r)}>
+            <Filter size={13} aria-hidden="true" /> Rules
+          </button>
+        </>
+      }
+      why="Copies of the same picture. Where there is nothing to choose between, all the groups can be settled together."
+      asideLabel="Settle"
+      aside={
+        rules ? (
+          <DuplicateRulesPanel
+            onDone={() => setRules(false)}
+            onSaved={() => {
+              setUnticked(new Set());
+              setToken((t) => t + 1);
+            }}
+          />
+        ) : (
+          <>
+            <div className="rv-box dp-settle">
+              <div className="title">{plural(ticked.length, "group")} can be settled together</div>
+              <span className="rv-why-text">The copies in each group agree, or only have blanks to fill. Untick any group you want to look at yourself.</span>
+              {preview && (
+                <div className="rv-facts">
+                  <span className="muted">Kept</span>
+                  <span>{plural(preview.photos_kept, "photo")}, the best copy of each</span>
+                  <span className="muted">Filled in</span>
+                  <span>{plural(preview.blanks_filled, "blank detail")}, from the other copies</span>
+                  <span className="muted">Came from</span>
+                  <span>{plural(preview.folders_added, "folder")} added to the kept photos</span>
+                  <span className="muted">To Trash</span>
+                  <span>{plural(preview.copies_deleted, "copy", "copies")}</span>
+                </div>
+              )}
+              <button className="btn primary wide" onClick={() => void settle()}>
+                {busy ? "Settling…" : `Settle ${plural(ticked.length, "group")}`}
+              </button>
+              <span className="rv-why-text">One Undo brings everything back.</span>
+            </div>
+            <div className={`rv-box${hard.length ? " amber" : ""}`}>
+              <div className="dp-panel-head">
+                {plural(hard.length, "group")} need{hard.length === 1 ? "s" : ""} you
               </div>
-              <div className="dp-cards">{easy.map((g) => card(g, true))}</div>
-            </>
-          )}
-          {hard.length > 0 && (
-            <>
-              <div className="dp-section">
-                <span>{plural(hard.length, "group")} need{hard.length === 1 ? "s" : ""} you</span>
-              </div>
-              <div className="dp-cards">{hard.map((g) => card(g, false))}</div>
-            </>
-          )}
-        </section>
-        <aside className="rv-panel" aria-label="Settle">
-          {rules ? (
-            <DuplicateRulesPanel
-              onDone={() => setRules(false)}
-              onSaved={() => {
-                setUnticked(new Set());
-                setToken((t) => t + 1);
-              }}
-            />
-          ) : (
-            <>
-              <div className="rv-box">
-                <div className="title">{plural(ticked.length, "group")} can be settled together</div>
-                <span className="muted">The copies in each group agree, or only have blanks to fill. Untick any group you want to look at yourself.</span>
-                {preview && (
-                  <div className="rv-facts">
-                    <span className="muted">Kept</span>
-                    <span>{plural(preview.photos_kept, "photo")}, the best copy of each</span>
-                    <span className="muted">Filled in</span>
-                    <span>{plural(preview.blanks_filled, "blank detail")}, from the other copies</span>
-                    <span className="muted">Came from</span>
-                    <span>{plural(preview.folders_added, "folder")} added to the kept photos</span>
-                    <span className="muted">To Trash</span>
-                    <span>{plural(preview.copies_deleted, "copy", "copies")}</span>
-                  </div>
-                )}
-                <button className="btn primary wide" onClick={() => void settle()}>
-                  {busy ? "Settling…" : `Settle ${plural(ticked.length, "group")}`}
-                </button>
-                <span className="muted">One Undo brings everything back.</span>
-              </div>
-              <div className={`rv-box${hard.length ? " amber" : ""}`}>
-                <div className="title">{plural(hard.length, "group")} need{hard.length === 1 ? "s" : ""} you</div>
-                {hard.length ? (
-                  <div className="rv-facts">
-                    {hard.slice(0, 8).map((g) => (
-                      <FactPair key={g.group_id} name={g.photos[0]?.file_name ?? `Group ${g.group_id}`} what={g.differences.length ? `${g.differences.join(", ")} differ${g.differences.length === 1 ? "s" : ""}` : "Needs your choice"} />
-                    ))}
-                  </div>
-                ) : (
-                  <span className="muted">Nothing differs in any group.</span>
-                )}
-                <button className="btn wide" onClick={compareFirst}>
-                  {hard.length ? `Compare the first of ${hard.length}` : "Compare"}
-                </button>
-              </div>
-            </>
-          )}
-        </aside>
-      </div>
-    </div>
+              {hard.length ? (
+                <div className="rv-facts">
+                  {hard.slice(0, 8).map((g) => (
+                    <FactPair key={g.group_id} name={g.photos[0]?.file_name ?? `Group ${g.group_id}`} what={g.differences.length ? `${capital(g.differences.join(", "))} differ${g.differences.length === 1 ? "s" : ""}` : "Needs your choice"} />
+                  ))}
+                </div>
+              ) : (
+                <span className="muted">Nothing differs in any group.</span>
+              )}
+              <button className="btn wide" onClick={compareFirst}>
+                {hard.length ? `Compare the first of ${hard.length}` : "Compare"}
+              </button>
+            </div>
+          </>
+        )
+      }
+    >
+      {groups && !groups.length && (
+        <p className="rv-empty">No duplicates to settle. Copies found at import were already kept once; the rules decide what else counts as the same picture.</p>
+      )}
+      {easy.length > 0 && (
+        <>
+          <div className="dp-section">
+            <span>{plural(easy.length, "group")} with nothing to choose</span>
+            <button className="link" onClick={() => setUnticked(unticked.size ? new Set() : new Set(easy.map((g) => g.group_id)))}>
+              {unticked.size ? "Tick all" : "Untick all"}
+            </button>
+          </div>
+          <div className="dp-cards">{easy.map((g) => card(g, true))}</div>
+        </>
+      )}
+      {hard.length > 0 && (
+        <>
+          <div className="dp-section">
+            <span>
+              {plural(hard.length, "group")} need{hard.length === 1 ? "s" : ""} you
+            </span>
+          </div>
+          <div className="dp-cards">{hard.map((g) => card(g, false))}</div>
+        </>
+      )}
+    </ReviewPane>
   );
+}
+
+function capital(s: string): string {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
 function FactPair({ name, what }: { name: string; what: string }) {

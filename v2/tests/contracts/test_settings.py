@@ -93,3 +93,17 @@ def test_renaming_checks_the_person_and_the_name(impl, ctx):
         settings.update_person(ctx, 2, "ME")
     assert e.value.code is ErrorCode.CONFLICT
     assert settings.update_person(ctx, 2, "Anna")["name"] == "Anna"     # her own name again is fine
+
+
+def test_key_bindings_replace_the_changed_keys(impl, ctx):
+    assert settings.get_key_bindings(ctx) == {}
+    assert settings.set_key_bindings(ctx, {"red_x": " X ", "favourite": "G"}) == {"red_x": "X", "favourite": "G"}
+    assert settings.get_key_bindings(ctx) == {"red_x": "X", "favourite": "G"}
+    assert settings.set_key_bindings(ctx, {}) == {}
+
+
+@pytest.mark.parametrize("bad", [[], {"red_x": ""}, {"": "X"}, {"red_x": "X", "favourite": "x"}, {"a": 3}])
+def test_key_bindings_refuse_bad_maps(impl, ctx, bad):
+    with pytest.raises(ServiceError) as e:
+        settings.set_key_bindings(ctx, bad)  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT

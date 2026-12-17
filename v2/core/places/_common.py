@@ -24,6 +24,10 @@ _DATE_SOURCES = set(get_args(DateSource))
 
 IN_VAULT = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = {col} AND d.is_restored = 0)"
 LIVE = ("EXISTS (SELECT 1 FROM PhotoFields f WHERE f.photo_id = {col}) AND NOT " + IN_VAULT)
+# The photo a MetadataEvidence or EventClues row (alias e) belongs to. Import writes these rows at step 2, before
+# copies are grouped into photos, so their own photo_id stays empty; the staged file's photo_id (set when it
+# was grouped) names the photo. Use with "LEFT JOIN ImportStaging s ON s.id = e.staging_id".
+EVIDENCE_PHOTO = "COALESCE(e.photo_id, s.photo_id)"
 POSITION_KEYS = ("latitude", "longitude", "precision", "method", "country", "region", "city", "saved_place_id")
 
 

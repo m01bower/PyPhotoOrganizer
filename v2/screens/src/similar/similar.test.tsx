@@ -8,7 +8,8 @@ import { CompareWindow } from "./CompareWindow";
 import { FindSimilarUtility } from "./FindSimilarUtility";
 import { SimilarWindow } from "./SimilarWindow";
 import { OPEN_STACK_EVENT, loadStacks, stackStore } from "./stacks";
-import { finishWords, letters, outcome } from "./words";
+import { SimilarIssue } from "./SimilarIssue";
+import { dateTimeWords, finishWords, labelList, letters, outcome, pathWords, showValue, sizeWords } from "./words";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
@@ -73,6 +74,21 @@ describe("compare words", () => {
     expect(outcome(col, {}, 1)).toBe("trash"); // not kept once another one is
     expect(outcome(col, { 1: "keep" }, 1)).toBe("keep");
   });
+
+  it("shows each value in plain words, as the boards do", () => {
+    expect(dateTimeWords("2019-06-14T20:41:06")).toBe("14 June 2019, 20:41:06");
+    expect(showValue("taken", "2019-06-14T10:00:00")).toBe("14 June 2019, 10:00:00");
+    expect(showValue("rating", "4")).toBe("4 stars");
+    expect(showValue("favourite", null)).toBe("No");
+    expect(showValue("favourite", "Favourite")).toBe("Yes");
+    expect(showValue("tags", "Trips|Italy, Sunset")).toBe("Italy, Sunset");
+    expect(showValue("folder", "Laptop/Photos/Italy 2019")).toBe("Laptop › Photos › Italy 2019");
+    expect(showValue("caption", null)).toBeNull();
+    expect(pathWords("D:/Cards/2019 Tuscany")).toBe("D: › Cards › 2019 Tuscany");
+    expect(sizeWords({ width: 3000, height: 2000, file_bytes: 2_800_000 }, null)).toBe("3000 × 2000, 2.8 MB");
+    expect(sizeWords({ width: 160, height: 120, file_bytes: 12_000 }, null)).toBe("160 × 120, 12 KB");
+    expect(labelList(["Date taken", "Stars", "Albums", "Camera"])).toBe("Date taken, stars, albums and camera");
+  });
 });
 
 describe("compare side by side", () => {
@@ -94,7 +110,8 @@ describe("compare side by side", () => {
     await screen.findByText("3 photos that are almost the same");
     expect(screen.getByText("Sharpest")).toBeTruthy();
     expect(screen.getAllByText("Blank")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Choose a photo to keep" })); // never greyed out: explains
+    expect(screen.queryByRole("button", { name: "Choose a photo to keep" })).toBeNull(); // the board shows no finish button yet
+    key("Enter"); // Enter explains
     expect(await screen.findByText(/Choose at least one photo to keep/)).toBeTruthy();
     expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep only B, the sharpest" }));
@@ -121,7 +138,8 @@ describe("compare side by side", () => {
     engine.on("merge/approve_merge", () => ({ merge_id: 8, kept_photo_ids: [1, 3], sent_to_vault: [2], fields_filled: 0, folders_added: 0 }));
     open();
     await screen.findByText("3 photos that are almost the same");
-    key("k"); // A, the focused column
+    key("ArrowLeft"); // the sharpest, B, is focused first
+    key("k"); // A
     key("ArrowRight");
     key("ArrowRight");
     key("k"); // C
@@ -129,7 +147,8 @@ describe("compare side by side", () => {
     expect(await screen.findByRole("button", { name: "Choose 1 detail above to finish" })).toBeTruthy();
     key("Enter");
     expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "C: Lagoon" }));
+    expect(screen.getByText("1 detail needs your choice")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /Lagoon\s*From C/ }));
     await screen.findByRole("button", { name: "Keep A and C, move B to Trash" });
     expect(screen.getByText(/Keep both linked/)).toBeTruthy();
     key("Enter");
@@ -140,9 +159,39 @@ describe("compare side by side", () => {
   });
 });
 
+describe("the Issues box's Several almost the same", () => {
+  it("shows the stack as A, B and C with the sharpest, what differs, and keeps all of them in one step with Undo", async () => {
+    engine.on("similar/list_similar_groups", () => page([{ group_id: 10, pick_photo_id: 2, status: "open", count: 3, first_taken: null }]));
+    engine.on("merge/get_merge_view", () => view());
+    engine.on("merge/approve_merge", () => ({ merge_id: 9, kept_photo_ids: [1, 2, 3], sent_to_vault: [], fields_filled: 0, folders_added: 0 }));
+    engine.on("merge/undo_merge", () => ({ changed: 3, failed: [] }));
+    engine.on("filters/list_photos", () => page([]));
+    const seen = vi.fn();
+    window.addEventListener(OPEN_STACK_EVENT, (e) => seen((e as CustomEvent<number>).detail), { once: true });
+    const changed = vi.fn();
+    render(
+      <NoticeProvider>
+        <SimilarIssue photoId={1} onChanged={changed} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText("3 photos, taken seconds apart.")).toBeTruthy();
+    expect(screen.getByText("Sharpest")).toBeTruthy();
+    expect(screen.getByText("Different in each: caption")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare all 3 side by side" }));
+    expect(seen).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByRole("button", { name: "Keep all 3" }));
+    await waitFor(() => expect(engine.callsTo("merge/approve_merge")[0]).toEqual({ kind: "similar_group", target_id: 10, kept_photo_ids: [1, 2, 3], choices: {} }));
+    expect(changed).toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(engine.callsTo("merge/undo_merge")[0]).toEqual({ merge_id: 9 }));
+  });
+});
+
 describe("stacks in the grid", () => {
-  it("shows the stack badge only on stacked photos and opens compare from it", async () => {
+  it("shows the stack badge, with the stack's size, only on stacked photos and opens compare from it", async () => {
     engine.on("filters/list_photos", () => page([photo(2)]));
+    engine.on("similar/list_similar_groups", () => page([{ group_id: 10, pick_photo_id: 2, status: "open", count: 3, first_taken: null }]));
     await act(() => loadStacks());
     const seen = vi.fn();
     window.addEventListener(OPEN_STACK_EVENT, (e) => seen((e as CustomEvent<number>).detail), { once: true });
@@ -154,6 +203,7 @@ describe("stacks in the grid", () => {
     );
     const badges = screen.getAllByRole("button", { name: "Similar photos: compare side by side" });
     expect(badges).toHaveLength(1);
+    await waitFor(() => expect(badges[0].textContent).toBe("3"));
     fireEvent.click(badges[0]);
     expect(seen).toHaveBeenCalledWith(2);
     expect(engine.callsTo("filters/list_photos")[0].filter).toMatchObject({ root: { items: [{ node: { kind: "issue", issues: ["similar_stack"] } }] } });

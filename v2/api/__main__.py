@@ -97,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                           "launch_url": launch_url}), flush=True)
         if args.open:
             webbrowser.open(launch_url)
+        runtime.start_catch_ups()                     # e.g. camera GPS of photos already archived
         server = uvicorn.Server(uvicorn.Config(app, log_level="info", server_header=False))
         # uvicorn shuts down on SIGTERM, then raises the signal again; exit through finally, so
         # the scheduler and the job runner stop cleanly.

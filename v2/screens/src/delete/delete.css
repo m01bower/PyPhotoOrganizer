@@ -4,15 +4,22 @@
 .modal.dl-window { width: min(1100px, 96vw); height: 86vh; }
 .dl-window .modal-body { flex: 1; }
 .dl-sub { margin: 0 0 10px; }
-.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 190px)); gap: 12px; }
 .dl-cell { display: flex; flex-direction: column; gap: 4px; background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px; text-align: left; color: var(--text); }
 .dl-cell:hover { border-color: var(--line-strong); }
 .dl-thumb { position: relative; display: block; aspect-ratio: 4 / 3; background: var(--photo-backdrop); border-radius: 4px; overflow: hidden; }
 .dl-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .dl-cell .red-x { opacity: 1; }
-.dl-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-name { font-size: 12px; display: flex; gap: 6px; align-items: baseline; min-width: 0; white-space: nowrap; }
+.dl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dl-size { flex: none; }
+.dl-why { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-group { margin-bottom: 16px; }
+.dl-group-title { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+.dl-sub { display: flex; align-items: center; gap: 6px; }
 .dl-del-word { color: var(--red); font-weight: 600; }
-.dl-keep-word, .dl-kept { color: var(--green); font-weight: 600; }
+.dl-keep-word { color: var(--green); font-weight: 600; }
+.dl-kept { color: var(--green); }
 .dl-foot-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dl-progress { display: flex; align-items: center; gap: 10px; }
 .dl-progress progress { flex: 1; max-width: 320px; }
@@ -26,3 +33,4 @@
 .dl-table tr.purged td { color: var(--muted); }
 .dl-row-thumb { display: flex; align-items: center; justify-content: center; width: 92px; height: 60px; background: var(--photo-backdrop); border-radius: 4px; overflow: hidden; font-size: 11px; }
 .dl-row-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.dl-icon-btn { display: inline-flex; align-items: center; gap: 6px; }

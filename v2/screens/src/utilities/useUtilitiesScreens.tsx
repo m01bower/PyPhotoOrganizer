@@ -13,7 +13,7 @@ const WAITING_WORDS: Partial<Record<UtilityKey, (n: number) => string>> = {
   write_to_files: (n) => `${n.toLocaleString()} photo${n === 1 ? "" : "s"} wait to be written into their files`,
 };
 
-export function useUtilitiesScreens(selectedIds: number[], openImportHistory: () => void): {
+export function useUtilitiesScreens(selectedIds: number[], openImportHistory: () => void, showPhoto?: (photoId: number) => void): {
   open: (start?: UtilityKey) => void;
   element: ReactNode;
 } {
@@ -59,6 +59,13 @@ export function useUtilitiesScreens(selectedIds: number[], openImportHistory: ()
         setShown(null);
         openImportHistory();
       }}
+      onShowPhoto={
+        showPhoto &&
+        ((id) => {
+          setShown(null);
+          showPhoto(id);
+        })
+      }
       onClose={() => setShown(null)}
     />
   ) : null;

@@ -90,3 +90,30 @@
 .util-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .util-group legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .input.narrow { width: 64px; }
+/* board parity: keys on coloured buttons, plain No, smaller copy, choice rows, came-from rows */
+.btn.on .kbd, .btn.keep-on .kbd, .btn.trash-on .kbd, .btn.primary .kbd { color: inherit; border-color: currentColor; opacity: 0.8; }
+.compare-top .btn, .compare-top .seg button { display: inline-flex; align-items: center; gap: 4px; }
+.compare-row dd.plain { color: var(--text-2); font-weight: 400; }
+.compare-row dd.worse { color: var(--amber); }
+.keep-box .choice { gap: 6px; }
+.choice-opt { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 6px 8px; background: var(--surface-2); cursor: pointer; }
+.choice-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.choice-opt .choice-value { flex: 1; font-weight: 600; }
+.keep-box.choose .keep-box-head { color: var(--amber); }
+.came-row { display: flex; justify-content: space-between; gap: 8px; }
+.compare-finish.waiting .btn.primary { background: transparent; border-color: transparent; color: var(--amber); }
+.compare-photo { height: auto; }
+.compare-photo img { max-height: 46vh; }
+.stack-badge { display: inline-flex; align-items: center; gap: 3px; }
+
+/* the Issues box's "Several almost the same" */
+.sim-issue { display: flex; flex-direction: column; gap: 6px; }
+.sim-issue-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; }
+.sim-issue-thumb { position: relative; padding: 0; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--photo-backdrop); display: flex; flex-direction: column; align-items: center; color: var(--text); }
+.sim-issue-thumb.this { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sim-issue-thumb img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; display: block; border-radius: 2px; }
+.sim-issue-thumb .letter { position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; font-size: 11px; }
+.sim-issue-thumb .pick { padding: 2px 0; }
+.sim-issue-differs { color: var(--orange); font-size: 12px; }
+.sim-issue-buttons { display: flex; gap: 6px; }
+.sim-issue-buttons .btn.primary { flex: 1; justify-content: center; }

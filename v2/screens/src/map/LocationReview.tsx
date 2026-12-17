@@ -6,6 +6,7 @@
  * Accept, Move, Set place…, Reject and Skip; keys A or Enter accept, R rejects, N or S skips.
  * Nothing is placed without the operator.
  */
+import { MapPin, X } from "lucide-react";
 import { Marker, type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, callAll, photoImage } from "../api/client";
@@ -239,20 +240,22 @@ export function LocationReview({ onBack, onClose }: Props) {
     <div className="map-window" role="dialog" aria-label="Location review">
       <header className="map-head">
         <BackToPhotos onBack={onClose} escHint />
-        <strong>Location review</strong>
+        <strong className="map-title">
+          <MapPin size={15} aria-hidden /> Location review
+        </strong>
         <span className="muted">{groups ? `${groups.length} groups left` : "Loading…"}</span>
         <span className="spacer" />
         <button className="btn" onClick={onBack}>
           Map
         </button>
         <button className="btn ghost" aria-label="Close location review" onClick={onClose}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </header>
       <div className="review-body">
         <aside className="review-groups">
           <div className="review-filters">
-            <select aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value as Method | "")}>
+            <select className="input" aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value as Method | "")}>
               <option value="">Every method</option>
               {(["track", "neighbour", "place_name"] as Method[]).map((m) => (
                 <option key={m} value={m}>
@@ -261,6 +264,7 @@ export function LocationReview({ onBack, onClose }: Props) {
               ))}
             </select>
             <select
+              className="input"
               aria-label="Reliability"
               value={reliability}
               onChange={(e) => setReliability(e.target.value as Reliability | "")}
@@ -453,7 +457,7 @@ export function SetPlace({
           <strong>Set place for {photoIds.length} photos</strong>
           <span className="spacer" />
           <button className="btn ghost" aria-label="Close" onClick={onCancel}>
-            ×
+            <X size={16} aria-hidden />
           </button>
         </div>
         <div className="modal-body">

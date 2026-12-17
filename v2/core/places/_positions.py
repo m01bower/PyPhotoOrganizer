@@ -190,17 +190,22 @@ def record_camera_positions(ctx: RequestContext, photo_ids: list[int] | None) ->
     """Approve the camera's own GPS (read at import into MetadataEvidence) for live photos that have no
     position and never had a camera position; the file's GPS wins over a sidecar's, and two GPS
     positions more than DISAGREE_M apart flag the photo 'places_disagree'. Returns how many were placed."""
+    who = _common.EVIDENCE_PHOTO
     scope, params = "", []
     if photo_ids is not None:
-        scope, params = " AND e.photo_id IN (SELECT value FROM json_each(?))", [json.dumps(photo_ids)]
+        scope, params = f" AND {who} IN (SELECT value FROM json_each(?))", [json.dumps(photo_ids)]
     rows = runtime.db().query(
-        "SELECT e.photo_id, e.origin, e.tag_group, e.tag_name, e.value, e.id FROM MetadataEvidence e WHERE "
+        f"SELECT {who} AS photo_id, e.origin, e.tag_group, e.tag_name, e.value, e.id, e.staging_id, e.sidecar_id, "
+        "IFNULL(s.is_kept, 0) AS kept FROM MetadataEvidence e LEFT JOIN ImportStaging s ON s.id = e.staging_id WHERE "
         "e.tag_name IN ('GPSLatitude', 'GPSLongitude', 'GPSDateTime', 'GPSAltitude') AND e.tag_group IN "
-        f"('Composite', 'XMP-exif') AND e.photo_id IS NOT NULL{scope} AND NOT EXISTS (SELECT 1 FROM PhotoGPS g "
-        "WHERE g.photo_id = e.photo_id AND (g.status = 'approved' OR g.method = 'camera')) ORDER BY e.id", params)
-    found: dict[int, dict[tuple[str, str], dict[str, str]]] = {}
+        f"('Composite', 'XMP-exif') AND {who} IS NOT NULL{scope} AND NOT EXISTS (SELECT 1 FROM PhotoGPS g "
+        f"WHERE g.photo_id = {who} AND (g.status = 'approved' OR g.method = 'camera')) ORDER BY e.id", params)
+    # One set of tags per file or sidecar read (copies of one photo each have their own), so a latitude
+    # from one copy is never paired with another copy's longitude.
+    found: dict[int, dict[tuple[str, int, Any, Any, str], dict[str, str]]] = {}
     for r in rows:
-        found.setdefault(r["photo_id"], {}).setdefault((r["origin"], r["tag_group"]), {})[r["tag_name"]] = r["value"]
+        key = (r["origin"], r["kept"], r["staging_id"], r["sidecar_id"], r["tag_group"])
+        found.setdefault(r["photo_id"], {}).setdefault(key, {}).setdefault(r["tag_name"], r["value"])
     placed = 0
 
     def write(conn: sqlite3.Connection) -> None:
@@ -209,7 +214,8 @@ def record_camera_positions(ctx: RequestContext, photo_ids: list[int] | None) ->
             if not _common.live_photos(conn, [pid]):
                 continue
             spots = []
-            for (origin, _), tags in sorted(sources.items(), key=lambda kv: kv[0][0] != "file"):
+            # the file before a sidecar, the kept copy before the others
+            for _, tags in sorted(sources.items(), key=lambda kv: (kv[0][0] != "file", -kv[0][1], str(kv[0][2]))):
                 try:
                     lat, lon = float(tags["GPSLatitude"]), float(tags["GPSLongitude"])
                     _common.check_latlon(lat, lon)

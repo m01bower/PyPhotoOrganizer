@@ -92,6 +92,16 @@ def test_delete_marked_only_takes_photos_with_red_x(impl, ctx):
     assert e.value.code is ErrorCode.NOT_FOUND
 
 
+def test_red_x_list_says_why_each_photo_is_marked(impl, ctx):
+    ratings.toggle_red_x(ctx, [1])
+    listed = ratings.list_red_x_photos(ctx)
+    ids = [p["photo_id"] for p in listed["photos"]["items"]]
+    assert [r["photo_id"] for r in listed["reasons"]] == ids
+    one = next(r for r in listed["reasons"] if r["photo_id"] == 1)
+    assert one["reason"] in ("similar", "copy", "marked")
+    assert (one["kept_photo_id"] is None) == (one["reason"] == "marked")
+
+
 def test_set_photo_text(impl, ctx):
     from core.filters import service as filters
     r = ratings.set_photo_text(ctx, [5, 6, 999_999], title=" Siena ", caption="From the tower")

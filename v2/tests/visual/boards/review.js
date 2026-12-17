@@ -128,6 +128,7 @@ module.exports = {
     await ui.click(photo(7));                            // photos 7 and 8: duplicate group 1, two copies
     await ui.click({ selector: '.issues-box button', name: 'Compare side by side' });
     await ui.waitFor({ selector: '.compare-view' });
+    await ui.click({ selector: '.compare-actions button', name: 'Keep only this', nth: 0 });  // keep A, the larger
   },
   async FilterFinal(ui) {
     await chips(ui);

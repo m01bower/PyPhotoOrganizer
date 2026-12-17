@@ -2,14 +2,26 @@
  * Needs review, Duplicates, the Edit view, the Underwater fix and Delete marked photos.
  * The grid starts oldest first: photo 1 (with the edits of state_fix.py) is the first cell.
  * Newest first puts the two dives first: dive-2 (photos 32..26), then dive-1 (25..19).
- * state_fix.py adds the edits, three more Red X marks and the depth model record.
+ * state_fix.py adds the edits, three more Red X marks and the depth model record; state_clock.py
+ * the two camera batches with a wrong clock that Needs review › Problems shows.
  */
 'use strict';
-const list = (name) => ({ selector: '.rv-list-item', name });
+const side = (name) => ({ selector: '.sidebar .node-label', name });
 
-async function needsReview(ui, queue) {
+/**
+ * Review › Needs review, then the list chosen in the sidebar's Needs review section: the first of
+ * names the sidebar has (the boards' names, then the system filters' names).
+ */
+async function needsReview(ui, names) {
   await ui.menu('Review', 'Needs review');
-  await ui.click(list(queue));
+  await ui.waitFor({ selector: '.rv-pane' });
+  for (const name of names) {
+    if (await ui.has(side(name))) {
+      await ui.click(side(name));
+      return;
+    }
+  }
+  ui.note(`state not reachable: the sidebar has none of ${names.join(', ')}`);
 }
 
 /** Edit view on photo 1, with the whole grid selected (Edit … n of N). */
@@ -37,20 +49,16 @@ async function underwater(ui) {
 
 module.exports = {
   async ReviewFolders(ui) {
-    await needsReview(ui, 'Needs review');
-    ui.note('differs: Needs review opens as a window over Photo Review, not as a tab beside the sidebar');
+    await needsReview(ui, ['3Needs review', '3 Needs review', 'Level 3 dates']);
   },
   async ReviewProblems(ui) {
-    await needsReview(ui, 'Problems');
-    ui.note('state not reachable: no camera batch with a clock that was never set in the sample library, '
-      + 'so there is no "Move all of them by the same amount" group');
+    await needsReview(ui, ['4Problems', '4 Problems', 'Level 4 dates']);
   },
   async ReviewDuplicates(ui) {
     await ui.menu('Review', 'Duplicates');
   },
   async ReviewNoIdea(ui) {
-    await needsReview(ui, 'No idea');
-    await ui.click('Another date');
+    await needsReview(ui, ['5No idea', '5 No idea', 'Level 5 dates']);
   },
   async DuplicateRules(ui) {
     await ui.menu('Review', 'Duplicate rules…');
@@ -84,12 +92,11 @@ module.exports = {
   },
   async DeleteMarked(ui) {
     await ui.menu('Review', 'Delete marked photos…');
-    ui.note('differs: one list of marked photos, not grouped by why they were marked (similar shots, copies, marked with D)');
   },
   async DeleteKept(ui) {
     await ui.menu('Review', 'Delete marked photos…');
-    await ui.click({ selector: '[aria-label="Marked photos"] [aria-label$=": delete"]', nth: 0 });
-    await ui.click({ selector: '[aria-label="Marked photos"] [aria-label$=": delete"]', nth: -1 });
+    await ui.click({ selector: '.dl-cell[aria-label$=": delete"]', nth: 1 });
+    await ui.click({ selector: '.dl-cell[aria-label$=": delete"]', nth: -1 });
   },
   async DeleteVault(ui) {
     await ui.menu('Review', 'Delete vault');

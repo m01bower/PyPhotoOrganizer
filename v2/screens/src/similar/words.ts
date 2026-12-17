@@ -61,3 +61,55 @@ export function closenessWords(bits: number): string {
   if (bits <= 4) return "Almost identical";
   return `${bits} of 64 differ`;
 }
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2019-06-14T20:41:06" as "14 June 2019, 20:41:06"; a day, month or year as far as it goes. */
+export function dateTimeWords(iso: string): string {
+  const m = /^(\d{4})(?:-(\d\d))?(?:-(\d\d))?(?:[T ](\d\d:\d\d(?::\d\d)?))?/.exec(iso);
+  if (!m) return iso;
+  const [, y, mo, d, time] = m;
+  if (!mo) return y;
+  const month = MONTHS[Number(mo) - 1] ?? mo;
+  if (!d) return `${month} ${y}`;
+  return `${Number(d)} ${month} ${y}${time ? `, ${time}` : ""}`;
+}
+
+/** A folder or album path with the boards' separator: "Laptop › Photos › Italy 2019". */
+export function pathWords(path: string): string {
+  return path.replace(/^([A-Za-z]):[\\/]/, "$1: › ").replace(/\s*[|\\/]\s*/g, " › ");
+}
+
+/** "3000 × 2000, 2.8 MB" from a column's size. */
+export function sizeWords(col: Pick<MergeColumn, "width" | "height" | "file_bytes">, fallback: string | null): string | null {
+  const dims = col.width && col.height ? `${col.width} × ${col.height}` : fallback?.replace(" x ", " × ") ?? null;
+  if (!dims) return null;
+  if (!col.file_bytes) return dims;
+  const mb = col.file_bytes / 1_000_000;
+  if (mb < 1) return `${dims}, ${Math.max(1, Math.round(col.file_bytes / 1000))} KB`;
+  return `${dims}, ${mb >= 10 ? mb.toFixed(0) : mb.toFixed(1)} MB`;
+}
+
+/** The plain words of a compare value (as the engine gives it) for one field; null shows as Blank. */
+export function showValue(field: string, value: string | null, col?: Pick<MergeColumn, "width" | "height" | "file_bytes">): string | null {
+  if (field === "favourite") return value ? "Yes" : "No";
+  if (field === "size") return col ? sizeWords(col, value) : value?.replace(" x ", " × ") ?? null;
+  if (value === null || value === "") return null;
+  if (field === "taken") return dateTimeWords(value);
+  if (field === "rating") return /^\d$/.test(value) ? `${value} star${value === "1" ? "" : "s"}` : value;
+  if (field === "tags") return value.split(/\s*,\s*/).map((t) => t.split("|").pop()).join(", ");
+  if (field === "folder") return pathWords(value);
+  if (field === "albums") return value.split(/\s*,\s*/).map(pathWords).join(", ");
+  return value;
+}
+
+/** The row's label on the screen: the original folder is where the photo "Came from". */
+export function rowLabel(field: string, label: string): string {
+  return field === "folder" ? "Came from" : label;
+}
+
+/** "Date taken, stars, albums and camera": labels as one phrase. */
+export function labelList(labels: string[]): string {
+  const low = labels.map((l, i) => (i === 0 ? l : l.toLowerCase()));
+  return low.length <= 1 ? low[0] ?? "" : `${low.slice(0, -1).join(", ")} and ${low[low.length - 1]}`;
+}

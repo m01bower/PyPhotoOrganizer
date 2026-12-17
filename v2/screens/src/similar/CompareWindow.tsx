@@ -12,9 +12,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { call, photoImage } from "../api/client";
 import type { MergeKind, MergeView } from "../api/types";
+import { ChevronLeft, Info, ZoomIn, ZoomOut } from "lucide-react";
 import { RedX } from "../components/PhotoCell";
 import { useNotices } from "../state/notices";
-import { finishWords, letterOf, letters, otherDetailsWords, outcome, titleWords, type Decision } from "./words";
+import { finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, titleWords, type Decision } from "./words";
 import "./similar.css";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
@@ -48,7 +49,12 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
   useEffect(() => {
     let live = true;
     call("merge/get_merge_view", { kind, target_id: targetId })
-      .then((v) => live && setBase(v))
+      .then((v) => {
+        if (!live) return;
+        setBase(v);
+        const pick = v.columns.findIndex((c) => c.source === v.suggestion);
+        if (pick > 0) setFocus(pick);
+      })
       .catch((e) => live && setError(e?.plain ?? String(e)));
     return () => {
       live = false;
@@ -204,9 +210,9 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
     <div className="compare-view" role="dialog" aria-label="Compare side by side">
       <header className="compare-top">
         <button className="btn" onClick={onClose}>
-          ‹ Back <span className="kbd">Esc</span>
+          <ChevronLeft size={14} aria-hidden="true" /> Back <span className="kbd">Esc</span>
         </button>
-        <strong className="compare-title">{base ? titleWords(columns.length) : "Compare side by side"}</strong>
+        <strong className="compare-title">{base ? (kind === "duplicate_group" ? `${columns.length} copies of the same photo` : titleWords(columns.length)) : "Compare side by side"}</strong>
         <span className="muted">{subtitle}</span>
         <span className="spacer" />
         <span className="muted">Zoom moves every photo together</span>
@@ -214,15 +220,15 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
           <button className={zoom === 1 ? "on" : ""} onClick={() => zoomStep(0)}>
             Fit
           </button>
-          <button aria-label="Zoom in" onClick={() => zoomStep(1)}>
-            ＋
+          <button aria-label="Zoom in" title="Zoom in (Ctrl +)" onClick={() => zoomStep(1)}>
+            <ZoomIn size={14} aria-hidden="true" />
           </button>
-          <button aria-label="Zoom out" onClick={() => zoomStep(-1)}>
-            −
+          <button aria-label="Zoom out" title="Zoom out (Ctrl −)" onClick={() => zoomStep(-1)}>
+            <ZoomOut size={14} aria-hidden="true" />
           </button>
         </div>
         <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetails((d) => !d)}>
-          Details <span className="kbd">I</span>
+          <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
         </button>
       </header>
       {error && <div className="compare-error">{error}</div>}
@@ -242,7 +248,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
                 >
                   <div className="compare-col-head">
                     <span className={`letter${out ? ` ${out}` : ""}`}>{col.letter}</span>
-                    {isPick && <span className="pick">{kind === "similar_group" ? "Sharpest" : "Suggested"}</span>}
+                    {isPick && <span className="pick">{kind === "similar_group" ? "Sharpest" : largestOf(columns) === i ? "Larger" : "Suggested"}</span>}
                     <span className="spacer" />
                     {out === "keep" && <span className="state keep">Keeping</span>}
                     {out === "trash" && <span className="state trash">Going to Trash</span>}
@@ -271,11 +277,12 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
                   {details && (
                     <dl className="compare-rows">
                       {base.rows.map((row) => {
-                        const v = row.values[i]?.value ?? null;
+                        const v = showValue(row.field, row.values[i]?.value ?? null, col);
+                        const smaller = row.field === "size" && row.differs && columns.some((c) => (c.width ?? 0) * (c.height ?? 0) > (col.width ?? 0) * (col.height ?? 0));
                         return (
                           <div key={row.field} className={`compare-row${row.differs ? " differs" : ""}`}>
-                            <dt>{row.label}</dt>
-                            <dd className={v === null ? "blank" : ""}>{v ?? "Blank"}</dd>
+                            <dt>{rowLabel(row.field, row.label)}</dt>
+                            <dd className={v === null ? "blank" : row.field === "favourite" && v === "No" ? "plain" : smaller ? "worse" : ""}>{v ?? "Blank"}</dd>
                           </div>
                         );
                       })}
@@ -291,7 +298,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
                 <h2>Which do you want to keep?</h2>
                 <p className="muted">
                   {base.rows.some((r) => r.differs)
-                    ? `Their details are not the same: ${base.rows.filter((r) => r.differs).map((r) => r.label.toLowerCase()).join(", ")}. You will see what happens to them before anything changes.`
+                    ? `Their details are not the same: ${letters(base.rows.filter((r) => r.differs).map((r) => rowLabel(r.field, r.label).toLowerCase()))}. You will see what happens to them before anything changes.`
                     : "Their details are the same. You will see what happens before anything changes."}
                 </p>
                 {suggestion && (
@@ -318,16 +325,25 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
                 onLinkAsEdit={(on) => setLinkAsEdit(on)}
               />
             )}
-            <div className="compare-finish">
-              <button className="btn primary wide" onClick={() => void finish()}>
-                {busy ? "Finishing…" : finishWords(preview, keptLetters, trashLetters)}
-              </button>
-            </div>
+            {kept.length > 0 && (
+              <div className={`compare-finish${preview && preview.choices_needed > 0 ? " waiting" : ""}`}>
+                <button className="btn primary wide" onClick={() => void finish()}>
+                  {busy ? "Finishing…" : finishWords(preview, keptLetters, trashLetters)}
+                </button>
+              </div>
+            )}
           </aside>
         </div>
       )}
     </div>
   );
+}
+
+/** The column with the most pixels, when one is larger than every other; else -1. */
+function largestOf(columns: { width: number | null; height: number | null }[]): number {
+  const px = columns.map((c) => (c.width ?? 0) * (c.height ?? 0));
+  const most = Math.max(...px);
+  return most > 0 && px.filter((p) => p === most).length === 1 ? px.indexOf(most) : -1;
 }
 
 interface KeepProps {
@@ -347,22 +363,30 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
   const who = letters(keptLetters);
   const o = view.other_details;
   const otherCount = o.filled_in + o.staying + o.blank_everywhere + o.not_copied + o.kept_on_record;
+  // The details shown under the photos that keeping does not change (size and folder have their own words).
+  const changed = new Set([...view.filled_in.map((f) => f.field), ...view.differences.map((d) => d.field), "size", "folder"]);
+  const stays = view.rows.filter((r) => !changed.has(r.field) && r.values.some((v) => v.value !== null && v.value !== "")).map((r) => r.label);
   return (
     <>
       <h2>You are keeping {who}</h2>
       {view.differences.length > 0 && (
         <div className="keep-box choose">
-          <div className="keep-box-head">Choose {view.differences.length === 1 ? "this detail" : `these ${view.differences.length} details`}</div>
+          <div className="keep-box-head">
+            {view.differences.length} detail{view.differences.length === 1 ? " needs" : "s need"} your choice
+          </div>
           {view.differences.map((d) => (
-            <div key={d.field} className="choice">
-              <span className="muted">{d.label}</span>
-              <div className="row-gap">
-                {d.options.map((opt) => (
-                  <button key={opt.source} className={`btn${(choices[d.field] ?? d.chosen) === opt.source ? " on" : ""}`} onClick={() => onChoose(d.field, opt.source)}>
-                    {letterOf(view, opt.source)}: {opt.value ?? "Blank"}
-                  </button>
-                ))}
-              </div>
+            <div key={d.field} className="choice" role="radiogroup" aria-label={d.label}>
+              <strong>{rowLabel(d.field, d.label)}</strong>
+              {d.options.map((opt) => {
+                const on = (choices[d.field] ?? d.chosen) === opt.source;
+                return (
+                  <label key={opt.source} className={`choice-opt${on ? " on" : ""}`}>
+                    <input type="radio" name={`choice-${d.field}`} checked={on} onChange={() => onChoose(d.field, opt.source)} />
+                    <span className="choice-value">{showValue(d.field, opt.value ?? null) ?? "Blank"}</span>
+                    <span className="muted">From {letterOf(view, opt.source)}</span>
+                  </label>
+                );
+              })}
             </div>
           ))}
         </div>
@@ -377,12 +401,11 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
               <div key={f.field} className="fact-row">
                 <dt>{f.label}</dt>
                 <dd>
-                  {f.value} <span className="muted">from {letterOf(view, f.source)}</span>
+                  {showValue(f.field, f.value) ?? f.value} <span className="muted">from {letterOf(view, f.source)}</span>
                 </dd>
               </div>
             ))}
           </dl>
-          {view.still_blank.length > 0 && <p className="muted small">Still blank: {view.still_blank.join(", ")}</p>}
         </div>
       )}
       {view.poorer_picture && (
@@ -398,13 +421,30 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
       )}
       <div className="keep-box">
         <div className="keep-box-head">Came from</div>
-        <p>{view.came_from.kept_folder ?? "Blank"}</p>
-        {view.came_from.added_folders.length > 0 ? (
-          <p className="muted small">Also found in: {view.came_from.added_folders.join("; ")}</p>
-        ) : (
-          view.kind === "similar_group" && <p className="muted small">Each photo is its own shot, so it keeps its own folder.</p>
-        )}
+        <div className="came-row">
+          <span>{view.came_from.kept_folder ? pathWords(view.came_from.kept_folder) : "Blank"}</span>
+          <span className="muted">from {who}</span>
+        </div>
+        {view.came_from.added_folders.map((f) => (
+          <div key={f} className="came-row">
+            <span>{pathWords(f)}</span>
+            <span className="muted">added</span>
+          </div>
+        ))}
+        <p className="muted small">
+          {view.came_from.added_folders.length
+            ? "Every folder is remembered. Searching for any of them finds this photo."
+            : view.kind === "similar_group"
+              ? `${who} ${keptLetters.length > 1 ? "are their own shots, so they keep their" : "is its own shot, so it keeps its"} own folder.`
+              : "The kept photo keeps its own folder."}
+        </p>
       </div>
+      {stays.length > 0 && (
+        <div className="keep-box">
+          <div className="keep-box-head">Stays as it is</div>
+          <p>{labelList(stays)}</p>
+        </div>
+      )}
       <div className="keep-box">
         <div className="keep-box-head">{otherCount} other details checked</div>
         <p className="small">{otherDetailsWords(o)}</p>
@@ -429,6 +469,7 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
           {keptLetters[0]} (it shows beside it and takes its date)
         </label>
       )}
+      {view.still_blank.length > 0 && <p className="muted small">Still blank, because no copy has it: {labelList(view.still_blank).toLowerCase()}.</p>}
       <p className="muted small">
         {trashLetters.length
           ? `${letters(trashLetters)} ${trashLetters.length === 1 ? "goes" : "go"} to Trash. You can bring ${trashLetters.length === 1 ? "it" : "them"} back, and every detail stays on record.`

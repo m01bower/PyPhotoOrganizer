@@ -217,8 +217,10 @@ def set_colour_label_names(ctx: RequestContext, names: dict[str, str]) -> dict[s
 
 def list_red_x_photos(ctx: RequestContext, cursor: str | None = None, page_size: int | None = None) -> RedXList:
     marked = sorted((p for p in fakes.library().photos.values() if p.red_x), key=lambda p: (p.taken or "", p.photo_id))
-    return {"photos": _page([fakes.summary(p) for p in marked], cursor, page_size), "count": len(marked),
-            "total_bytes": 3_100_000 * len(marked)}
+    page = _page([fakes.summary(p) for p in marked], cursor, page_size)
+    reasons = [{"photo_id": p["photo_id"], "reason": "marked", "kept_photo_id": None, "kept_name": None,
+                "title": None, "file_size": 3_100_000, "marked": None} for p in page["items"]]
+    return {"photos": page, "count": len(marked), "total_bytes": 3_100_000 * len(marked), "reasons": reasons}
 
 
 def delete_red_x_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:

@@ -1,0 +1,70 @@
+/**
+ * Settings › Features (board SettingsFeatures): one switch per optional feature
+ * (settings.get_features / set_feature). Turning one off hides it everywhere and stops its
+ * background work; nothing is deleted. People shows "Coming later".
+ */
+import { call } from "../api/client";
+import type { Feature, FeatureInfo } from "../api/types";
+import { useNotices } from "../state/notices";
+import { Page, SwitchLine, useSetting } from "./parts";
+
+export const FEATURE_WORDS: Record<Feature, string> = {
+  review_before_archive: "Every import waits for your approval in an import staging area first.",
+  date_names: "Archive files are named from their approved date and time, such as 2019-06-16-184207.jpg.",
+  similar_photos: "Groups bursts and near-copies into stacks, and finds similar shots during review imports.",
+  map_places: "The map, place names, location filters and location review.",
+  holidays: "Holiday names in filters and groupings, such as Christmas or Easter.",
+  ratings_labels: "Stars and colour labels on photos, and the filters that use them.",
+  tags: "Tags on photos, the tag tree and tag filters.",
+  underwater_fix: "Colour and distance correction for photos taken under water.",
+  write_into_files: "Dates, places, tags and albums are written into the photo files and their sidecars, so other apps see them.",
+  google_photos_export: "Albums can be copied to Google Photos and kept up to date.",
+};
+
+export function FeaturesPage() {
+  const { notify } = useNotices();
+  const { value: features, save } = useSetting<FeatureInfo[]>(() => call("settings/get_features", {}), "Reading the features");
+  const flip = async (f: FeatureInfo) => {
+    const ok = await save(() => call("settings/set_feature", { feature: f.feature, on: !f.on }), `Turning ${f.name} ${f.on ? "off" : "on"}`);
+    if (ok) notify(`${f.name} is ${f.on ? "off: it is hidden everywhere, and nothing was deleted" : "on"}.`, "done");
+  };
+  return (
+    <Page
+      title="Features"
+      note="One switch per optional feature. Turning one off hides it everywhere (menus, sidebar, filters, badges, utilities) and stops its background work. Nothing is deleted; turning it back on brings it all back."
+    >
+      {features === null ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <div className="st-list">
+          {features.map((f) => (
+            <SwitchLine
+              key={f.feature}
+              on={f.on}
+              label={f.name}
+              note={
+                <>
+                  {FEATURE_WORDS[f.feature]}
+                  {f.note && <span className="st-accent-note">{f.note}.</span>}
+                </>
+              }
+              onToggle={() => void flip(f)}
+            />
+          ))}
+          <div className="switch-row st-switch">
+            <button className="btn" onClick={() => notify("Finding and naming faces is planned for a later version.")}>
+              Coming later
+            </button>
+            <span className="switch-text">
+              <span className="switch-label">People</span>
+              <span className="muted small">
+                Finding and naming faces.
+                <span className="st-accent-note">Planned for a later version.</span>
+              </span>
+            </span>
+          </div>
+        </div>
+      )}
+    </Page>
+  );
+}

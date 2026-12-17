@@ -45,6 +45,23 @@ def test_draft_preview_shows_knock_on_effects_and_changes_nothing(impl, ctx):
     assert albums.get_album(ctx, 2)["name"] == "Tuscany 2019" and albums.get_album(ctx, 2)["parent_id"] is None
 
 
+def test_draft_new_filter_album_inside_a_protected_album(impl, ctx):
+    """The album editor makes a new album again when its kind changes: a create inside a protected
+    album is written, a convert of that new album would be refused."""
+    albums.set_album_protected(ctx, 2, True)
+    d = albums.create_album_draft(ctx)["draft_id"]
+    albums.add_album_draft_change(ctx, d, change("create", None, name="Stars", parent_ref="2", membership="filter",
+                                                 filter_id=3, scope="parent"))
+    assert albums.preview_album_draft(ctx, d)["can_write"]
+    made = albums.update_albums_from_draft(ctx, d)["created"]
+    album = albums.get_album(ctx, next(iter(made.values())))
+    assert (album["name"], album["parent_id"], album["membership"], album["scope"]) == ("Stars", 2, "filter", "parent")
+    d = albums.create_album_draft(ctx)["draft_id"]
+    albums.add_album_draft_change(ctx, d, change("create", None, name="Hand", parent_ref="2"))
+    albums.add_album_draft_change(ctx, d, change("convert", "new:1", membership="none"))
+    assert code_of(lambda: albums.update_albums_from_draft(ctx, d)) is ErrorCode.CONFLICT
+
+
 def test_draft_filter_album_needs_where_it_looks(impl, ctx):
     d = albums.create_album_draft(ctx)["draft_id"]
     albums.add_album_draft_change(ctx, d, change("create", None, name="Stars", membership="filter", filter_id=3))
