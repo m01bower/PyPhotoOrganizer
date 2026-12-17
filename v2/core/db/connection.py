@@ -27,9 +27,16 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
-open_database brings an older version 2 database up to date (_UPGRADES)."""
+open_database brings an older version 2 database up to date (_UPGRADES).
+
+Upgrade notes, one step each, every step one transaction that leaves the database as it was if it fails:
+- 1 to 2 (CC-006): Sidecars.content may be NULL (the table rebuilt, rows kept).
+- 2 to 3 (CC-020): saved filters become smart albums (upgrade_v3.py).
+- 3 to 4 (CC-045): indexes for large archives, no data change (upgrade_v4.py): MetadataEvidence(staging_id),
+  EventClues(staging_id), PhotoGPS(photo_id, status), ImportStaging's folder (source_path with forward slashes)
+  and UniquePhotos(root_id, relative_path)."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 
@@ -142,6 +149,37 @@ class Database:
             with self.transaction() as conn:
                 return fn(conn)
         return self._retry(attempt)
+
+    def try_write(self, fn: Callable[[sqlite3.Connection], None]) -> bool:
+        """Run fn in one transaction only if no other writer holds the database now; False when one does.
+
+        For optional writes made while reading (a count kept for next time), so a read never waits
+        behind a long job. Inside an outer transaction it simply joins it.
+        """
+        conn = self.connection()
+        if getattr(self._local, "depth", 0):
+            fn(conn)
+            return True
+        conn.execute("PRAGMA busy_timeout = 0")
+        try:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as exc:
+                if _is_busy(exc):
+                    return False
+                raise
+        finally:
+            conn.execute(f"PRAGMA busy_timeout = {BUSY_WAIT_MS}")
+        self._local.depth = 1
+        try:
+            fn(conn)
+        except BaseException:
+            self._local.depth = 0
+            conn.execute("ROLLBACK")
+            raise
+        self._local.depth = 0
+        self._retry(lambda: conn.execute("COMMIT"))
+        return True
 
     def write_batches(self, items: Iterable[T], fn: Callable[[sqlite3.Connection, list[T]], None],
                       size: int = BATCH_SIZE) -> int:
@@ -285,4 +323,11 @@ def _upgrade_2_to_3(conn: sqlite3.Connection) -> None:
     upgrade(conn, _schema_sql())
 
 
-_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3}
+def _upgrade_3_to_4(conn: sqlite3.Connection) -> None:
+    """CC-045: indexes for large archives."""
+    from core.db.upgrade_v4 import upgrade
+    upgrade(conn, _schema_sql())
+
+
+_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3,
+                                                              3: _upgrade_3_to_4}

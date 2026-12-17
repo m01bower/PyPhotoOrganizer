@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
+from collections.abc import Callable
 from typing import Any
 
 import core.filewriter.service as filewriter
@@ -24,6 +26,10 @@ from core.shared.audit_route import record_change
 
 CAMERA_TAG_GROUPS = ("Composite", "XMP-exif")     # signed decimal degrees (ExifTool -n)
 DISAGREE_M = 1_000
+BATCH = 200
+PAUSE_S = 0.1
+"""Between the long jobs' write batches, so the app's own writes take their turn (SQLite has one writer). At least
+SQLite's longest busy-wait sleep (100 ms), so a waiting write wakes inside the pause."""
 
 
 def _with_names(new: dict[str, Any]) -> dict[str, Any]:
@@ -186,10 +192,14 @@ def _gps_time(value: str | None) -> str | None:
         return None
 
 
-def record_camera_positions(ctx: RequestContext, photo_ids: list[int] | None) -> int:
+def record_camera_positions(ctx: RequestContext, photo_ids: list[int] | None,
+                            progress: Callable[[int, int], None] | None = None) -> int:
     """Approve the camera's own GPS (read at import into MetadataEvidence) for live photos that have no
     position and never had a camera position; the file's GPS wins over a sidecar's, and two GPS
-    positions more than DISAGREE_M apart flag the photo 'places_disagree'. Returns how many were placed."""
+    positions more than DISAGREE_M apart flag the photo 'places_disagree'. Returns how many were placed.
+
+    Written in short transactions of BATCH photos with a pause between them, so other writes take
+    their turn; progress(done, total) is called before the first and after each batch."""
     who = _common.EVIDENCE_PHOTO
     scope, params = "", []
     if photo_ids is not None:
@@ -206,40 +216,58 @@ def record_camera_positions(ctx: RequestContext, photo_ids: list[int] | None) ->
     for r in rows:
         key = (r["origin"], r["kept"], r["staging_id"], r["sidecar_id"], r["tag_group"])
         found.setdefault(r["photo_id"], {}).setdefault(key, {}).setdefault(r["tag_name"], r["value"])
+    pids = sorted(found)
     placed = 0
+    if progress:
+        progress(0, len(pids))
 
-    def write(conn: sqlite3.Connection) -> None:
-        nonlocal placed
-        for pid, sources in sorted(found.items()):
-            if not _common.live_photos(conn, [pid]):
-                continue
-            spots = []
-            # the file before a sidecar, the kept copy before the others
-            for _, tags in sorted(sources.items(), key=lambda kv: (kv[0][0] != "file", -kv[0][1], str(kv[0][2]))):
-                try:
-                    lat, lon = float(tags["GPSLatitude"]), float(tags["GPSLongitude"])
-                    _common.check_latlon(lat, lon)
-                except (KeyError, ValueError, TypeError, ServiceError):     # unusable GPS is skipped
-                    continue
-                if (lat, lon) != (0.0, 0.0):
-                    spots.append((lat, lon, tags))
-            if not spots:
-                continue
-            lat, lon, tags = spots[0]
-            far = [s for s in spots[1:] if _common.distance_m(lat, lon, s[0], s[1]) > DISAGREE_M]
-            if far:
-                conn.execute("INSERT OR IGNORE INTO PhotoIssues (photo_id, issue, detail, created_timestamp) "
-                             "VALUES (?, 'places_disagree', ?, ?)",
-                             (pid, f"the file's GPS and a sidecar's GPS are {int(_common.distance_m(lat, lon, *far[0][:2]))} m apart",
-                              utc_now()))
-            new = _with_names({"latitude": lat, "longitude": lon, "precision": "exact", "method": "camera",
-                               "country": None, "region": None, "city": None, "saved_place_id": None})
-            _replace(ctx, conn, pid, new, extra={"reliability": "high", "gps_datetime": _gps_time(tags.get("GPSDateTime")),
-                                                 "altitude": _float(tags.get("GPSAltitude"))})
-            placed += 1
-    if found:
-        runtime.db().write(write)
+    def write(conn: sqlite3.Connection, chunk: list[int]) -> int:
+        n = 0
+        live = _common.live_photos(conn, chunk)
+        for pid in chunk:
+            if pid in live and _place_camera(ctx, conn, pid, found[pid]):
+                n += 1
+        return n
+    for i in range(0, len(pids), BATCH):
+        chunk = pids[i:i + BATCH]
+        placed += runtime.db().write(lambda conn: write(conn, chunk))
+        if progress:
+            progress(i + len(chunk), len(pids))
+        time.sleep(PAUSE_S)
     return placed
+
+
+def _place_camera(ctx: RequestContext, conn: sqlite3.Connection, pid: int,
+                  sources: dict[tuple[str, int, Any, Any, str], dict[str, str]]) -> bool:
+    """Approve one photo's camera GPS (see record_camera_positions). False when it has none usable,
+    or got a position since it was read."""
+    if conn.execute("SELECT 1 FROM PhotoGPS WHERE photo_id = ? AND (status = 'approved' OR method = 'camera')",
+                    (pid,)).fetchone() is not None:
+        return False
+    spots = []
+    # the file before a sidecar, the kept copy before the others
+    for _, tags in sorted(sources.items(), key=lambda kv: (kv[0][0] != "file", -kv[0][1], str(kv[0][2]))):
+        try:
+            lat, lon = float(tags["GPSLatitude"]), float(tags["GPSLongitude"])
+            _common.check_latlon(lat, lon)
+        except (KeyError, ValueError, TypeError, ServiceError):     # unusable GPS is skipped
+            continue
+        if (lat, lon) != (0.0, 0.0):
+            spots.append((lat, lon, tags))
+    if not spots:
+        return False
+    lat, lon, tags = spots[0]
+    far = [s for s in spots[1:] if _common.distance_m(lat, lon, s[0], s[1]) > DISAGREE_M]
+    if far:
+        conn.execute("INSERT OR IGNORE INTO PhotoIssues (photo_id, issue, detail, created_timestamp) "
+                     "VALUES (?, 'places_disagree', ?, ?)",
+                     (pid, f"the file's GPS and a sidecar's GPS are {int(_common.distance_m(lat, lon, *far[0][:2]))} m apart",
+                      utc_now()))
+    new = _with_names({"latitude": lat, "longitude": lon, "precision": "exact", "method": "camera",
+                       "country": None, "region": None, "city": None, "saved_place_id": None})
+    _replace(ctx, conn, pid, new, extra={"reliability": "high", "gps_datetime": _gps_time(tags.get("GPSDateTime")),
+                                         "altitude": _float(tags.get("GPSAltitude"))})
+    return True
 
 
 def _float(v: str | None) -> float | None:

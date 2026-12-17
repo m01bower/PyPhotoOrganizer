@@ -15,6 +15,8 @@ the change in the count.
 """
 from __future__ import annotations
 
+import time
+
 from typing import Any
 
 from core.albums import _members as mem
@@ -24,14 +26,27 @@ from core.contracts.context import RequestContext
 from core.shared import runtime
 
 
+UNSAVED_FOR_S = 30.0
+_unsaved: dict[tuple[str, int], tuple[int, float]] = {}
+"""Counts worked out while another writer held the database: (database, album) -> (count, when)."""
+
+
 def cached_count(ctx: RequestContext, a: dict[str, Any]) -> int:
-    """A filter album's count as last worked out; filled in when it has none yet."""
-    if a["cached_count"] is None:
-        n = len(mem.members(ctx, a))
-        with runtime.db().transaction() as conn:
-            conn.execute("UPDATE Albums SET cached_count = ? WHERE id = ? AND cached_count IS NULL", (n, a["id"]))
-        return n
-    return int(a["cached_count"])
+    """A filter album's count as last worked out; filled in when it has none yet. It is kept only when the
+    database is free at once, so a list never waits behind a long job's writes; until it can be kept, the
+    count worked out is reused for UNSAVED_FOR_S (Spec 3: sidebar counts may lag a change by moments)."""
+    if a["cached_count"] is not None:
+        return int(a["cached_count"])
+    key = (str(runtime.db().path), a["id"])
+    kept = _unsaved.get(key)
+    fresh = kept is not None and time.monotonic() - kept[1] < UNSAVED_FOR_S
+    n = kept[0] if fresh and kept is not None else len(mem.members(ctx, a))
+    if runtime.db().try_write(lambda conn: conn.execute(
+            "UPDATE Albums SET cached_count = ? WHERE id = ? AND cached_count IS NULL", (n, a["id"]))):
+        _unsaved.pop(key, None)
+    elif not fresh:
+        _unsaved[key] = (n, time.monotonic())
+    return n
 
 
 def _counted(before: int, after: int) -> tuple[int, int]:

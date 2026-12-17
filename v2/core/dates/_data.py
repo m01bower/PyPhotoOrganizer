@@ -14,8 +14,10 @@ UniquePhotos date_score/date_level/date_precision (rescore only).
 """
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
+import threading
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -42,6 +44,12 @@ DATE_TAGS = ("DateTimeOriginal", "CreateDate", "OffsetTimeOriginal", "Make", "Mo
 SKIPPED_STATUSES = ("Unpaired", "Skipped", "Filtered")
 STAMPED_MIN_FILES = 12
 SCORED_STEPS = ("scored", "chosen", "merged", "filed")
+FOLDER_EXPR = "replace(source_path, '\\', '/')"
+"""A staged file's path with forward slashes: the expression idx_staging_folder indexes (schema 4)."""
+FOLDER_CACHE_SIZE = 4096
+_FOLDERS: dict[tuple[Any, ...], tuple[tuple[Any, ...], ev.FolderInfo]] = {}
+"""Folders read before: (folder, stop_at, era, today, holidays) -> (stamp, info). See Loader.folder."""
+_FOLDERS_LOCK = threading.Lock()
 
 
 @dataclass
@@ -136,15 +144,44 @@ class Loader:
         return 0
 
     def folder(self, folder: str, session_id: str) -> ev.FolderInfo:
-        """A folder's date, reliability, shared file dates and stamped times, from every file read in it."""
+        """A folder's date, reliability, shared file dates and stamped times, from every file read in it.
+
+        Kept between runs (_FOLDERS) while the folder's files and the evidence read are unchanged, so an
+        import's step calls over a big folder read it once, not once per call."""
         if folder in self.folders:
             return self.folders[folder]
-        fd = ev.folder_date(folder, self.today, self.holidays, self._stop_at(folder, session_id))
-        like = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        rows = [r for r in self.db.query(
-            f"SELECT * FROM ImportStaging WHERE replace(source_path, '\\', '/') LIKE ? ESCAPE '\\' "
-            f"AND status NOT IN ({_in(len(SKIPPED_STATUSES))})", [like + "/%", *SKIPPED_STATUSES])
-            if ev.normalise_folder(r["source_path"]) == folder]
+        stop_at = self._stop_at(folder, session_id)
+        key = (folder, stop_at, self.era, self.today, repr(sorted(self.holidays.items())))
+        stamp = self._stamp(folder)
+        with _FOLDERS_LOCK:
+            kept = _FOLDERS.get(key)
+        if kept is not None and kept[0] == stamp:
+            info = copy.deepcopy(kept[1])
+        else:
+            info = self._read_folder(folder, stop_at)
+            with _FOLDERS_LOCK:
+                if len(_FOLDERS) >= FOLDER_CACHE_SIZE:
+                    _FOLDERS.clear()
+                _FOLDERS[key] = (stamp, copy.deepcopy(info))
+        self.folders[folder] = info
+        return info
+
+    def _folder_rows(self, folder: str, columns: str) -> list[sqlite3.Row]:
+        """ImportStaging rows in the folder or below it, by the folder index (idx_staging_folder)."""
+        return self.db.query(
+            f"SELECT {columns} FROM ImportStaging WHERE {FOLDER_EXPR} >= ? AND {FOLDER_EXPR} < ? "
+            f"AND status NOT IN ({_in(len(SKIPPED_STATUSES))})", [folder + "/", folder + "0", *SKIPPED_STATUSES])
+
+    def _stamp(self, folder: str) -> tuple[Any, ...]:
+        """What a folder's reading depends on: its files (how many, the newest, their photos and steps) and the
+        newest evidence read anywhere (a file read again adds new rows)."""
+        row = self._folder_rows(folder, "COUNT(*), MAX(id), TOTAL(photo_id), TOTAL(length(status))")[0]
+        newest = self.db.query_one("SELECT MAX(id) FROM MetadataEvidence")[0]
+        return (*tuple(row), newest)
+
+    def _read_folder(self, folder: str, stop_at: int) -> ev.FolderInfo:
+        fd = ev.folder_date(folder, self.today, self.holidays, stop_at)
+        rows = [r for r in self._folder_rows(folder, "*") if ev.normalise_folder(r["source_path"]) == folder]
         info = ev.FolderInfo(folder=folder, date=fd, files=len(rows))
         copies = self.copies(rows)
         days: Counter[str] = Counter()
@@ -169,7 +206,6 @@ class Loader:
             info.dated += 1
             if fd and own.start < fd.end and fd.start < own.end:
                 info.matching += 1
-        self.folders[folder] = info
         return info
 
     # -- scoring -----------------------------------------------------------
