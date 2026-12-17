@@ -970,7 +970,7 @@ def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None =
                 rows.append({"kind": "year", "label": f"Taken in {y}", "count": len(ev.photos(_filter(r))),
                              "rule": r, "filter_id": None})
     for sf in sorted(fakes.library().saved_filters.values(), key=lambda s: s["filter_id"]):
-        if t in sf["name"].lower():
+        if sf["is_system"] and t in sf["name"].lower():     # CC-020: only system filters
             rows.append({"kind": "saved_filter", "label": sf["name"], "count": len(ev.photos(_query(sf))),
                          "rule": None, "filter_id": sf["filter_id"]})
     return _page(rows, cursor, page_size)
@@ -1130,8 +1130,6 @@ def _album_path(album_id: int) -> list[str]:
 def _usage(filter_id: FilterId) -> list[FilterUsage]:
     out: list[FilterUsage] = []
     for a in sorted(fakes.library().albums.values(), key=lambda a: a["album_id"]):
-        if a.get("membership") == "filter" and a.get("filter_id") == filter_id:
-            out.append({"album_id": a["album_id"], "path": _album_path(a["album_id"]), "role": "filter"})
         if a.get("suggest_filter_id") == filter_id:
             out.append({"album_id": a["album_id"], "path": _album_path(a["album_id"]), "role": "suggestion"})
     return out
@@ -1159,20 +1157,6 @@ def _check_name(name: Any, other_than: int | None = None) -> str:
     return name.strip()
 
 
-def _in_album_ids(f: Filter) -> set[int]:
-    out: set[int] = set()
-
-    def walk(g: dict[str, Any]) -> None:
-        for item in g["items"]:
-            n = item["node"]
-            if n["type"] == "group":
-                walk(n)
-            elif n["kind"] == "in_album":
-                out.update(n["album_ids"])
-    walk(f["root"])  # type: ignore[arg-type]
-    return out
-
-
 def _holiday_ids_used(f: Filter) -> set[int]:
     out: set[int] = set()
 
@@ -1185,24 +1169,6 @@ def _holiday_ids_used(f: Filter) -> set[int]:
                 out.update(n["holiday_ids"])
     walk(f["root"])  # type: ignore[arg-type]
     return out
-
-
-def _refers_to_itself(filter_id: FilterId, new: Filter) -> bool:
-    lib = fakes.library()
-    users = {a["album_id"] for a in lib.albums.values() if a.get("membership") == "filter"
-             and a.get("filter_id") == filter_id}
-    todo, seen = list(_in_album_ids(new)), set()
-    while todo:
-        aid = todo.pop()
-        if aid in users:
-            return True
-        if aid in seen:
-            continue
-        seen.add(aid)
-        a = lib.albums.get(aid)
-        if a and a.get("membership") == "filter" and a.get("filter_id") in lib.saved_filters:
-            todo.extend(_in_album_ids(_query(lib.saved_filters[a["filter_id"]])))
-    return False
 
 
 def list_saved_filters(ctx: RequestContext, cursor: str | None = None,
@@ -1235,30 +1201,14 @@ def create_saved_filter_copy(ctx: RequestContext, filter_id: FilterId, name: str
     return create_saved_filter(ctx, name, src["filter"], src["description"], src["group_by"], src["sort"])
 
 
-def _album_effect(ctx: RequestContext, album_id: int, new: Filter) -> AlbumEffect:
-    import core.albums.service as albums
-    before = {p["photo_id"] for p in albums.list_album_photos(ctx, album_id, page_size=1000)["items"]}
-    a = fakes.library().albums[album_id]
-    after_all = {p.photo_id for p in _matching(ctx, new)}
-    if a.get("scope", "archive") != "archive":
-        top = a.get("parent_id")
-        if a.get("scope") == "album":
-            while top is not None and fakes.library().albums[top].get("parent_id") is not None:
-                top = fakes.library().albums[top]["parent_id"]
-        base = _Eval(ctx).album_ids(top, True) if top is not None else set()
-        after_all &= base
-    return {"album_id": album_id, "path": _album_path(album_id), "join": len(after_all - before),
-            "leave": len(before - after_all), "before": len(before), "after": len(after_all)}
-
-
 def preview_update_saved_filter(ctx: RequestContext, filter_id: FilterId,
                                 filter: Filter) -> Page[AlbumEffect]:
+    """No album follows a saved filter any more (CC-018): always an empty page after the checks."""
     sf = _saved(filter_id)
     if sf["is_system"]:
         raise ServiceError(ErrorCode.CONFLICT, "system filters cannot be edited, only copied")
-    f = _check_filter(filter)
-    rows = [_album_effect(ctx, u["album_id"], f) for u in _usage(filter_id) if u["role"] == "filter"]
-    return _page(rows, None, None)
+    _check_filter(filter)
+    return _page([], None, None)
 
 
 def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | None = None,
@@ -1273,8 +1223,6 @@ def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | No
     keys = _check_sort(sort) if sort is not None else None
     with fakes.lock():
         clean = _check_name(name, other_than=filter_id) if name is not None else None
-        if f is not None and _refers_to_itself(filter_id, f):
-            raise ServiceError(ErrorCode.CONFLICT, "an album using this filter would refer to itself through In album")
         tree_changed = f is not None and f != _query(sf)
         if clean is not None:
             sf["name"] = clean
@@ -1286,11 +1234,7 @@ def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | No
             sf["sort"] = keys
         if tree_changed:
             sf["query"] = copy.deepcopy(f)
-    job_id = None
-    if tree_changed and any(u["role"] == "filter" for u in _usage(filter_id)):
-        import core.albums.service as albums
-        job_id = albums.start_update_filter_albums(ctx, filter_id)
-    return {"saved_filter": _full(sf), "job_id": job_id}
+    return {"saved_filter": _full(sf), "job_id": None}
 
 
 def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
@@ -1299,7 +1243,7 @@ def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
         raise ServiceError(ErrorCode.CONFLICT, "system filters cannot be deleted")
     users = _usage(filter_id)
     if users:
-        raise ServiceError(ErrorCode.CONFLICT, "albums use this filter; change them first",
+        raise ServiceError(ErrorCode.CONFLICT, "albums suggest photos with this filter; change them first",
                            {"albums": sorted({u["album_id"] for u in users})})
     with fakes.lock():
         del fakes.library().saved_filters[filter_id]
@@ -1540,8 +1484,12 @@ def delete_holiday(ctx: RequestContext, holiday_id: int) -> None:
     _holiday(holiday_id)
     users = sorted(sf["filter_id"] for sf in fakes.library().saved_filters.values()
                    if holiday_id in _holiday_ids_used(_query(sf)))
-    if users:
-        raise ServiceError(ErrorCode.CONFLICT, "saved filters use this holiday", {"filters": users})
+    smart = sorted(a["name"] for a in fakes.library().albums.values()
+                   if a.get("membership") == "filter" and a.get("rules")
+                   and holiday_id in _holiday_ids_used(a["rules"]))
+    if users or smart:
+        raise ServiceError(ErrorCode.CONFLICT, "saved filters or smart albums use this holiday",
+                           {"filters": users, "albums": smart})
     del _state["holidays"][holiday_id]
     _state["stored_dates"] = {(i, y) for i, y in _state["stored_dates"] if i != holiday_id}
     _state["defaults"]["default_holiday_ids"] = [i for i in _state["defaults"]["default_holiday_ids"]

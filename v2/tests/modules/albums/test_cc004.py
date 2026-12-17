@@ -31,7 +31,7 @@ def test_refresh_filter_albums_takes_every_filter_album(impl, ctx, db):
     assert runtime.jobs().get_job(ctx, job_id)["result"]["failed"] == []
     assert db.query_one(f"SELECT COUNT(*) FROM Albums WHERE last_refresh IS NOT NULL AND id IN "
                         f"({','.join('?' * len(filters))})", filters)[0] == len(filters)
-    db.write(lambda c: c.execute("UPDATE Albums SET membership = 'hand_picked', filter_id = NULL, scope = NULL "
+    db.write(lambda c: c.execute("UPDATE Albums SET membership = 'hand_picked', rules_json = NULL "
                                  "WHERE membership = 'filter'"))
     job_id = albums.start_refresh_filter_albums(ctx)                 # none left: finishes at once
     assert runtime.jobs().wait(job_id) == "succeeded"

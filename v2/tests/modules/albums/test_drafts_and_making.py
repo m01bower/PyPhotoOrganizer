@@ -21,9 +21,22 @@ def change(kind, ref, **payload):
     return {"change_type": kind, "album_ref": ref, "payload": payload}
 
 
+def rules(*nodes):
+    return {"version": 1, "include_in_review": False,
+            "root": {"type": "group", "negate": False, "items": [{"join": "and", "node": n} for n in nodes]}}
+
+
+FOUR_UP = {"type": "rule", "kind": "rating", "number_ranges": [{"min": 4, "max": None}]}
+
+
+def within(album_id):
+    """What "looks in its parent" was before CC-018: In album, with what is inside it."""
+    return {"type": "rule", "kind": "in_album", "album_ids": [album_id], "include_sub_albums": True}
+
+
 def test_draft_preview_shows_knock_on_effects_and_changes_nothing(impl, ctx):
     best = albums.create_album(ctx, {"name": "Tuscany best", "parent_id": 1, "membership": "filter",
-                                     "filter_id": 3, "scope": "parent"})["album_id"]
+                                     "rules": rules(FOUR_UP, within(1))})["album_id"]
     d = albums.create_album_draft(ctx)["draft_id"]
     albums.add_album_draft_change(ctx, d, change("move", "2", parent_ref=None))
     albums.add_album_draft_change(ctx, d, change("rename", "2", name="Tuscany"))
@@ -35,7 +48,7 @@ def test_draft_preview_shows_knock_on_effects_and_changes_nothing(impl, ctx):
     assert albums.get_album(ctx, 2)["parent_id"] == 1 and albums.get_album(ctx, best)["photo_count"] == 2
     assert [x["draft_id"] for x in albums.list_album_drafts(ctx)["items"]] == [d]
     written = albums.update_albums_from_draft(ctx, d)
-    assert written["albums_changed"] == 1 and written["job_id"] is not None   # the filter album it affects
+    assert written["albums_changed"] == 1 and written["job_id"] is not None   # the smart album it affects
     assert runtime.jobs().wait(written["job_id"]) == "succeeded"
     assert albums.get_album(ctx, best)["photo_count"] == 0
     assert albums.get_album(ctx, 2)["name"] == "Tuscany" and albums.get_album(ctx, 2)["parent_id"] is None
@@ -51,24 +64,25 @@ def test_draft_new_filter_album_inside_a_protected_album(impl, ctx):
     albums.set_album_protected(ctx, 2, True)
     d = albums.create_album_draft(ctx)["draft_id"]
     albums.add_album_draft_change(ctx, d, change("create", None, name="Stars", parent_ref="2", membership="filter",
-                                                 filter_id=3, scope="parent"))
+                                                 rules=rules(FOUR_UP, within(2))))
     assert albums.preview_album_draft(ctx, d)["can_write"]
     made = albums.update_albums_from_draft(ctx, d)["created"]
     album = albums.get_album(ctx, next(iter(made.values())))
-    assert (album["name"], album["parent_id"], album["membership"], album["scope"]) == ("Stars", 2, "filter", "parent")
+    assert (album["name"], album["parent_id"], album["membership"]) == ("Stars", 2, "filter")
+    assert album["rules"] == rules(FOUR_UP, within(2)) and album["photo_count"] == 2
     d = albums.create_album_draft(ctx)["draft_id"]
     albums.add_album_draft_change(ctx, d, change("create", None, name="Hand", parent_ref="2"))
-    albums.add_album_draft_change(ctx, d, change("convert", "new:1", membership="none"))
+    albums.add_album_draft_change(ctx, d, change("convert", "new:1", membership="filter", rules=rules(FOUR_UP)))
     assert code_of(lambda: albums.update_albums_from_draft(ctx, d)) is ErrorCode.CONFLICT
 
 
-def test_draft_filter_album_needs_where_it_looks(impl, ctx):
+def test_draft_smart_album_needs_its_rules(impl, ctx):
     d = albums.create_album_draft(ctx)["draft_id"]
-    albums.add_album_draft_change(ctx, d, change("create", None, name="Stars", membership="filter", filter_id=3))
+    albums.add_album_draft_change(ctx, d, change("create", None, name="Stars", membership="filter"))
     assert not albums.preview_album_draft(ctx, d)["can_write"]
     with pytest.raises(ServiceError) as e:
         albums.update_albums_from_draft(ctx, d)
-    assert e.value.code is ErrorCode.INVALID_INPUT and "where its filter looks" in e.value.message
+    assert e.value.code is ErrorCode.INVALID_INPUT and e.value.details.get("field") == "rules"
     assert albums.get_album_draft(ctx, d)["changes"]          # the draft is kept
     assert code_of(lambda: albums.add_album_draft_change(ctx, d, change("explode", "2"))) is ErrorCode.INVALID_INPUT
     assert code_of(lambda: albums.add_album_draft_change(ctx, d, change("rename", "2"))) is ErrorCode.INVALID_INPUT
@@ -97,7 +111,8 @@ def test_generated_sub_albums_two_levels(impl, ctx):
     assert code_of(lambda: albums.list_generated_sub_albums(ctx, 3, ["2022", months[0]["keys"][1]])) \
         is ErrorCode.INVALID_INPUT
     made = albums.create_album_from_generated(ctx, 3, ["2022"], "Venice 2022 again")
-    assert made["parent_id"] == 1 and made["scope"] == "archive" and made["group_by"] == ["month"]
+    assert made["parent_id"] == 1 and made["membership"] == "filter" and made["group_by"] == ["month"]
+    assert made["rules"]["root"]["items"][0]["node"] == albums.get_album(ctx, 3)["rules"]["root"]
     assert made["photo_count"] == venice
 
 
@@ -110,7 +125,7 @@ def test_albums_from_a_tag(impl, ctx):
     assert italy["path"] == ["Trips", "Italy"] and italy["photo_count"] == 18
     family = albums.create_albums_from_tag(ctx, "Family", "filter", None, False)
     album = albums.get_album(ctx, family["created"][0])
-    assert album["membership"] == "filter" and album["scope"] == "archive"
+    assert album["membership"] == "filter" and album["rules"]["root"]["items"][0]["node"]["kind"] == "tag"
     assert code_of(lambda: albums.preview_albums_from_tag(ctx, "Nope", False)) is ErrorCode.NOT_FOUND
     assert code_of(lambda: albums.create_albums_from_tag(ctx, "Family", "hand_picked", 3, False)) \
         is ErrorCode.CONFLICT
@@ -119,7 +134,8 @@ def test_albums_from_a_tag(impl, ctx):
 def test_folder_tree_album(impl, ctx):
     tree = albums.create_folder_tree_album(ctx, CARD, "D:/Cards/2019 Tuscany")
     assert tree["name"] == "2019 Tuscany" and tree["is_folder_tree"] and tree["write_tags"]
-    assert tree["group_by"] == ["original_folder"] and tree["scope"] == "archive" and tree["photo_count"] == 19
+    assert tree["group_by"] == ["original_folder"] and tree["photo_count"] == 19
+    assert tree["rules"]["root"]["items"][0]["node"]["kind"] == "original_folder"
     again = albums.create_folder_tree_album(ctx, CARD, "D:/Cards/2019 Tuscany/")
     assert again["album_id"] == tree["album_id"]
     tagged = runtime.db().query_one("SELECT COUNT(DISTINCT photo_id) FROM PhotoTags WHERE album_id = ? "

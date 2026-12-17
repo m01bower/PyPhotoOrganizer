@@ -167,16 +167,15 @@ describe("Settings › Holidays", () => {
     );
   });
 
-  it("removing a holiday saved filters use names those filters", async () => {
+  it("removing a holiday that smart albums use names those albums (D-44)", async () => {
     engine.on("filters/delete_holiday", () => {
-      throw new FakeError(409, "CONFLICT", "saved filters use this holiday; change them first", { filters: [4] });
+      throw new FakeError(409, "CONFLICT", "smart albums use this holiday; change their rules first", { filters: [], albums: ["Christmas photos"] });
     });
-    engine.on("filters/list_saved_filters", () => ({ items: [{ filter_id: 4, name: "Christmas photos", description: null, is_system: false, used_in_count: 0 }], next_cursor: "", total: 1 }));
     open();
     const row = (await screen.findByText("Christmas")).closest(".hd-item") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
     fireEvent.click(within(within(row).getByRole("group", { name: "Remove Christmas" })).getByRole("button", { name: "Remove" }));
-    expect(await screen.findByText(/Christmas is used by the saved filter “Christmas photos”. Change it first, or switch the holiday off instead./)).toBeInTheDocument();
+    expect(await screen.findByText(/Christmas is used by the smart album “Christmas photos”. Change its rules first, or switch the holiday off instead./)).toBeInTheDocument();
   });
 
   it("is hidden while the Holidays feature is off, and says how to turn it on when opened", async () => {

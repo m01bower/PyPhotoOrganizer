@@ -1,20 +1,22 @@
-"""Which photos an album holds: stored for hand-picked albums, worked out for filter albums.
+"""Which photos an album holds: stored for hand-picked albums, worked out for smart albums.
 
-What: a filter album's photos are its saved filter's photos (C8 list_photos)
-limited by where it looks; the self-reference rule (in_album, directly or
-through a chain); and which filter albums depend on other albums, so a change
+What: a smart album's photos are its own rules' photos (C8 list_photos); the
+self-reference rule; and which smart albums depend on other albums, so a change
 to one can be carried to the others.
-Why: filter album members are worked out, never stored (Spec 3, How albums are
-stored), and "where a filter looks" decides which photos it may see.
+Why: smart album members are worked out, never stored (Spec 3, How albums are
+stored); each smart album owns its rules (CC-018).
 Outcome: members(), members_below() and the dependency checks every change uses.
 
-Where a filter looks: "archive" (or any top-level album) sees every photo;
-"parent" sees the photos hand-picked into the parent or any hand-picked album
-below it (a filter-album parent: its worked-out photos); "album" is the same
-from the top-level album.
+Where a smart album looks: the whole archive, narrowed only by its rules. An
+in_album rule naming an album ABOVE it, with what is inside ("Album Italy, and
+inside it"), is how it looks only among other albums: the album itself is left
+out of that rule (C8's compiler skips an album while working it out). Naming
+the album itself or an album inside it, or reaching it through a chain of
+other smart albums' rules, is refused (CONFLICT).
 """
 from __future__ import annotations
 
+import json
 import threading
 from typing import Any
 
@@ -30,6 +32,15 @@ _busy = threading.local()
 
 def saved_filter(ctx: RequestContext, filter_id: int) -> Filter:
     return filters.get_saved_filter(ctx, filter_id)["filter"]
+
+
+def check_rules(ctx: RequestContext, rules: Any) -> str:
+    """A smart album's rules, checked by C8 (INVALID_INPUT, NOT_AVAILABLE), in their stored form."""
+    if not isinstance(rules, dict):
+        raise invalid("rules", "a smart album needs its rules")
+    filters.preview_filter(ctx, rules)    # type: ignore[arg-type]
+    return json.dumps({"version": rules.get("version", filters.FILTER_VERSION),
+                       "include_in_review": bool(rules.get("include_in_review", False)), "root": rules["root"]})
 
 
 def filter_ids(ctx: RequestContext, f: Filter | None, group_by: list[str] | None = None,
@@ -73,44 +84,17 @@ def in_album_filter(album_id: int) -> Filter:
 # --- Members -----------------------------------------------------------------------------------
 
 def members(ctx: RequestContext, a: dict[str, Any]) -> list[int]:
-    """The album's own photos: manual order for hand-picked albums, the filter's order for filter albums."""
-    kind = a["membership"]
-    if kind == "hand_picked":
+    """The album's own photos: manual order for hand-picked albums, the rules' order for smart albums."""
+    if a["membership"] == "hand_picked":
         return st.stored_members(a["id"])
-    if kind == "none":
-        return []
     busy: set[int] = getattr(_busy, "ids", set())
     if a["id"] in busy:               # a chain the self-reference rule refuses; never loop
         return []
     _busy.ids = busy | {a["id"]}
     try:
-        ids = filter_ids(ctx, saved_filter(ctx, a["filter_id"]))
-        base = scope_base(ctx, a)
-        return ids if base is None else [i for i in ids if i in base]
+        return filter_ids(ctx, st.rules(a))   # type: ignore[arg-type]
     finally:
         _busy.ids = busy
-
-
-def scope_root(a: dict[str, Any]) -> int | None:
-    """The album whose photos a filter album may see; None means the whole archive."""
-    if (a.get("scope") or "archive") == "archive" or a.get("parent_id") is None:
-        return None
-    return a["parent_id"] if a["scope"] == "parent" else st.top(a["id"])
-
-
-def scope_base(ctx: RequestContext, a: dict[str, Any]) -> set[int] | None:
-    root_id = scope_root(a)
-    if root_id is None:
-        return None
-    root = st.album(root_id)
-    if root["membership"] == "filter":
-        return set(members(ctx, root))
-    out: set[int] = set()
-    for aid in [root_id, *st.descendants(root_id)]:
-        r = st.row(aid)
-        if r is not None and r["membership"] == "hand_picked":
-            out |= set(st.stored_members(aid))
-    return out
 
 
 def members_below(ctx: RequestContext, album_id: int) -> list[int]:
@@ -124,7 +108,7 @@ def members_below(ctx: RequestContext, album_id: int) -> list[int]:
 def count(ctx: RequestContext, a: dict[str, Any]) -> int:
     if a["membership"] == "hand_picked":
         return st.stored_count(a["id"])
-    return len(members(ctx, a)) if a["membership"] == "filter" else 0
+    return len(members(ctx, a))
 
 
 # --- In album rules and dependencies -----------------------------------------------------------
@@ -143,10 +127,10 @@ def in_album_rules(f: Filter) -> list[dict[str, Any]]:
     return out
 
 
-def referenced(f: Filter) -> set[int]:
-    """Albums whose photos a filter reads through its in_album rules (with their branches where asked)."""
+def referenced(f: Filter | None) -> set[int]:
+    """Albums whose photos rules read through their in_album rules (with their branches where asked)."""
     out: set[int] = set()
-    for rule in in_album_rules(f):
+    for rule in in_album_rules(f) if f else []:
         for aid in rule.get("album_ids") or []:
             out.add(aid)
             if rule.get("include_sub_albums") and st.row(aid) is not None:
@@ -155,39 +139,71 @@ def referenced(f: Filter) -> set[int]:
 
 
 def depends_on(ctx: RequestContext, a: dict[str, Any]) -> set[int]:
-    """The albums a filter album's photos are worked out from."""
-    if a["membership"] != "filter":
-        return set()
-    out = referenced(saved_filter(ctx, a["filter_id"]))
-    root_id = scope_root(a)
-    root = st.row(root_id) if root_id is not None else None
-    if root is not None and root["membership"] == "filter":
-        out.add(root_id)  # type: ignore[arg-type]
-    elif root is not None:
-        branch = [root_id, *st.descendants(root_id)]  # type: ignore[list-item]
-        out |= {r[0] for r in st.q(f"SELECT id FROM Albums WHERE membership = 'hand_picked' "
-                                   f"AND id IN ({st.marks(len(branch))})", branch)}
+    """The albums a smart album's photos are worked out from."""
+    return referenced(st.rules(a)) if a["membership"] == "filter" else set()
+
+
+class _Tree:
+    """The album tree for the self-reference rule: as stored, or as it would be after moving the
+    branch under `root` to `new_parent` (move = (root, new_parent))."""
+
+    def __init__(self, move: tuple[int, int | None] | None = None):
+        self.branch: set[int] = set()
+        self.chain: set[int] = set()
+        if move is not None:
+            root, new_parent = move
+            self.branch = {root, *st.descendants(root)}
+            self.chain = set() if new_parent is None else {new_parent, *st.ancestors(new_parent)}
+
+    def ancestors(self, aid: int) -> set[int]:
+        if aid in self.branch:
+            return {x for x in st.ancestors(aid) if x in self.branch} | self.chain
+        return set(st.ancestors(aid))
+
+    def descendants(self, aid: int) -> set[int]:
+        out = set(st.descendants(aid))
+        if self.branch and aid not in self.branch:
+            out -= self.branch
+            if aid in self.chain:
+                out |= self.branch
+        return out
+
+
+def _named(f: Filter | None, above: set[int], tree: _Tree) -> set[int]:
+    """The albums rules name, for the self-reference rule: an album above the owner named with what
+    is inside it is left out (the owner is skipped there), as is the branch below it."""
+    out: set[int] = set()
+    for rule in in_album_rules(f) if f else []:
+        for aid in rule.get("album_ids") or []:
+            if aid in above and rule.get("include_sub_albums"):
+                continue
+            out.add(aid)
+            if rule.get("include_sub_albums") and st.row(aid) is not None:
+                out.update(tree.descendants(aid))
     return out
 
 
-def refers_to_itself(ctx: RequestContext, album_id: int, filter_id: int, scope: str | None,
-                     parent_id: int | None) -> bool:
-    """Would album_id, using filter_id and scope under parent_id, read its own photos, directly or through a chain?"""
-    probe = {"id": album_id, "membership": "filter", "filter_id": filter_id, "scope": scope, "parent_id": parent_id}
-    todo, seen = list(referenced(saved_filter(ctx, filter_id))), set()
-    root = scope_root(probe) if parent_id is not None else None
-    if root is not None:
-        todo.append(root)
+def refers_to_itself(album_id: int | None, rules: Filter | None, parent_id: int | None,
+                     move: tuple[int, int | None] | None = None) -> bool:
+    """Would the album, with these rules under parent_id, read its own photos: by naming itself or an
+    album inside it, or through a chain of other smart albums' rules? album_id None: a new album.
+    move: (root, new parent) to check the tree as it would be after moving that branch."""
+    if album_id is None:
+        return False
+    tree = _Tree(move)
+    branch = {album_id, *st.descendants(album_id)}
+    above = set() if parent_id is None else {parent_id, *tree.ancestors(parent_id)}
+    todo, seen = list(_named(rules, above, tree)), set()
     while todo:
         aid = todo.pop()
-        if aid == album_id:
+        if aid in branch:
             return True
         if aid in seen:
             continue
         seen.add(aid)
         other = st.row(aid)
-        if other is not None:
-            todo.extend(depends_on(ctx, other))
+        if other is not None and other["membership"] == "filter":
+            todo.extend(_named(st.rules(other), tree.ancestors(aid), tree))
     return False
 
 
@@ -212,13 +228,6 @@ def dependents(ctx: RequestContext, album_ids: set[int]) -> set[int]:
                 changed.add(aid)
                 grew = True
     return found
-
-
-def check_scope(scope: Any, parent_id: int | None) -> None:
-    if scope not in ("parent", "album", "archive"):
-        raise invalid("scope", "Choose where its filter looks")
-    if parent_id is None and scope != "archive":
-        raise invalid("scope", "a top-level filter album looks in the whole archive")
 
 
 def check_filter(filter_id: Any) -> int:

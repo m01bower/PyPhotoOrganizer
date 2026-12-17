@@ -39,26 +39,29 @@ LEVELS = set(get_args(GroupLevel))
 SORT_FIELDS = set(get_args(SortField))
 MAX_LEVELS = 3
 SETTING_COLUMNS = {
-    "name": "album_name", "filter_id": "filter_id", "scope": "scope", "group_by": "group_by",
+    "name": "album_name", "rules": "rules_json", "group_by": "group_by",
     "write_tags": "write_tags", "suggest_filter_id": "suggest_filter_id", "sort": "sort_json",
     "tag_mode": "tag_mode", "tag_path": "tag_path", "export_enabled": "export_enabled",
     "export_shape": "export_shape", "target_type": "target_type", "export_root_id": "storage_root_id",
     "target_ref": "target_ref", "copy_name_mode": "copy_name_mode", "copy_name_template": "copy_name_template",
     "sync_deletions": "sync_deletions"}
 UNDO_COLUMNS = set(SETTING_COLUMNS.values()) | {"parent_id", "sort_order", "membership", "is_protected",
-                                                "is_pinned", "holiday_key", "is_folder_tree"}
+                                                "is_pinned", "holiday_key", "is_folder_tree", "shared_with"}
 EXPORT_KEYS = {"export_enabled", "export_shape", "target_type", "export_root_id", "target_ref", "copy_name_mode",
                "copy_name_template", "sync_deletions"}
 """Export settings: they may change on a protected album too (CC-004 item 14)."""
-JSON_COLUMNS = {"group_by", "sort_json"}
+JSON_COLUMNS = {"group_by", "sort_json", "rules_json", "shared_with"}
 BOOL_KEYS = {"write_tags", "export_enabled", "sync_deletions"}
 CHOICES = {"tag_mode": ("album_path", "custom"), "export_shape": ("one_folder", "tree"),
            "target_type": ("folder", "meural", "google_photos", None), "copy_name_mode": ("archive", "template")}
-CHOOSE_SCOPE = "Choose where its filter looks"
+MAX_SHARED_WITH = 100
+OPERATOR = 1
 
 
 def stored(column: str, value: Any) -> Any:
     """A value in the form its Albums column holds."""
+    if column == "shared_with":
+        return json.dumps(value or [])
     if column in JSON_COLUMNS:
         return json.dumps(value) if value else None
     return int(value) if isinstance(value, bool) else value
@@ -208,7 +211,17 @@ def check_tag_path(tag_mode: Any, tag_path: Any) -> str | None:
 
 def check_parent_kind(parent: dict[str, Any] | None, membership: str) -> None:
     if parent is not None and parent["membership"] == "filter" and membership != "filter":
-        raise st.conflict("nothing hand-picked goes inside a filter album, because its photos are worked out")
+        raise st.conflict("nothing hand-picked goes inside a smart album, because its photos are worked out")
+
+
+def check_kind(membership: Any) -> str:
+    if membership not in ("hand_picked", "filter"):
+        raise invalid("membership", "hand_picked or filter (a smart album)")
+    return membership
+
+
+def self_reference() -> Exception:
+    return st.conflict("the album's rules would take photos from the album itself; name an album above it or beside it")
 
 
 def snapshot(album_id: int) -> dict[str, Any]:
@@ -236,44 +249,38 @@ def place(op: Op, album_id: int, parent_id: int | None, position: int | None, *,
 def create(op: Op, spec: Any) -> int:
     if not isinstance(spec, dict):
         raise invalid("album", "an album is needed")
-    membership = spec.get("membership", "hand_picked")
-    if membership not in ("hand_picked", "filter", "none"):
-        raise invalid("membership", "hand_picked, filter or none")
+    membership = check_kind(spec.get("membership", "hand_picked"))
     name = st.clean_name(spec.get("name"))
     parent_id = spec.get("parent_id")
     write_tags = spec.get("write_tags")
     if membership == "hand_picked" and write_tags is False:
         raise invalid("write_tags", "hand-picked albums always write tags")
-    if membership == "none" and write_tags:
-        raise invalid("write_tags", "an album that only holds other albums writes no tags")
     tag_mode = spec.get("tag_mode", "album_path")
     tag_path = check_tag_path(tag_mode, spec.get("tag_path"))
     group_by = check_levels(spec.get("group_by"))
     if group_by and membership != "filter":
-        raise invalid("group_by", "only filter albums group their photos")
+        raise invalid("group_by", "only smart albums group their photos")
     sort = check_sort(spec.get("sort"))
-    filter_id, scope, suggest = spec.get("filter_id"), spec.get("scope"), spec.get("suggest_filter_id")
+    rules, suggest = spec.get("rules"), spec.get("suggest_filter_id")
     if membership == "filter":
-        if filter_id is None or scope is None:
-            raise invalid("scope", CHOOSE_SCOPE)
-        mem.check_scope(scope, parent_id)
-    elif filter_id is not None or scope is not None:
-        raise invalid("filter_id", "only filter albums have a saved filter and where it looks")
+        if rules is None:
+            raise invalid("rules", "a smart album needs its rules")
+    elif rules is not None:
+        raise invalid("rules", "only smart albums have rules; a hand-picked album holds the photos you put in")
     if suggest is not None and membership != "hand_picked":
         raise invalid("suggest_filter_id", "only hand-picked albums have a suggestion filter")
     parent = st.album(parent_id) if parent_id is not None else None
-    if membership == "filter":
-        mem.check_filter(filter_id)
+    rules_json = mem.check_rules(op.ctx, rules) if membership == "filter" else None
     if suggest is not None:
         mem.check_filter(suggest)
     check_parent_kind(parent, membership)
     name = st.check_name(name)
     export = st.q1("SELECT new_album_export_default FROM DatabaseMetadata WHERE id = 1")
     aid = int(st.conn().execute(
-        "INSERT INTO Albums (album_name, created_timestamp, parent_id, membership, filter_id, scope, group_by, "
+        "INSERT INTO Albums (album_name, created_timestamp, parent_id, membership, rules_json, group_by, "
         "write_tags, suggest_filter_id, sort_json, tag_mode, tag_path, is_protected, is_pinned, export_enabled, "
-        "sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (name, utc_now(), parent_id, membership, filter_id, scope, stored("group_by", group_by),
+        "sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (name, utc_now(), parent_id, membership, rules_json, stored("group_by", group_by),
          int(membership == "hand_picked" or (membership == "filter" and bool(write_tags))), suggest,
          stored("sort_json", sort), tag_mode, tag_path, int(bool(spec.get("is_protected"))),
          int(bool(spec.get("is_pinned"))), int(bool(export and export[0])), 0)).lastrowid)
@@ -290,13 +297,13 @@ def _check_change(ctx: RequestContext, a: dict[str, Any], changes: Any) -> dict[
     if not isinstance(changes, dict) or set(changes) - set(SETTING_COLUMNS):
         raise invalid("changes", "unknown album setting")
     kind = a["membership"]
-    if kind != "filter" and {"filter_id", "scope", "group_by"} & set(changes):
-        raise invalid("filter_id", "only filter albums have a saved filter, where it looks and grouping")
+    if kind != "filter" and {"rules", "group_by"} & set(changes):
+        raise invalid("rules", "only smart albums have rules and grouping")
     for key in BOOL_KEYS & set(changes):
         if not isinstance(changes[key], bool):
             raise invalid(key, "true or false")
     if "write_tags" in changes and kind != "filter" and changes["write_tags"] != (kind == "hand_picked"):
-        raise invalid("write_tags", "hand-picked albums always write tags; others only when they are filter albums")
+        raise invalid("write_tags", "hand-picked albums always write tags")
     for key, allowed in CHOICES.items():
         if key in changes and changes[key] not in allowed:
             raise invalid(key, "one of " + ", ".join(str(v) for v in allowed))
@@ -310,7 +317,7 @@ def _check_change(ctx: RequestContext, a: dict[str, Any], changes: Any) -> dict[
     if "sort" in changes:
         sort = check_sort(changes["sort"])
         if kind == "filter" and not sort:
-            raise invalid("sort", "a filter album sorts by rule only: give one to three keys")
+            raise invalid("sort", "a smart album sorts by rule only: give one to three keys")
         cols["sort_json"] = stored("sort_json", sort)
     merged = {k: changes.get(k, a[c]) for k, c in SETTING_COLUMNS.items()}
     tag_path = check_tag_path(merged["tag_mode"], merged["tag_path"])
@@ -320,16 +327,12 @@ def _check_change(ctx: RequestContext, a: dict[str, Any], changes: Any) -> dict[
         raise invalid("target_ref", "choose the frame or the Google Photos album")
     if merged["copy_name_mode"] == "template" and not merged["copy_name_template"]:
         raise invalid("copy_name_template", "a copy-name template is needed")
-    if "scope" in changes:
-        mem.check_scope(changes["scope"], a["parent_id"])
     for key in ("write_tags", "export_enabled", "export_shape", "target_type", "target_ref", "copy_name_mode",
-                "copy_name_template", "sync_deletions", "scope"):
+                "copy_name_template", "sync_deletions"):
         if key in changes:
             cols[SETTING_COLUMNS[key]] = stored(key, changes[key])
-    if "filter_id" in changes:
-        if changes["filter_id"] is None:
-            raise invalid("filter_id", "a filter album needs a saved filter")
-        cols["filter_id"] = mem.check_filter(changes["filter_id"])
+    if "rules" in changes:
+        cols["rules_json"] = mem.check_rules(ctx, changes["rules"])
     if "suggest_filter_id" in changes:
         suggest = changes["suggest_filter_id"]
         cols["suggest_filter_id"] = None if suggest is None else mem.check_filter(suggest)
@@ -342,9 +345,9 @@ def _check_change(ctx: RequestContext, a: dict[str, Any], changes: Any) -> dict[
         st.check_not_protected(a["id"])
     if "album_name" in cols:
         st.check_name(cols["album_name"], other_than=a["id"])
-    if kind == "filter" and {"filter_id", "scope"} & set(changes) and mem.refers_to_itself(
-            ctx, a["id"], cols.get("filter_id", a["filter_id"]), cols.get("scope", a["scope"]), a["parent_id"]):
-        raise st.conflict("the album would refer to itself through In album")
+    if "rules_json" in cols and cols["rules_json"] != a["rules_json"] and mem.refers_to_itself(
+            a["id"], json.loads(cols["rules_json"]), a["parent_id"]):
+        raise self_reference()
     return cols
 
 
@@ -358,7 +361,7 @@ def update(op: Op, album_id: int, changes: Any) -> None:
                    old_parent=a["parent_id"], new_parent=a["parent_id"])
     if {"album_name", "tag_mode", "tag_path"} & done:
         op.dirty |= {album_id, *st.descendants(album_id)}
-    if {"filter_id", "scope", "group_by", "write_tags"} & done:
+    if {"rules_json", "group_by", "write_tags"} & done:
         op.dirty.add(album_id)
         op.reshaped.add(album_id)
     if "export_enabled" in done and a["membership"] == "hand_picked":
@@ -396,8 +399,16 @@ def check_move(album_id: int, parent_id: int | None) -> tuple[dict[str, Any], bo
     if parent_id is not None and st.protected(parent_id):
         raise st.conflict("the new parent is protected; switch Protect off first", album_id=parent_id)
     check_parent_kind(parent, a["membership"])
-    if parent_id is None and a["membership"] == "filter" and a["scope"] != "archive":
-        raise st.conflict("a top-level filter album must look in the whole archive; change where it looks first")
+    # Every smart album the move could close a loop for: those in the branch, and those naming an
+    # album in the branch or on its new way up.
+    branch = {album_id, *st.descendants(album_id)}
+    touched = branch | (set() if parent_id is None else {parent_id, *st.ancestors(parent_id)})
+    for smart in mem.filter_albums():
+        aid, rules = smart["id"], st.rules(smart)
+        named = {x for r in mem.in_album_rules(rules) for x in r.get("album_ids") or []} if rules else set()
+        if (aid in branch or named & touched) and mem.refers_to_itself(
+                aid, rules, parent_id if aid == album_id else smart["parent_id"], (album_id, parent_id)):
+            raise self_reference()
     return a, True
 
 
@@ -419,40 +430,44 @@ def move(op: Op, album_id: int, parent_id: int | None, position: int | None) -> 
     op.reshaped |= branch
 
 
-def check_convert(ctx: RequestContext, a: dict[str, Any], membership: Any, filter_id: Any, scope: Any) -> bool:
-    """The rules of a conversion; False when there is nothing to change."""
-    if membership not in ("hand_picked", "filter", "none"):
-        raise invalid("membership", "hand_picked, filter or none")
+def check_convert(ctx: RequestContext, a: dict[str, Any], membership: Any, rules: Any) -> str | None | bool:
+    """The rules of a conversion: the stored rules to set (None for hand-picked), or False when there is
+    nothing to change."""
+    check_kind(membership)
     if membership == "filter":
-        if filter_id is None or scope is None:
-            raise invalid("scope", CHOOSE_SCOPE)
-        mem.check_scope(scope, a["parent_id"])
-        mem.check_filter(filter_id)
-    elif filter_id is not None or scope is not None:
-        raise invalid("filter_id", "only filter albums have a saved filter and where it looks")
+        if rules is None:
+            raise invalid("rules", "a smart album needs its rules")
+        rules_json = mem.check_rules(ctx, rules)
+    elif rules is not None:
+        raise invalid("rules", "only smart albums have rules; a hand-picked album holds the photos you put in")
+    else:
+        rules_json = None
     st.check_not_protected(a["id"])
-    if a["membership"] == membership and (membership != "filter" or (a["filter_id"], a["scope"]) == (filter_id, scope)):
+    if a["membership"] == membership and (membership != "filter" or a["rules_json"] == rules_json):
         return False
     check_parent_kind(st.row(a["parent_id"]) if a["parent_id"] is not None else None, membership)
     if membership == "filter":
         if any(c["membership"] != "filter" for c in st.children(a["id"])):
-            raise st.conflict("the album holds hand-picked albums, which cannot sit inside a filter album")
-        if mem.refers_to_itself(ctx, a["id"], filter_id, scope, a["parent_id"]):
-            raise st.conflict("the album would refer to itself through In album")
-    return True
+            raise st.conflict("the album holds hand-picked albums, which cannot sit inside a smart album")
+        if mem.refers_to_itself(a["id"], rules, a["parent_id"]):
+            raise self_reference()
+    return rules_json
 
 
-def convert(op: Op, album_id: int, membership: str, filter_id: int | None, scope: str | None) -> None:
+def convert(op: Op, album_id: int, membership: str, rules: Any) -> None:
     a = st.album(album_id)
-    if not check_convert(op.ctx, a, membership, filter_id, scope):
+    rules_json = check_convert(op.ctx, a, membership, rules)
+    if rules_json is False:
         return
     op.start()
     if membership == "hand_picked" and a["membership"] == "filter":
         add_rows(op, album_id, mem.members(op.ctx, a), exporting=bool(a["export_enabled"]))
     if a["membership"] == "hand_picked":
         remove_rows(op, album_id, st.stored_members(album_id), keep_copies=True)
+    if membership == "filter":         # the rules go in first: a smart album always has them
+        op.set_columns(album_id, {"rules_json": rules_json})
     op.set_columns(album_id, {
-        "membership": membership, "filter_id": filter_id, "scope": scope,
+        "membership": membership, "rules_json": rules_json,
         "write_tags": int(membership == "hand_picked"),
         "group_by": a["group_by"] if membership == "filter" else None,
         "suggest_filter_id": a["suggest_filter_id"] if membership == "hand_picked" else None})
@@ -471,6 +486,22 @@ def protect(op: Op, album_id: int, on: bool) -> None:
 def pin(op: Op, album_id: int, on: bool) -> None:
     st.album(album_id)
     op.set_columns(album_id, {"is_pinned": int(bool(on))})
+
+
+def share(op: Op, album_id: int, person_ids: Any) -> None:
+    """Who can see it (CC-019): stored only; the operator is never listed."""
+    st.album(album_id)
+    if not isinstance(person_ids, list) or any(not isinstance(p, int) or isinstance(p, bool) for p in person_ids):
+        raise invalid("person_ids", "a list of people")
+    ids = [p for p in dict.fromkeys(person_ids) if p != OPERATOR]
+    if len(ids) > MAX_SHARED_WITH:
+        raise invalid("person_ids", f"at most {MAX_SHARED_WITH} people")
+    if ids:
+        known = {r[0] for r in st.q(f"SELECT person_id FROM People WHERE person_id IN ({st.marks(len(ids))})", ids)}
+        for p in ids:
+            if p not in known:
+                raise not_found("person", p)
+    op.set_columns(album_id, {"shared_with": stored("shared_with", ids)})
 
 
 def check_delete(album_id: int) -> list[int]:
@@ -543,7 +574,7 @@ def merge(op: Op, album_id: int, into_id: int) -> int:
 def hand_picked(album_id: int) -> dict[str, Any]:
     a = st.album(album_id)
     if a["membership"] != "hand_picked":
-        raise st.conflict("photos are added and removed only in hand-picked albums; a filter decides the rest")
+        raise st.conflict("photos are added and removed only in hand-picked albums; a smart album's rules decide its photos")
     return a
 
 

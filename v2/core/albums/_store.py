@@ -165,6 +165,20 @@ def saved_filter_exists(filter_id: Any) -> bool:
     return q1("SELECT 1 FROM SavedQueries WHERE id = ?", (filter_id,)) is not None
 
 
+def rules(a: dict[str, Any]) -> dict[str, Any] | None:
+    """A smart album's own rules (CC-018); None for a hand-picked album."""
+    return json.loads(a["rules_json"]) if a.get("rules_json") else None
+
+
+def shared_with(a: dict[str, Any]) -> list[int]:
+    """Who can see it besides the operator (CC-019); people deleted since are left out."""
+    ids = json.loads(a.get("shared_with") or "[]")
+    if not ids:
+        return []
+    known = {r[0] for r in q(f"SELECT person_id FROM People WHERE person_id IN ({marks(len(ids))})", ids)}
+    return [i for i in ids if i in known]
+
+
 def group_by(a: dict[str, Any]) -> list[str]:
     return json.loads(a["group_by"]) if a.get("group_by") else []
 

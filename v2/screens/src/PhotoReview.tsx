@@ -10,9 +10,9 @@ import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { SelectionBar } from "./components/SelectionBar";
 import { useIssueNav } from "./state/useIssueNav";
-import type { ColourLabel, Filter, GroupLevel, SavedFilterInfo, ViewerTab } from "./api/types";
+import type { ColourLabel, Filter, GroupLevel, ViewerTab } from "./api/types";
 import { DetailsPanel, type Staged } from "./components/DetailsPanel";
-import { KeysHelp, PhotoMenu, SavedFiltersWindow, TabsBar } from "./components/Dialogs";
+import { KeysHelp, PhotoMenu, TabsBar } from "./components/Dialogs";
 import { FilterBar } from "./components/FilterBar";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
@@ -107,14 +107,14 @@ export const COMMAND_HOMES: Record<string, string> = {
   "settings.people": "the Settings gear › People…",
   "help.open": "the ? (Help) at the top right",
   "filter.window": "the filter bar's Filter button (Ctrl+F)",
-  "filters.saved": "the sidebar's Saved filters › Manage saved filters…",
+  "filters.saved": "the Albums tab: saved searches are smart albums now",
   "view.map": "the sidebar's Map (M)",
   "actions.needs-review": "the sidebar's Review › Needs review",
   "actions.duplicates": "the sidebar's Review › Duplicates",
   "review.similar": "the sidebar's Review › Similar photos",
   "review.location": "the sidebar's Review › Location review",
   "file.delete-vault": "the sidebar's Review › Trash › Delete vault",
-  "albums.new": "the sidebar's Albums › New album",
+  "albums.new": "the Albums tab › New album (also the sidebar's Albums › New album)",
   "albums.add": "right-click a photo › Add to album… (A)",
   "review.edit": "right-click a photo › Edit (E)",
   "review.underwater": "right-click a photo › Underwater fix (U)",
@@ -140,7 +140,7 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Review", "Similar photos", "the sidebar's Review › Similar photos"],
   ["Review", "Location review", "the sidebar's Review › Location review"],
   ["Review", "Filter window…", "the filter bar's Filter button (Ctrl+F)"],
-  ["Review", "Saved filters…", "the sidebar's Saved filters › Manage saved filters…"],
+  ["Review", "Saved filters…", "the Albums tab: saved searches are smart albums now"],
   ["Review", "Edit", "right-click a photo, the selection bar, or E"],
   ["Review", "Underwater fix", "right-click a photo, the selection bar, or U"],
   ["Review", "Compare side by side", "right-click a photo, the selection bar, or C"],
@@ -149,10 +149,10 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Review", "Delete marked photos…", "right-click a photo, the selection bar, Del or Ctrl+Del"],
   ["Review", "Delete vault", "the sidebar's Review › Trash › Delete vault"],
   ["Albums", "Album editor…", "the Albums tab"],
-  ["Albums", "New album…", "the sidebar's Albums › New album, and + Album on the Albums tab"],
+  ["Albums", "New album…", "the Albums tab's New album and New smart album"],
   ["Albums", "Add to album…", "right-click a photo, the selection bar, or A"],
-  ["Albums", "Save as album…", "the filter bar's Save › Save as album…"],
-  ["Albums", "Export to a photo frame…", "the Albums tab's Export to a photo frame…"],
+  ["Albums", "Save as album…", "the filter bar's Save as smart album"],
+  ["Albums", "Export to a photo frame…", "the Albums tab's Export to a photo frame…, or an album's Set up export…"],
   ["Albums", "Export…", "right-click a photo › Export…"],
   ["Albums", "Checked-out photos", "the Import tab › Checked-out photos"],
   ["Settings", "(each page)", "the Settings gear, then the page on the left (Ctrl+, for Appearance)"],
@@ -174,7 +174,7 @@ export function PhotoReview() {
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [large, setLarge] = useState<{ ids: number[]; start: number; back?: (last: number) => void } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
-  const [dialog, setDialog] = useState<null | "saved" | "keys">(null);
+  const [dialog, setDialog] = useState<null | "keys">(null);
   const [importView, setImportView] = useState<ImportView | null>(null);
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -569,13 +569,18 @@ export function PhotoReview() {
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
   // The Settings window: the gear, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks }, peopleScreens.openPeople);
-  // C9 Albums: the Albums tab, New album, Add to album… (A) and Save as album… (src/albums).
+  // C9 Albums (D-44): the Albums tab, Add to album… (A) and the filter bar's Save as smart album (src/albums).
   const albumScreens = useAlbumScreens({
     selectedIds: targetIds(selection),
     filter,
+    title: view.title,
     onChanged: () => { data.reload(); setSideToken((t) => t + 1); },
     onOpenLarge: (ids, start) => setLarge({ ids, start }),
-    editorTools: (
+    onShowInPhotos: (f, title) => {
+      setView((v) => ({ ...v, title, nodeRef: null, nodeFilter: null, barFilter: f, activeKey: null }));
+      setSelection(EMPTY_SELECTION);
+    },
+    tabTools: (
       <button className="btn ghost" onClick={() => setExportOpen(true)}>
         <Upload size={14} aria-hidden="true" /> Export to a photo frame…
       </button>
@@ -593,13 +598,13 @@ export function PhotoReview() {
   };
 
   // The top bar: each tab goes to one place, closing whatever else covers the grid.
-  const place: Place = importView ? "import" : utilitiesScreens.shown ? "utilities" : albumScreens.editorOpen ? "albums" : "photos";
+  const place: Place = importView ? "import" : utilitiesScreens.shown ? "utilities" : albumScreens.tabOpen ? "albums" : "photos";
   const goTo = (p: Place) => {
     showGrid();
     reviewScreens.close();
     if (p !== "albums") albumScreens.close();
     if (p !== "utilities") utilitiesScreens.close();
-    if (p === "albums") albumScreens.editor();
+    if (p === "albums") albumScreens.openTab();
     else if (p === "import") setImportView("start");
     else if (p === "utilities") utilitiesScreens.open();
   };
@@ -619,14 +624,14 @@ export function PhotoReview() {
     "settings.people": peopleScreens.openPeople,
     "help.open": () => help.open(),
     "filter.window": () => setFilterWindow(true),
-    "filters.saved": () => setDialog("saved"),
+    "filters.saved": () => goTo("albums"),
     "view.map": () => setMapScreen("map"),
     "actions.needs-review": reviewScreens.openNeedsReview,
     "actions.duplicates": reviewScreens.openDuplicates,
     "review.similar": similar.openList,
     "review.location": () => setMapScreen("review"),
     "file.delete-vault": deleteScreens.openVault,
-    "albums.new": albumScreens.newAlbum,
+    "albums.new": () => { goTo("photos"); albumScreens.openTab({ kind: "new", smart: false }); },
     "albums.add": albumScreens.addToAlbum,
     "review.edit": editScreens.openEdit,
     "review.underwater": editScreens.openUnderwater,
@@ -660,14 +665,12 @@ export function PhotoReview() {
         <TabsBar tabs={tabs} active={activeTab} onSelect={(id) => void switchTab(id)} onClose={(id) => void closeTab(id)} onNew={() => void newTab()} />
         <FilterBar
           filter={view.barFilter}
-          effective={filter}
           onChange={(f) => {
             setView((v) => ({ ...v, barFilter: f }));
             setSelection(EMPTY_SELECTION);
           }}
           onOpenWindow={() => setFilterWindow(true)}
-          onSaved={() => setSideToken((t) => t + 1)}
-          onSaveAsAlbum={albumScreens.saveAsAlbum}
+          saveAs={albumScreens.saveAs}
         />
         <div className="grid-head">
           <strong className="grid-title">{view.title}</strong>
@@ -834,19 +837,11 @@ export function PhotoReview() {
           initial={view.barFilter}
           base={view.nodeFilter}
           onClose={() => setFilterWindow(false)}
+          onMade={() => setSideToken((t) => t + 1)}
           onShow={(f) => {
             setView((v) => ({ ...v, barFilter: f }));
             setSelection(EMPTY_SELECTION);
             setFilterWindow(false);
-          }}
-        />
-      )}
-      {dialog === "saved" && (
-        <SavedFiltersWindow
-          onClose={() => setDialog(null)}
-          onOpen={(f: SavedFilterInfo) => {
-            setDialog(null);
-            void onPick({ kind: "node", ref: `filter:${f.filter_id}`, label: f.name }, false);
           }}
         />
       )}

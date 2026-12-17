@@ -53,10 +53,6 @@ module.exports = {
     await ui.key('f', ['control']);
     await ui.waitFor({ selector: '.filter-window' });
   },
-  async FreshSavedFilters(ui) {
-    await ui.menu('Review', 'Saved filters…');
-    await ui.waitFor({ selector: '.sf-row' });
-  },
   async FreshNeedsReview(ui) { await ui.menu('Review', 'Needs review'); },
   async FreshNeedsReviewDates(ui) {
     await ui.menu('Review', 'Needs review');

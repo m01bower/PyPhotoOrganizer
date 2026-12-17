@@ -385,13 +385,21 @@ def filters_using(holiday_id: int) -> list[int]:
     return out
 
 
+def albums_using(holiday_id: int) -> list[str]:
+    """The names of the smart albums whose own rules use the holiday (CC-020)."""
+    return [r["album_name"] for r in _db().query("SELECT album_name, rules_json FROM Albums WHERE rules_json IS NOT NULL "
+                                                 "ORDER BY album_name COLLATE NOCASE")
+            if any(x["kind"] == "holidays" and holiday_id in x.get("holiday_ids", [])
+                   for x in walk_rules(stored_filter(r["rules_json"])))]
+
+
 def delete_holiday(ctx: RequestContext, holiday_id: int, drop_default: Callable[[sqlite3.Connection, int], None]) -> None:
     _ready(ctx)
     _row(holiday_id)
-    users = filters_using(holiday_id)
-    if users:
-        raise ServiceError(ErrorCode.CONFLICT, "saved filters use this holiday; change them first",
-                           {"filters": users})
+    users, albums = filters_using(holiday_id), albums_using(holiday_id)
+    if users or albums:
+        raise ServiceError(ErrorCode.CONFLICT, "saved filters or smart albums use this holiday; change them first",
+                           {"filters": users, "albums": albums})
 
     def delete(conn: sqlite3.Connection) -> None:
         old = _shape(_row(holiday_id, conn))

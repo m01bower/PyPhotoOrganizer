@@ -40,8 +40,10 @@ def build(conn) -> None:
     lib.add_saved_filter(conn, 1, "Favourites", {"version": 1, "include_in_review": False, "root": group(rule("favourite"))})
     lib.add_album(conn, 1, "Spain", members=(1, 2))
     lib.add_album(conn, 2, "Nerja", parent_id=1, members=(9,))
-    lib.add_album(conn, 3, "Best of Spain", parent_id=1, membership="filter", filter_id=1, scope="parent")
-    lib.add_album(conn, 4, "Everything", membership="none")
+    lib.add_album(conn, 3, "Best of Spain", parent_id=1, membership="filter",     # favourites within Spain
+                  rules={"version": 1, "include_in_review": False, "root": group(
+                      rule("favourite"), rule("in_album", album_ids=[1], include_sub_albums=True))})
+    lib.add_album(conn, 4, "Everything")                    # hand-picked, holding nothing
 
 
 @pytest.fixture

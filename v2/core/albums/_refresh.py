@@ -1,6 +1,6 @@
-"""Keeping filter albums up to date: Refresh, a changed saved filter, and changed photos.
+"""Keeping smart albums up to date: Refresh and changed photos.
 
-What: the refresh_album job (one or many filter albums worked out again, their
+What: the refresh_album job (one or many smart albums worked out again, their
 tags and counts brought up to date, last_refresh set), its preview, and the
 check of a few changed photos against every filter album.
 Why: Spec 3, Keeping filter albums up to date.
@@ -17,7 +17,7 @@ from core.albums import _store as st
 from core.albums import _sync
 from core.albums import _tags as tags
 from core.contracts.context import RequestContext
-from core.contracts.errors import ErrorCode, not_found
+from core.contracts.errors import ErrorCode
 from core.contracts.shapes import Failure
 from core.db.connection import utc_now
 from core.shared import runtime
@@ -29,7 +29,7 @@ JOB_TYPE = "refresh_album"
 def filter_album(album_id: int) -> dict[str, Any]:
     a = st.album(album_id)
     if a["membership"] != "filter":
-        raise st.conflict("only filter albums are refreshed")
+        raise st.conflict("only smart albums are refreshed")
     return a
 
 
@@ -78,14 +78,6 @@ def handler(handle: JobHandle) -> dict[str, Any]:
         handle.save_checkpoint(state)
         handle.progress(n + 1, len(ids))
     return {k: v for k, v in state.items() if k != "next"}
-
-
-def start_for_filter(ctx: RequestContext, filter_id: Any) -> int:
-    if not st.saved_filter_exists(filter_id):
-        raise not_found("saved filter", filter_id)
-    ids = [r[0] for r in st.q("SELECT id FROM Albums WHERE membership = 'filter' AND filter_id = ? ORDER BY id",
-                              (filter_id,))]
-    return submit(ctx, ids)
 
 
 def check_photos(ctx: RequestContext, photo_ids: Any) -> dict[str, int]:

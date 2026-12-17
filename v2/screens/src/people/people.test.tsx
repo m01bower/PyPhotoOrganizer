@@ -120,7 +120,7 @@ describe("Whose photos on the filter bar", () => {
       return { shortcuts, is_default: false };
     });
     const onChange = vi.fn();
-    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} onSaved={() => {}} effective={null} />);
+    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Choose what is on the bar" }));
     const list = await screen.findByRole("dialog", { name: "Choose what is on the bar" });
     const section = within(list).getByRole("checkbox", { name: "Whose photos" });

@@ -82,13 +82,13 @@ describe("the top bar", () => {
     expect(tab("Photos")).not.toHaveAttribute("aria-current");
 
     fireEvent.click(tab("Albums"));
-    expect(await screen.findByRole("dialog", { name: "Albums" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Albums" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
     expect(tab("Albums")).toHaveAttribute("aria-current", "page");
 
     fireEvent.click(tab("Utilities"));
     expect(await screen.findByRole("dialog", { name: "Utilities" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Albums" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Albums" })).toBeNull();
     expect(tab("Utilities")).toHaveAttribute("aria-current", "page");
 
     fireEvent.click(tab("Photos"));
@@ -181,10 +181,10 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
   "Review › Filter window…": [() => fireEvent.click(screen.getByRole("button", { name: /^Filter/ })), () => screen.findByRole("dialog", { name: /Filter/ })],
   "Review › Saved filters…": [
     async () => {
-      fireEvent.click(within(sidebar()).getByRole("button", { name: /^Saved filters/ }));
-      fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Manage saved filters/ }));
+      // saved searches are smart albums now (D-44): they live on the Albums tab
+      fireEvent.click(tab("Albums"));
     },
-    () => screen.findByRole("dialog", { name: /Saved filters/ }),
+    () => screen.findByRole("region", { name: "Albums" }),
   ],
   "Review › Edit": [() => rightClick(/^Edit/), () => screen.findByRole("dialog", { name: "Edit view" })],
   "Review › Underwater fix": [() => rightClick(/^Underwater fix/), () => screen.findByRole("dialog", { name: "Underwater fix" })],
@@ -197,23 +197,28 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
     },
     () => screen.findByRole("dialog", { name: /vault/i }),
   ],
-  "Albums › Album editor…": [() => fireEvent.click(tab("Albums")), () => screen.findByRole("dialog", { name: "Albums" })],
-  "Albums › New album…": [async () => fireEvent.click(await within(sidebar()).findByRole("button", { name: /^New album/ })), () => screen.findByRole("dialog", { name: "New album" })],
+  "Albums › Album editor…": [() => fireEvent.click(tab("Albums")), () => screen.findByRole("region", { name: "Albums" })],
+  "Albums › New album…": [async () => fireEvent.click(await within(sidebar()).findByRole("button", { name: /^New album/ })), () => screen.findByRole("button", { name: /Create album/ })],
   "Albums › Add to album…": [() => rightClick(/^Add to album/), () => screen.findByRole("dialog", { name: /to an album/ })],
   "Albums › Save as album…": [
     () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
-      fireEvent.click(screen.getByRole("button", { name: /Save as album/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Save as smart album/ }));
     },
-    () => screen.findByRole("dialog", { name: "Save as album" }),
+    () => screen.findByRole("dialog", { name: "Save as smart album" }),
     (e) => e.on("filters/get_node_filter", () => makeFilter([{ type: "rule", kind: "favourite" }])),
   ],
   "Albums › Export to a photo frame…": [
     async () => {
       fireEvent.click(tab("Albums"));
-      fireEvent.click(await within(await screen.findByRole("dialog", { name: "Albums" })).findByRole("button", { name: /Export to a photo frame/ }));
+      fireEvent.click(await within(await screen.findByRole("region", { name: "Albums" })).findByRole("button", { name: /Export to a photo frame/ }));
     },
     () => screen.findByRole("dialog", { name: "Export to a photo frame" }),
+    // the button sits on the cover wall, so the library has an album
+    (e) => e.on("albums/list_albums", (p) => ({
+      items: p.parent_id == null ? [{ album_id: 1, name: "Family", parent_id: null, membership: "hand_picked", group_by: [], write_tags: true, is_protected: false, is_pinned: false, export_enabled: false, export_shape: "one_folder", target_type: null, owner_id: 1, photo_count: 2, shared_with: [], has_children: false, path: ["Family"] }] : [],
+      next_cursor: "",
+      total: p.parent_id == null ? 1 : 0,
+    })),
   ],
   "Albums › Export…": [() => rightClick(/^Export…/), () => screen.findByRole("dialog", { name: /^Export 1 photo/ })],
   "Albums › Checked-out photos": [
@@ -321,7 +326,7 @@ describe("every item of the old menus has a home", () => {
     send("view.grid");
     expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
     send("albums.editor");
-    expect(await screen.findByRole("dialog", { name: "Albums" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Albums" })).toBeInTheDocument();
     expect(tab("Albums")).toHaveAttribute("aria-current", "page");
     send("file.migrate");
     expect(await screen.findByRole("dialog", { name: "Migrate from PyPhotoOrganizer 2.x" })).toBeInTheDocument();

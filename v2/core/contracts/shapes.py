@@ -160,9 +160,7 @@ class Album(TypedDict):
     album_id: AlbumId
     name: str
     parent_id: AlbumId | None
-    membership: Literal["hand_picked", "filter", "none"]
-    filter_id: FilterId | None
-    scope: Literal["parent", "album", "archive"] | None
+    membership: Literal["hand_picked", "filter"]   # "filter" is a smart album: it owns its rules (CC-018)
     group_by: list[str]
     write_tags: bool
     is_protected: bool
@@ -172,6 +170,7 @@ class Album(TypedDict):
     target_type: Literal["folder", "meural", "google_photos"] | None
     owner_id: int
     photo_count: int
+    shared_with: list[PersonId]    # who can see it besides the operator (CC-019); stored only until 4.0
 
 
 class Person(TypedDict):

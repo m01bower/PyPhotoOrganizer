@@ -1,0 +1,103 @@
+/* The Albums tab (D-44; mockup frames 2 to 9): cover wall, album view and right panel.
+   Colours come from theme.css tokens only. */
+
+.al-window.al-tab { display: grid; font-size: 13px; }
+.al-tab.al-view { grid-template-columns: 300px minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr); }
+.al-tab.al-empty-window { grid-template-columns: 300px minmax(0, 1fr); }
+.al-tab.al-wall-window { grid-template-columns: 1fr; grid-template-rows: 44px minmax(0, 1fr); }
+
+/* the cover wall */
+.al-wall-top { display: flex; align-items: center; gap: 8px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.al-wall-top > strong { font-size: 14px; }
+.al-wall-top > .muted { margin-right: 14px; }
+.al-wall { overflow: auto; padding: 10px 20px 24px; background: var(--grid-bg); }
+.al-group { margin-bottom: 8px; }
+.al-group-head { display: flex; align-items: center; gap: 8px; padding: 10px 0 8px; border-radius: var(--radius); }
+.al-group-head.drop, .al-cover.drop, .al-li.drop, .al-label.drop { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.al-group-title { font-weight: 600; color: var(--text); font-size: 13.5px; }
+button.al-group-title { padding: 0; }
+.al-fold { background: none; border: none; color: var(--muted); padding: 0; display: inline-flex; }
+.al-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.al-covers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; }
+.al-cover { display: flex; flex-direction: column; gap: 6px; background: none; border: none; padding: 0; color: var(--text); text-align: left; width: 181px; cursor: pointer; }
+.al-cover-img { position: relative; display: block; }
+.al-cover:hover .al-thumb.big { border-color: var(--accent); }
+.al-cover-marks { position: absolute; top: 6px; left: 6px; display: flex; gap: 4px; }
+.al-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--badge-bg); color: var(--badge-text); }
+.al-cover-name { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* thumbnails of albums */
+.al-thumb { width: 32px; height: 32px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; overflow: hidden; background: var(--photo-backdrop); color: var(--muted); border: 1px solid var(--line); }
+.al-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.al-thumb.big { width: 181px; height: 124px; border-radius: 4px; }
+.al-thumb.dashed { border-style: dashed; background: transparent; color: var(--accent); }
+
+/* the album list on the left */
+.al-left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
+.al-left-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.al-left-tools .btn { display: inline-flex; align-items: center; gap: 5px; }
+.al-back { width: 100%; justify-content: flex-start; }
+.al-list { flex: 1; overflow: auto; padding-bottom: 8px; }
+.al-list ul { list-style: none; margin: 0; padding: 0 6px; }
+.al-list .al-label { padding: 12px 12px 4px; }
+.al-li { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; background: none; border: 1px solid transparent; border-radius: var(--radius); color: var(--text); text-align: left; cursor: pointer; }
+.al-li:hover { background: var(--surface-3); }
+.al-li.on { background: var(--surface-3); border-color: var(--line-strong); }
+.al-li-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.al-li-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-li-kind { font-size: 11.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 3px; }
+.al-li-kind.smart, .al-kind-pill.smart { color: var(--accent); }
+.al-li-marks { display: inline-flex; gap: 4px; color: var(--text-2); }
+.al-li-count { color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.al-left-foot { padding: 10px 12px; border-top: 1px solid var(--line); font-size: 12.5px; }
+
+/* the middle: rules bar, strip, heading, photos */
+.al-middle { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--grid-bg); }
+.al-middle .filter-bar { background: var(--surface); }
+.al-hand-line { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.al-strip { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+.al-strip .btn { display: inline-flex; align-items: center; gap: 5px; }
+.al-from-photos { margin-left: 10px; }
+.al-head { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.al-head .btn { display: inline-flex; align-items: center; gap: 5px; }
+.al-grid { flex: 1; min-height: 0; position: relative; }
+.al-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 60px 40px; max-width: 560px; margin: auto; height: 100%; }
+.al-empty h2 { margin: 6px 0 0; font-size: 20px; color: var(--heading); }
+.al-empty p { margin: 0; line-height: 1.5; }
+.al-empty-icons { display: flex; gap: 10px; }
+.al-empty-icon { display: inline-flex; width: 56px; height: 56px; align-items: center; justify-content: center; border-radius: 10px; background: var(--surface-3); color: var(--text); }
+.al-empty-icon.accent { color: var(--accent); }
+.al-none { justify-content: center; }
+
+/* the right panel */
+.al-right { display: flex; flex-direction: column; overflow: auto; border-left: 1px solid var(--line); background: var(--surface); }
+.al-p-section { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.al-p-title { font-size: 13px; }
+.al-kind-line { display: flex; align-items: center; gap: 8px; }
+.al-kind-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 10px; background: var(--surface-3); font-weight: 600; font-size: 12px; }
+.al-right .al-field, .al-save .al-field { flex-direction: column; align-items: stretch; gap: 4px; }
+.al-right .al-field > span, .al-save .al-field > span { width: auto; color: var(--text-2); }
+.al-name-input { font-weight: 600; }
+.al-rules-note { display: flex; gap: 8px; margin: 0; padding: 8px 10px; border-radius: var(--radius); background: var(--surface-3); color: var(--text-2); line-height: 1.4; }
+.al-rules-note svg { flex-shrink: 0; margin-top: 2px; }
+.al-right .al-section { padding: 0; border: none; }
+.al-chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.al-person { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; border: 1px solid var(--line-strong); }
+.al-person.you { color: var(--text-2); }
+.al-person-x { background: none; border: none; color: var(--muted); padding: 0; display: inline-flex; }
+.al-who { display: flex; flex-direction: column; gap: 8px; }
+.al-who p { margin: 0; line-height: 1.45; }
+.popover.al-people-pop { min-width: 220px; }
+.al-export-line { display: flex; align-items: center; gap: 6px; }
+.al-right p.small { margin: 0; }
+.al-p-foot { margin-top: auto; display: flex; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
+.al-p-foot .al-danger { display: inline-flex; align-items: center; gap: 4px; border: none; align-self: center; }
+.al-export-dialog { width: min(720px, 92vw); }
+
+/* Save as smart album under the filter bar's button (frame 8) */
+.al-save { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.al-save-title { font-size: 13.5px; }
+.al-save p { margin: 0; }
+.al-hold { padding: 8px 10px; border-radius: var(--radius); background: var(--surface-3); line-height: 1.45; color: var(--text-2); }
+.al-hold strong { color: var(--text); }
+.al-update { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }

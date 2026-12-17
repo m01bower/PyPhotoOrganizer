@@ -1,11 +1,11 @@
 """C9 stand-in: the album tree served from the shared sample library.
 
-Follows every rule in service.py (one source per album, scope, nothing
-hand-picked inside a filter album, names unique across the archive, Protect,
+Follows every rule in service.py (two kinds, a smart album's own rules, nothing
+hand-picked inside a smart album, names unique across the archive, Protect,
 per-photo failures, drafts all-or-nothing, history and Undo) but keeps its data
 in memory (core.shared.fakes plus this module's own state) and does not write
-tags, files or audit rows. Filter albums are worked out through
-core.filters.service.
+tags, files or audit rows. Smart albums ("filter") are worked out from their own
+rules through core.filters.service.
 """
 from __future__ import annotations
 
@@ -19,11 +19,11 @@ from typing import Any, Literal, get_args
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import AlbumId, BatchResult, Failure, FilterId, JobId, Page, PhotoId, PhotoSummary, SessionId
+from core.contracts.shapes import AlbumId, BatchResult, Failure, JobId, Page, PersonId, PhotoId, PhotoSummary, SessionId
 from core.albums.service import (AlbumChange, AlbumDeletePreview, AlbumDeleteResult, AlbumDetail, AlbumDraft,
                                  AlbumEffect, AlbumHistoryEntry, AlbumMergeResult, AlbumMoveImpact, AlbumNode,
                                  AlbumsMade, DraftPreview, DraftWriteResult, FilterAlbumCheck, GeneratedAlbum,
-                                 Membership, NewAlbum, NewDraftChange, PhotoAlbum, RefreshPreview, Scope,
+                                 MAX_SHARED_WITH, Membership, NewAlbum, NewDraftChange, PhotoAlbum, RefreshPreview,
                                  TagAlbumsPreview, DraftChangeType)
 import core.filters.service as filters
 from core.filters.service import Filter, GroupLevel, SortKey
@@ -147,40 +147,18 @@ def _filter_ids(ctx: RequestContext, f: Filter) -> list[int]:
             return ids
 
 
-def _hand_picked_in_branch(root_id: int) -> set[int]:
-    out: set[int] = set()
-    for aid in [root_id, *_descendants(root_id)]:
-        if _membership(_albums()[aid]) == "hand_picked":
-            out |= set(fakes.library().album_members.get(aid, []))
-    return out
-
-
-def _scope_base(ctx: RequestContext, a: dict[str, Any]) -> set[int] | None:
-    scope = a.get("scope") or "archive"
-    if scope == "archive" or a.get("parent_id") is None:
-        return None
-    root = a["parent_id"] if scope == "parent" else _top(a["album_id"])
-    if _membership(_albums()[root]) == "filter":
-        return set(_members(ctx, root))
-    return _hand_picked_in_branch(root)
-
-
 def _members(ctx: RequestContext, album_id: AlbumId) -> list[int]:
     a = _album(album_id)
     photos = fakes.library().photos
     kind = _membership(a)
     if kind == "hand_picked":
         return [p for p in fakes.library().album_members.get(album_id, []) if p in photos]
-    if kind == "none":
-        return []
     busy = getattr(_busy, "ids", set())
     if album_id in busy:          # a chain the self-reference rule should have refused
         return []
     _busy.ids = busy | {album_id}
     try:
-        ids = _filter_ids(ctx, filters.get_saved_filter(ctx, a["filter_id"])["filter"])
-        base = _scope_base(ctx, a)
-        return [i for i in ids if base is None or i in base]
+        return _filter_ids(ctx, a["rules"])
     finally:
         _busy.ids = busy
 
@@ -199,6 +177,7 @@ def _node(ctx: RequestContext, a: dict[str, Any]) -> AlbumNode:
     shape["membership"] = _membership(a)
     shape["write_tags"] = a.get("write_tags", _membership(a) == "hand_picked")
     shape["photo_count"] = len(_members(ctx, a["album_id"]))
+    shape["shared_with"] = [p for p in a.get("shared_with", []) if p in fakes.library().people]
     shape["has_children"] = bool(_children(a["album_id"]))
     shape["path"] = _path(a["album_id"])
     return shape  # type: ignore[return-value]
@@ -206,7 +185,8 @@ def _node(ctx: RequestContext, a: dict[str, Any]) -> AlbumNode:
 
 def _detail(ctx: RequestContext, a: dict[str, Any]) -> AlbumDetail:
     d = dict(_node(ctx, a))
-    d.update({"suggest_filter_id": a.get("suggest_filter_id"), "sort": list(a.get("sort", [])),
+    d.update({"rules": copy.deepcopy(a.get("rules")) if _membership(a) == "filter" else None,
+              "suggest_filter_id": a.get("suggest_filter_id"), "sort": list(a.get("sort", [])),
               "tag_mode": a.get("tag_mode", "album_path"), "tag_path": a.get("tag_path"),
               "is_folder_tree": a.get("is_folder_tree", False), "holiday_key": a.get("holiday_key"),
               "export_root_id": a.get("export_root_id"), "target_ref": a.get("target_ref"),
@@ -263,8 +243,8 @@ def _check_sort(sort: Any) -> list[SortKey]:
     return sort
 
 
-def _in_album_ids(f: Filter) -> set[int]:
-    out: set[int] = set()
+def _in_album_rules(f: Filter | None) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
 
     def walk(g: dict[str, Any]) -> None:
         for item in g["items"]:
@@ -272,46 +252,89 @@ def _in_album_ids(f: Filter) -> set[int]:
             if n["type"] == "group":
                 walk(n)
             elif n["kind"] == "in_album":
-                out.update(n["album_ids"])
-    walk(f["root"])  # type: ignore[arg-type]
+                out.append(n)
+    if f:
+        walk(f["root"])  # type: ignore[arg-type]
     return out
 
 
-def _refers_to(ctx: RequestContext, album_id: AlbumId, filter_id: FilterId) -> bool:
-    """Would album_id, using filter_id, refer to itself through in_album, directly or through a chain?"""
-    todo, seen = list(_in_album_ids(filters.get_saved_filter(ctx, filter_id)["filter"])), set()
+class _Tree:
+    """The album tree for the self-reference rule, as kept or after moving branch `root` to `new_parent`."""
+
+    def __init__(self, move: tuple[int, int | None] | None = None):
+        self.branch: set[int] = set()
+        self.chain: set[int] = set()
+        if move is not None:
+            self.branch = {move[0], *_descendants(move[0])}
+            self.chain = set() if move[1] is None else {move[1], *_ancestors(move[1])}
+
+    def ancestors(self, aid: int) -> set[int]:
+        if aid in self.branch:
+            return {x for x in _ancestors(aid) if x in self.branch} | self.chain
+        return set(_ancestors(aid))
+
+    def descendants(self, aid: int) -> set[int]:
+        out = set(_descendants(aid))
+        if self.branch and aid not in self.branch:
+            out -= self.branch
+            if aid in self.chain:
+                out |= self.branch
+        return out
+
+
+def _named(f: Filter | None, above: set[int], tree: _Tree) -> set[int]:
+    """Albums the rules name; an album above the owner named with what is inside it is left out."""
+    out: set[int] = set()
+    for r in _in_album_rules(f):
+        for aid in r.get("album_ids") or []:
+            if aid in above and r.get("include_sub_albums"):
+                continue
+            out.add(aid)
+            if r.get("include_sub_albums") and aid in _albums():
+                out.update(tree.descendants(aid))
+    return out
+
+
+def _refers_to(album_id: AlbumId | None, rules: Filter | None, parent_id: AlbumId | None,
+               move: tuple[int, int | None] | None = None) -> bool:
+    """Would the album read its own photos: naming itself or an album inside it, or through a chain?"""
+    if album_id is None:
+        return False
+    tree = _Tree(move)
+    branch = {album_id, *_descendants(album_id)}
+    above = set() if parent_id is None else {parent_id, *tree.ancestors(parent_id)}
+    todo, seen = list(_named(rules, above, tree)), set()
     while todo:
         aid = todo.pop()
-        if aid == album_id:
+        if aid in branch:
             return True
         if aid in seen or aid not in _albums():
             continue
         seen.add(aid)
         other = _albums()[aid]
         if _membership(other) == "filter":
-            todo.extend(_in_album_ids(filters.get_saved_filter(ctx, other["filter_id"])["filter"]))
+            todo.extend(_named(other.get("rules"), tree.ancestors(aid), tree))
     return False
 
 
-def _check_filter_settings(ctx: RequestContext, membership: str, filter_id: Any, scope: Any,
-                           parent_id: AlbumId | None, album_id: AlbumId | None) -> None:
+def _check_rules(ctx: RequestContext, membership: str, rules: Any, parent_id: AlbumId | None,
+                 album_id: AlbumId | None) -> Filter | None:
+    """A smart album's rules, checked (C8 preview_filter); refused on a hand-picked album."""
     if membership == "filter":
-        if filter_id is None or scope is None:
-            raise invalid("scope", "Choose where its filter looks")
-        if scope not in ("parent", "album", "archive"):
-            raise invalid("scope", "parent, album or archive")
-        if parent_id is None and scope != "archive":
-            raise invalid("scope", "a top-level filter album looks in the whole archive")
-        filters.get_saved_filter(ctx, filter_id)          # NOT_FOUND
-        if album_id is not None and _refers_to(ctx, album_id, filter_id):
-            raise _conflict("the album would refer to itself through In album")
-    elif filter_id is not None or scope is not None:
-        raise invalid("filter_id", "only filter albums have a saved filter and where it looks")
+        if not isinstance(rules, dict):
+            raise invalid("rules", "a smart album needs its rules")
+        filters.preview_filter(ctx, rules)                # INVALID_INPUT, NOT_AVAILABLE
+        if _refers_to(album_id, rules, parent_id):  # type: ignore[arg-type]
+            raise _conflict("the album's rules would take photos from the album itself")
+        return copy.deepcopy(rules)  # type: ignore[return-value]
+    if rules is not None:
+        raise invalid("rules", "only smart albums have rules")
+    return None
 
 
 def _check_parent_kind(parent_id: AlbumId | None, membership: str) -> None:
     if parent_id is not None and _membership(_album(parent_id)) == "filter" and membership != "filter":
-        raise _conflict("nothing hand-picked goes inside a filter album, because its photos are worked out")
+        raise _conflict("nothing hand-picked goes inside a smart album, because its photos are worked out")
 
 
 # --- History and Undo ------------------------------------------------------------------------
@@ -424,10 +447,8 @@ def list_photo_albums(ctx: RequestContext, photo_id: PhotoId) -> list[PhotoAlbum
     out: list[PhotoAlbum] = []
     for a in sorted(_albums().values(), key=lambda a: _path(a["album_id"])):
         kind = _membership(a)
-        if kind != "none" and photo_id in _members(ctx, a["album_id"]):
-            out.append({"album_id": a["album_id"], "path": _path(a["album_id"]), "membership": kind,  # type: ignore[typeddict-item]
-                        "filter_id": a.get("filter_id") if kind == "filter" else None,
-                        "scope": (a.get("scope") or "archive") if kind == "filter" else None})
+        if photo_id in _members(ctx, a["album_id"]):
+            out.append({"album_id": a["album_id"], "path": _path(a["album_id"]), "membership": kind})  # type: ignore[typeddict-item]
     return out
 
 
@@ -455,8 +476,8 @@ def create_album(ctx: RequestContext, album: NewAlbum) -> AlbumDetail:
     if not isinstance(album, dict):
         raise invalid("album", "an album is needed")
     membership = album.get("membership", "hand_picked")
-    if membership not in ("hand_picked", "filter", "none"):
-        raise invalid("membership", "hand_picked, filter or none")
+    if membership not in ("hand_picked", "filter"):
+        raise invalid("membership", "hand_picked or filter")
     parent_id = album.get("parent_id")
     if parent_id is not None:
         _album(parent_id)
@@ -470,7 +491,7 @@ def create_album(ctx: RequestContext, album: NewAlbum) -> AlbumDetail:
         filters.get_saved_filter(ctx, album["suggest_filter_id"])
     group_by = _check_levels(album.get("group_by"))
     sort = _check_sort(album.get("sort"))
-    _check_filter_settings(ctx, membership, album.get("filter_id"), album.get("scope"), parent_id, None)
+    rules = _check_rules(ctx, membership, album.get("rules"), parent_id, None)
     with fakes.lock():
         _check_parent_kind(parent_id, membership)
         name = _check_name(album.get("name"), parent_id)
@@ -478,7 +499,7 @@ def create_album(ctx: RequestContext, album: NewAlbum) -> AlbumDetail:
         aid = fakes.next_id("album")
         siblings = _children(parent_id)
         a = {"album_id": aid, "name": name, "parent_id": parent_id, "membership": membership,
-             "filter_id": album.get("filter_id"), "scope": album.get("scope"), "group_by": group_by,
+             "rules": rules, "shared_with": [], "group_by": group_by,
              "write_tags": True if membership == "hand_picked" else bool(album.get("write_tags", False)),
              "suggest_filter_id": album.get("suggest_filter_id"), "sort": sort,
              "tag_mode": album.get("tag_mode", "album_path"), "tag_path": album.get("tag_path"),
@@ -501,18 +522,13 @@ def _place(a: dict[str, Any], position: int | None) -> None:
 
 
 def create_album_from_filter(ctx: RequestContext, name: str, filter: Filter, parent_id: AlbumId | None,
-                             scope: Scope | None, group_by: list[GroupLevel] | None = None) -> AlbumDetail:
-    if scope is None:
-        raise invalid("scope", "Choose where its filter looks")
+                             group_by: list[GroupLevel] | None = None) -> AlbumDetail:
     if parent_id is not None:
         _album(parent_id)
-    if parent_id is None and scope != "archive":
-        raise invalid("scope", "a top-level filter album looks in the whole archive")
     _check_name(name, parent_id)
     _check_levels(group_by)
-    saved = filters.create_saved_filter(ctx, name.strip(), filter)
     return create_album(ctx, {"name": name, "parent_id": parent_id, "membership": "filter",
-                              "filter_id": saved["filter_id"], "scope": scope, "group_by": list(group_by or [])})
+                              "rules": filter, "group_by": list(group_by or [])})
 
 
 def _group_rule(level: str, key: str) -> dict[str, Any]:
@@ -556,26 +572,12 @@ def _group_rule(level: str, key: str) -> dict[str, Any]:
     return r
 
 
-def _free_filter_name(ctx: RequestContext, name: str) -> str:
-    taken, cursor = set(), None
-    while True:
-        page = filters.list_saved_filters(ctx, cursor=cursor, page_size=1000)
-        taken |= {s["name"].lower() for s in page["items"]}
-        cursor = page["next_cursor"]
-        if not cursor:
-            break
-    out, n = name, 2
-    while out.lower() in taken:
-        out, n = f"{name} ({n})", n + 1
-    return out
-
-
 def create_album_from_generated(ctx: RequestContext, album_id: AlbumId, keys: list[str],
                                 name: str | None = None) -> AlbumDetail:
     a = _album(album_id)
     group_by = list(a.get("group_by", []))
     if _membership(a) != "filter" or not group_by:
-        raise _conflict("only a grouped filter album has generated sub-albums")
+        raise _conflict("only a grouped smart album has generated sub-albums")
     if not keys or len(keys) > len(group_by):
         raise invalid("keys", "one key per grouping level, at most")
     group = next((g for g in _all_groups(ctx, album_id, group_by) if g["keys"] == list(keys)), None)
@@ -583,16 +585,14 @@ def create_album_from_generated(ctx: RequestContext, album_id: AlbumId, keys: li
         raise not_found("generated sub-album", "/".join(keys))
     if "none" in keys:
         raise invalid("keys", "the group of photos with nothing to group by cannot be its own album")
-    base = filters.get_saved_filter(ctx, a["filter_id"])["filter"]
+    base = a["rules"]
     new: Filter = copy.deepcopy(base)
     new["root"] = {"type": "group", "negate": False, "items": [{"join": "and", "node": base["root"]}] + [
         {"join": "and", "node": _group_rule(group_by[i], k)} for i, k in enumerate(keys)]}  # type: ignore[typeddict-item]
     label = name.strip() if isinstance(name, str) and name.strip() else f"{a['name']}, {group['label']}"
     _check_name(label, a.get("parent_id"))
-    saved = filters.create_saved_filter(ctx, _free_filter_name(ctx, label), new)
     return create_album(ctx, {"name": label, "parent_id": a.get("parent_id"), "membership": "filter",
-                              "filter_id": saved["filter_id"], "scope": a.get("scope") or "archive",
-                              "group_by": group_by[len(keys):]})  # type: ignore[typeddict-item]
+                              "rules": new, "group_by": group_by[len(keys):]})  # type: ignore[typeddict-item]
 
 
 def _slug(text: str) -> str:
@@ -689,9 +689,7 @@ def create_albums_from_tag(ctx: RequestContext, tag_path: str, membership: Liter
         f: Filter = {"version": filters.FILTER_VERSION, "include_in_review": False,
                      "root": {"type": "group", "negate": False, "items": [{"join": "and", "node": rule}]}}  # type: ignore[typeddict-item]
         if membership == "filter":
-            saved = filters.create_saved_filter(ctx, _free_filter_name(ctx, f"Tagged {path.replace('|', ' > ')}"), f)
-            album = create_album(ctx, {"name": parts[-1], "parent_id": parent, "membership": "filter",
-                                       "filter_id": saved["filter_id"], "scope": "archive"})
+            album = create_album(ctx, {"name": parts[-1], "parent_id": parent, "membership": "filter", "rules": f})
         else:
             album = create_album(ctx, {"name": parts[-1], "parent_id": parent})
             ids = _filter_ids(ctx, f)
@@ -718,9 +716,8 @@ def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, origina
         raise not_found("original folder", folder)
     album_name = name.strip() if isinstance(name, str) and name.strip() else folder.split("/")[-1]
     _check_name(album_name, None)
-    saved = filters.create_saved_filter(ctx, _free_filter_name(ctx, f"Original folder under {folder}"), f)
-    album = create_album(ctx, {"name": album_name, "membership": "filter", "filter_id": saved["filter_id"],
-                               "scope": "archive", "group_by": ["original_folder"], "write_tags": True})
+    album = create_album(ctx, {"name": album_name, "membership": "filter", "rules": f,
+                               "group_by": ["original_folder"], "write_tags": True})
     _albums()[album["album_id"]]["is_folder_tree"] = True
     _state["folder_trees"][folder.lower()] = album["album_id"]
     return _detail(ctx, _albums()[album["album_id"]])
@@ -732,8 +729,8 @@ def update_album(ctx: RequestContext, album_id: AlbumId, changes: AlbumChange) -
         raise invalid("changes", "unknown album setting")
     _check_not_protected(album_id)
     kind = _membership(a)
-    if kind != "filter" and ({"filter_id", "scope", "group_by"} & set(changes)):
-        raise invalid("filter_id", "only filter albums have a saved filter, where it looks and grouping")
+    if kind != "filter" and ({"rules", "group_by"} & set(changes)):
+        raise invalid("rules", "only smart albums have rules and grouping")
     if kind == "hand_picked" and changes.get("write_tags") is False:
         raise invalid("write_tags", "hand-picked albums always write tags")
     if changes.get("suggest_filter_id") is not None:
@@ -745,7 +742,7 @@ def update_album(ctx: RequestContext, album_id: AlbumId, changes: AlbumChange) -
     if "sort" in changes:
         _check_sort(changes["sort"])
         if kind == "filter" and not changes["sort"]:
-            raise invalid("sort", "a filter album sorts by rule only")
+            raise invalid("sort", "a smart album sorts by rule only")
     merged = {**a, **changes}
     if merged.get("tag_mode") == "custom" and not merged.get("tag_path"):
         raise invalid("tag_path", "a custom tag target needs a tag")
@@ -753,9 +750,8 @@ def update_album(ctx: RequestContext, album_id: AlbumId, changes: AlbumChange) -
         raise invalid("target_ref", "choose the frame or the Google Photos album")
     if merged.get("copy_name_mode") == "template" and not merged.get("copy_name_template"):
         raise invalid("copy_name_template", "a template is needed")
-    if kind == "filter" and ({"filter_id", "scope"} & set(changes)):
-        _check_filter_settings(ctx, "filter", merged.get("filter_id"), merged.get("scope") or "archive",
-                               a.get("parent_id"), album_id)
+    if "rules" in changes:
+        _check_rules(ctx, "filter", changes["rules"], a.get("parent_id"), album_id)
     with fakes.lock():
         new_name = None
         if "name" in changes:
@@ -782,8 +778,15 @@ def _check_move(album_id: AlbumId, parent_id: AlbumId | None) -> dict[str, Any]:
     if parent_id is not None and _protected(parent_id):
         raise _conflict("the new parent is protected; switch Protect off first", album_id=parent_id)
     _check_parent_kind(parent_id, _membership(a))
-    if parent_id is None and _membership(a) == "filter" and (a.get("scope") or "archive") != "archive":
-        raise _conflict("a top-level filter album must look in the whole archive; change where it looks first")
+    branch = {album_id, *_descendants(album_id)}
+    touched = branch | (set() if parent_id is None else {parent_id, *_ancestors(parent_id)})
+    for other in list(_albums().values()):
+        oid = other["album_id"]
+        named = {x for r in _in_album_rules(other.get("rules")) for x in r.get("album_ids") or []}
+        if _membership(other) == "filter" and (oid in branch or named & touched) and _refers_to(
+                oid, other.get("rules"), parent_id if oid == album_id else other.get("parent_id"),
+                (album_id, parent_id)):
+            raise _conflict("the album's rules would take photos from the album itself")
     _check_name(a["name"], parent_id, other_than=album_id)
     return a
 
@@ -834,18 +837,18 @@ def preview_album_move(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumI
 
 
 def set_album_membership(ctx: RequestContext, album_id: AlbumId, membership: Membership,
-                         filter_id: FilterId | None = None, scope: Scope | None = None) -> AlbumDetail:
+                         rules: Filter | None = None) -> AlbumDetail:
     a = _album(album_id)
-    if membership not in ("hand_picked", "filter", "none"):
-        raise invalid("membership", "hand_picked, filter or none")
-    _check_filter_settings(ctx, membership, filter_id, scope, a.get("parent_id"), album_id)
+    if membership not in ("hand_picked", "filter"):
+        raise invalid("membership", "hand_picked or filter")
+    rules = _check_rules(ctx, membership, rules, a.get("parent_id"), album_id)
     _check_not_protected(album_id)
     old = _membership(a)
-    if old == membership and (membership != "filter" or (a.get("filter_id"), a.get("scope")) == (filter_id, scope)):
+    if old == membership and (membership != "filter" or a.get("rules") == rules):
         return _detail(ctx, a)
     _check_parent_kind(a.get("parent_id"), membership)
     if membership == "filter" and any(_membership(c) != "filter" for c in _children(album_id)):
-        raise _conflict("the album holds hand-picked albums, which cannot sit inside a filter album")
+        raise _conflict("the album holds hand-picked albums, which cannot sit inside a smart album")
     with fakes.lock():
         before = _snapshot()
         members = fakes.library().album_members
@@ -853,7 +856,7 @@ def set_album_membership(ctx: RequestContext, album_id: AlbumId, membership: Mem
             members[album_id] = _members(ctx, album_id) if old == "filter" else members.get(album_id, [])
         else:
             members.pop(album_id, None)
-        a.update({"membership": membership, "filter_id": filter_id, "scope": scope,
+        a.update({"membership": membership, "rules": rules,
                   "write_tags": True if membership == "hand_picked" else False})
         if membership != "filter":
             a["group_by"] = []
@@ -876,6 +879,20 @@ def set_album_protected(ctx: RequestContext, album_id: AlbumId, protected: bool)
 def set_album_pinned(ctx: RequestContext, album_id: AlbumId, pinned: bool) -> AlbumDetail:
     a = _album(album_id)
     a["is_pinned"] = bool(pinned)
+    return _detail(ctx, a)
+
+
+def set_album_shared_with(ctx: RequestContext, album_id: AlbumId, person_ids: list[PersonId]) -> AlbumDetail:
+    a = _album(album_id)
+    if not isinstance(person_ids, list) or any(not isinstance(p, int) or isinstance(p, bool) for p in person_ids):
+        raise invalid("person_ids", "a list of people")
+    ids = [p for p in dict.fromkeys(person_ids) if p != 1]
+    if len(ids) > MAX_SHARED_WITH:
+        raise invalid("person_ids", f"at most {MAX_SHARED_WITH} people")
+    for p in ids:
+        if p not in fakes.library().people:
+            raise not_found("person", p)
+    a["shared_with"] = ids
     return _detail(ctx, a)
 
 
@@ -1102,15 +1119,6 @@ def start_refresh_filter_albums(ctx: RequestContext) -> JobId:
     return _submit_refresh(ctx, ids)
 
 
-def start_update_filter_albums(ctx: RequestContext, filter_id: FilterId) -> JobId:
-    filters.get_saved_filter(ctx, filter_id)
-    ids = sorted(a["album_id"] for a in _albums().values()
-                 if _membership(a) == "filter" and a.get("filter_id") == filter_id)
-    for i in ids:
-        _state["last_members"].setdefault(i, set(_state["last_members"].get(i, set())))
-    return _submit_refresh(ctx, ids)
-
-
 def check_filter_albums_for_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> FilterAlbumCheck:
     _check_ids(photo_ids)
     ids = {p for p in photo_ids if p in fakes.library().photos}
@@ -1235,7 +1243,7 @@ def _apply_change(ctx: RequestContext, c: dict[str, Any], made: dict[str, int]) 
         delete_album(ctx, aid)
         return None, f"Delete {name}"
     if kind == "convert":
-        set_album_membership(ctx, aid, p["membership"], p.get("filter_id"), p.get("scope"))
+        set_album_membership(ctx, aid, p["membership"], p.get("rules"))
         return aid, f"Make {name} {p['membership'].replace('_', '-')}"
     if kind == "merge":
         into = _resolve(p["into_ref"], made)

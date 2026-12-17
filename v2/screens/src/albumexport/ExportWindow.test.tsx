@@ -9,7 +9,7 @@ const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length 
 
 function node(album_id: number, name: string, extra: Partial<AlbumNode> = {}): AlbumNode {
   return {
-    album_id, name, parent_id: null, membership: "hand_picked", filter_id: null, scope: null, group_by: [], write_tags: true,
+    album_id, name, parent_id: null, membership: "hand_picked", group_by: [], write_tags: true, shared_with: [],
     is_protected: false, is_pinned: false, export_enabled: false, export_shape: "one_folder", target_type: null, owner_id: 1,
     photo_count: 5, has_children: false, path: [name], ...extra,
   };

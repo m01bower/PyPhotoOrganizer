@@ -67,21 +67,24 @@ def test_create_rename_and_names_ignore_case(photos_db, ctx):
     assert filters.get_saved_filter(ctx, sf["filter_id"])["name"] == "beach days"
 
 
-def test_filters_in_use_preview_and_self_reference(photos_db, ctx):
-    # album 3 "Best of Spain" uses filter 1 (favourite) and looks in its parent, album 1 and below
-    assert [u["album_id"] for u in filters.list_filter_usage(ctx, 1)["items"]] == [3]
-    assert filters.get_saved_filter(ctx, 1)["used_in_count"] == 1
-    effect = filters.preview_update_saved_filter(ctx, 1, flt(rule("camera", cameras=["Canon EOS R"])))["items"]
-    assert effect == [{"album_id": 3, "path": ["Spain", "Best of Spain"], "join": 1, "leave": 0, "before": 1,
-                       "after": 2}]
-    e = pytest.raises(ServiceError, filters.delete_saved_filter, ctx, 1)
-    assert e.value.code is ErrorCode.CONFLICT and e.value.details["albums"] == [3]
+def test_only_suggestions_use_a_saved_filter(photos_db, ctx):
+    # album 3 "Best of Spain" is a smart album with its own rules: filter 1 is not in use (CC-018)
+    assert filters.list_filter_usage(ctx, 1)["items"] == []
+    assert filters.get_saved_filter(ctx, 1)["used_in_count"] == 0
+    assert filters.preview_update_saved_filter(ctx, 1, flt(rule("camera", cameras=["Canon EOS R"])))["items"] == []
     loop = flt(rule("in_album", album_ids=[1], include_sub_albums=True))
-    assert code(lambda: filters.update_saved_filter(ctx, 1, filter=loop)) is ErrorCode.CONFLICT
-    other = filters.create_saved_filter(ctx, "Spain album", loop)
-    runtime.db().write(lambda c: c.execute("UPDATE Albums SET suggest_filter_id = ? WHERE id = 2",
-                                           (other["filter_id"],)))
-    assert filters.list_filter_usage(ctx, other["filter_id"])["items"][0]["role"] == "suggestion"
+    saved = filters.update_saved_filter(ctx, 1, filter=loop)        # no album follows it, so no loop and no job
+    assert saved["job_id"] is None
+    assert filters.list_photos(ctx, lib_album_filter(3))["total"] == 1      # Best of Spain unchanged
+    runtime.db().write(lambda c: c.execute("UPDATE Albums SET suggest_filter_id = 1 WHERE id = 2"))
+    usage = filters.list_filter_usage(ctx, 1)["items"]
+    assert [(u["album_id"], u["role"]) for u in usage] == [(2, "suggestion")]
+    e = pytest.raises(ServiceError, filters.delete_saved_filter, ctx, 1)
+    assert e.value.code is ErrorCode.CONFLICT and e.value.details["albums"] == [2]
+
+
+def lib_album_filter(album_id):
+    return flt(rule("in_album", album_ids=[album_id]))
 
 
 def test_deleting_a_filter_drops_its_shortcut(photos_db, ctx):

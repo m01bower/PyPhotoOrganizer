@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES)."""
 OPERATOR_NAME = "Me"
@@ -279,4 +279,10 @@ def _upgrade_1_to_2(conn: sqlite3.Connection) -> None:
     _rebuild_table(conn, "Sidecars", 2)
 
 
-_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2}
+def _upgrade_2_to_3(conn: sqlite3.Connection) -> None:
+    """CC-020: smart albums own their rules; the operator's saved filters become smart albums."""
+    from core.db.upgrade_v3 import upgrade
+    upgrade(conn, _schema_sql())
+
+
+_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3}

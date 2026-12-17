@@ -1,6 +1,6 @@
 /**
  * The sidebar in the operator's order (overrides the boards'): finding photos (Pinned, Library,
- * Folders, Albums, Map, Tags), a thin line, then work (Review, Ratings, Saved filters, Original
+ * Folders, Albums, Map, Tags), a thin line, then work (Review, Ratings, Original
  * folders). Review holds Needs review, Duplicates, Similar photos, Location review and Trash, each
  * opening the screen its menu item opens. Features switched off hide their sections and lines.
  */
@@ -61,13 +61,13 @@ async function start() {
 describe("sidebar order", () => {
   it("lists finding photos first, a thin line, then work; Pinned, Library, Albums and Review start open", async () => {
     await start();
-    expect(headings()).toEqual(["Pinned", "Library", "Folders", "Albums", "Map", "Tags", "Review", "Ratings", "Saved filters", "Original folders"]);
-    expect(sidebarSections()).toEqual(["Pinned", "Library", "Folders", "Albums", "Tags", "Review", "Ratings", "Saved filters", "Original folders"]);
+    expect(headings()).toEqual(["Pinned", "Library", "Folders", "Albums", "Map", "Tags", "Review", "Ratings", "Original folders"]);
+    expect(sidebarSections()).toEqual(["Pinned", "Library", "Folders", "Albums", "Tags", "Review", "Ratings", "Original folders"]);
     const divider = within(sidebar()).getByRole("separator");
     expect(divider.previousElementSibling).toHaveTextContent("Tags");
     expect(divider.nextElementSibling).toHaveTextContent("Review");
     for (const open of ["Pinned", "Library", "Albums", "Review"]) expect(heading(open)).toHaveAttribute("aria-expanded", "true");
-    for (const closed of ["Folders", "Tags", "Ratings", "Saved filters", "Original folders"]) expect(heading(closed)).toHaveAttribute("aria-expanded", "false");
+    for (const closed of ["Folders", "Tags", "Ratings", "Original folders"]) expect(heading(closed)).toHaveAttribute("aria-expanded", "false");
     expect(within(sidebar()).queryByText("Archive folders")).toBeNull();
     expect(within(sidebar()).queryByText("Trash and duplicates")).toBeNull();
   });
@@ -168,12 +168,12 @@ describe("features switched off", () => {
     featuresOff("map_places", "tags", "ratings_labels", "similar_photos");
     await start();
     await waitFor(() => expect(headings()).not.toContain("Map"));
-    expect(headings()).toEqual(["Pinned", "Library", "Folders", "Albums", "Review", "Saved filters", "Original folders"]);
+    expect(headings()).toEqual(["Pinned", "Library", "Folders", "Albums", "Review", "Original folders"]);
     await waitFor(() => expect(line("Duplicates")).toBeInTheDocument());
     expect(within(sidebar()).queryByRole("button", { name: /^Similar photos/ })).toBeNull();
     expect(within(sidebar()).queryByRole("button", { name: /^Location review/ })).toBeNull();
     expect(within(sidebar()).queryByRole("button", { name: /^Places disagree/ })).toBeNull();
-    expect(sidebarSections((f) => !["tags", "ratings_labels"].includes(f))).toEqual(["Pinned", "Library", "Folders", "Albums", "Review", "Saved filters", "Original folders"]);
+    expect(sidebarSections((f) => !["tags", "ratings_labels"].includes(f))).toEqual(["Pinned", "Library", "Folders", "Albums", "Review", "Original folders"]);
   });
 
   it("come back when switched on again", async () => {

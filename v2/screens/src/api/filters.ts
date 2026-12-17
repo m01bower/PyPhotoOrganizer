@@ -156,6 +156,8 @@ export const DATE_FLAGS: IssueKind[] = [
 
 /** Library (source) names by root ID, filled as the Library line loads them, for the words on chips. */
 export const LIBRARY_NAMES = new Map<number, string>();
+/** Album names by ID, filled wherever albums are listed, so an Album chip reads "Italy, and inside it" (D-44). */
+export const ALBUM_NAMES = new Map<number, string>();
 
 /** The filter window's sections; each one's pin puts "section:<key>" on the bar. */
 export const SECTIONS: { key: string; title: string; kinds: RuleKind[] }[] = [
@@ -231,8 +233,13 @@ export function ruleValue(r: FilterRule): string {
       return (r.issues ?? []).map(issueWords).join(" or ");
     case "tag":
       return (r.tag_paths ?? []).map((t) => t.split("|").pop()).join(" or ");
-    case "in_album":
-      return r.album_ids?.length ? `${r.album_ids.length} album${r.album_ids.length > 1 ? "s" : ""}` : "in no album";
+    case "in_album": {
+      const ids = r.album_ids ?? [];
+      if (!ids.length) return "in no album";
+      const named = ids.every((id) => ALBUM_NAMES.has(id));
+      const words = named ? ids.map((id) => ALBUM_NAMES.get(id)).join(" or ") : `${ids.length} album${ids.length > 1 ? "s" : ""}`;
+      return r.include_sub_albums ? `${words}, and inside ${ids.length > 1 ? "them" : "it"}` : words;
+    }
     case "camera":
       return (r.cameras ?? []).join(" or ");
     case "gps_area":

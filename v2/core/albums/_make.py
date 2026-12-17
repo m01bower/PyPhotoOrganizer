@@ -1,10 +1,10 @@
 """Albums made from something else: a filter, a generated sub-album, groups, a tag, an imported folder tree.
 
-What: each saves what it needs (a saved filter through C8) and creates the
-album or albums through the same create rules as + Album, in one transaction.
+What: each creates the album or albums through the same create rules as New
+album, in one transaction; a smart album gets its own copy of its rules (CC-018).
 Why: Save as album, Make a separate album from this, Create albums for
 selected groups, Make album from this tag, and the folder-tree album an
-import makes (Spec 3, Creating albums; Filter albums; Albums and tags).
+import makes (Spec 3, Creating albums; Filter albums; Albums and tags; D-44).
 Outcome: the album IDs made or found again.
 """
 from __future__ import annotations
@@ -31,15 +31,6 @@ def _filter_of(*rules: dict[str, Any], include_in_review: bool = False) -> Filte
                      "items": [{"join": "and", "node": r} for r in rules]}}  # type: ignore[typeddict-item]
 
 
-def free_filter_name(name: str) -> str:
-    """The name, or "<name> (2)" and so on when a saved filter already has it (case ignored)."""
-    taken = {r[0].lower() for r in st.q("SELECT name FROM SavedQueries")}
-    out, n = name, 2
-    while out.lower() in taken:
-        out, n = f"{name} ({n})", n + 1
-    return out
-
-
 def _add_all(op: ops.Op, album_id: int, ids: list[int]) -> int:
     changed = 0
     for start in range(0, len(ids), st.MAX_IDS):
@@ -49,22 +40,14 @@ def _add_all(op: ops.Op, album_id: int, ids: list[int]) -> int:
 
 # --- Save as album and generated sub-albums ----------------------------------------------------
 
-def from_filter(ctx: RequestContext, name: Any, f: Filter, parent_id: int | None, scope: Any,
-                group_by: Any) -> int:
-    if scope is None:
-        raise invalid("scope", ops.CHOOSE_SCOPE)
+def from_filter(ctx: RequestContext, name: Any, f: Filter, parent_id: int | None, group_by: Any) -> int:
     clean = st.clean_name(name)
     levels = ops.check_levels(group_by)
     if parent_id is not None:
         st.album(parent_id)
-    mem.check_scope(scope, parent_id)
     st.check_name(clean)
-
-    def make(op: ops.Op) -> int:
-        saved = filters.create_saved_filter(ctx, clean, f)
-        return ops.create(op, {"name": clean, "parent_id": parent_id, "membership": "filter",
-                               "filter_id": saved["filter_id"], "scope": scope, "group_by": levels})
-    return ops.run(ctx, make)
+    return ops.run(ctx, lambda op: ops.create(op, {"name": clean, "parent_id": parent_id, "membership": "filter",
+                                                   "rules": f, "group_by": levels}))
 
 
 def _group_rule(level: str, key: str) -> dict[str, Any]:
@@ -111,7 +94,7 @@ def from_generated(ctx: RequestContext, album_id: int, keys: Any, name: Any) -> 
     a = st.album(album_id)
     levels = st.group_by(a)
     if a["membership"] != "filter" or not levels:
-        raise st.conflict("only a grouped filter album has generated sub-albums")
+        raise st.conflict("only a grouped smart album has generated sub-albums")
     if not isinstance(keys, list) or not keys or len(keys) > len(levels) or any(not isinstance(k, str) for k in keys):
         raise invalid("keys", "one key per grouping level, at most")
     group = next((g for g in mem.all_groups(ctx, mem.in_album_filter(album_id), levels) if g["keys"] == keys), None)
@@ -119,18 +102,14 @@ def from_generated(ctx: RequestContext, album_id: int, keys: Any, name: Any) -> 
         raise not_found("generated sub-album", "/".join(keys))
     if "none" in keys:
         raise invalid("keys", "the group of photos with nothing to group by cannot be its own album")
-    base = mem.saved_filter(ctx, a["filter_id"])
+    base: Filter = st.rules(a)  # type: ignore[assignment]
     new: Filter = copy.deepcopy(base)
     new["root"] = _filter_of(base["root"], *[_group_rule(levels[i], k) for i, k in enumerate(keys)])["root"]  # type: ignore[arg-type]
     label = name.strip() if isinstance(name, str) and name.strip() else f"{a['album_name']}, {group['label']}"
     label = st.check_name(label)
 
-    def make(op: ops.Op) -> int:
-        saved = filters.create_saved_filter(ctx, free_filter_name(label), new)
-        return ops.create(op, {"name": label, "parent_id": a["parent_id"], "membership": "filter",
-                               "filter_id": saved["filter_id"], "scope": a["scope"],
-                               "group_by": levels[len(keys):]})
-    return ops.run(ctx, make)
+    return ops.run(ctx, lambda op: ops.create(op, {"name": label, "parent_id": a["parent_id"], "membership": "filter",
+                                                   "rules": new, "group_by": levels[len(keys):]}))
 
 
 # --- Create albums for selected groups ---------------------------------------------------------
@@ -226,10 +205,8 @@ def from_tag(ctx: RequestContext, tag_path: Any, membership: Any, parent_id: int
             else:
                 rule = {"type": "rule", "kind": "tag", "tag_paths": [path], "include_below": not mirror_branch}
                 if membership == "filter":
-                    saved = filters.create_saved_filter(
-                        ctx, free_filter_name(f"Tagged {path.replace('|', ' > ')}"), _filter_of(rule))
                     target = ops.create(op, {"name": name, "parent_id": under, "membership": "filter",
-                                             "filter_id": saved["filter_id"], "scope": "archive"})
+                                             "rules": _filter_of(rule)})
                 else:
                     target = ops.create(op, {"name": name, "parent_id": under})
                 made["created"].append(target)
@@ -243,7 +220,7 @@ def from_tag(ctx: RequestContext, tag_path: Any, membership: Any, parent_id: int
 # --- The folder-tree album of an import --------------------------------------------------------
 
 def _folder_rule_of(ctx: RequestContext, a: dict[str, Any]) -> str | None:
-    rules = [n for item in mem.saved_filter(ctx, a["filter_id"])["root"]["items"]
+    rules = [n for item in (st.rules(a) or {"root": {"items": []}})["root"]["items"]
              if (n := item["node"]).get("kind") == "original_folder"]
     return rules[0].get("folder") if rules else None
 
@@ -265,9 +242,8 @@ def folder_tree(ctx: RequestContext, session_id: Any, original_folder: Any, name
     f = _filter_of({"type": "rule", "kind": "original_folder", "folder": folder}, include_in_review=True)
 
     def make(op: ops.Op) -> int:
-        saved = filters.create_saved_filter(ctx, free_filter_name(f"Original folder under {folder}"), f)
-        aid = ops.create(op, {"name": album_name, "membership": "filter", "filter_id": saved["filter_id"],
-                              "scope": "archive", "group_by": ["original_folder"], "write_tags": True})
+        aid = ops.create(op, {"name": album_name, "membership": "filter", "rules": f,
+                              "group_by": ["original_folder"], "write_tags": True})
         op.set_columns(aid, {"is_folder_tree": 1})
         return aid
     return ops.run(ctx, make)

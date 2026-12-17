@@ -3,19 +3,18 @@
  * operator's order, which overrides the boards'), with a thin line between them:
  * - finding and viewing photos: Pinned, Library, Folders, Albums, Map, Tags;
  * - work: Review (Needs review with its date levels, Duplicates, Similar photos, Location review,
- *   Trash), Ratings, Saved filters, Original folders.
+ *   Trash), Ratings, Original folders. Saved filters are smart albums now (D-44), under Albums.
  * Each node shows its photo count; Pinned, Library, Albums and Review start open. Clicking a node
  * shows its photos; Ctrl+click opens it in a new tab. A Review line opens its screen (the sidebar is
- * the Review screens' only home; there are no menus). Saved filters ends with "Manage saved
- * filters…". Features switched off in Settings › Features hide their sections and lines.
+ * the Review screens' only home; there are no menus). Features switched off in Settings › Features hide their sections and lines.
  */
 import {
   Calendar, CalendarX2, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Download, Filter, Folder, Image, Images, Info, Lock,
-  MapPin, Palette, Plus, Settings2, Square, Star, Tag, Trash2, Upload, Waves, X,
+  MapPin, Palette, Plus, Square, Star, Tag, Trash2, Upload, Waves, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
-import { makeFilter } from "../api/filters";
+import { ALBUM_NAMES, makeFilter } from "../api/filters";
 import type { Feature, FilterRule, TreeName } from "../api/types";
 import { FEATURES_CHANGED } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
@@ -350,6 +349,7 @@ const LOADERS: Record<string, Loader> = {
       call("albums/list_albums", { parent_id: parent === null ? null : Number(parent), include_filter_albums: true, page_size: 500 }),
       exportStates(),
     ]);
+    page.items.forEach((a) => ALBUM_NAMES.set(a.album_id, a.name));
     const items: Item[] = page.items.map((a) => ({
       id: String(a.album_id),
       label: a.name,
@@ -387,20 +387,6 @@ const LOADERS: Record<string, Loader> = {
       pick: { kind: "rule", label: a.name, rule: { type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: true } },
     }));
   },
-  saved: async () => {
-    const page = await call("filters/list_saved_filters", { page_size: 500 });
-    const items: Item[] = page.items.map((f) => ({
-      id: `filter:${f.filter_id}`,
-      label: f.name,
-      hasChildren: false,
-      icon: <Filter size={ICON} aria-hidden="true" />,
-      extra: f.is_system ? <span className="muted small">system</span> : undefined,
-      uncounted: f.is_system,
-      pick: { kind: "node", ref: `filter:${f.filter_id}`, label: f.name },
-    }));
-    items.push({ id: "saved:manage", label: "Manage saved filters…", hasChildren: false, icon: <Settings2 size={ICON} aria-hidden="true" />, run: menu("filters.saved") });
-    return items;
-  },
   tags: async (parent) => {
     const page = await call("ratings/list_tags", { parent_path: parent, page_size: 500 });
     return page.items.map((t) => ({
@@ -417,21 +403,20 @@ const LOADERS: Record<string, Loader> = {
 /** What a section's heading counts once its top level is loaded: the photos waiting at a date level, or its items. */
 function headingCount(key: string, items: Item[]): number | undefined {
   if (key === "review") return items.find((it) => it.id === "review:needs")?.count;
-  if (key === "albums" || key === "saved" || key === "tags") return items.filter((it) => !it.run && !it.uncounted).length;
+  if (key === "albums" || key === "tags") return items.filter((it) => !it.run && !it.uncounted).length;
   return undefined;
 }
 
 /** What an empty section says. */
 const EMPTY_NOTES: Record<string, string> = {
-  pinned: "No pinned albums. Pin an album in the album editor to keep it at the top here.",
+  pinned: "No pinned albums. Pin an album on the Albums tab to keep it at the top here.",
   archive_folders: "No photos in the archive yet.",
   original_folders: "No imports yet: the folders photos came from show here.",
-  saved: "No saved filters. Set a filter on the bar, then Save.",
   tags: "No tags yet. Add tags to photos in the details panel.",
 };
 
 /** Sections closed at the start whose heading still shows its count (as the boards do). */
-const COUNTED_CLOSED = ["saved", "tags"];
+const COUNTED_CLOSED = ["tags"];
 
 interface SectionDef {
   key: string;
@@ -450,11 +435,10 @@ const FIND: SectionDef[] = [
 ];
 const FIND_AFTER_MAP: SectionDef[] = [{ key: "tags", title: "Tags", open: false, feature: "tags" }];
 
-/** Work: reviewing, rating, saved filters and where photos came from. */
+/** Work: reviewing, rating and where photos came from. */
 const WORK: SectionDef[] = [
   { key: "review", title: "Review", open: true },
   { key: "ratings_colours", title: "Ratings", open: false, feature: "ratings_labels" },
-  { key: "saved", title: "Saved filters", open: false },
   { key: "original_folders", title: "Original folders", open: false },
 ];
 

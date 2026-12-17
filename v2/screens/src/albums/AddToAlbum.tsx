@@ -1,8 +1,8 @@
 /**
  * Add to album (key A, Actions › Add to album…; Spec 7, Saved filters and Add to album; board
- * AddToAlbum): a picker of albums for the selected photos, recent albums first. Filter albums are
- * left out, because a filter decides what they hold. Picking an album that only holds other albums
- * offers to make a new album inside it. Adding offers Undo (the photos that were not in before).
+ * AddToAlbum): a picker of hand-picked albums for the selected photos, recent albums first. Smart
+ * albums are left out, because their rules decide what they hold. Adding offers Undo (the photos
+ * that were not in before). + New album makes a hand-picked album inside the one chosen.
  */
 import { Lock, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -115,10 +115,6 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
       notify("Choose an album first: click one in the list, or find it by name.");
       return;
     }
-    if (picked.membership === "none") {
-      notify(`${picked.name} holds other albums only. Make a new album inside it to add photos.`, "warn");
-      return;
-    }
     if (alreadyIn && toAdd === 0) {
       notify(`All ${photoWords(ids.length)} are in ${picked.name} already.`);
       return;
@@ -155,7 +151,7 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
   const row = (a: AlbumNode, key: string, depth: number, label = a.name) => {
     const on = picked?.album_id === a.album_id;
     const n = on && alreadyIn ? alreadyIn.length : (held.get(a.album_id) ?? 0);
-    const inWords = n ? (n === ids.length ? `All ${ids.length} in` : `${n} of ${ids.length} in`) : a.membership === "none" ? "Holds albums" : "";
+    const inWords = n ? (n === ids.length ? `All ${ids.length} in` : `${n} of ${ids.length} in`) : "";
     return (
       <li key={key}>
         <button className={`al-pick${on ? " on" : ""}`} style={{ paddingLeft: 10 + depth * 16 }} aria-pressed={on} onClick={() => setPicked(a)}>
@@ -183,11 +179,7 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
     );
   }
 
-  const button = !picked
-    ? "Choose an album"
-    : picked.membership === "none"
-      ? `Make a new album inside ${picked.name}`
-      : `Add ${photoWords(toAdd)} to ${picked.name}`;
+  const button = !picked ? "Choose an album" : `Add ${photoWords(toAdd)} to ${picked.name}`;
 
   const words = ids.length === 1 ? "1 photo" : `${ids.length.toLocaleString()} photos`;
   return (
@@ -223,19 +215,18 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
             </ul>
           )}
         </div>
-        <p className="muted small al-pop-note">Filter albums aren't listed: a filter decides what they hold.</p>
+        <p className="muted small al-pop-note">Smart albums aren't listed: their rules decide what they hold.</p>
         <div className="al-pop-foot">
           {picked && picked.membership === "hand_picked" && <p className="muted small">Writes the tag Albums › {picked.path.join(" › ")}</p>}
-          {picked && picked.membership === "none" && <p className="al-amber small">{picked.name} holds other albums only. Make a new album inside it for these photos.</p>}
           <div className="al-row-gap">
-            <button className="link al-add" onClick={() => setMaking({ parent: picked?.membership === "none" ? picked.album_id : null })}>
+            <button className="link al-add" onClick={() => setMaking({ parent: picked?.album_id ?? null })}>
               <Plus size={13} /> New album
             </button>
             <span className="spacer" />
             <button className="btn ghost" onClick={onClose}>
               Cancel
             </button>
-            <button className="btn primary" onClick={() => (picked?.membership === "none" ? setMaking({ parent: picked.album_id }) : void add())}>
+            <button className="btn primary" onClick={() => void add()}>
               {button}
             </button>
           </div>

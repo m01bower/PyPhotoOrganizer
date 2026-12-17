@@ -85,7 +85,7 @@ describe("Date › Between", () => {
 describe("the filter bar", () => {
   it("Marks opens one drop-down with a line per mark, common choices on each, and Done", async () => {
     const onChange = vi.fn();
-    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} onSaved={() => {}} effective={null} />);
+    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Marks" }));
     const pop = await screen.findByRole("dialog", { name: "Marks" });
     for (const name of ["Rating", "Colour label", "Favourite", "Red X"]) expect(within(pop).getByRole("button", { name })).toBeInTheDocument();
@@ -97,7 +97,7 @@ describe("the filter bar", () => {
 
   it("Original folder lists the library's folders, most photos first, as one-click choices", async () => {
     const onChange = vi.fn();
-    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} onSaved={() => {}} effective={null} />);
+    shown(<FilterBar filter={null} onChange={onChange} onOpenWindow={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Original folder" }));
     const pop = await screen.findByRole("dialog", { name: "Original folder" });
     const picks = await within(pop).findAllByRole("button", { name: /^Original folder: / });
@@ -112,7 +112,7 @@ describe("the filter bar", () => {
       { type: "rule", kind: "favourite", negate: true },
     ]);
     const onChange = vi.fn();
-    shown(<FilterBar filter={f} onChange={onChange} onOpenWindow={() => {}} onSaved={() => {}} effective={f} />);
+    shown(<FilterBar filter={f} onChange={onChange} onOpenWindow={() => {}} />);
     const row = screen.getByLabelText("Filters in use");
     expect(row).toHaveTextContent("Date 14 to 21 June 2019");
     expect(row).toHaveTextContent("Favourite no");
@@ -120,12 +120,12 @@ describe("the filter bar", () => {
     expect(onChange.mock.calls[0][0].root.items[1].join).toBe("or");
   });
 
-  it("the checklist shows each section as a box, saved filters too, and Back to the default five once changed", async () => {
-    shown(<FilterBar filter={null} onChange={vi.fn()} onOpenWindow={() => {}} onSaved={() => {}} effective={null} />);
+  it("the checklist shows each section as a box, the review lists too, and Back to the default five once changed", async () => {
+    shown(<FilterBar filter={null} onChange={vi.fn()} onOpenWindow={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Choose what is on the bar" }));
     const list = await screen.findByRole("dialog", { name: "Choose what is on the bar" });
     expect(within(list).getByText("Show on the bar")).toBeInTheDocument();
-    expect(within(list).getByText("Saved filters")).toBeInTheDocument();
+    expect(within(list).getByText("Review lists")).toBeInTheDocument();
     expect(within(list).queryByRole("button", { name: "Back to the default five" })).toBeNull();
     fireEvent.click(within(list).getByRole("checkbox", { name: "Holiday" }));
     await waitFor(() => expect(engine.callsTo("filters/set_filter_bar_shortcuts")).toHaveLength(1));

@@ -51,7 +51,8 @@ export function sortFor(newestFirst: boolean): SortKey[] | null {
   return newestFirst ? [{ field: "date_taken", descending: true }] : null;
 }
 
-export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newestFirst: boolean): GridData {
+/** sort, when given, is used instead of the date order newestFirst picks (the Albums tab's Sort). */
+export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newestFirst: boolean, sort: SortKey[] | null = null): GridData {
   const [groups, setGroups] = useState<GridGroup[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,9 +61,9 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
   const [reloadToken, setReloadToken] = useState(0);
   const photos = useRef(new Map<string, GroupPhotos>());
   const generation = useRef(0);
-  const query = useRef({ filter, groupBy, newestFirst });
-  query.current = { filter, groupBy, newestFirst };
-  const queryKey = JSON.stringify([filter, groupBy, newestFirst]);
+  const query = useRef({ filter, groupBy, newestFirst, sort });
+  query.current = { filter, groupBy, newestFirst, sort };
+  const queryKey = JSON.stringify([filter, groupBy, newestFirst, sort]);
 
   const fetchPage = useCallback(async (key: string, keys: string[], gen: number) => {
     const entry = photos.current.get(key) ?? { ids: [], cursor: null, done: false, loading: false };
@@ -75,7 +76,7 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
         filter: q.filter,
         group_by: q.groupBy.length ? q.groupBy : null,
         group_keys: q.groupBy.length ? keys : null,
-        sort: sortFor(q.newestFirst),
+        sort: q.sort ?? sortFor(q.newestFirst),
         cursor: entry.cursor,
         page_size: PAGE_SIZE,
       });
