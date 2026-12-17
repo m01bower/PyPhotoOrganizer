@@ -96,6 +96,10 @@ class GoogleTarget:
     def taken_names(self, folder: str) -> set[str]:
         return set()
 
+    def held(self) -> set[str]:
+        """The media item IDs the album holds that the app can see (only those the app added)."""
+        return self.client.list_album_items(self.access, self.album_id)
+
     def holds_copy(self, source: Path, folder: str, name: str) -> str | None:
         return None                                       # a Google album is only ever filled by the app
 

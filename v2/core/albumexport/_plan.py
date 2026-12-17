@@ -108,6 +108,7 @@ class Plan:
     gone: list[Copy]
     copies: list[Copy]
     wants: list[Want]
+    same: list[tuple[Want, Copy]]           # copies at the current target already holding their member's revision
 
 
 def settings(ctx: RequestContext, album_id: int) -> Settings:
@@ -222,9 +223,10 @@ def plan(ctx: RequestContext, s: Settings) -> Plan:
     wanted = {(w.folder, w.photo_id) for w in want_list}
     gone += [c for k, c in here.items() if k not in wanted]
     add = [w for w in want_list if (w.folder, w.photo_id) not in here]
-    replace = [(w, here[(w.folder, w.photo_id)]) for w in want_list
-               if (w.folder, w.photo_id) in here and here[(w.folder, w.photo_id)].file_hash != w.file_hash]
-    return Plan(add=add, replace=replace, gone=gone, copies=have, wants=want_list)
+    held = [(w, here[(w.folder, w.photo_id)]) for w in want_list if (w.folder, w.photo_id) in here]
+    replace = [(w, c) for w, c in held if c.file_hash != w.file_hash]
+    same = [(w, c) for w, c in held if c.file_hash == w.file_hash]
+    return Plan(add=add, replace=replace, gone=gone, copies=have, wants=want_list, same=same)
 
 
 # --- copy names -------------------------------------------------------------------------------

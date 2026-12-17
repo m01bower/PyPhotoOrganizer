@@ -38,7 +38,8 @@ from core.albumexport import _secrets
 from core.shared import runtime
 
 SCOPES = ("openid", "email", "https://www.googleapis.com/auth/photoslibrary.appendonly",
-          "https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata")
+          "https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata",
+          "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata")
 RETURN_PATH = "/oauth/google"
 """Where Google sends the operator back: the web layer serves it on the engine's own address (CC-005 item 7)."""
 SIGN_IN_MINUTES = 10
@@ -61,6 +62,7 @@ class GoogleClient(Protocol):
     def find_or_create_album(self, access: str, title: str) -> str: ...
     def add_photo(self, access: str, album_id: str, path: Path, file_name: str) -> str: ...
     def remove_photos(self, access: str, album_id: str, media_ids: list[str]) -> None: ...
+    def list_album_items(self, access: str, album_id: str) -> set[str]: ...
 
 
 # --- the real client ----------------------------------------------------------------------------
@@ -118,6 +120,18 @@ class HttpsGoogleClient:
         for start in range(0, len(media_ids), 50):
             self._call(access, "POST", f"/albums/{album_id}:batchRemoveMediaItems",
                        {"mediaItemIds": media_ids[start:start + 50]})
+
+    def list_album_items(self, access: str, album_id: str) -> set[str]:
+        """The media items of an app-made album the app can see: Google shows the app only those it added."""
+        out: set[str] = set()
+        page = ""
+        while True:
+            got = self._call(access, "POST", "/mediaItems:search",
+                             {"albumId": album_id, "pageSize": 100, **({"pageToken": page} if page else {})})
+            out |= {str(m["id"]) for m in got.get("mediaItems", [])}
+            page = got.get("nextPageToken", "")
+            if not page:
+                return out
 
     def _token(self, form: dict[str, str]) -> dict[str, Any]:
         data = urllib.parse.urlencode({**form, "client_id": self.client_id,
