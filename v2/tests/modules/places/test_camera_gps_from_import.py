@@ -12,6 +12,7 @@ from core.db.connection import utc_now
 from core.imports import _read
 from core.places.jobs import catch_up_camera_positions
 from core.shared import exiftool, runtime
+from tests import real_import
 from tests.photo_factory import make_photo
 
 pytestmark = pytest.mark.skipif(not exiftool.available(), reason="ExifTool not installed")
@@ -64,3 +65,17 @@ def test_the_archive_already_imported_is_placed_at_engine_start(lib, ctx, tmp_pa
     assert row["state"] == "succeeded" and json.loads(row["result"])["camera_positions"] == 1
     assert lib.approved(pid)["method"] == "camera"
     assert catch_up_camera_positions() is None          # nothing left: no job on the next start
+
+
+def test_a_real_import_of_a_phone_photo_places_it(tmp_path, ctx):
+    """The whole import, every module real: the archive's finish step hands the photo to places."""
+    db = real_import.start(tmp_path / "real")
+    try:
+        card = tmp_path / "card"
+        make_photo(card / "IMG_0005.JPG", seed="p", gps=(36.7456, -3.8763))
+        make_photo(card / "IMG_0006.JPG", seed="q")
+        ids = real_import.run(ctx, card)
+        rows = {r["photo_id"]: r for r in db.query("SELECT * FROM PhotoGPS WHERE status = 'approved'")}
+        assert set(rows) == {ids["IMG_0005.JPG"]} and rows[ids["IMG_0005.JPG"]]["method"] == "camera"
+    finally:
+        runtime.stop_engine()
