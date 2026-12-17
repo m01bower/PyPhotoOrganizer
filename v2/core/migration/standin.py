@@ -65,13 +65,17 @@ def preview_migration(ctx: RequestContext, old_database: str) -> MigrationCheck:
 
 
 def _handler(h: JobHandle) -> dict[str, Any]:
-    report = _reports.setdefault(h.job_id, {"old_database_name": h.params["name"], "tables": [], "sample_files": []})
+    report = _reports.setdefault(h.job_id, {"old_database_name": h.params["name"], "tables": [], "sample_files": [],
+                                              "archive_read": None})
     for t in h.params["tables"]:
         new = 0 if t["action"] in ("rebuilt", "dropped") else t["rows"]
         report["tables"].append({"table": t["table"], "old_rows": t["rows"], "new_rows": new,
                                  "action": t["action"], "matches": True})
     report["sample_files"] = [{"photo_id": pid, "root_id": 1, "relative_path": f"2019/06/{pid:04d}.jpg", "found": True}
                               for pid in range(1, 101)]
+    report["archive_read"] = {"files": 38_412, "failed": 3, "with_camera": 35_102, "with_size": 37_890,
+                              "levels": [30_120, 4_210, 1_904, 388, 1_330], "to_review": 3_416, "filed_elsewhere": 212,
+                              "kept_dates": 457}
     return {"changed": len(report["tables"]), "failed": [], "ok": True}
 
 
@@ -86,7 +90,8 @@ def start_migration(ctx: RequestContext, old_database: str) -> JobId:
     runtime.jobs().register("migration", _handler)
     job_id = runtime.jobs().submit(ctx, "migration", {"tables": check["tables"],
                                                        "name": check["old_database_name"]})
-    _reports.setdefault(job_id, {"old_database_name": check["old_database_name"], "tables": [], "sample_files": []})
+    _reports.setdefault(job_id, {"old_database_name": check["old_database_name"], "tables": [], "sample_files": [],
+                                 "archive_read": None})
     return job_id
 
 

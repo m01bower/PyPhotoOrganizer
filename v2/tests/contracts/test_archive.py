@@ -136,3 +136,9 @@ def test_waiting_photos_say_where_they_wait_and_their_album(impl, ctx):    # CC-
     for r in archive.list_waiting_photos(ctx, SESSION)["items"]:
         assert r["staged_in"] and not r["staged_in"].startswith("/") and SESSION in r["staged_in"]
         assert r["album"] is None or isinstance(r["album"], str)
+
+
+def test_reread_step_for_a_finished_import(impl, ctx):                  # CC-014
+    from core.imports import service as imports
+    sid = imports.list_import_sessions(ctx)["items"][0]["session_id"]
+    assert archive.run_reread_step(ctx, sid) == {"done": 0, "remaining": 0, "failed": []}   # nothing scored waits

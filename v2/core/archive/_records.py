@@ -86,7 +86,8 @@ def date_family(conn: sqlite3.Connection, row: Any) -> str | None:
     return r[0] if r else None
 
 
-def _fields(conn: sqlite3.Connection, row: Any) -> dict[str, Any]:
+def fields(conn: sqlite3.Connection, row: Any) -> dict[str, Any]:
+    """The PhotoFields values read for a copy (its MetadataEvidence), with the merge's resolutions."""
     tags: dict[str, str] = {}
     for r in conn.execute("SELECT tag_name, value FROM MetadataEvidence WHERE staging_id = ? AND value IS NOT NULL "
                           "ORDER BY origin != 'file', id", (row["id"],)):
@@ -113,7 +114,7 @@ def write_photo_info(conn: sqlite3.Connection, row: Any, source_device: str | No
     """PhotoFields and the source's owner (if the photo has no PhotoFields yet) and the kept copy's folder
     in PhotoFolders."""
     if conn.execute("SELECT 1 FROM PhotoFields WHERE photo_id = ?", (row["photo_id"],)).fetchone() is None:
-        f = _fields(conn, row)
+        f = fields(conn, row)
         conn.execute(
             "INSERT INTO PhotoFields (photo_id, media_kind, title, caption, camera_make, camera_model, lens, width, "
             "height, software, orientation, duration_seconds, taken_local, taken_utc_offset) "
@@ -184,9 +185,16 @@ def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, k
         reason = "spot_check"
     else:
         return
+    add_review_row(conn, row, root_id, rel, value, family, reason)
+
+
+def add_review_row(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, filed_date: str | None,
+                   family: str | None, reason: str) -> None:
+    """The photo's Needs review row (UnreliableDates, Pending) with its scored suggestion; filed_date is the
+    date the archive copy is filed under."""
     conn.execute(
         "INSERT INTO UnreliableDates (file_hash, source_path, original_archive_path, original_date, date_source, "
         "flag_reason, relative_archive_path, photo_id, root_id, date_score, date_level, suggested_date, "
         "suggested_precision, suggested_is_limit, review_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'Pending')",
-        (row["file_hash"], row["source_path"], rel, value, family, reason, rel, row["photo_id"], root_id,
-         row["date_score"], row["date_level"], value, row["date_precision"], row["date_is_limit"]))
+        (row["file_hash"], row["source_path"], rel, filed_date, family, reason, rel, row["photo_id"], root_id,
+         row["date_score"], row["date_level"], row["suggested_date"], row["date_precision"], row["date_is_limit"]))

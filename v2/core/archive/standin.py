@@ -264,6 +264,10 @@ def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
     return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
 
 
+def run_reread_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
 def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     return {"changed": 0, "failed": []}  # type: ignore[return-value]
 

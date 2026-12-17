@@ -8,6 +8,7 @@ database into a snapshot beside the PyPhotoOrganizer 3.0 database, and submits a
   tables     every table copied in batches, keeping today's row IDs
   derived    PhotoFields, PhotoFolders and the no-date issue for each photo
   check      row counts, the files, the report
+  archive    every archive file read, as 3.0's import reads it (_archive_read, CC-014)
 Why: a migration of a large archive must survive a pause or a restart and be
 repeatable; every row of today's database must end up migrated, deliberately
 not copied, or failed with a reason (Spec 3, Schema and migration guarantee).
@@ -31,7 +32,7 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import BATCH_SIZE, utc_now
-from core.migration import _chains, _old, _plan, _report, _rows
+from core.migration import _archive_read, _chains, _old, _plan, _report, _rows
 from core.migration._plan import Source
 from core.shared import audit_route, features, runtime, storage
 from core.shared.jobs import JobHandle
@@ -354,7 +355,17 @@ def _write_derived(conn: sqlite3.Connection, ids: list[int]) -> None:
 
 
 def run(h: JobHandle) -> dict[str, Any] | None:
-    """The job handler. Foreign keys are off on this thread's connection while it copies (see the module notes)."""
+    """The job handler: the copy, then reading the archive's files (CC-014), each resumable."""
+    if (h.checkpoint or {}).get("step") != _archive_read.STEP:
+        report = _copy(h)
+        if report is None:
+            return None
+        h.save_checkpoint({"step": _archive_read.STEP, "report": report})
+    return _archive_read.run(h)
+
+
+def _copy(h: JobHandle) -> dict[str, Any] | None:
+    """Copy and check. Foreign keys are off on this thread's connection meanwhile (see the module notes)."""
     conn = runtime.db().connection()
     conn.execute("PRAGMA foreign_keys = OFF")
     r: Run | None = None

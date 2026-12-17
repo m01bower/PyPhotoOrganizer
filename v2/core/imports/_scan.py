@@ -203,7 +203,7 @@ def _file_time(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _os_times(st: os.stat_result) -> tuple[str, str]:
+def os_times(st: os.stat_result) -> tuple[str, str]:
     created = getattr(st, "st_birthtime", None) or (st.st_ctime if os.name == "nt" else min(st.st_ctime, st.st_mtime))
     return _file_time(created), _file_time(st.st_mtime)
 
@@ -220,7 +220,7 @@ def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: st
         st = f.path.stat()
     except OSError:
         return None                       # gone between the walk and now: it was never really found
-    created, modified = _os_times(st)
+    created, modified = os_times(st)
     cols = {"session_id": session_id, "source_path": str(f.path), "original_filename": f.path.name,
             "media_kind": f.media_kind, "file_size": st.st_size, "os_created": created, "os_modified": modified,
             "status": f.status, "status_timestamp": now}

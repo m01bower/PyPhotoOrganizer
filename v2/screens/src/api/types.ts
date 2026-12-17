@@ -238,6 +238,18 @@ export interface AlbumsMade {
   photos_added: number;
 }
 
+/** What reading the archive's files after the copy gave 3.0 (CC-014). */
+export interface ArchiveRead {
+  files: number;
+  failed: number;
+  with_camera: number;
+  with_size: number;
+  levels: number[];
+  to_review: number;
+  filed_elsewhere: number;
+  kept_dates: number;
+}
+
 export interface ArchiveSettings {
   organization_template: string;
   map_download_detail: boolean;
@@ -1199,6 +1211,7 @@ export interface MigrationReport {
   tables: TableReport[];
   sample_files: SampleFile[];
   ok: boolean;
+  archive_read: ArchiveRead | null;
 }
 
 export interface NamePreview {

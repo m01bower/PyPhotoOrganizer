@@ -17,7 +17,7 @@ from typing import Any, Literal
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, feature_off, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId
+from core.contracts.shapes import Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId, StepProgress
 from core.db.connection import utc_now
 from core.imports.service import (DEFAULT_SKIPPED_FOLDERS, ClueType, EventClue, EvidenceLine, EvidenceOrigin, FileId, FileStatus,
                                   ImportFile, ImportPreview, ImportRequest, ImportSession, ImportSettings,
@@ -640,3 +640,9 @@ def list_event_clues(ctx: RequestContext, photo_id: PhotoId | None = None,
                 for c in _clues(f["photo_id"])]
     rows = [c for c in rows if clue_type is None or c["clue_type"] == clue_type]
     return _page(rows, cursor, page_size)
+
+
+def run_read_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """The sample sessions are read already: nothing waits for step 2."""
+    _get_session(session_id)
+    return {"done": 0, "remaining": 0, "failed": []}

@@ -254,7 +254,8 @@ def _close_exiftool(pool: ThreadPoolExecutor, workers: int) -> None:
         f.result()
 
 
-def _files_to_read(session_id: str, root: Path, limit: int) -> list[_read.FileToRead]:
+def _files_to_read(session_id: str, root: Path | None, limit: int) -> list[_read.FileToRead]:
+    """The next 'found' files of a session. root None: folder words come from source_path (run_read_step)."""
     db = runtime.db()
     rows = db.query("SELECT * FROM ImportStaging "
                     "WHERE session_id = ? AND status = 'Staged' AND step = 'found' ORDER BY id LIMIT ?",
@@ -277,13 +278,57 @@ def _files_to_read(session_id: str, root: Path, limit: int) -> list[_read.FileTo
     out = []
     for r in rows:
         path = _source_file(r)
-        try:
-            folders = [root.name, *path.parent.relative_to(root).parts]
-        except ValueError:
-            folders = list(path.parent.parts[-3:])
+        if root is None:
+            folders = r["source_path"].replace("\\", "/").split("/")[:-1][-3:]
+        else:
+            try:
+                folders = [root.name, *path.parent.relative_to(root).parts]
+            except ValueError:
+                folders = list(path.parent.parts[-3:])
         out.append(_read.FileToRead(r["id"], path, [f for f in folders if f], r["os_created"], r["os_modified"],
                                     r["file_size"], sidecars.get(r["id"], [])))
     return out
+
+
+# -- run_read_step: step 2 for a session another module listed (CC-014) ----------------
+
+
+def _read_with_times(files: list[_read.FileToRead]) -> list[_read.ReadResult]:
+    """A worker's task: file times and size from the file where the row has none, then the read."""
+    for f in files:
+        if f.os_modified is None:
+            try:
+                st = f.path.stat()
+            except OSError:
+                continue                 # read_batch reports the file as gone
+            f.os_created, f.os_modified = _scan.os_times(st)
+            f.size = st.st_size if f.size is None else f.size
+    try:
+        return _read.read_batch(files)
+    except Exception as exc:  # ExifTool itself failed: these files fail, the rest go on
+        return [_read.ReadResult(f.staging_id, f.path, problem=f"could not be read: {exc}") for f in files]
+
+
+def read_step(session_id: str, limit: int) -> StepProgress:
+    _query.session_row(session_id)
+    db = runtime.db()
+    files = _files_to_read(session_id, None, max(1, int(limit)))
+    size = min(BATCH_SIZE, max(1, -(-len(files) // step_pool.size())))
+    chunks = [files[i:i + size] for i in range(0, len(files), size)]
+    results = [r for batch in step_pool.map(_read_with_times, chunks) for r in batch]
+
+    def write(conn: sqlite3.Connection) -> None:
+        _read.write_results(conn, session_id, results)
+        conn.executemany("UPDATE ImportStaging SET os_created = COALESCE(os_created, ?), "
+                         "os_modified = COALESCE(os_modified, ?), file_size = COALESCE(file_size, ?) WHERE id = ?",
+                         [(f.os_created, f.os_modified, f.size, f.staging_id) for f in files])
+    if results:
+        db.write(write)
+    failed = [Failure(id=r.staging_id, code=str(ErrorCode.EXTERNAL_FAILED), reason=r.problem)
+              for r in results if r.problem]
+    remaining = db.query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged' "
+                             "AND step = 'found'", (session_id,))[0]
+    return {"done": len(results) - len(failed), "remaining": remaining, "failed": failed}
 
 
 def _source_file(row: sqlite3.Row) -> Path:

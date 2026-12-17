@@ -153,7 +153,8 @@ def test_review_status_follows_the_correction(engine, ctx, old):
     migrate(ctx, old)
     h = old.hashes
     status = {r["file_hash"]: r["review_status"] for r in q("SELECT file_hash, review_status FROM UnreliableDates")}
-    assert status == {h["p3"]: "Pending", h["p5"]: "Corrected", h["p6"]: "Reorganized"}
+    assert status == {h["p3"]: "Pending", h["p5"]: "Corrected", h["p6"]: "Reorganized",
+                      h["v4"]: "Pending"}          # the sample video has no date in it: Needs review (CC-014)
 
 
 def test_photos_get_fields_folders_and_the_no_date_issue(engine, ctx, old):
@@ -163,7 +164,8 @@ def test_photos_get_fields_folders_and_the_no_date_issue(engine, ctx, old):
     h = old.hashes
     assert f[ids[h["p6"]]]["taken_local"] == "2017-07-04T12:30:00" and f[ids[h["p1"]]]["taken_local"] == "2019-06-14"
     assert f[ids[h["p3"]]]["taken_local"] is None and f[ids[h["v4"]]]["media_kind"] == "video"
-    assert q("SELECT photo_id, issue FROM PhotoIssues") == [{"photo_id": ids[h["p3"]], "issue": "no_date"}]
+    assert q("SELECT photo_id, issue FROM PhotoIssues ORDER BY photo_id") == \
+        [{"photo_id": ids[h["p3"]], "issue": "no_date"}, {"photo_id": ids[h["v4"]], "issue": "no_date"}]
     folders = q("SELECT photo_id, folder_path, is_original, import_session_id FROM PhotoFolders WHERE photo_id = ?",
                 (ids[h["p1"]],))
     assert folders == [{"photo_id": ids[h["p1"]], "folder_path": str(old.folder / "sources/card/DCIM"),
@@ -192,7 +194,8 @@ def test_settings_keep_todays_behaviour(engine, ctx, old):
     assert (m["auto_approve_level"], m["new_album_export_default"], m["album_copies_mode"]) == (5, 1, "snapshot")
     assert (m["filename_template"], m["enable_file_rename"]) == ("{original_name}", 0)   # D-20: never renamed
     assert (m["database_name"], m["schema_version"], m["videos_on_own_disks"]) == ("Family photos", SCHEMA_VERSION, 1)
-    assert q("SELECT target_type, field FROM ChangeLog") == [{"target_type": "job", "field": "migration"}]
+    assert q("SELECT target_type, field FROM ChangeLog") == [{"target_type": "job", "field": "migration"},
+                                                             {"target_type": "job", "field": "archive_read"}]
 
 
 def test_lost_parents_are_copied_and_reported(engine, ctx, old):

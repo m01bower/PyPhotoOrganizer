@@ -351,3 +351,43 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: settings (C14), Photo Review's key handling (the screens pass a changed key on
   as the standard one).
 - Status: done
+
+### CC-014 · A migrated archive is read as 3.0's import reads it
+- Asked by: the architect, 2026-12-16 (migration follow-up: after a migration from 2.x the 3.0 database had no camera,
+  size or date evidence, so dates were not scored by 3.0's rules); decided the same day: Needs review exactly as an
+  import (level 2 too), and photos filed under a different date are flagged, never moved by the migration
+- Change (added; nothing removed or renamed):
+  - `imports.run_read_step(ctx, session_id, limit=100) -> StepProgress` (engine-only): step 2 for files already listed
+    in a session (Staged, step 'found'), with the import's read code on the lent worker pool (`core.shared.workers`).
+    A file is opened through its source root and relative path and only read; a row without file times takes them
+    (and its size) from the file; folder words come from source_path.
+  - `archive.run_reread_step(ctx, session_id, limit=100) -> StepProgress` (engine-only): each 'scored' file whose
+    file_hash is in UniquePhotos fills its photo's empty PhotoFields (filing's field rules); its current version sets
+    the photo's date score, level and precision. A photo that needs a look by filing's own rule (level 2 or worse,
+    no date found, before 1900) gets a Pending UnreliableDates row as filing makes it, exactly as an import would;
+    so does a photo whose scored date differs from the date its archive copy is filed under (flag_reason "filed
+    under a different date"; its review row's level is at least 2, Quick review, because a Pending row at level 1
+    waits in no queue). A Pending row it already has takes the new score and suggestion. No file is moved: the
+    review decision moves it. A photo whose date the operator corrected or accepted (a review row not Pending, date source
+    operator, score 100, or a 2.x date_correction / manual_correction / exif_edit revision) keeps its date, score and
+    review rows. Nothing is read, moved or changed on disk. Step 'filed', status Archived.
+  - `migration.ArchiveRead` (files, failed, with_camera, with_size, levels [5 counts], to_review, filed_elsewhere,
+    kept_dates) and
+    `MigrationReport.archive_read: ArchiveRead | None` (None until the read is done).
+  - The migration job gains a last, resumable step: it lists every archive file (each version outside the delete
+    vault) in an import session of its own ("Archive read after migration", no job_id, so a new migration may still
+    replace it), then calls `imports.run_read_step` → `dates.run_score_step` → `archive.run_reread_step` until each
+    reports nothing remaining. Progress reads "Reading the archive's files: n of m" in the migration window. The rows
+    keep the place each photo was first found (2.x source_path) so the archive's own date folders, made from 2.x's
+    date, are never read as evidence. One audit entry (job, archive_read) and a section in the text report.
+  Real code, stand-ins, contract tests (`test_read_step_for_a_listed_session`, `test_reread_step_for_a_finished_import`,
+  `test_report_counts_the_archive_files_read`), module tests (`tests/modules/migration/test_archive_read.py`) and
+  types.ts.
+- Why: the brief asks for what 3.0's import would know (camera, pixel size, quality inputs, date evidence) without
+  duplicating the import's code; migration may use other modules only through their service.
+- Who is affected: imports (C1), archive (C5), migration (L9), the screens' migration window and generated types.
+  No schema change.
+- Not done: perceptual hashes are left to Find similar photos, which makes every missing one; sharpness is never
+  stored (worked out from the file when needed). Camera GPS read here is placed by places' start-up catch-up
+  (version-2 cff21b3), not by this step.
+- Status: done

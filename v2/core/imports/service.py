@@ -52,7 +52,7 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import JobId, MediaKind, Page, PersonId, PhotoId, RootId, SessionId
+from core.contracts.shapes import JobId, MediaKind, Page, PersonId, PhotoId, RootId, SessionId, StepProgress
 from core.shared.runtime import contract
 
 FileId = int
@@ -501,3 +501,20 @@ def list_event_clues(ctx: RequestContext, photo_id: PhotoId | None = None,
     """
     from core.imports import _query
     return _query.list_clues(ctx, photo_id, session_id, clue_type, cursor, page_size)
+
+
+# --- Engine-only functions (CC-001) -----------------------------------------
+# Called by other engine modules, never by screens: C17 does not publish run_ functions.
+
+
+@contract
+def run_read_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
+    """Step 2 for files already listed in a session (status Staged, step 'found'): read each file and its sidecars into MetadataEvidence and EventClues with the import's read code, setting step 'read' (CC-014).
+
+    Each file is opened through its source root and relative path and only read; the work runs on
+    the lent worker pool (core.shared.workers). A row without file times takes them, and its size,
+    from the file. Folder words come from source_path, where the file was first found.
+    Engine-only. Errors: NOT_FOUND (session); per file failures in failed (the file is not there).
+    """
+    from core.imports import _job
+    return _job.read_step(session_id, limit)
