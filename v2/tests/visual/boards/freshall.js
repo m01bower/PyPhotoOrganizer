@@ -53,10 +53,6 @@ module.exports = {
     await ui.key('f', ['control']);
     await ui.waitFor({ selector: '.filter-window' });
   },
-  async FreshSavedFilters(ui) {
-    await ui.menu('Review', 'Saved filters…');
-    await ui.waitFor({ selector: '.sf-row' });
-  },
   async FreshNeedsReview(ui) { await ui.menu('Review', 'Needs review'); },
   async FreshNeedsReviewDates(ui) {
     await ui.menu('Review', 'Needs review');
@@ -110,6 +106,12 @@ module.exports = {
   FreshSettingsBackup: settings('Backup'),
   FreshSettingsAdvanced: settings('Advanced'),
   FreshSettingsPeople: settings('People…'),
+  async FreshImportNewPerson(ui) {
+    await ui.menu('Import', 'Import…');
+    await ui.fill({ selector: '.import-window select[aria-label^="Whose photos"]' }, 'new');
+    await ui.focus("New person's name");
+    await ui.type('Anna');
+  },
   async FreshHelp(ui) { await ui.menu('Help', 'Help'); },
   async FreshHelpKeys(ui) { await ui.key('?'); },
 

@@ -100,3 +100,9 @@
 .rules-empty { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--text-2); font-size: 12px; line-height: 1.45; }
 .rules-empty strong { color: var(--text); font-size: 13px; }
 .line-none { padding: 1px 6px; font-size: 12px; }
+
+/* The Albums tab's rules row (D-44): "No rules yet" and "+ Add a rule" after the rules. */
+.chips-row .no-rules { padding: 2px 4px; }
+.chips-row .add-rule { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; }
+.save-smart { display: inline-flex; align-items: center; gap: 6px; }
+.popover.save-smart-pop { width: 340px; padding: 0; }

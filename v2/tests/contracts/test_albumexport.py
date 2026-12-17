@@ -42,7 +42,8 @@ def test_unknown_album_is_not_found(impl, ctx):
 
 def test_refresh_preview_then_job_brings_copies_up_to_date(impl, ctx):
     plan = albumexport.preview_refresh_export(ctx, 2)
-    assert plan == {"add": 2, "replace": 0, "remove": 0}
+    assert plan == {"add": 2, "replace": 0, "remove": 0, "missing": 0, "extra_files": [], "left_alone": [],
+                    "mirror": True}
     job = _run(ctx, albumexport.start_refresh_export(ctx, 2))
     assert job["state"] == "succeeded" and job["result"]["added"] == 2 and job["result"]["recognised"] == 0
     after = albumexport.get_album_export(ctx, 2)
@@ -50,7 +51,8 @@ def test_refresh_preview_then_job_brings_copies_up_to_date(impl, ctx):
 
 
 def test_rebuild_removes_every_copy_and_exports_again(impl, ctx):
-    assert albumexport.preview_rebuild_export(ctx, 2) == {"add": 6, "replace": 0, "remove": 4}
+    assert albumexport.preview_rebuild_export(ctx, 2) == {"add": 6, "replace": 0, "remove": 4, "missing": 0,
+                                                          "extra_files": [], "left_alone": [], "mirror": False}
     job = _run(ctx, albumexport.start_rebuild_export(ctx, 2))
     assert job["state"] == "succeeded"
     assert albumexport.get_album_export(ctx, 2)["last_rebuild"]
@@ -110,3 +112,23 @@ def test_refresh_all_and_list_exported(impl, ctx):
     assert [a["album_id"] for a in page["items"]] == [2] and page["next_cursor"] == ""
     job = _run(ctx, albumexport.start_refresh_all_exports(ctx))
     assert job["state"] == "succeeded" and job["result"]["failed"] == []
+
+
+def test_refresh_has_two_modes_set_by_sync_deletions(impl, ctx):
+    # CC-025: sync deletions on keeps the folder exactly like the album; off, Refresh only sends copies.
+    assert albumexport.preview_refresh_export(ctx, 2)["mirror"] is True
+    albumexport.update_album_export(ctx, 2, {"sync_deletions": False})
+    plan = albumexport.preview_refresh_export(ctx, 2)
+    assert plan["mirror"] is False and plan["missing"] == 0 and plan["extra_files"] == [] and plan["left_alone"] == []
+    assert plan["remove"] == 0
+    job = _run(ctx, albumexport.start_refresh_export(ctx, 2, remove_files=[]))
+    r = job["result"]
+    assert job["state"] == "succeeded" and r["extra_removed"] == 0 and r["put_back"] == 0
+    for key in ("put_back", "extra_removed", "extra_kept"):
+        assert isinstance(r[key], int)
+
+
+def test_remove_files_must_be_a_list_of_paths(impl, ctx):
+    with pytest.raises(ServiceError) as e:
+        albumexport.start_refresh_export(ctx, 2, remove_files="notes.txt")  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT

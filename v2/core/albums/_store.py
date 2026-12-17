@@ -165,6 +165,20 @@ def saved_filter_exists(filter_id: Any) -> bool:
     return q1("SELECT 1 FROM SavedQueries WHERE id = ?", (filter_id,)) is not None
 
 
+def rules(a: dict[str, Any]) -> dict[str, Any] | None:
+    """A smart album's own rules (CC-018); None for a hand-picked album."""
+    return json.loads(a["rules_json"]) if a.get("rules_json") else None
+
+
+def shared_with(a: dict[str, Any]) -> list[int]:
+    """Who can see it besides the operator (CC-019); people deleted since are left out."""
+    ids = json.loads(a.get("shared_with") or "[]")
+    if not ids:
+        return []
+    known = {r[0] for r in q(f"SELECT person_id FROM People WHERE person_id IN ({marks(len(ids))})", ids)}
+    return [i for i in ids if i in known]
+
+
 def group_by(a: dict[str, Any]) -> list[str]:
     return json.loads(a["group_by"]) if a.get("group_by") else []
 
@@ -191,10 +205,16 @@ def stored_member_rows(album_id: int) -> list[sqlite3.Row]:
 
 
 def stored_count(album_id: int) -> int:
+    return stored_count_of([album_id])
+
+
+def stored_count_of(album_ids: list[int]) -> int:
+    """Distinct photos put in these hand-picked albums, as their view shows them: not in the vault."""
+    marks = ", ".join("?" for _ in album_ids)
     return q1("SELECT COUNT(DISTINCT photo_id) FROM ("
-              " SELECT photo_id FROM AlbumMembers WHERE album_id = ?"
-              " UNION ALL SELECT photo_id FROM AlbumPhotos WHERE album_id = ? AND photo_id IS NOT NULL)"
-              f" WHERE photo_id NOT IN ({IN_VAULT})", (album_id, album_id))[0]
+              f" SELECT photo_id FROM AlbumMembers WHERE album_id IN ({marks})"
+              f" UNION ALL SELECT photo_id FROM AlbumPhotos WHERE album_id IN ({marks}) AND photo_id IS NOT NULL)"
+              f" WHERE photo_id NOT IN ({IN_VAULT})", (*album_ids, *album_ids))[0]
 
 
 def member_snapshot(album_id: int) -> list[dict[str, Any]]:

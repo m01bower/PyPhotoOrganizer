@@ -93,7 +93,7 @@ def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None,
         rows += [{"kind": "year", "label": f"Taken in {y}", "count": 0, "rule": rule("years", years=[y]),
                   "filter_id": None} for y in archive_years() if str(y).startswith(t)]
     rows += [{"kind": "saved_filter", "label": r["name"], "count": 0, "rule": None, "filter_id": r["id"]}
-             for r in runtime.db().query("SELECT id, name FROM SavedQueries WHERE instr(lower(name), ?) > 0 "
+             for r in runtime.db().query("SELECT id, name FROM SavedQueries WHERE is_system = 1 AND instr(lower(name), ?) > 0 "
                                          "ORDER BY id", (t,))]
     page = small_page(rows, cursor, page_size)
     for s in page["items"]:     # counts only for the suggestions shown

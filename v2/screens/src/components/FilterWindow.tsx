@@ -1,7 +1,8 @@
 /**
  * The filter window (Spec 7, Filter window), Ctrl+F: the shared rule builder (FilterBuilder) in a
  * dialog. The plain-English sentence and the photo count update as choices change. Show photos
- * applies it; Save saves it.
+ * applies it; Save as smart album keeps it as a smart album with its own copy of the rules (D-44).
+ * On the Albums tab it edits a smart album's rules, so it has no Save there.
  */
 import { useEffect, useState } from "react";
 import { Pin, Search, X } from "lucide-react";
@@ -17,9 +18,15 @@ interface Props {
   base: Filter | null;
   onShow: (f: Filter | null) => void;
   onClose: () => void;
+  /** Offer Save as smart album (Photos); off on the Albums tab, where the rules belong to the album. */
+  canSave?: boolean;
+  /** A smart album was made from it. */
+  onMade?: () => void;
+  /** The words of the main button. */
+  showWords?: string;
 }
 
-export function FilterWindow({ initial, base, onShow, onClose }: Props) {
+export function FilterWindow({ initial, base, onShow, onClose, canSave = true, onMade, showWords = "Show photos" }: Props) {
   const { notify, fail } = useNotices();
   const [draft, setDraft] = useState<Filter>(initial ?? makeFilter());
   const [find, setFind] = useState("");
@@ -69,27 +76,29 @@ export function FilterWindow({ initial, base, onShow, onClose }: Props) {
             Clear all
           </button>
           <span className="spacer" />
-          {saveName === null ? (
+          {!canSave ? null : saveName === null ? (
             <button className="btn ghost" onClick={() => setSaveName("")}>
-              Save as filter
+              Save as smart album
             </button>
           ) : (
             <span className="row-gap">
-              <input className="input" autoFocus placeholder="Name" aria-label="Name of the saved filter" value={saveName} onChange={(e) => setSaveName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+              <input className="input" autoFocus placeholder="Name this album" aria-label="Name of the smart album" value={saveName} onChange={(e) => setSaveName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
               <button
                 className="btn"
                 onClick={async () => {
-                  if (!saveName.trim()) return notify("Give the filter a name first.");
+                  if (!saveName.trim()) return notify("Type a name for the smart album first.");
+                  if (!draft.root.items.length && !base) return notify("Pick what it holds first: choose at least one rule.");
                   try {
-                    const f = await call("filters/create_saved_filter", { name: saveName.trim(), filter: combineFilters(base, draft) ?? makeFilter() });
-                    notify(`Saved as “${f.name}”`, "done");
+                    const a = await call("albums/create_album_from_filter", { name: saveName.trim(), filter: combineFilters(base, draft) ?? makeFilter(), parent_id: null });
+                    notify(`Made the smart album “${a.name}” with ${a.photo_count.toLocaleString()} photo${a.photo_count === 1 ? "" : "s"}. It is on the Albums tab.`, "done");
                     setSaveName(null);
+                    onMade?.();
                   } catch (e) {
-                    fail(e, "Save as filter");
+                    fail(e, "Save as smart album");
                   }
                 }}
               >
-                Save
+                Create smart album
               </button>
             </span>
           )}
@@ -97,7 +106,7 @@ export function FilterWindow({ initial, base, onShow, onClose }: Props) {
             Cancel
           </button>
           <button className="btn primary" onClick={() => onShow(draft.root.items.length ? draft : null)}>
-            Show photos
+            {showWords}
           </button>
         </div>
       </div>

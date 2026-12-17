@@ -17,7 +17,7 @@ def _build(conn) -> None:  # type: ignore[no-untyped-def]
     conn.execute("INSERT INTO People (person_id, name, created_timestamp) VALUES (?, 'Anna', '2026-01-01')", (ANNA,))
     conn.execute("UPDATE PhotoIds SET owner_id = ? WHERE photo_id IN (2, 6, 7, 8)", (ANNA,))
     lib.add_saved_filter(conn, 2, "Anna's photos", flt(rule("owner", person_ids=[ANNA])))
-    lib.add_album(conn, 5, "Anna", membership="filter", filter_id=2, scope="archive")
+    lib.add_album(conn, 5, "Anna", membership="filter", rules=flt(rule("owner", person_ids=[ANNA])))
     conn.execute("INSERT INTO PhotoEdits (photo_id, position, kind, request_id, created_timestamp) "
                  "VALUES (1, 1, 'crop', 'r', '2026')")
     conn.execute("INSERT INTO SimilarGroups (id, kind, status, created_timestamp) VALUES (1, 'similar', 'open', '2026')")

@@ -14,13 +14,22 @@ operator presses Refresh or Rebuild.
 Rules every function here follows:
 - Exports are never automatic: never after an import and never on a
   schedule (start_refresh_all_exports cannot be scheduled, L2).
-- Refresh copies in new members, replaces copies whose photo was revised
-  since it was copied, and removes members that left only when sync
-  deletions is on. Rebuild deletes every copy the album made and exports
-  again from the current members.
-- Both touch only files the album itself made, as recorded in its own
-  FileLocations rows (AlbumPhotos rows are C9's and go when a member leaves);
-  anything else in the folder is left alone.
+- Refresh has two modes, chosen by sync deletions (CC-025). Off, "copies
+  only": it copies in new members and replaces copies whose photo was
+  revised; whatever else is in the folder is left as it is. On, "keep the
+  folder exactly like the album": it also looks at what is really in the
+  folder (or the Meural folders meural1 to meural4), puts back the album's
+  copies that are missing or damaged (size differs from the archive file),
+  removes copies of members that left, and removes the files the album did
+  not make that the operator confirmed in the preview. System files the OS
+  makes (.DS_Store, Thumbs.db, desktop.ini, .Trashes, System Volume
+  Information, any name starting with a dot), links, and other albums'
+  copies are left alone; links are never followed; nothing outside the
+  export folder is ever touched. Rebuild deletes every copy the album made
+  and exports again from the current members.
+- Rebuild, and Refresh with sync deletions off, touch only files the album
+  itself made, as recorded in its own FileLocations rows (AlbumPhotos rows
+  are C9's and go when a member leaves).
 - Targets: a folder (USB stick, SD card, share), a Meural card layout
   (folders meural1 to meural4), or a Google Photos album the app creates
   and keeps filled. The default shape is one flat folder, each photo once.
@@ -94,11 +103,21 @@ class CopyNamePreview(TypedDict):
     clashes: int                   # names told apart with _1, _2
 
 
+class LeftAlone(TypedDict):
+    """A file in the export folder that a Refresh with sync deletions leaves as it is (CC-025)."""
+    path: str                      # below the export folder, with / between folders
+    why: Literal["system", "link", "other_album"]   # made by the OS; a link (never followed); another album's copy
+
+
 class ExportPlan(TypedDict):
     """What a Refresh or Rebuild would do, counted in files."""
     add: int
     replace: int
-    remove: int                    # Refresh: only with sync deletions; Rebuild: every copy the album made
+    remove: int                    # Refresh: copies of members that left, only with sync deletions; Rebuild: every copy the album made
+    missing: int                   # Refresh with sync deletions: the album's copies gone from the folder or damaged, put back (CC-025)
+    extra_files: list[str]         # Refresh with sync deletions: files in the folder the album did not make, removed once confirmed (CC-025)
+    left_alone: list[LeftAlone]    # Refresh with sync deletions: files seen and left as they are (CC-025)
+    mirror: bool                   # Refresh keeps the folder exactly like the album (sync deletions on); false for Rebuild (CC-025)
 
 
 class GoogleAccount(TypedDict):
@@ -156,21 +175,33 @@ def preview_copy_names(ctx: RequestContext, album_id: AlbumId, mode: CopyNameMod
 
 @contract
 def preview_refresh_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan:
-    """What Refresh would do: copies to add, replace and (with sync deletions) remove.
+    """What Refresh would do: copies to add and replace and, with sync deletions, copies to put back and remove.
 
-    Errors: NOT_FOUND, CONFLICT (export is off for the album).
+    Outcome: with sync deletions on a folder or Meural target, the folder is
+    read (never written) and every file the album did not make is named in
+    extra_files, every file left alone in left_alone. A Google Photos album is
+    not read here: copies missing from it are put back by the Refresh itself,
+    and photos added to it some other way are never removed (Google does not
+    let the app see or remove them) (CC-025).
+    Errors: NOT_FOUND, CONFLICT (export is off for the album),
+    PRECONDITION_FAILED (sync deletions on and the export folder cannot be
+    found on this computer, such as a card that is not plugged in).
     """
     return _settings.preview(ctx, album_id, rebuild=False)  # type: ignore[return-value]
 
 
 @contract
-def start_refresh_export(ctx: RequestContext, album_id: AlbumId) -> JobId:
+def start_refresh_export(ctx: RequestContext, album_id: AlbumId, remove_files: list[str] | None = None) -> JobId:
     """Bring an album's copies up to date (Refresh).
 
-    Outcome: a job ("export_album") that copies new members, replaces revised
-    ones and removes members that left when sync deletions is on, touching
-    only the album's own copies; its result is a BatchResult plus added,
-    replaced, removed and recognised. A new member whose copy is already
+    Outcome: a job ("export_album") that copies new members and replaces
+    revised ones. With sync deletions on it also puts back missing or damaged
+    copies, removes copies of members that left, and removes the files named
+    in remove_files (the preview's extra_files the operator confirmed) that
+    are still files the album did not make; a file not named is never
+    removed (CC-025). Its result is a BatchResult plus added, replaced,
+    removed, recognised, put_back, extra_removed and extra_kept (files the
+    album did not make that were not confirmed, so left). A new member whose copy is already
     in the folder under its own name with the same size (version 1's
     copies after a migration) is recorded as the album's copy, not copied
     again, and counted in recognised (CC-005 item 5). Files that fail are
@@ -178,9 +209,10 @@ def start_refresh_export(ctx: RequestContext, album_id: AlbumId) -> JobId:
     Errors: NOT_FOUND, CONFLICT (export off, or a Refresh or Rebuild of this
     album is already running), PRECONDITION_FAILED (Google target and not
     signed in; the export root has no location on this computer),
-    NOT_AVAILABLE (Google target while google_photos_export is off).
+    NOT_AVAILABLE (Google target while google_photos_export is off),
+    INVALID_INPUT (remove_files not a list of paths).
     """
-    return _start(ctx, album_id, rebuild=False)
+    return _start(ctx, album_id, rebuild=False, remove_files=_run.check_remove_files(remove_files))
 
 
 @contract
@@ -208,7 +240,8 @@ def start_refresh_all_exports(ctx: RequestContext) -> JobId:
     """Refresh every album with export on (the Refresh all exports utility).
 
     Outcome: one job ("export_album") refreshing each exported album in turn;
-    an album that cannot be refreshed (Google signed out, root missing) is
+    no file the album did not make is removed (there is no preview to confirm
+    them in: they are counted in extra_kept); an album that cannot be refreshed (Google signed out, root missing) is
     listed in failed by album_id and the rest go on. Never scheduled.
     """
     return runtime.jobs().submit(ctx, _run.JOB_REFRESH, {"album_ids": _settings.tree_order(), "rebuild": False})
@@ -283,9 +316,11 @@ def _google_on() -> None:
     features.require_feature(runtime.db(), "google_photos_export")
 
 
-def _start(ctx: RequestContext, album_id: AlbumId, rebuild: bool) -> JobId:
+def _start(ctx: RequestContext, album_id: AlbumId, rebuild: bool, remove_files: list[str] | None = None) -> JobId:
     s = _plan.settings(ctx, album_id)
     _run.check_ready(s)
     _run.check_not_running(album_id)
-    return runtime.jobs().submit(ctx, _run.JOB_REBUILD if rebuild else _run.JOB_REFRESH,
-                                 {"album_ids": [album_id], "rebuild": rebuild})
+    params: dict[str, object] = {"album_ids": [album_id], "rebuild": rebuild}
+    if remove_files:
+        params["remove_files"] = remove_files
+    return runtime.jobs().submit(ctx, _run.JOB_REBUILD if rebuild else _run.JOB_REFRESH, params)

@@ -156,6 +156,8 @@ export const DATE_FLAGS: IssueKind[] = [
 
 /** Library (source) names by root ID, filled as the Library line loads them, for the words on chips. */
 export const LIBRARY_NAMES = new Map<number, string>();
+/** Album names by ID, filled wherever albums are listed, so an Album chip reads "Italy, and inside it" (D-44). */
+export const ALBUM_NAMES = new Map<number, string>();
 
 /** The filter window's sections; each one's pin puts "section:<key>" on the bar. */
 export const SECTIONS: { key: string; title: string; kinds: RuleKind[] }[] = [
@@ -224,15 +226,20 @@ export function ruleValue(r: FilterRule): string {
       return (r.labels ?? []).map((l) => (l === "none" ? "No label" : l)).join(" or ");
     case "favourite":
     case "red_x":
-      return "yes";
+      return r.negate ? "not marked" : "marked";
     case "original_folder":
       return r.folder?.split("/").pop() ?? "";
     case "issue":
       return (r.issues ?? []).map(issueWords).join(" or ");
     case "tag":
       return (r.tag_paths ?? []).map((t) => t.split("|").pop()).join(" or ");
-    case "in_album":
-      return r.album_ids?.length ? `${r.album_ids.length} album${r.album_ids.length > 1 ? "s" : ""}` : "in no album";
+    case "in_album": {
+      const ids = r.album_ids ?? [];
+      if (!ids.length) return "in no album";
+      const named = ids.every((id) => ALBUM_NAMES.has(id));
+      const words = named ? ids.map((id) => ALBUM_NAMES.get(id)).join(" or ") : `${ids.length} album${ids.length > 1 ? "s" : ""}`;
+      return r.include_sub_albums ? `${words}, and inside ${ids.length > 1 ? "them" : "it"}` : words;
+    }
     case "camera":
       return (r.cameras ?? []).join(" or ");
     case "gps_area":
@@ -252,7 +259,7 @@ export function ruleValue(r: FilterRule): string {
     case "library":
       return (r.root_ids ?? []).map((id) => LIBRARY_NAMES.get(id) ?? `library ${id}`).join(" or ");
     case "date_conflict":
-      return "yes";
+      return r.negate ? "none found" : "found";
     case "date_flag":
       return (r.issues ?? []).map(issueWords).join(" or ");
     case "folder_reliability":
@@ -300,10 +307,11 @@ export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
 
 /**
  * A rule as the filter bar and Your filter show it: its name, whether it is "is not", and its value.
- * Favourite and Red X read "yes" or "no" rather than "is not yes".
+ * Rules that are on or off read in plain words, never "yes" or "no": Favourite marked, Red X not
+ * marked, Date conflict found or none found.
  */
 export function ruleWords(r: FilterRule): { name: string; not: boolean; value: string } {
-  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict") return { name: RULE_WORDS[r.kind], not: false, value: r.negate ? "no" : "yes" };
+  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict") return { name: RULE_WORDS[r.kind], not: false, value: ruleValue(r) };
   return { name: RULE_WORDS[r.kind], not: !!r.negate, value: ruleValue(r) };
 }
 

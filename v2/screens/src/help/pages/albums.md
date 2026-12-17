@@ -30,3 +30,14 @@ On the **Albums** tab, **Export to a photo frame…** keeps copies of an album s
 3. Press **Refresh** to copy what is new or changed. **Rebuild** makes them all again; it deletes only the files this album made.
 
 Copies change only when you press Refresh or Rebuild. **Refresh all exports** at the top does every album.
+
+### Keep the folder exactly like the album
+
+This setting decides what Refresh does with the folder (or the Meural card's folders meural1 to meural4).
+
+- **On:** the folder holds exactly the album. Refresh copies in new photos, replaces revised ones, puts back copies that are missing or damaged, removes photos that left the album, and removes files this album didn't make. Before anything happens, the preview lists it all ("2 new", "1 missing, put back", "3 files this album didn't make will be removed") with the name of every file it would remove. Nothing is removed until you press Refresh there.
+- **Off:** copies only. Refresh sends new and revised photos and leaves everything else in the folder as it is.
+
+Files the computer makes (such as .DS_Store, Thumbs.db, desktop.ini, .Trashes and System Volume Information), links and copies made by another album are always left alone, and nothing outside the folder is ever touched. **Refresh all exports** never removes files an album didn't make, because it has no preview to show them in: press Refresh on the album for that.
+
+For a Google Photos album, copies missing from it are put back. Photos added to it some other way are left alone, because Google Photos does not let the app remove them.

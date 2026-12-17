@@ -1,8 +1,10 @@
 /**
- * The sidebar in the operator's order (overrides the boards'): finding photos (Pinned, Library,
- * Folders, Albums, Map, Tags), a thin line, then work (Review, Ratings, Saved filters, Original
- * folders). Review holds Needs review, Duplicates, Similar photos, Location review and Trash, each
- * opening the screen its menu item opens. Features switched off hide their sections and lines.
+ * The sidebar in the operator's order (overrides the boards'): finding photos (the All photos line,
+ * Pinned, Folders, Albums, Map, Tags), a thin line, then work (Review, Ratings,
+ * Original folders; saved filters are smart albums now, D-44). Review holds Just imported, Needs review, Duplicates, Similar photos, Location
+ * review and Trash, each opening the screen its menu item opens. There is no Library section and no
+ * Undated line (Review › Needs review › Needs a date holds those photos). Features switched off hide
+ * their sections and lines.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -44,7 +46,13 @@ function reviewLists() {
           { node_ref: "filter:10", label: "Similar photos", count: 3, has_children: false },
           { node_ref: "filter:11", label: "Places disagree", count: 2, has_children: false },
         ])
-      : page([{ node_ref: "library:all", label: "All photos", count: 6, has_children: false }]),
+      : p.tree === "library" && p.parent_ref === "library:recent"
+        ? page([{ node_ref: "session:s1", label: "Import of 14 June", count: 2, has_children: false }])
+        : page([
+            { node_ref: "library:all", label: "All photos", count: 6, has_children: false },
+            { node_ref: "library:recent", label: "Recent imports", count: 2, has_children: true },
+            { node_ref: "library:undated", label: "Undated", count: 1, has_children: false },
+          ]),
   );
 }
 
@@ -59,17 +67,26 @@ async function start() {
 }
 
 describe("sidebar order", () => {
-  it("lists finding photos first, a thin line, then work; Pinned, Library, Albums and Review start open", async () => {
+  it("lists All photos, finding photos, a thin line, then work; Pinned, Albums and Review start open", async () => {
     await start();
-    expect(headings()).toEqual(["Pinned", "Library", "Folders", "Albums", "Map", "Tags", "Review", "Ratings", "Saved filters", "Original folders"]);
-    expect(sidebarSections()).toEqual(["Pinned", "Library", "Folders", "Albums", "Tags", "Review", "Ratings", "Saved filters", "Original folders"]);
+    expect(headings()).toEqual(["All photos", "Pinned", "Folders", "Albums", "Map", "Tags", "Review", "Ratings", "Original folders"]);
+    expect(sidebarSections()).toEqual(["Pinned", "Folders", "Albums", "Tags", "Review", "Ratings", "Original folders"]);
+    expect(sidebar().firstElementChild).toHaveTextContent(/^All photos/);
     const divider = within(sidebar()).getByRole("separator");
     expect(divider.previousElementSibling).toHaveTextContent("Tags");
     expect(divider.nextElementSibling).toHaveTextContent("Review");
-    for (const open of ["Pinned", "Library", "Albums", "Review"]) expect(heading(open)).toHaveAttribute("aria-expanded", "true");
-    for (const closed of ["Folders", "Tags", "Ratings", "Saved filters", "Original folders"]) expect(heading(closed)).toHaveAttribute("aria-expanded", "false");
+    for (const open of ["Pinned", "Albums", "Review"]) expect(heading(open)).toHaveAttribute("aria-expanded", "true");
+    for (const closed of ["Folders", "Tags", "Ratings", "Original folders"]) expect(heading(closed)).toHaveAttribute("aria-expanded", "false");
     expect(within(sidebar()).queryByText("Archive folders")).toBeNull();
     expect(within(sidebar()).queryByText("Trash and duplicates")).toBeNull();
+    expect(within(sidebar()).queryByText("Library")).toBeNull();
+  });
+
+  it("a remembered fold of the old Library section changes nothing", async () => {
+    localStorage.setItem("pyphoto.folds", JSON.stringify({ "side.library": false }));
+    await start();
+    expect(headings()[0]).toBe("All photos");
+    expect(within(sidebar()).queryByText("Library")).toBeNull();
   });
 
   it("remembers each section's fold, and the Trash line's", async () => {
@@ -81,6 +98,27 @@ describe("sidebar order", () => {
     expect(await within(sidebar()).findByRole("button", { name: /^Marked with Red X/ })).toBeInTheDocument();
     const stored = JSON.parse(localStorage.getItem("pyphoto.folds") ?? "{}");
     expect(stored).toMatchObject({ "side.archive_folders": true, "side.review": true, "side.review.trash": true });
+  });
+});
+
+describe("the All photos line", () => {
+  it("is at the very top with its count, chosen at the start, and chosen again after a narrower line", async () => {
+    reviewLists();
+    await start();
+    const all = heading("All photos");
+    await waitFor(() => expect(all.parentElement?.querySelector(".box-summary")).toHaveTextContent("6"));
+    const chosen = () => all.closest("section")?.classList.contains("active");
+    expect(chosen()).toBe(true); // the first tab shows every photo
+    expect(all).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(await waitFor(() => line("Just imported")));
+    await waitFor(() => expect(chosen()).toBe(false));
+    expect(line("Just imported").parentElement?.className).toMatch(/active/);
+
+    fireEvent.click(all);
+    await waitFor(() => expect(chosen()).toBe(true));
+    await waitFor(() => expect(engine.callsTo("filters/get_node_filter").at(-1)).toEqual({ node_ref: "library:all" }));
+    expect(line("Just imported").parentElement?.className).not.toMatch(/active/);
   });
 });
 
@@ -102,6 +140,25 @@ describe("the Map line", () => {
 });
 
 describe("Review", () => {
+  it("starts with Just imported, the recent imports below it; there is no Undated line", async () => {
+    reviewLists();
+    await start();
+    const labels = () => [...sidebar().querySelectorAll(".node-text")].map((e) => e.textContent);
+    await waitFor(() => expect(labels()).toContain("Just imported"));
+    const review = heading("Review").closest("section")!;
+    expect(within(review).getAllByRole("treeitem")[0]).toHaveTextContent(/^Just imported2$/);
+    expect(labels().indexOf("Just imported")).toBeLessThan(labels().indexOf("Needs review"));
+    expect(labels()).not.toContain("Undated");
+    expect(labels()).not.toContain("Recent imports");
+    expect(labels()).toContain("Needs a date"); // where the undated photos are
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Open Just imported" }));
+    expect(await within(review).findByRole("button", { name: /^Import of 14 June/ })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("pyphoto.folds") ?? "{}")).toMatchObject({ "side.review.recent": true });
+    fireEvent.click(line("Just imported"));
+    await waitFor(() => expect(engine.callsTo("filters/get_node_filter").at(-1)).toEqual({ node_ref: "library:recent" }));
+    await waitFor(() => expect(screen.getByText("Just imported", { selector: ".grid-title" })).toBeInTheDocument());
+  });
+
   it("holds Needs review with its date levels, Duplicates, Similar photos, Location review and Trash, with counts", async () => {
     reviewLists();
     // the Trash's count: three photos marked with a red X
@@ -168,12 +225,12 @@ describe("features switched off", () => {
     featuresOff("map_places", "tags", "ratings_labels", "similar_photos");
     await start();
     await waitFor(() => expect(headings()).not.toContain("Map"));
-    expect(headings()).toEqual(["Pinned", "Library", "Folders", "Albums", "Review", "Saved filters", "Original folders"]);
+    expect(headings()).toEqual(["All photos", "Pinned", "Folders", "Albums", "Review", "Original folders"]);
     await waitFor(() => expect(line("Duplicates")).toBeInTheDocument());
     expect(within(sidebar()).queryByRole("button", { name: /^Similar photos/ })).toBeNull();
     expect(within(sidebar()).queryByRole("button", { name: /^Location review/ })).toBeNull();
     expect(within(sidebar()).queryByRole("button", { name: /^Places disagree/ })).toBeNull();
-    expect(sidebarSections((f) => !["tags", "ratings_labels"].includes(f))).toEqual(["Pinned", "Library", "Folders", "Albums", "Review", "Saved filters", "Original folders"]);
+    expect(sidebarSections((f) => !["tags", "ratings_labels"].includes(f))).toEqual(["Pinned", "Folders", "Albums", "Review", "Original folders"]);
   });
 
   it("come back when switched on again", async () => {

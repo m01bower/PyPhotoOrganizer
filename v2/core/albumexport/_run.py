@@ -13,20 +13,27 @@ rest go on. Archive files are only read.
 Refresh removes the copies of members that left (and copies made for an
 earlier target) only with sync deletions on, replaces copies of revised
 photos in place (same name; a template change waits for Rebuild), and adds
-new members under free names. A new member whose copy is already there
+new members under free names. With sync deletions on it also keeps the
+folder exactly like the album (CC-025, _mirror): it removes the files the
+album did not make that the operator confirmed in the preview (and only
+those still there and still not the album's), then puts back the album's
+copies that are missing or damaged; in a Google album it puts back copies
+that are no longer there. Each removal and put-back is recorded through the
+audit route. A new member whose copy is already there
 under its own name with the same size (version 1's copies after a migration)
 is recorded, not copied again (CC-005 item 5). Rebuild removes every copy the
 album made, wherever it made it, then adds every member again.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 from typing import Any
 
-from core.albumexport import _google, _plan, _targets
+from core.albumexport import _google, _mirror, _plan, _targets
 from core.albumexport._plan import Copy, Settings, Want
 from core.contracts.context import RequestContext
-from core.contracts.errors import ErrorCode, ServiceError
+from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.db.connection import utc_now
 from core.shared import audit_route, features, runtime, storage
 from core.shared.jobs import ACTIVE_STATES, JobHandle
@@ -53,6 +60,15 @@ def check_ready(s: Settings) -> None:
         raise ServiceError(ErrorCode.PRECONDITION_FAILED, "choose where the album's copies go first",
                            {"album_id": s.album_id})
     storage.root_location(runtime.db(), s.root_id)       # PRECONDITION_FAILED: not located on this computer
+
+
+def check_remove_files(value: Any) -> list[str] | None:
+    """The preview's extra_files the operator confirmed: a list of paths below the export folder."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise invalid("remove_files", "must be a list of file paths from the Refresh preview")
+    return list(value)
 
 
 def running(album_id: int) -> bool:
@@ -93,6 +109,20 @@ def _record(ctx: RequestContext, album_id: int, old: Copy | None, new: dict[str,
         before = None if old is None else {"photo_id": old.photo_id, "version": old.file_hash, "copy": old.rel}
         after = None if new is None else {"photo_id": new["photo_id"], "version": new["file_hash"], "copy": new["rel"]}
         audit_route.record_change(ctx, conn, "album", album_id, "export_copy", before, after)
+    runtime.db().write(write)
+
+
+def _record_extra(ctx: RequestContext, album_id: int, rel: str) -> None:
+    runtime.db().write(lambda conn: audit_route.record_change(
+        ctx, conn, "album", album_id, "export_extra_removed", {"file": rel}, None))
+
+
+def _record_put_back(ctx: RequestContext, album_id: int, c: Copy, rel: str, found: str) -> None:
+    def write(conn: sqlite3.Connection) -> None:
+        conn.execute("UPDATE FileLocations SET relative_path = ?, verified_at = ? WHERE id = ?", (rel, utc_now(), c.id))
+        audit_route.record_change(ctx, conn, "album", album_id, "export_copy_put_back",
+                                  {"photo_id": c.photo_id, "copy": c.rel, "found": found},
+                                  {"photo_id": c.photo_id, "version": c.file_hash, "copy": rel})
     runtime.db().write(write)
 
 
@@ -140,7 +170,8 @@ class _Stopped(Exception):
     pass
 
 
-def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any]) -> None:
+def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any],
+               confirmed: set[str] | None = None) -> None:
     ctx = h.ctx
     s = _plan.settings(ctx, album_id)
     check_ready(s)
@@ -148,6 +179,8 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
     current = _guard(targets.current)                    # reach the target before touching anything
     p = _plan.plan(ctx, s)
     removes = p.copies if rebuild else (p.gone if s.sync_deletions else [])
+    mirror = s.sync_deletions and not rebuild
+    scan = _mirror.scan(s, p) if mirror and s.target_type in _mirror.BACKENDS else None
 
     def step() -> None:
         if h.should_stop():
@@ -169,6 +202,12 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
             continue
         _record(ctx, album_id, c, None)
         totals["removed"] += 1
+
+    if scan is not None:
+        _clear_extras(h, s, scan, confirmed, totals, step)
+        _put_back(h, s, scan.missing, current, totals, step)
+    elif mirror and isinstance(current, _targets.GoogleTarget):
+        _put_back_google(h, s, p, current, totals, step)
 
     here: dict[tuple[str, int], Copy] = {}
     for c in _plan.copies(album_id):
@@ -214,6 +253,79 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
         totals["replaced" if old is not None else "recognised" if found else "added"] += 1
 
 
+def _clear_extras(h: JobHandle, s: Settings, scan: _mirror.Scan, confirmed: set[str] | None,
+                  totals: dict[str, Any], step: Any) -> None:
+    """Remove the files the album did not make that the operator confirmed; the rest stay."""
+    base = _mirror.root(s)
+    for rel in scan.extra:
+        if confirmed is None or rel not in confirmed:
+            totals["extra_kept"] += 1
+            continue
+        step()
+        try:
+            gone = _mirror.remove_extra(base, rel, _mirror.top_of(s, rel))
+        except OSError as exc:
+            totals["failed"].append({"id": s.album_id, "code": str(ErrorCode.EXTERNAL_FAILED),
+                                     "reason": f"{rel}: {exc.strerror or exc}"})
+            continue
+        if gone:
+            _record_extra(h.ctx, s.album_id, rel)
+            totals["extra_removed"] += 1
+        else:
+            totals["extra_kept"] += 1
+
+
+def _put_back(h: JobHandle, s: Settings, missing: list[tuple[Want, Copy]], current: Target,
+              totals: dict[str, Any], step: Any) -> None:
+    """Copy the album's missing or damaged copies again, under the same names."""
+    base = _mirror.root(s)
+    for w, c in missing:
+        step()
+        try:
+            if not _mirror.inside(base, c.rel):
+                raise ServiceError(ErrorCode.PRECONDITION_FAILED, "its folder is now a link: left alone", {})
+            found = "damaged" if os.path.lexists(base.joinpath(*c.rel.split("/"))) else "missing"
+            rel = current.replace(storage.resolve(runtime.db(), w.root_id, w.rel), c.rel, c.name)
+        except (ServiceError, OSError) as exc:
+            totals["failed"].append(_failure(w.photo_id, exc))
+            continue
+        _record_put_back(h.ctx, s.album_id, c, rel, found)
+        totals["put_back"] += 1
+
+
+def _put_back_google(h: JobHandle, s: Settings, p: _plan.Plan, current: _targets.GoogleTarget,
+                     totals: dict[str, Any], step: Any) -> None:
+    """Add again the album's copies no longer in its Google album. Photos added to it some other
+    way cannot be seen or removed by the app, so they stay."""
+    try:
+        held = _guard(current.held)
+    except _google.GoogleFailed as exc:
+        totals["failed"].append({"id": s.album_id, "code": str(ErrorCode.EXTERNAL_FAILED),
+                                 "reason": f"could not check the Google album for missing photos: {exc}"})
+        return
+    for w, c in p.same:
+        if c.backend != "google_photos" or c.bucket != s.bucket:
+            continue
+        album, _, media = c.rel.partition("/")
+        if album == current.album_id and media in held:
+            continue
+        step()
+        try:
+            stem, ext = _plan.base_name(w, s.copy_name_mode, s.copy_name_template)
+            source = storage.resolve(runtime.db(), w.root_id, w.rel)
+            rel = _guard(lambda: current.put(source, "", f"{stem}{ext}"))
+        except ServiceError as exc:
+            if exc.details.get("needs") == "google_sign_in":
+                raise
+            totals["failed"].append(_failure(w.photo_id, exc))
+            continue
+        except (OSError, _google.GoogleFailed) as exc:
+            totals["failed"].append(_failure(w.photo_id, exc))
+            continue
+        _record_put_back(h.ctx, s.album_id, c, rel, "missing")
+        totals["put_back"] += 1
+
+
 def _new(w: Want, s: Settings, rel: str) -> dict[str, Any]:
     return {"photo_id": w.photo_id, "file_hash": w.file_hash, "backend": s.target_type, "bucket": s.bucket,
             "folder": w.folder, "rel": rel}
@@ -224,18 +336,21 @@ def handler(h: JobHandle) -> dict[str, Any]:
     ids: list[int] = list(h.params["album_ids"])
     start = int((h.checkpoint or {}).get("next", 0))
     totals: dict[str, Any] = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0, "recognised": 0,
+                              "put_back": 0, "extra_removed": 0, "extra_kept": 0,
                               "albums_done": list((h.checkpoint or {}).get("albums_done", [])), "done": 0}
+    confirmed = set(h.params["remove_files"]) if h.params.get("remove_files") else None
     for i in range(start, len(ids)):
         h.save_checkpoint({"next": i, "albums_done": totals["albums_done"]})
         try:
-            export_one(h, ids[i], bool(h.params.get("rebuild")), totals)
+            export_one(h, ids[i], bool(h.params.get("rebuild")), totals, confirmed)
         except _Stopped:
             break
         except ServiceError as exc:
             totals["failed"].append({"id": ids[i], "code": str(exc.code), "reason": exc.message})
             continue
         totals["albums_done"].append(ids[i])
-    totals["changed"] = totals["added"] + totals["replaced"] + totals["removed"] + totals["recognised"]
+    totals["changed"] = (totals["added"] + totals["replaced"] + totals["removed"] + totals["recognised"]
+                         + totals["put_back"] + totals["extra_removed"])
     del totals["done"]
     return totals
 

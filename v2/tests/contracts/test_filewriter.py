@@ -65,7 +65,7 @@ def test_scope_rules(impl, ctx):
     assert _code(fw.start_write_to_files, ctx, {"kind": "photo_ids", "photo_ids": []}) is ErrorCode.INVALID_INPUT
     assert _code(fw.preview_write_to_files, ctx, {"kind": "filter_id"}) is ErrorCode.INVALID_INPUT
     assert _code(fw.start_write_to_files, ctx, {"kind": "filter_id", "filter_id": 999}) is ErrorCode.NOT_FOUND
-    assert fw.preview_write_to_files(ctx, {"kind": "filter_id", "filter_id": 3})["files"] >= 0
+    assert fw.preview_write_to_files(ctx, {"kind": "filter_id", "filter_id": 1})["files"] >= 0
 
 
 def test_write_needs_feature(impl, ctx):

@@ -5,13 +5,15 @@ import pytest
 
 from core.contracts.errors import ErrorCode, ServiceError
 from core.filters import service as filters
-from core.jobs import service as jobs
 from core.shared import runtime
 
 # The sample library: photos 1-18 Tuscany (14-16 June 2019; favourites 4 and 10), 19-32 Venice
 # (May 2022; red X on 24 and 25), 33-38 scans dated only August 1987 and 39-42 only 1987 (both still
 # in review), 43-47 undated (in review), 48 a video from 15 June 2019 in Siena.
-# Saved filters: 1 "Needs a date" (system), 2 "Venice" (used by album 3), 3 "Four stars and up" (album 4).
+# Saved filters: 1 "Needs a date" and the rest of the shipped system filters. Smart albums own their
+# rules (CC-018), so a saved filter is used only as an album's suggestion filter.
+
+VENICE = {"type": "rule", "kind": "gps_area", "area": {"shape": "place", "place_level": "city", "place_name": "Venice"}}
 
 
 def rule(kind, **kw):
@@ -137,17 +139,23 @@ def test_get_photo_and_preview(impl, ctx):
 
 
 def test_saved_filters_system_locked_and_in_use(impl, ctx):
+    from core.albums import service as albums
     listed = filters.list_saved_filters(ctx)["items"]
     system = [s["is_system"] for s in listed]
     assert system == sorted(system, reverse=True) and system.count(True) == 12    # the shipped system filters first
+    assert all(s["is_system"] for s in listed)                     # the sample has no operator filters (CC-020)
+    venice = filters.create_saved_filter(ctx, "Venice", flt(group(VENICE)))
+    albums.update_album(ctx, 2, {"suggest_filter_id": venice["filter_id"]})
     for call in (lambda: filters.update_saved_filter(ctx, 1, name="Mine"), lambda: filters.delete_saved_filter(ctx, 1),
-                 lambda: filters.delete_saved_filter(ctx, 2)):
+                 lambda: filters.delete_saved_filter(ctx, venice["filter_id"])):
         with pytest.raises(ServiceError) as e:
             call()
         assert e.value.code is ErrorCode.CONFLICT
     with pytest.raises(ServiceError) as e:
-        filters.delete_saved_filter(ctx, 2)
-    assert 3 in e.value.details["albums"]
+        filters.delete_saved_filter(ctx, venice["filter_id"])
+    assert e.value.details["albums"] == [2]
+    usage = filters.list_filter_usage(ctx, venice["filter_id"])["items"]
+    assert [(u["album_id"], u["role"]) for u in usage] == [(2, "suggestion")]
     copy = filters.create_saved_filter_copy(ctx, 1, "Import problems")
     assert not copy["is_system"] and copy["filter"] == filters.get_saved_filter(ctx, 1)["filter"]
     with pytest.raises(ServiceError) as e:
@@ -157,20 +165,16 @@ def test_saved_filters_system_locked_and_in_use(impl, ctx):
     with pytest.raises(ServiceError) as e:
         filters.get_saved_filter(ctx, copy["filter_id"])
     assert e.value.code is ErrorCode.NOT_FOUND
-    assert [u["album_id"] for u in filters.list_filter_usage(ctx, 2)["items"]] == [3]
 
 
-def test_changing_a_used_filter_previews_then_runs_a_job(impl, ctx):
-    venice_2022 = flt(group(rule("gps_area", area={"shape": "place", "place_level": "city", "place_name": "Venice"}),
-                            rule("red_x")))
-    effects = filters.preview_update_saved_filter(ctx, 2, venice_2022)["items"]
-    assert effects[0]["album_id"] == 3 and effects[0]["leave"] == 11 and effects[0]["after"] == 2
-    saved = filters.update_saved_filter(ctx, 2, filter=venice_2022)
-    assert saved["job_id"] is not None
-    runtime.jobs().wait(saved["job_id"])
-    assert jobs.get_job(ctx, saved["job_id"])["state"] == "succeeded"
-    again = filters.update_saved_filter(ctx, 2, filter=venice_2022)
-    assert again["job_id"] is None
+def test_changing_a_saved_filter_never_changes_an_album(impl, ctx):
+    from core.albums import service as albums
+    venice = filters.create_saved_filter(ctx, "Venice", flt(group(VENICE)))
+    venice_red = flt(group(VENICE, rule("red_x")))
+    assert filters.preview_update_saved_filter(ctx, venice["filter_id"], venice_red)["items"] == []
+    saved = filters.update_saved_filter(ctx, venice["filter_id"], filter=venice_red)
+    assert saved["job_id"] is None and saved["saved_filter"]["filter"]["root"]["items"][1]["node"]["kind"] == "red_x"
+    assert albums.get_album(ctx, 3)["photo_count"] == 13           # Venice 2022 keeps its own rules
 
 
 def test_plain_words_search(impl, ctx):
@@ -180,7 +184,9 @@ def test_plain_words_search(impl, ctx):
     assert filters.find_photos(ctx, "venice")["photos"]["total"] == 13     # 14, less photo 20 in review
     s = filters.find_search_suggestions(ctx, "ven")["items"]
     assert any(x["label"] == "Place: Venice" and x["count"] == 13 for x in s)
-    assert any(x["kind"] == "saved_filter" and x["filter_id"] == 2 for x in s)
+    filters.create_saved_filter(ctx, "Venice canals", flt(group(VENICE)))
+    s = filters.find_search_suggestions(ctx, "ven")["items"]
+    assert not any(x["kind"] == "saved_filter" for x in s)          # only system filters are suggested
     with pytest.raises(ServiceError) as e:
         filters.find_photos(ctx, "  ")
     assert e.value.code is ErrorCode.INVALID_INPUT
@@ -205,8 +211,8 @@ def test_sidebar_trees_and_node_filters(impl, ctx):
 def test_filter_bar_shortcuts_and_defaults(impl, ctx):
     bar = filters.get_filter_bar_shortcuts(ctx)
     assert bar == {"shortcuts": filters.DEFAULT_SHORTCUTS, "is_default": True}
-    bar = filters.set_filter_bar_shortcuts(ctx, ["section:marks", "rule:tag", "filter:3"])
-    assert bar["shortcuts"][2] == "filter:3" and not bar["is_default"]
+    bar = filters.set_filter_bar_shortcuts(ctx, ["section:marks", "rule:tag", "filter:1"])
+    assert bar["shortcuts"][2] == "filter:1" and not bar["is_default"]
     bar = filters.set_filter_bar_shortcuts(ctx, ["section:whose", "rule:owner"])       # CC-005 item 9
     assert bar["shortcuts"] == ["section:whose", "rule:owner"]
     for bad in (["rule:weather"], ["section:marks", "section:marks"], ["section:who"]):
@@ -240,10 +246,16 @@ def test_holidays_calendar_and_rule(impl, ctx):
     dates = {d["label"]: d for d in filters.list_holiday_dates(ctx, 2019)["items"]}
     assert dates["Christmas 2019"]["start"].startswith("2019-12-24") and "Anna's birthday 2019" in dates
     assert filters.check_holiday_dates(ctx) == 0
-    filters.create_saved_filter(ctx, "Birthdays", f)
+    saved = filters.create_saved_filter(ctx, "Birthdays", f)
     with pytest.raises(ServiceError) as e:
         filters.delete_holiday(ctx, birthday["holiday_id"])
-    assert e.value.code is ErrorCode.CONFLICT
+    assert e.value.code is ErrorCode.CONFLICT and e.value.details["filters"] == [saved["filter_id"]]
+    from core.albums import service as albums
+    filters.delete_saved_filter(ctx, saved["filter_id"])
+    albums.create_album_from_filter(ctx, "Birthday photos", f, None)        # a smart album's rules count too
+    with pytest.raises(ServiceError) as e:
+        filters.delete_holiday(ctx, birthday["holiday_id"])
+    assert e.value.code is ErrorCode.CONFLICT and e.value.details == {"filters": [], "albums": ["Birthday photos"]}
     filters.delete_holiday(ctx, h["holiday_id"])
     with pytest.raises(ServiceError) as e:
         filters.create_holiday(ctx, {"name": "Bad", "source": "custom", "month": 2, "day": 30})

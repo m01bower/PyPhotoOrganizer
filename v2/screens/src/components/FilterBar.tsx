@@ -4,11 +4,13 @@
  * drop-down; each filter in use shows its value with × to remove it. + opens a checklist of every
  * section and filter, with Back to the default five once anything changed. Shortcuts can be
  * dragged into any order; a blue line shows where one will land. Pinning never changes the photos.
+ * Save as smart album (D-44) opens the album screens' small window under the button; the Albums
+ * tab uses the same bar for a smart album's rules, with "+ Add a rule" after them and no Save.
  */
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronDown, Funnel, Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { RULE_WORDS, SECTIONS, makeFilter, ruleOf, ruleValue, ruleWords, withRule } from "../api/filters";
+import { RULE_WORDS, SECTIONS, ruleOf, ruleValue, ruleWords, withRule } from "../api/filters";
 import type { Filter, FilterBarShortcuts, FilterGroup, FilterRule, RuleKind, SavedFilterInfo } from "../api/types";
 import { useNotices } from "../state/notices";
 import { Popover } from "./Popover";
@@ -19,11 +21,10 @@ interface Props {
   filter: Filter | null;
   onChange: (f: Filter | null) => void;
   onOpenWindow: () => void;
-  onSaved: () => void;
-  /** The whole filter shown (sidebar node and bar), for Save. */
-  effective: Filter | null;
-  /** Save as album…: the filter becomes a filter album (the album screens' dialog). */
-  onSaveAsAlbum?: () => void;
+  /** Save as smart album: what opens under the button (the album screens' SaveSmartAlbum); no button without it. */
+  saveAs?: (close: () => void) => ReactNode;
+  /** The Albums tab: the rules row is always shown, ending with "+ Add a rule"; this is said when there are none. */
+  noRules?: string;
 }
 
 function shortcutWords(s: string, saved: SavedFilterInfo[]): string {
@@ -46,14 +47,13 @@ export function nodeWords(n: FilterRule | FilterGroup): string {
   return ruleValue(n);
 }
 
-export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective, onSaveAsAlbum }: Props) {
+export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: Props) {
   const { notify, fail } = useNotices();
   const [bar, setBar] = useState<FilterBarShortcuts | null>(null);
   const [saved, setSaved] = useState<SavedFilterInfo[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
-  const [saveName, setSaveName] = useState("");
 
   useEffect(() => {
     call("filters/get_filter_bar_shortcuts", {})
@@ -173,7 +173,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective, 
                     );
                   })}
                   {saved.length > 0 && (
-                    <CheckBox group={false} head={<span className="check-head-title">Saved filters</span>}>
+                    <CheckBox group={false} head={<span className="check-head-title">Review lists</span>}>
                       {saved.map((f) => (
                         <Check key={f.filter_id} id={`filter:${f.filter_id}`} words={f.name} shortcuts={shortcuts} save={saveShortcuts} />
                       ))}
@@ -192,58 +192,25 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective, 
             )}
           </div>
           <span className="spacer" />
-          <button className="btn ghost" onClick={() => (filter ? onChange(null) : notify("No filter to clear: every photo of this view is shown."))}>
+          <button className="btn ghost" onClick={() => (filter ? onChange(null) : notify(noRules !== undefined ? "There are no rules to clear yet." : "No filter to clear: every photo of this view is shown."))}>
             Clear
           </button>
-          <div className="shortcut-wrap">
-            <button className="btn ghost" aria-expanded={open === "save"} onClick={() => setOpen(open === "save" ? null : "save")}>
-              Save <ChevronDown size={12} aria-hidden="true" />
-            </button>
-            {open === "save" && (
-              <Popover onClose={() => setOpen(null)} className="right" label="Save">
-                <div className="rule-editor">
-                  <label className="col">
-                    Name of the saved filter
-                    <input className="input" autoFocus value={saveName} onChange={(e) => setSaveName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
-                  </label>
-                  <button
-                    className="btn primary"
-                    onClick={async () => {
-                      if (!saveName.trim()) {
-                        notify("Give the filter a name first.");
-                        return;
-                      }
-                      try {
-                        const f = await call("filters/create_saved_filter", { name: saveName.trim(), filter: effective ?? makeFilter() });
-                        notify(`Saved as “${f.name}”`, "done");
-                        setSaveName("");
-                        setOpen(null);
-                        setSaved((s) => [...s, f]);
-                        onSaved();
-                      } catch (e) {
-                        fail(e, "Save as filter");
-                      }
-                    }}
-                  >
-                    Save as filter
-                  </button>
-                  <button
-                    className="link"
-                    onClick={() => {
-                      setOpen(null);
-                      if (onSaveAsAlbum) onSaveAsAlbum();
-                      else notify("Save as album opens from Photo Review's filter bar.");
-                    }}
-                  >
-                    Save as album…
-                  </button>
-                </div>
-              </Popover>
-            )}
-          </div>
+          {saveAs && (
+            <div className="shortcut-wrap">
+              <button className="btn ghost save-smart" aria-expanded={open === "save"} onClick={() => setOpen(open === "save" ? null : "save")}>
+                <Funnel size={13} aria-hidden="true" /> Save as smart album
+              </button>
+              {open === "save" && (
+                <Popover onClose={() => setOpen(null)} className="right save-smart-pop" label="Save as smart album">
+                  {saveAs(() => setOpen(null))}
+                </Popover>
+              )}
+            </div>
+          )}
         </div>
-        {items.length > 0 && (
-          <div className="chips-row" aria-label="Filters in use">
+        {(items.length > 0 || noRules !== undefined) && (
+          <div className="chips-row" aria-label={noRules !== undefined ? "Rules" : "Filters in use"}>
+            {!items.length && <span className="muted no-rules">{noRules}</span>}
             {items.map((it, i) => (
               <span key={i} className="chip-wrap">
                 {i > 0 && (
@@ -286,6 +253,11 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective, 
                 </span>
               </span>
             ))}
+            {noRules !== undefined && (
+              <button className="link add-rule" onClick={onOpenWindow}>
+                <Plus size={13} aria-hidden="true" /> Add a rule
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -105,7 +105,9 @@ def test_undo_rename_convert_and_merge(impl, ctx):
     albums.undo_album_change(ctx)
     assert albums.get_album(ctx, 2)["name"] == "Tuscany 2019"
 
-    albums.set_album_membership(ctx, 2, "none")
+    none_found = {"version": 1, "include_in_review": False, "root": {"type": "group", "negate": False, "items": [
+        {"join": "and", "node": {"type": "rule", "kind": "in_album", "album_ids": [0]}}]}}
+    albums.set_album_membership(ctx, 2, "filter", none_found)
     assert albums.get_album(ctx, 2)["photo_count"] == 0
     albums.undo_album_change(ctx)
     restored = albums.get_album(ctx, 2)
@@ -147,9 +149,12 @@ def test_export_switch_moves_rows(impl, ctx):
     assert code_of(lambda: albums.update_album(ctx, 2, {"export_root_id": 999})) is ErrorCode.NOT_FOUND
 
 
-def test_scope_parent_and_move_preview(impl, ctx):
+def test_within_parent_rule_and_move_preview(impl, ctx):
+    within_trips = {"version": 1, "include_in_review": False, "root": {"type": "group", "negate": False, "items": [
+        {"join": "and", "node": {"type": "rule", "kind": "rating", "number_ranges": [{"min": 4, "max": None}]}},
+        {"join": "and", "node": {"type": "rule", "kind": "in_album", "album_ids": [1], "include_sub_albums": True}}]}}
     best = albums.create_album(ctx, {"name": "Tuscany best", "parent_id": 1, "membership": "filter",
-                                     "filter_id": 3, "scope": "parent"})
+                                     "rules": within_trips})
     assert best["photo_count"] == 2                      # photos 3 and 4 of Tuscany 2019
     impact = albums.preview_album_move(ctx, 2, None)
     effect = {e["album_id"]: e for e in impact["effects"]}
@@ -158,7 +163,8 @@ def test_scope_parent_and_move_preview(impl, ctx):
     assert albums.get_album(ctx, 2)["parent_id"] == 1    # nothing moved
     albums.set_album_parent(ctx, 2, None)
     assert albums.get_album(ctx, best["album_id"])["photo_count"] == 0
-    assert code_of(lambda: albums.set_album_parent(ctx, best["album_id"], None)) is ErrorCode.CONFLICT
+    moved = albums.set_album_parent(ctx, best["album_id"], None)     # its rules still name Trips: allowed
+    assert moved["parent_id"] is None and moved["rules"] == within_trips
 
 
 def test_self_reference_through_a_chain(impl, ctx):
@@ -166,9 +172,8 @@ def test_self_reference_through_a_chain(impl, ctx):
         return {"version": filters.FILTER_VERSION, "include_in_review": False,
                 "root": {"type": "group", "negate": False, "items": [
                     {"join": "and", "node": {"type": "rule", "kind": "in_album", "album_ids": list(ids)}}]}}
-    a = albums.create_album_from_filter(ctx, "Chain A", in_album(4), None, "archive")
-    b = albums.create_album_from_filter(ctx, "Chain B", in_album(a["album_id"]), None, "archive")
+    a = albums.create_album_from_filter(ctx, "Chain A", in_album(4), None)
+    b = albums.create_album_from_filter(ctx, "Chain B", in_album(a["album_id"]), None)
     assert b["photo_count"] == 6
-    loop = filters.create_saved_filter(ctx, "Loop", in_album(b["album_id"]))
-    assert code_of(lambda: albums.update_album(ctx, a["album_id"], {"filter_id": loop["filter_id"]})) \
+    assert code_of(lambda: albums.update_album(ctx, a["album_id"], {"rules": in_album(b["album_id"])})) \
         is ErrorCode.CONFLICT

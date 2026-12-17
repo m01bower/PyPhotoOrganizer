@@ -10,6 +10,7 @@ import { ApiCallError, call, callAll } from "../api/client";
 import type { ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { Section } from "../components/Section";
+import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
 import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
 import { desktopFolderPicker, type AfterImport } from "./engine";
@@ -69,6 +70,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   const [after, setAfter] = useState<AfterImport>({ findSimilar: true, showPhotos: true });
   const [overnight, setOvernight] = useState(false);
   const { people } = usePeople();
+  const [newOwnerFor, setNewOwnerFor] = useState<number | null>(null);
 
   const loadSources = useCallback(async (tickRoot?: number) => {
     try {
@@ -287,11 +289,11 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     }
   };
 
-  const setOwner = async (s: ImportSource, personId: number) => {
+  const setOwner = async (s: ImportSource, personId: number, known?: string) => {
     try {
       const changed = await call("imports/set_source_owner", { root_id: s.root_id, person_id: personId });
       setSources((list) => list?.map((x) => (x.root_id === s.root_id ? changed : x)) ?? null);
-      const name = people.find((p) => p.person_id === personId)?.name ?? "them";
+      const name = known ?? people.find((p) => p.person_id === personId)?.name ?? "them";
       notify(`Photos imported from ${s.name} from now on belong to ${name}. Photos already imported keep their owner.`, "done");
     } catch (e) {
       fail(e, `Owner of ${s.name}`);
@@ -415,13 +417,28 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                         {pv && pv.already_imported > 0 && <div className="muted small">{pv.already_imported.toLocaleString()} already in the archive</div>}
                       </td>
                       <td>
-                        <select className="input" aria-label={`Whose photos ${s.name} holds`} value={s.owner_id} onChange={(e) => void setOwner(s, Number(e.target.value))}>
+                        <select
+                          className="input"
+                          aria-label={`Whose photos ${s.name} holds`}
+                          value={s.owner_id}
+                          onChange={(e) => (e.target.value === "new" ? setNewOwnerFor(s.root_id) : void setOwner(s, Number(e.target.value)))}
+                        >
                           {(people.some((p) => p.person_id === s.owner_id) ? people : [...people, { person_id: s.owner_id, name: `Person ${s.owner_id}` }]).map((p) => (
                             <option key={p.person_id} value={p.person_id}>
                               {p.name}
                             </option>
                           ))}
+                          <option value="new">{NEW_PERSON}</option>
                         </select>
+                        {newOwnerFor === s.root_id && (
+                          <NewPersonField
+                            onCancel={() => setNewOwnerFor(null)}
+                            onAdded={async (p) => {
+                              setNewOwnerFor(null);
+                              await setOwner(s, p.person_id, p.name);
+                            }}
+                          />
+                        )}
                       </td>
                       <td>
                         <input type="checkbox" checked={rf} aria-label={`Review first for ${s.name}`} onChange={() => tickReview(s)} />

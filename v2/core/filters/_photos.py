@@ -432,12 +432,10 @@ def get_photo(photo_id: PhotoId) -> PhotoDetail:
 
 
 def photo_albums(photo_id: PhotoId) -> list[int]:
-    """Every album the photo is in: hand-picked memberships and filter albums whose filter finds it."""
+    """Every album the photo is in: hand-picked memberships and smart albums whose rules find it."""
     comp = q.Compiler()
     out = []
-    for album_id, row in sorted(comp.albums().items()):
-        if row["membership"] == "none":
-            continue
+    for album_id in sorted(comp.albums()):
         sql, params = comp.album_own(album_id)
         if runtime.db().query_one(f"SELECT 1 FROM PhotoFields p WHERE p.photo_id = ? AND {sql}",
                                   [photo_id] + params):

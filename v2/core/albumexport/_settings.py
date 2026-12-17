@@ -17,7 +17,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from core.albumexport import _plan, _run
+from core.albumexport import _mirror, _plan, _run
 import core.albums.service as albums
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
@@ -187,15 +187,22 @@ def preview_names(ctx: RequestContext, album_id: int, mode: Any, template: Any) 
             "clashes": clashes}
 
 
-def preview(ctx: RequestContext, album_id: int, rebuild: bool) -> dict[str, int]:
+def preview(ctx: RequestContext, album_id: int, rebuild: bool) -> dict[str, Any]:
     s = _plan.settings(ctx, album_id)
     _run.check_enabled(s)
+    mirror = s.sync_deletions and not rebuild
+    out: dict[str, Any] = {"add": 0, "replace": 0, "remove": 0, "missing": 0, "extra_files": [], "left_alone": [],
+                           "mirror": mirror}
     if s.target_type is None or s.bucket is None:
-        return {"add": 0, "replace": 0, "remove": 0}
+        return out
     p = _plan.plan(ctx, s)
     if rebuild:
-        return {"add": len(p.wants), "replace": 0, "remove": len(p.copies)}
-    return {"add": len(p.add), "replace": len(p.replace), "remove": len(p.gone) if s.sync_deletions else 0}
+        return {**out, "add": len(p.wants), "remove": len(p.copies)}
+    out.update(add=len(p.add), replace=len(p.replace), remove=len(p.gone) if mirror else 0)
+    if mirror and s.target_type in _mirror.BACKENDS:
+        scan = _mirror.scan(s, p)                       # reads the folder; PRECONDITION_FAILED when it is not there
+        out.update(missing=len(scan.missing), extra_files=scan.extra, left_alone=scan.left_alone)
+    return out
 
 
 def tree_order() -> list[int]:

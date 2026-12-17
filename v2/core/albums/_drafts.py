@@ -161,7 +161,7 @@ def _apply(op: ops.Op, c: dict[str, Any], made: dict[str, int]) -> tuple[int | N
         ops.delete(op, aid)  # type: ignore[arg-type]
         return aid, f"Delete {name}"
     if kind == "convert":
-        ops.convert(op, aid, p["membership"], p.get("filter_id"), p.get("scope"))  # type: ignore[arg-type]
+        ops.convert(op, aid, p["membership"], p.get("rules"))  # type: ignore[arg-type]
         return aid, f"Make {name} {str(p['membership']).replace('_', '-')}"
     if kind == "merge":
         into = _resolve(p["into_ref"], made)
@@ -277,7 +277,7 @@ def write(ctx: RequestContext, draft_id: Any) -> dict[str, Any]:
                 raise ServiceError(ErrorCode.CONFLICT, f"change {c['seq']}: {e}",
                                    {"seq": c["seq"], "problem": str(e), "code": str(ErrorCode.CONFLICT)}) from None
             except ServiceError as e:
-                if e.code is ErrorCode.INVALID_INPUT and e.message.endswith(ops.CHOOSE_SCOPE):
+                if e.code is ErrorCode.INVALID_INPUT and e.details.get("field") == "rules":
                     raise
                 raise ServiceError(ErrorCode.CONFLICT, f"change {c['seq']}: {e.message}",
                                    {"seq": c["seq"], "problem": e.message, "code": str(e.code)}) from None

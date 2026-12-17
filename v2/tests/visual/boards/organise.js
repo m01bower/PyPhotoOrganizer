@@ -1,41 +1,20 @@
 /*
- * Board scripts: Import window, Album tree editor, Saved filters and Add to album (Spec 7).
- * The album boards share one database, so each starts by discarding the draft an earlier
- * board left (AlbumChanges, AlbumNew make unwritten changes; nothing is ever written).
+ * Board scripts: Import window, Albums (shot in the Albums tab, D-44) and Add to album (Spec 7).
+ * Nothing is written to the boards' library.
  */
 'use strict';
 
 const iw = (name) => ({ within: { selector: '.import-window' }, name });
-const side = (name) => ({ within: { selector: '.sidebar' }, name });
 
 /** Close every message (notice) on screen. */
 async function closeNotices(ui) {
   while (await ui.has('Close message')) await ui.click('Close message', { after: 50 });
 }
 
-/** The album editor, with no draft left from an earlier board, on the named album of the tree. */
-async function albums(ui, name) {
-  await ui.menu('Albums', 'Album editor…');
-  await ui.waitFor({ selector: '.al-tree' });
-  if (await ui.has({ selector: '.al-change-list' })) {
-    await ui.click({ selector: '.al-changes button', name: 'Discard' });
-    await closeNotices(ui);
-  }
-  if (name) await pick(ui, name);
-}
-/** Choose an album in the tree (rows are draggable, so the click goes to the element itself). */
-async function pick(ui, name) {
-  await ui.click({ selector: '.al-tree .al-row-label', name }, { dom: true });
-}
-const ALBUM_ID = { Trips: '1' };
-
-/** Saved filters window, on the named filter of its list. */
-async function savedFilters(ui, name) {
-  await ui.menu('Review', 'Saved filters…');
-  await ui.waitFor({ selector: '.sf-row' });
-  if (name) await ui.click({ selector: '.sf-row', name });
-  await ui.waitFor({ selector: '.sf-title' });
-}
+/* The album tree editor and the Saved filters window are gone (D-44): these boards are shot in the
+ * Albums tab state that took their place (boards/albums.js draws the approved mockup frame by frame). */
+const AL = require('./albums');
+const replaced = (ui, by) => ui.note(`board replaced by the approved album mockup (D-44): shot as ${by}`);
 
 module.exports = {
   // -- Import window ------------------------------------------------------------------------
@@ -67,65 +46,51 @@ module.exports = {
     await ui.click({ selector: '.import-window [role=tab]', name: 'Copies' });
   },
 
-  // -- Album tree editor --------------------------------------------------------------------
+  // -- Albums (D-44: the Albums tab replaced the album tree editor and Saved filters) ---------
   async AlbumTree(ui) {
-    await albums(ui, 'Best of');
+    replaced(ui, 'AlbumsPicasa, a smart album');
+    await AL.AlbumsPicasa(ui);
   },
   async AlbumChanges(ui) {
-    await albums(ui, 'Venice 2022');
-    await ui.click({ within: { selector: '[aria-label="Where its filter looks"]' }, name: 'Within the parent' });
-    await pick(ui, 'Best of');
-    await ui.fill({ selector: 'select[aria-label="Move to"]' }, ALBUM_ID.Trips);
-    await pick(ui, 'Tuscany 2019');
-    await ui.click({ selector: '.al-views button', name: 'Find photos to add' });
-    await ui.waitFor({ selector: '.al-find .al-tick' });
-    await ui.click({ selector: '.al-find .al-tick', nth: 0 }, { dom: true });
-    await ui.click({ selector: '.al-find .al-tick', nth: 1 }, { dom: true });
-    await ui.click({ selector: '.al-find button', name: 'Add 2 photos' });
-    await ui.click({ selector: '.al-views button', name: 'In the album' });
-    await pick(ui, 'Best of');
-    await closeNotices(ui);
+    replaced(ui, "AlbumsEditRules: album changes save at once; only a smart album's rules wait for Save rules");
+    await AL.AlbumsEditRules(ui);
   },
   async AlbumNew(ui) {
-    await albums(ui, 'Tuscany 2019');
-    await ui.click({ selector: '.al-tools button', name: 'New album' });
-    await ui.waitFor({ selector: '.al-row.on .al-name', name: 'New album' });
-    await ui.click({ selector: '.al-kind', name: 'Filter' });
-    await ui.click({ selector: '.al-settings button[aria-label="Saved filter"]' });
-    await ui.click({ selector: '.al-fp-list [role=option]', name: 'Four stars and up' });
-    await closeNotices(ui);
+    replaced(ui, 'AlbumsNewSmart');
+    await AL.AlbumsNewSmart(ui);
   },
   async AlbumHandPicked(ui) {
-    await albums(ui, 'Tuscany 2019');
-    await ui.waitFor({ selector: '.al-suggest .al-tick' });
+    replaced(ui, 'AlbumsHandPicked');
+    await AL.AlbumsHandPicked(ui);
   },
   async AlbumGrouped(ui) {
-    await albums(ui, 'Four stars by year');
-    await ui.waitFor({ selector: '.al-gen' });
-    await ui.click({ selector: '.al-gen .al-chev', nth: 0 }, { dom: true });
+    replaced(ui, 'a smart album, whose right panel groups it into sub-albums');
+    await AL.AlbumsPicasa(ui);
   },
   async AlbumExport(ui) {
-    await albums(ui, 'Tuscany 2019');
-    await ui.scroll('.al-settings', 2000);
+    replaced(ui, "the album's Set up export…");
+    await AL.AlbumsHandPicked(ui);
+    await ui.click({ selector: '.al-right button', name: 'Set up export…' });
   },
 
-  // -- Saved filters and Add to album -------------------------------------------------------
+  // -- Saved filters (now smart albums) and Add to album ------------------------------------
   async FilterList(ui) {
-    await savedFilters(ui, 'Four stars and up');
+    replaced(ui, 'the cover wall showing smart albums only: a saved search is a smart album now');
+    await AL.AlbumsCoverWall(ui);
+    await ui.click({ selector: '.al-wall-top button', name: 'Smart' });
   },
   async FilterSystem(ui) {
-    await savedFilters(ui, 'Needs a date');
+    ui.note('state not reachable: system filters are no longer listed (D-44); they work behind Needs review');
+    await AL.AlbumsCoverWall(ui);
   },
   async FilterEdit(ui) {
-    await savedFilters(ui, 'Four stars and up');
-    await ui.click({ selector: '.sf-head button', name: 'Edit' });
-    await ui.click({ selector: '.sf-cond .sf-value' });
-    await ui.click({ selector: '.sf-conds .pill', name: '3 or more' });
-    await ui.waitFor({ selector: '.sf-use .al-amber' });
+    replaced(ui, "AlbumsEditRules: a smart album's rules change on its filter bar");
+    await AL.AlbumsEditRules(ui);
   },
   async FilterDelete(ui) {
-    await savedFilters(ui, 'Venice');
-    await ui.click({ selector: '.sf-head button[aria-label="Delete"]' });
+    replaced(ui, "a smart album's Delete album");
+    await AL.AlbumsPicasa(ui);
+    await ui.click({ selector: '.al-p-foot button', name: 'Delete album' });
   },
   async AddToAlbum(ui) {
     await ui.photo(0);
@@ -135,14 +100,7 @@ module.exports = {
     await ui.click({ selector: '.al-pick', name: 'Birthday dinner 2025' });
   },
   async SaveAsAlbum(ui) {
-    await ui.click(side('Saved filters'));
-    // Ctrl+click opens the filter in a new tab, so the first tab (which later boards start on) keeps All photos.
-    await ui.click(side('Four stars and up'), { modifiers: ['control'] });
-    await ui.menu('Albums', 'Save as album…');
-    await ui.click({ selector: '.al-chip', name: 'Trips' });
-    return async () => {           // after the shot: close the dialog and the new tab, kept in the database
-      await ui.key('Escape');
-      await ui.click('Close Four stars and up');
-    };
+    replaced(ui, "SaveSmartAlbum, the filter bar's Save as smart album");
+    return AL.SaveSmartAlbum(ui);
   },
 };
