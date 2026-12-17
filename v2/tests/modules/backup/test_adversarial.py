@@ -1,0 +1,638 @@
+"""An independent reviewer's attempts to break the backup (D-45).
+
+Each test is one concrete attack. A test marked xfail(strict=True) reproduces a fault found in review:
+it fails today, and turns into an XPASS (a failure of the suite) once the fault is fixed, so the marker
+is then removed. Tests without the marker are attacks the backup withstood.
+"""
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from core.backup import _check, _layout, _restore, _run
+from core.backup._fs import FS
+from core.backup._journal import Journal
+from core.backup._lock import Lock
+from core.db import open_database
+from core.db.connection import _schema_sql, _upgrade_3_to_4, create_database
+from core.shared import storage
+from tests.modules.backup.faults import FaultyFS, Invariants, flip_byte, manifest_of
+from tests.modules.backup.library import ARCHIVE, Lib, populate, sha
+
+V2 = Path(__file__).resolve().parents[3]
+NOTHING = (lambda d, t, m: None, lambda: False)
+
+
+@pytest.fixture
+def setup(tmp_path):
+    lib = Lib(tmp_path / "laptop")
+    populate(lib, 25)
+    server = tmp_path / "server"
+    server.mkdir()
+    yield lib, server, Invariants(server / _layout.FOLDER_NAME)
+    lib.close()
+
+
+def run_at(lib: Lib, server: Path, when: datetime | None = None, fs: FS | None = None, **settings):  # type: ignore[no-untyped-def]
+    e = lib.env(server, fs, **settings)
+    if when is not None:
+        e.now = lambda: when
+    return _run.run(e)
+
+
+def swap_database(lib: Lib, source: Path) -> None:
+    """Put another database file where the library's database is (a restore from an old copy)."""
+    path = Path(lib.db.path)
+    lib.close()
+    for suffix in ("-wal", "-shm"):
+        Path(str(path) + suffix).unlink(missing_ok=True)
+    shutil.copyfile(source, path)
+    lib.db = open_database(path)
+
+
+def copy_db(src: Path, dest: Path) -> None:
+    a, b = sqlite3.connect(src), sqlite3.connect(dest)
+    a.backup(b)
+    a.close()
+    b.close()
+
+
+def script(server: Path, dest: Path, *extra: str) -> subprocess.CompletedProcess:  # type: ignore[type-arg]
+    path = server / _layout.FOLDER_NAME / "restore_without_the_app.py"
+    return subprocess.run([sys.executable, "-I", str(path), str(server), str(dest), *extra], capture_output=True,
+                          text=True, timeout=300)
+
+
+# -- clocks -----------------------------------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: a laptop clock that jumps years forward prunes every older "
+                   "snapshot at once (_prune.keep_set ages snapshots by the laptop's clock only)")
+def test_a_clock_jump_forward_never_wipes_the_history(setup):
+    lib, server, inv = setup
+    day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    for i in range(10):                                  # ten daily backups, each with a new photo
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=i))["outcome"] == "checked"
+    assert len(inv.snapshots()) == 10
+    lib.import_photo()
+    assert run_at(lib, server, day + timedelta(days=5 * 365))["outcome"] == "checked"   # the clock is wrong
+    # Ten days of history (each a different database) must not vanish because of one wrong clock.
+    assert len(inv.snapshots()) >= 11, [s.snapshot_id for s in inv.snapshots()]
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: the deleted-file grace period is measured by the laptop clock "
+                   "only; a clock that was years behind or jumps ahead skips the 30 days")
+@pytest.mark.parametrize("wrong", ["jumps_ahead", "was_behind"])
+def test_the_grace_period_survives_a_wrong_clock(setup, wrong):
+    lib, server, inv = setup
+    real = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    gone = lib.current(3)["file_hash"]
+    settings = {"keep_all_days": 0, "keep_daily_days": 0, "keep_monthly_months": 0}
+    first = real - timedelta(days=7 * 365) if wrong == "was_behind" else real
+    assert run_at(lib, server, first - timedelta(days=2), **settings)["outcome"] == "checked"
+    lib.delete(3)
+    lib.purge(3)                                         # deleted and purged from the vault: grace starts now
+    lib.import_photo()
+    assert run_at(lib, server, first, **settings)["outcome"] == "checked"   # the old snapshot is pruned
+    later = real + timedelta(minutes=10) if wrong == "was_behind" else real + timedelta(days=5 * 365)
+    for i in range(3):                                   # minutes of real time, three snapshots
+        lib.import_photo()
+        assert run_at(lib, server, later + timedelta(minutes=i), **settings)["outcome"] == "checked"
+    assert _layout.object_path(server / _layout.FOLDER_NAME, gone).exists(), \
+        "a purged photo's only backup copy was removed minutes (not 30 days) after the purge"
+
+
+# -- the lock ---------------------------------------------------------------------------------------
+
+class _HoldRename(FS):
+    """Waits before setting a stale lock aside, so another run can take the lock in between."""
+
+    def __init__(self, go: threading.Event, waiting: threading.Event):
+        self.go, self.waiting = go, waiting
+
+    def rename(self, src: Path, dst: Path) -> None:
+        if dst.name.startswith("lock.stale-"):
+            self.waiting.set()
+            self.go.wait(10)
+        super().rename(src, dst)
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: two runs that both find the same stale lock both 'acquire': the "
+                   "second sets aside the first one's fresh lock by path (_lock.Lock._set_aside)")
+def test_two_runs_taking_over_one_stale_lock_never_both_hold_it(tmp_path):
+    root = tmp_path / "PyPhotoOrganizer Backup"
+    root.mkdir()
+    dead = json.dumps({"nonce": "dead", "machine_id": "machine-c", "pid": 1, "counter": 7}).encode()
+    (root / "lock.json").write_bytes(dead)
+    journals = []
+    for name in ("a", "b"):                              # both machines have watched the dead lock long enough
+        j = Journal(tmp_path / f"journal-{name}")
+        j.put("lock_seen", {"digest": hashlib.sha256(dead).hexdigest(), "since": time.time() - 3600})
+        journals.append(j)
+    go, waiting = threading.Event(), threading.Event()
+    b = Lock(_HoldRename(go, waiting), root, journals[1], "machine-b", "lib", heartbeat=0.05, wait=2, stale=60)
+    got: dict[str, object] = {}
+
+    def run_b() -> None:
+        try:
+            b.acquire()
+            got["b"] = True
+        except Exception as exc:  # noqa: BLE001
+            got["b"] = exc
+    t = threading.Thread(target=run_b)
+    t.start()
+    assert waiting.wait(5)                               # B decided the dead lock is stale, and pauses
+    a = Lock(FS(), root, journals[0], "machine-a", "lib", heartbeat=0.05, wait=2, stale=60)
+    a.acquire()                                          # A takes the dead lock over first
+    go.set()
+    t.join(10)
+    try:
+        assert got.get("b") is not True, "both runs acquired the lock"
+    finally:
+        a.release()
+        b.release()
+        for j in journals:
+            j.close()
+
+
+_CONCURRENT = r"""
+import sys, json
+sys.path.insert(0, {v2!r})
+from pathlib import Path
+from core.db import open_database
+from core.backup import _run
+from tests.modules.backup.library import Lib
+lib = Lib(Path({folder!r}), seed=int(sys.argv[1]), db=open_database({db!r}))
+if sys.argv[2] == "change":
+    lib.import_photo()
+print(json.dumps(_run.run(lib.env(Path({server!r})))["outcome"]))
+lib.close()
+"""
+
+
+def test_two_processes_backing_up_at_once(setup):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    code = _CONCURRENT.format(v2=str(V2), folder=str(lib.folder), db=str(lib.db.path), server=str(server))
+    env = {**os.environ}
+    for round_ in range(4):
+        procs = [subprocess.Popen([sys.executable, "-c", code, str(100 + round_ * 2 + i), "change" if i == 0 else "-"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=str(V2))
+                 for i in range(2)]
+        outs = []
+        for p in procs:
+            out, err = p.communicate(timeout=300)
+            assert p.returncode == 0, err
+            outs.append(json.loads(out.strip().splitlines()[-1]))
+        assert set(outs) <= {"checked", "nothing_new", "stopped"}, outs
+        assert {"checked", "nothing_new"} & set(outs), outs
+        inv.check()
+    lib.next_photo = int(lib.db.query_one("SELECT MAX(photo_id) FROM PhotoIds")[0]) + 1
+    assert run_at(lib, server)["outcome"] in ("checked", "nothing_new")
+    assert run_at(lib, server)["outcome"] == "nothing_new"
+    inv.check()
+    assert manifest_of(inv.latest()) == lib.truth()
+
+
+# -- a target folder copied by hand ------------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: the journal's 'checked' objects are keyed by target_id only; a "
+                   "hand-made copy of the folder inherits them, so a damaged copy is trusted and status says ok")
+def test_a_hand_copied_folder_is_not_trusted_unread(tmp_path):
+    lib = Lib(tmp_path / "laptop")
+    populate(lib, 120, sidecars=0)
+    first, copy = tmp_path / "disk-a", tmp_path / "disk-b"
+    first.mkdir()
+    try:
+        assert run_at(lib, first)["outcome"] == "checked"
+        shutil.copytree(first, copy)                     # the operator moves the backup to a bigger disk
+        root = copy / _layout.FOLDER_NAME
+        j = lib.journal()
+        target = j.get("target_id")
+        cursor = j.get(f"spot:{target}", "")
+        hashes = sorted(p.name for p in (root / "objects").glob("*/*"))
+        start = next((i for i, h in enumerate(hashes) if h > cursor), 0)
+        window = {hashes[(start + k) % len(hashes)] for k in range(_run.SPOT_MIN)}
+        victim = next(h for h in reversed(hashes) if h not in window)
+        flip_byte(_layout.object_path(root, victim))     # the copy damaged one file (same size)
+        result = run_at(lib, copy)
+        problems = {p["kind"] for p in lib.journal().problems()}
+        assert result.get("repaired") or "damaged_in_backup" in problems, (result, problems)
+    finally:
+        lib.close()
+
+
+# -- an older or damaged line ------------------------------------------------------------------------
+
+def test_a_database_restored_from_an_old_snapshot_is_refused(setup, tmp_path):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    first = run_at(lib, server)["snapshot_id"]
+    lib.import_photo()
+    lib.edit(2)
+    newest = run_at(lib, server)["snapshot_id"]
+    out = _restore.restore(FS(), root, first, tmp_path / "restored", storage.machine_id(), *NOTHING)
+    assert out["hashes_match"]
+    swap_database(lib, Path(out["database"]))           # the laptop now runs on the old snapshot's database
+    result = run_at(lib, server)
+    assert result["outcome"] == "refused" and result["refusal"]["kind"] == "older_database"
+    assert inv.latest().snapshot_id == newest
+    inv.check()
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: the lineage verdict looks only at sealed snapshots; with the newest "
+                   "one's CHECKED.json damaged, an older database is accepted and latest.json moves backwards")
+def test_an_older_database_is_refused_even_when_the_newest_seal_is_damaged(setup, tmp_path):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    copy_db(Path(lib.db.path), tmp_path / "old.db")
+    lib.import_photo()
+    newest = run_at(lib, server)["snapshot_id"]
+    flip_byte(server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / newest / "CHECKED.json")
+    swap_database(lib, tmp_path / "old.db")
+    result = run_at(lib, server)
+    assert result["outcome"] == "refused", result     # the folder name still says generation 2
+
+
+# -- names --------------------------------------------------------------------------------------------
+
+def test_a_file_renamed_only_by_case(setup, tmp_path):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    old = lib.current(5)["relative_path"]
+    new_name = old.rsplit("/", 1)[-1].lower()
+    lib.rename(5, new_name)
+    assert run_at(lib, server)["outcome"] == "checked"
+    m = manifest_of(inv.latest())
+    assert (ARCHIVE, old) not in m and (ARCHIVE, f"{old.rsplit('/', 1)[0]}/{new_name}") in m
+    for ci in (False, True):
+        fs = FaultyFS(server)
+        fs.case_insensitive = ci
+        assert run_at(lib, server, fs=fs)["outcome"] == "nothing_new"
+    out = _restore.restore(FS(), server / _layout.FOLDER_NAME, inv.latest().snapshot_id, tmp_path / "r",
+                           storage.machine_id(), *NOTHING)
+    assert out["hashes_match"] and not out["failed"]
+    inv.check()
+
+
+# -- seed ---------------------------------------------------------------------------------------------
+
+def test_a_wrong_file_in_seed_named_with_a_right_hash(setup):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    victim = lib.current(6)
+    good = lib.path(ARCHIVE, victim["relative_path"]).read_bytes()
+    lib.path(ARCHIVE, victim["relative_path"]).unlink()  # the laptop lost it before the first backup
+    (root / "seed").mkdir(parents=True)
+    wrong = bytes(b ^ 0xFF for b in good)                 # same size, other bytes, the right name
+    (root / "seed" / victim["file_hash"]).write_bytes(wrong)
+    (root / "seed" / victim["relative_path"].rsplit("/", 1)[-1]).write_bytes(wrong)
+    assert run_at(lib, server)["outcome"] == "checked"
+    obj = _layout.object_path(root, victim["file_hash"])
+    assert not obj.exists() or sha(obj.read_bytes()) == victim["file_hash"]
+    assert (ARCHIVE, victim["relative_path"]) not in manifest_of(inv.latest())
+    assert "missing_here" in {p["kind"] for p in lib.journal().problems()}
+    assert len(list((root / "seed").iterdir())) == 2      # the wrong files stay where they were put
+    inv.check()
+
+
+# -- damaged or missing parts of the folder -------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: a damaged files.json.gz of the newest snapshot is not noticed by a "
+                   "backup run ('nothing_new', status ok); only the whole check finds it, up to 30 days later")
+def test_a_truncated_file_list_of_the_newest_snapshot_is_noticed(setup):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    ref = inv.latest()
+    man = ref.folder / "files.json.gz"
+    man.write_bytes(man.read_bytes()[: man.stat().st_size // 2])
+    result = run_at(lib, server)
+    problems = {p["kind"] for p in lib.journal().problems()}
+    assert result["outcome"] == "checked" or "damaged_in_backup" in problems, (result, problems)
+
+
+def test_a_pointer_to_a_snapshot_that_is_gone(setup, tmp_path):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    first = run_at(lib, server)["snapshot_id"]
+    lib.import_photo()
+    second = run_at(lib, server)["snapshot_id"]
+    shutil.rmtree(root / "lines" / "main" / "snapshots" / second)    # deleted by hand on the server
+    assert _layout.find_latest(FS(), root).snapshot_id == first
+    done = script(server, tmp_path / "s1")
+    assert done.returncode == 0 and first in done.stdout, done.stdout + done.stderr
+    result = run_at(lib, server)
+    assert result["outcome"] == "checked" and result["snapshot_id"] not in (first, second)
+    inv.check(lost_ok=True)
+    assert manifest_of(inv.latest()) == lib.truth()
+    assert run_at(lib, server)["outcome"] == "nothing_new"
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: the whole-backup check reads only the objects present; an object an "
+                   "older snapshot needs that is missing is not noticed, and FULLCHECK.json is still written")
+def test_the_whole_check_notices_a_missing_file_of_an_older_snapshot(setup):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    lib.sidecar("2004/04/only-in-the-old-snapshot.xmp", b"x" * 999)
+    assert run_at(lib, server)["outcome"] == "checked"
+    lib.path(ARCHIVE, "2004/04/only-in-the-old-snapshot.xmp").unlink()
+    lib.import_photo()
+    assert run_at(lib, server)["outcome"] == "checked"
+    _layout.object_path(root, sha(b"x" * 999)).unlink()   # lost on the server
+    result = _check.run(lib.env(server))
+    assert result["outcome"] == "problem", result
+
+
+def test_a_full_disk_while_pruning(setup):
+    lib, server, inv = setup
+    settings = {"keep_all_days": 0, "keep_daily_days": 0, "keep_monthly_months": 0}
+    day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    for i in range(3):
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=i), **settings)["outcome"] == "checked"
+
+    class FullWhilePruning(FaultyFS):
+        def rmtree(self, path: Path) -> None:
+            if Path(path).name.startswith(".pruning-"):
+                (Path(path) / "library.db").unlink()              # part removed, then the disk refuses
+                raise OSError(errno.ENOSPC, "No space left on device")
+            super().rmtree(path)
+
+    lib.import_photo()
+    result = run_at(lib, server, day + timedelta(days=5), fs=FullWhilePruning(server), **settings)
+    assert result["outcome"] == "stopped"
+    assert "folder_full" in {p["kind"] for p in lib.journal().problems()}
+    inv.check(lost_ok=True)
+    assert manifest_of(inv.latest()) == lib.truth()                  # the new snapshot was published first
+    assert run_at(lib, server, day + timedelta(days=5, minutes=1), **settings)["outcome"] == "nothing_new"
+    assert not list((server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots").glob(".pruning-*"))
+    inv.check(lost_ok=True)
+
+
+# -- restore ------------------------------------------------------------------------------------------
+
+def test_a_restore_while_a_backup_prunes_its_snapshot(setup, tmp_path):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    old = run_at(lib, server, day)["snapshot_id"]
+    lib.import_photo()
+    assert run_at(lib, server, day + timedelta(days=1))["outcome"] == "checked"
+    want = manifest_of(_restore.find_snapshot(FS(), root, old))
+    pruned = {}
+
+    def progress(done: int, total: int, words: str) -> None:
+        if done == 3 and not pruned:
+            lib.import_photo()
+            pruned["r"] = run_at(lib, server, day + timedelta(days=400), keep_all_days=0, keep_daily_days=0,
+                                 keep_monthly_months=0)
+    out = _restore.restore(FS(), root, old, tmp_path / "r", storage.machine_id(), progress, lambda: False)
+    assert pruned["r"]["outcome"] == "checked"
+    assert old not in {s.snapshot_id for s in inv.snapshots()}      # it really was pruned meanwhile
+    assert out["hashes_match"] and out["counts_match"] and out["files_restored"] == len(want), out
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: restore_without_the_app.py picks the highest generation of any "
+                   "line, so a separate line of an old database copy wins over lines/main/latest.json")
+def test_the_standalone_restore_restores_the_main_line(setup, tmp_path):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    copy_db(Path(lib.db.path), tmp_path / "copy.db")
+    for _ in range(2):
+        lib.import_photo()
+        assert run_at(lib, server)["outcome"] == "checked"
+    main = inv.latest("main")
+    twin = Lib(lib.folder, seed=55, db=open_database(tmp_path / "copy.db"))   # an old copy on another laptop
+    try:
+        tj = twin.journal()
+        target = json.loads((server / _layout.FOLDER_NAME / "BACKUP.json").read_text())["target_id"]
+        tj.put("lines", {target: "line-old-copy"})
+        for _ in range(4):
+            twin.import_photo()
+            assert run_at(twin, server, machine_id="laptop-2")["outcome"] == "checked"
+    finally:
+        twin.close()
+    done = script(server, tmp_path / "s")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert main.snapshot_id in done.stdout, done.stdout
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: restore_without_the_app.py stops at the first missing object with a "
+                   "traceback; every later file is left unrestored")
+def test_the_standalone_restore_goes_on_past_a_missing_file(setup, tmp_path):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    m = manifest_of(inv.latest())
+    first = sorted(m.items())[0]
+    _layout.object_path(server / _layout.FOLDER_NAME, first[1]).unlink()
+    done = script(server, tmp_path / "s")
+    restored = [p for p in (tmp_path / "s" / "files").rglob("*") if p.is_file()]
+    assert done.returncode == 1
+    assert len(restored) == len(m) - 1, (len(restored), len(m), done.stderr[-300:])
+
+
+def test_the_standalone_restore_with_a_damaged_newest_file_list(setup, tmp_path):
+    lib, server, inv = setup
+    first = run_at(lib, server)["snapshot_id"]
+    lib.import_photo()
+    assert run_at(lib, server)["outcome"] == "checked"
+    man = inv.latest().folder / "files.json.gz"
+    man.write_bytes(man.read_bytes()[:40])
+    done = script(server, tmp_path / "s")
+    assert done.returncode == 1 and "older snapshot" in done.stdout      # it says so, and changes nothing
+    done = script(server, tmp_path / "s2", first)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+# -- this computer's files -------------------------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: an unrecorded file rewritten in place with the same size and its "
+                   "modified time kept (exiftool -P and the like) keeps its cached old hash and is never backed up")
+def test_a_sidecar_rewritten_in_place_with_its_time_kept(setup):
+    lib, server, inv = setup
+    rel = "2001/01/IMG_00000.xmp"
+    assert run_at(lib, server)["outcome"] == "checked"
+    p = lib.path(ARCHIVE, rel)
+    st = p.stat()
+    new = bytes(b ^ 0x55 for b in p.read_bytes())
+    with open(p, "r+b") as f:                            # same inode, same size
+        f.write(new)
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+    run_at(lib, server)
+    assert manifest_of(inv.latest())[(ARCHIVE, rel)] == sha(new)
+
+
+# -- the schema 4 upgrade -----------------------------------------------------------------------------------
+
+def _schema_3(path: Path) -> None:
+    create_database(path).close()
+    schema = _schema_sql()
+    start = schema.index("CREATE TABLE DatabaseMetadata (")
+    table = schema[start:schema.index("\n);", start) + 3]
+    cut = table.index("    -- the library's identity for its backup")
+    v3 = table[:cut].rstrip().rstrip("-").rstrip()
+    v3 = v3[:v3.rindex("--")].rstrip().rstrip(",") + "\n);"
+    con = sqlite3.connect(path, isolation_level=None)
+    con.execute("PRAGMA foreign_keys = OFF")
+    con.execute("ALTER TABLE DatabaseMetadata RENAME TO DatabaseMetadataNew")
+    con.execute(v3)
+    cols = [r[1] for r in con.execute("PRAGMA table_info(DatabaseMetadata)")]
+    con.execute(f"INSERT INTO DatabaseMetadata ({', '.join(cols)}) SELECT {', '.join(cols)} FROM DatabaseMetadataNew")
+    con.execute("DROP TABLE DatabaseMetadataNew")
+    con.execute("PRAGMA user_version = 3")
+    con.execute("UPDATE DatabaseMetadata SET schema_version = 3")
+    con.close()
+
+
+class _Dies:
+    """A connection that dies (as a crash would) at its n-th ALTER TABLE."""
+
+    def __init__(self, conn: sqlite3.Connection, n: int):
+        self.conn, self.n = conn, n
+
+    def execute(self, sql: str, *args):  # type: ignore[no-untyped-def]
+        if sql.startswith("ALTER TABLE"):
+            self.n -= 1
+            if self.n == 0:
+                raise KeyboardInterrupt("killed")
+        return self.conn.execute(sql, *args)
+
+
+@pytest.mark.parametrize("dies_at", [1, 2, 3])
+def test_an_interrupted_schema_4_upgrade_changes_nothing(tmp_path, dies_at):
+    path = tmp_path / "v3.db"
+    _schema_3(path)
+    conn = sqlite3.connect(path, isolation_level=None)
+    with pytest.raises(KeyboardInterrupt):
+        _upgrade_3_to_4(_Dies(conn, dies_at))  # type: ignore[arg-type]
+    conn.close()
+    conn = sqlite3.connect(path)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(DatabaseMetadata)")}
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert not cols & {"library_id", "library_generation", "backup_lineage"}
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    conn.close()
+    db = open_database(path)                             # the next start upgrades it whole
+    assert db.query_one("PRAGMA user_version")[0] == 4
+    assert db.query_one("SELECT library_generation, backup_lineage FROM DatabaseMetadata")[:] == (0, "[]")
+    db.close()
+
+
+# -- a real loopback mount (FUSE) --------------------------------------------------------------------------
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _wait_mounted(point: Path) -> bool:
+    for _ in range(100):
+        if os.path.ismount(point):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+@pytest.mark.skipif(not shutil.which("rclone") or not os.path.exists("/dev/fuse") or not shutil.which("fusermount"),
+                    reason="needs rclone and FUSE for a real loopback mount")
+@pytest.mark.parametrize("how", ["local-cache-off", "local-cache-writes", "sftp"])
+def test_a_real_loopback_mount(tmp_path, how):
+    lib = Lib(tmp_path / "laptop")
+    populate(lib, 40)
+    store, point = tmp_path / "store", tmp_path / "mount"
+    store.mkdir()
+    point.mkdir()
+    procs = []
+    if how == "sftp":
+        port = _free_port()
+        procs.append(subprocess.Popen(["rclone", "serve", "sftp", str(store), "--addr", f"127.0.0.1:{port}",
+                                       "--no-auth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        time.sleep(1.0)
+        remote = f":sftp,host=127.0.0.1,port={port},user=x,pass={_obscure('x')}:"
+        args = ["--vfs-cache-mode", "writes"]
+    else:
+        remote = f":local:{store}"
+        args = ["--vfs-cache-mode", "off" if how == "local-cache-off" else "writes"]
+    procs.append(subprocess.Popen(["rclone", "mount", remote, str(point), *args], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL))
+    try:
+        if not _wait_mounted(point):
+            pytest.skip("the FUSE mount did not come up")
+        inv = Invariants(point / _layout.FOLDER_NAME)
+        first = run_at(lib, point)
+        assert first["outcome"] == "checked", (first, [dict(p) for p in lib.journal().problems()])
+        lib.edit(2)
+        lib.import_photo()
+        lib.delete(4)
+        lib.rename(7, "Renamed.JPG")
+        assert run_at(lib, point)["outcome"] == "checked"
+        assert run_at(lib, point)["outcome"] == "nothing_new"
+        assert _check.run(lib.env(point))["outcome"] == "checked"
+        inv.check()
+        assert manifest_of(inv.latest()) == lib.truth()
+        out = _restore.restore(FS(), point / _layout.FOLDER_NAME, inv.latest().snapshot_id, tmp_path / "r",
+                               storage.machine_id(), *NOTHING)
+        assert out["hashes_match"] and out["counts_match"] and not out["failed"], out
+        done = script(point, tmp_path / "s")
+        assert done.returncode == 0 and "every checksum matches" in done.stdout, done.stdout + done.stderr
+        # And what the mount wrote reaches the disk behind it. With a write-back cache it gets there only
+        # later (rclone: about 5 s): every read-back above was answered from the laptop's own cache, so
+        # "checked" means checked on this computer, not on the server (see the review report).
+        behind = store / _layout.FOLDER_NAME
+        for _ in range(300):
+            ref = _layout.find_latest(FS(), behind)
+            if ref is not None and ref.snapshot_id == inv.latest().snapshot_id:
+                break
+            time.sleep(0.2)
+        assert manifest_of(Invariants(behind).latest()) == lib.truth()
+        Invariants(behind).check()
+    finally:
+        lib.close()
+        subprocess.run(["fusermount", "-u", "-z", str(point)], capture_output=True)
+        for p in procs:
+            p.terminate()
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+def _obscure(text: str) -> str:
+    return subprocess.run(["rclone", "obscure", text], capture_output=True, text=True, check=True).stdout.strip()
+
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW: a name the restore disk refuses gets a safe name that can equal "
+                   "another file's real name; _restore._copy_checked renames over it, and 'failed' stays empty")
+def test_a_safe_name_never_overwrites_another_restored_file(tmp_path, monkeypatch):
+    lib = Lib(tmp_path / "laptop")
+    lib.import_photo(rel="2012/07/a?b.jpg")
+    lib.import_photo(rel="2012/07/a_b.jpg")
+    server = tmp_path / "server"
+    server.mkdir()
+    sid = _run.run(lib.env(server))["snapshot_id"]
+    real = _restore._copy_checked
+
+    def refuses_question_marks(fs, src, dest, digest):  # type: ignore[no-untyped-def]
+        if "?" in dest.name:                             # a Windows or SMB disk
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return real(fs, src, dest, digest)
+    monkeypatch.setattr(_restore, "_copy_checked", refuses_question_marks)
+    out = _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(), *NOTHING)
+    lib.close()
+    restored = sorted(p.name for p in (tmp_path / "r" / "files").rglob("*.jpg"))
+    assert len(restored) == 2, (restored, out["renamed"], out["failed"])
