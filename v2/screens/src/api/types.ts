@@ -443,6 +443,7 @@ export interface CropSuggestion {
   crop: CropParams;
   angle: number | null;
   reason: string;
+  print_corners?: number[][];
 }
 
 export interface CropSuggestions {

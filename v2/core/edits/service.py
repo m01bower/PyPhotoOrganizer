@@ -52,7 +52,7 @@ signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
 """
 from __future__ import annotations
 
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
@@ -130,14 +130,18 @@ class CropSuggestion(TypedDict):
     crop: CropParams
     angle: float | None            # border only: set the photo's straighten to this angle (0.0: none)
                                    # before the crop; None leaves the straighten as it is
-    reason: str                    # plain words: "Removes the scanner's white border"
+    reason: str                    # plain words: "Finds the print and squares it"
+    print_corners: NotRequired[list[list[float]]]   # border only (CC-044): the print's four corners, top
+                                   # left first and clockwise, as [x, y] fractions of the photo upright
+                                   # (before any straighten); it may be no rectangle (seen at an angle)
 
 
 class CropSuggestions(TypedDict):
     photo_id: PhotoId
     angle: float                   # the straighten angle the corners and framing crops were worked out for
     suggestions: list[CropSuggestion]   # corners first, then border, then framing (own shape first)
-    notes: list[str]               # what was looked for and not found: "No scanner border was found."
+    notes: list[str]               # what was looked for and not found, or cannot be done yet:
+                                   # "No print with clear edges was found."
 
 
 class RotationPreview(TypedDict):
@@ -287,13 +291,13 @@ def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[Cr
                           orientation: CropOrientation | None = None) -> CropSuggestions:
     """Crop for me: suggested crops the operator can accept or adjust (CC-028).
 
-    Why: trimming the empty corners after straightening, a scanner's border, or framing the
-    subject well by hand is slow (operator, 2026-12-17).
+    Why: trimming the empty corners after straightening, cropping a photo of a print to the print,
+    or framing the subject well by hand is slow (operator, 2026-12-17).
     Outcome: for one photo, suggestions of the kinds asked for (all three when kinds is None):
     corners (offered whenever the photo is straightened: the largest crop with no empty corner,
-    in the photo's shape or the crop shape chosen; exact geometry, fast), border (a scanned
-    print's plain white, black or grey border, with the angle that squares a crooked print; none
-    on ordinary photos) and framing (the faces, else the most eye-catching part, on the thirds
+    in the photo's shape or the crop shape chosen; exact geometry, fast), border (a print lying
+    on a desk or a scanner: the straight crop inside it, the angle that squares it and its four
+    corners; none when no print has clear edges, never a guess, CC-044) and framing (the faces, else the most eye-catching part, on the thirds
     or in the centre, never cutting a face, in the photo's own shape and 4:3, 3:2, 16:9 and
     square). Each crop is given as fractions of the crop tool's picture: the photo upright,
     drawn with every active instruction but its crop, straightened by angle (the photo's saved
