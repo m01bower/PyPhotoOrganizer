@@ -125,7 +125,7 @@ COUNTRY_NAMES = {"US": "United States", "SE": "Sweden", "IT": "Italy"}
 
 def _fresh_state() -> dict[str, Any]:
     return {"shortcuts": None, "defaults": {"default_radius_m": 100, "default_holiday_ids": [],
-                                            "default_group_by": [], "immediate_write_limit": 200},
+                                            "default_group_by": ["day"], "immediate_write_limit": 200},
             "holidays": {}, "stored_dates": set(), "next_holiday": 1, "tabs": {}, "next_tab": 1}
 
 

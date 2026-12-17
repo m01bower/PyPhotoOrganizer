@@ -404,3 +404,14 @@ the engine-only `run_set_review_status`. Owners to build:
   Needs review show there with their level badges.
 - Who is affected: filters (C8), the screens' sidebar and the filter window's Import session line.
 - Status: done
+
+### CC-016 · A new library groups Photo Review by day
+- Asked by: the architect, 2026-12-17 (fresh-library walk: the first All photos tab opened "No groups", while the
+  PhotoReview board shows day headings such as "Friday 14 June 2019 Florence")
+- Change: `filters.get_filter_defaults` gives `default_group_by` `["day"]` until the operator sets another (real
+  module and stand-in); a grouping the operator chose, `[]` (no groups) included, is kept as before. The screens
+  already open the first tab with this default. Contract test `test_filter_bar_shortcuts_and_defaults` in
+  `tests/contracts/test_filters.py`. No shape, signature or schema change.
+- Why: the first open of All photos must look as the boards do.
+- Who is affected: filters (C8), the screens' first tab.
+- Status: done

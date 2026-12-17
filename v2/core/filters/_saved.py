@@ -23,7 +23,7 @@ from core.shared import runtime
 from core.shared.audit_route import record_change
 
 SECTIONS = ("when", "where", "what", "marks", "date_quality", "whose")
-DEFAULTS: FilterDefaults = {"default_radius_m": 100, "default_holiday_ids": [], "default_group_by": [],
+DEFAULTS: FilterDefaults = {"default_radius_m": 100, "default_holiday_ids": [], "default_group_by": ["day"],   # CC-016
                             "immediate_write_limit": 200}
 
 

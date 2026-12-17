@@ -73,9 +73,28 @@ describe("a view with no photos in a library that has some", () => {
 });
 
 describe("a fresh library", () => {
-  it("the sidebar's closed Tags and Saved filters headings show their counts", async () => {
+  it("the first All photos tab opens By day, the engine's default for a new library (CC-016)", async () => {
     engine = (engine.restore(), fakeEngine(3));
     engine.on("storage/list_storage_roots", () => page([disk]));
+    engine.on("filters/get_filter_defaults", () => ({ default_radius_m: 100, default_holiday_ids: [], default_group_by: ["day"], immediate_write_limit: 200 }));
+    const made: Record<string, unknown>[] = [];
+    engine.on("filters/list_viewer_tabs", () => page(made));      // a new library: no tabs yet
+    engine.on("filters/create_viewer_tab", (p) => {
+      const t = { tab_id: 1, title: "All photos", node_ref: "library:all", filter: null, group_by: [], sort: [], selection: [], scroll_anchor: null, pinned: false, position: 0, ...(p.tab as object) };
+      made.push(t);
+      return t;
+    });
+    render(<App />);
+    await waitFor(() => expect(engine.callsTo("filters/create_viewer_tab")).toHaveLength(1));
+    expect(engine.callsTo("filters/create_viewer_tab")[0]).toMatchObject({ tab: { node_ref: "library:all", group_by: ["day"] } });
+    expect(await screen.findByText(/By day, oldest first/)).toBeInTheDocument();
+  });
+
+  it("the sidebar's closed Tags and Saved filters headings show their counts (the system filters listed, not counted)", async () => {
+    engine = (engine.restore(), fakeEngine(3));
+    engine.on("storage/list_storage_roots", () => page([disk]));
+    const filter = (filter_id: number, name: string, is_system: boolean) => ({ filter_id, name, description: null, is_system, used_in_count: 0 });
+    engine.on("filters/list_saved_filters", () => page([filter(1, "Before 1900", true), filter(2, "Level 3 dates", true), filter(9, "Trips", false)]));
     engine.on("ratings/list_tags", () => page([{ tag_path: "Trips", name: "Trips", count: 4, has_children: false }, { tag_path: "Sea", name: "Sea", count: 2, has_children: false }]));
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
@@ -83,7 +102,7 @@ describe("a fresh library", () => {
     const head = (name: string) => within(sidebar).getByRole("button", { name }).parentElement!;
     await waitFor(() => expect(head("Tags").querySelector(".box-summary")).toHaveTextContent("2"));
     expect(within(sidebar).getByRole("button", { name: "Tags" })).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(head("Saved filters").querySelector(".box-summary")).toHaveTextContent("0"));
+    await waitFor(() => expect(head("Saved filters").querySelector(".box-summary")).toHaveTextContent(/^1$/));
   });
 
   it("a filter line whose list is empty says so", async () => {
