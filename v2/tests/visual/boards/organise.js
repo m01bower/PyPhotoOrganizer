@@ -91,7 +91,8 @@ module.exports = {
     await ui.click({ selector: '.al-tools button', name: 'New album' });
     await ui.waitFor({ selector: '.al-row.on .al-name', name: 'New album' });
     await ui.click({ selector: '.al-kind', name: 'Filter' });
-    await ui.fill({ selector: '.al-settings select[aria-label="Saved filter"]' }, '3');
+    await ui.click({ selector: '.al-settings button[aria-label="Saved filter"]' });
+    await ui.click({ selector: '.al-fp-list [role=option]', name: 'Four stars and up' });
     await closeNotices(ui);
   },
   async AlbumHandPicked(ui) {

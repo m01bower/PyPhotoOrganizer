@@ -13,11 +13,11 @@
  * Keys: arrows move through the tree (left and right fold), Ctrl+S writes, Ctrl+Z undoes, Delete
  * deletes the album, Space opens the clicked photo large, Esc closes.
  */
-import { ChevronDown, ChevronRight, FolderPlus, Lock, PanelTop, Pin, Plus, Trash2, Upload, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderPlus, Images, Lock, PanelTop, Pin, Plus, Trash2, Upload, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import { makeFilter } from "../api/filters";
-import type { AlbumDraft, DraftChange, DraftPreview, GeneratedAlbum, GroupLevel, Membership, NewDraftChange, PhotoSummary, SavedFilterInfo, Scope } from "../api/types";
+import type { AlbumDraft, DraftChange, Filter, DraftPreview, GeneratedAlbum, GroupLevel, Membership, NewDraftChange, PhotoSummary, SavedFilterInfo, Scope } from "../api/types";
 import { PhotoCell } from "../components/PhotoCell";
 import { useNotices } from "../state/notices";
 import { AlbumFilterBuilder } from "./AlbumFilterBuilder";
@@ -64,8 +64,21 @@ function isTyping(t: EventTarget | null): boolean {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 }
 
-export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
+/** Saved filters built in the album editor for a draft: Discard deletes them (unless an album uses one). */
+const madeKey = (draftId: string) => `pyphoto.albums.madeFilters.${draftId}`;
+function madeFilters(draftId: string): { id: number; name: string }[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(madeKey(draftId)) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+export function AlbumEditor({ onClose, onChanged, onOpenLarge, reviewFilter = null }: {
   onClose: () => void;
+  /** The filter applied in Photo Review when the editor opened, offered for a filter album. */
+  reviewFilter?: Filter | null;
   /** The tree was written: the sidebar and grid show it. */
   onChanged: () => void;
   onOpenLarge: (ids: number[], start: number) => void;
@@ -90,7 +103,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const [genOpen, setGenOpen] = useState<Set<string>>(new Set());
   const [genSel, setGenSel] = useState<(GenRef & { label: string; count: number }) | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
-  const [building, setBuilding] = useState(false);
+  /** The filter builder is open, starting from nothing (or the album's filter) or from Photo Review's filter. */
+  const [building, setBuilding] = useState<null | { initial: Filter | null }>(null);
   /** Raised when the album's own saved filter is changed in place, so its counts and photos are asked again. */
   const [filterTick, setFilterTick] = useState(0);
 
@@ -301,23 +315,40 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   /** Change an album made in this draft by making it again with the new settings. The engine
    *  checks a new album only against its parent's kind (a later convert inside a protected album
    *  is refused), so a new album inside a protected one can still become a filter album. */
-  const remake = async (n: EdNode, settings: { membership: Membership; filter_id?: number; scope?: Scope }) => {
+  const remake = async (n: EdNode, patch: { name?: string; membership?: Membership; filter_id?: number; scope?: Scope }) => {
     const made = freshCreate(n);
     if (!draft || !made) return false;
-    const { name, parent_ref } = made.payload;
+    const was = made.payload as { name: string; parent_ref?: string | null; membership?: Membership; filter_id?: number; scope?: Scope };
+    const payload: Record<string, unknown> = { name: was.name, parent_ref: was.parent_ref ?? null, membership: was.membership ?? "hand_picked" };
+    if (was.filter_id !== undefined) payload.filter_id = was.filter_id;
+    if (was.scope !== undefined) payload.scope = was.scope;
+    Object.assign(payload, patch);
+    if (payload.membership !== "filter") {
+      delete payload.filter_id;
+      delete payload.scope;
+    }
     try {
       await call("albums/remove_album_draft_change", { draft_id: draft.draft_id, seq: made.seq });
     } catch (e) {
       fail(e, "Album change");
       return false;
     }
-    const d = await addChange({ change_type: "create", album_ref: null, payload: { name, parent_ref, ...settings } });
+    const d = await addChange({ change_type: "create", album_ref: null, payload });
     const seq = d?.changes.at(-1)?.seq;
-    if (seq !== undefined) setSelected(`new:${seq}`);
+    if (seq !== undefined) {
+      setSelected(`new:${seq}`);
+      setPending((p) => (p && p.ref === n.ref ? { ...p, ref: `new:${seq}` } : p));
+    }
     return !!d;
   };
 
-  const newAlbum = async (membership: Membership = "hand_picked") => {
+  const newAlbum = async (membership: Membership = "hand_picked"): Promise<string | null> => {
+    if (membership === "filter") {
+      // A filter album needs its filter and where it looks: it starts hand-picked, Filter chosen.
+      const ref = await newAlbum("hand_picked");
+      if (ref) setPending({ ref, filterId: null, scope: null });
+      return ref;
+    }
     let parentRef: string | null = node && !node.deleted ? node.ref : null;
     if (node?.membership === "filter") parentRef = node.parentRef; // nothing hand-picked goes inside a filter album
     const d = await addChange({ change_type: "create", album_ref: null, payload: { name: freeName(nodes), membership, parent_ref: parentRef } });
@@ -328,15 +359,18 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       notify(
         membership === "none"
           ? "A new album that holds albums waits in the draft. Name it, put albums in it, then Write."
-          : "A new hand-picked album waits in the draft. Name it, choose how it gets its photos, then Write.",
+          : "A new album waits in the draft. Name it, choose how it gets its photos, then Write.",
       );
+      return seq !== undefined ? `new:${seq}` : null;
     }
+    return null;
   };
 
+  const renaming = useRef<string | null>(null);
   const rename = async () => {
     if (!node) return;
     const name = nameText.trim();
-    if (name === node.name) return;
+    if (name === node.name || renaming.current === name) return;
     if (!name || name.includes("|") || name.length > 100) {
       notify(!name ? "An album needs a name." : name.includes("|") ? "An album name cannot contain |." : "An album name can be at most 100 characters.", "warn");
       setNameText(node.name);
@@ -346,7 +380,13 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       setNameText(node.name);
       return;
     }
-    await addChange({ change_type: "rename", album_ref: node.ref, payload: { name } });
+    renaming.current = name;
+    try {
+      if (freshCreate(node)) await remake(node, { name });
+      else await addChange({ change_type: "rename", album_ref: node.ref, payload: { name } });
+    } finally {
+      renaming.current = null;
+    }
   };
 
   const setMembership = async (m: Membership) => {
@@ -542,9 +582,30 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     }
   };
 
+  /** Delete the saved filters built for this draft that no album uses; returns their names. */
+  const dropMade = async (draftId: string): Promise<string[]> => {
+    const made = madeFilters(draftId);
+    localStorage.removeItem(madeKey(draftId));
+    if (!made.length) return [];
+    const gone: string[] = [];
+    const list = await loadSavedFilters(true).catch(() => [] as SavedFilterInfo[]);
+    for (const m of made) {
+      const f = list.find((x) => x.filter_id === m.id);
+      if (!f || f.used_in_count > 0) continue;
+      try {
+        await call("filters/delete_saved_filter", { filter_id: m.id });
+        gone.push(f.name);
+      } catch {
+        // kept: something uses it after all
+      }
+    }
+    return gone;
+  };
+
   const discard = async () => {
     if (!draft) return opening();
-    if (!changes.length && !pending) {
+    const made = madeFilters(draft.draft_id);
+    if (!changes.length && !pending && !made.length) {
       notify("Nothing waiting to discard.");
       return;
     }
@@ -552,7 +613,10 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       await call("albums/delete_album_draft", { draft_id: draft.draft_id });
       setPending(null);
       if (selected?.startsWith("new:")) setSelected(null);
-      notify(`Discarded ${changes.length} change${changes.length === 1 ? "" : "s"}. Nothing was written.`, "done");
+      const gone = await dropMade(draft.draft_id);
+      const also = gone.length ? ` and the filter${gone.length === 1 ? "" : "s"} ${gone.map((n) => `“${n}”`).join(", ")} built for them` : "";
+      notify(`Discarded ${changes.length} change${changes.length === 1 ? "" : "s"}${also}. Nothing was written.`, "done");
+      setFilterTick((t) => t + 1);
       await freshDraft();
     } catch (e) {
       fail(e, "Discard");
@@ -577,6 +641,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     }
     try {
       const r = await call("albums/update_albums_from_draft", { draft_id: draft.draft_id });
+      localStorage.removeItem(madeKey(draft.draft_id));
       notify(`Written: ${r.albums_changed} album${r.albums_changed === 1 ? "" : "s"} changed.`, "done");
       if (selected && r.created[selected] !== undefined) setSelected(String(r.created[selected]));
       await reloadBase();
@@ -843,7 +908,10 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
         {base === null ? (
           <p className="muted al-pad">Loading…</p>
         ) : !rows.length ? (
-          <p className="muted al-pad">No albums yet. + Album makes one.</p>
+          <div className="al-tree-empty">
+            <strong>No albums yet</strong>
+            <span>+ Album makes one. It waits here, not written, until you press Write.</span>
+          </div>
         ) : (
           <ul className="al-tree" role="tree" aria-label="Album tree">
             {rows.map(treeRow)}
@@ -886,7 +954,27 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
             </div>
           </>
         ) : !node ? (
-          <p className="muted al-pad">{base?.length ? "Choose an album in the tree." : "+ Album makes your first album."}</p>
+          <>
+            <div className="al-section">
+              <div className="al-title">{base?.length ? "Make an album" : "Make your first album"}</div>
+              <span className="muted">
+                {base?.length ? "Or choose an album in the tree to change it." : "Choose how it gets its photos. You can change it later; nothing is written until you press Write."}
+              </span>
+            </div>
+            <div className="al-section">
+              <div className="al-start" role="group" aria-label="Make an album">
+                {(Object.keys(MEMBERSHIP_WORDS) as Membership[]).map((m) => (
+                  <button key={m} className="al-start-kind" onClick={() => void newAlbum(m)}>
+                    <AlbumIcon membership={m} size={18} />
+                    <span>
+                      <strong>{START_WORDS[m].title}</strong>
+                      <span className="muted">{START_WORDS[m].note}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
         ) : (
           <>
             <div className="al-section">
@@ -897,7 +985,12 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                 value={nameText}
                 onChange={(e) => setNameText(e.target.value)}
                 onBlur={() => void rename()}
-                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                onKeyDown={(e) => {
+                  // Enter keeps the name at once (a window without focus gets no blur event).
+                  if (e.key !== "Enter") return;
+                  void rename();
+                  (e.target as HTMLInputElement).blur();
+                }}
               />
               {node.deleted && <p className="al-red small">This album is deleted when the draft is written. Take the change back below to keep it.</p>}
             </div>
@@ -918,7 +1011,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
 
             {shownMembership === "filter" && (
               <>
-                <SavedFilterPicker value={shownFilterId} onChange={(id) => void chooseFilter(id)} onBuild={() => setBuilding(true)} />
+                <SavedFilterPicker value={shownFilterId} onChange={(id) => void chooseFilter(id)} onBuild={() => setBuilding({ initial: null })} onUseReview={reviewFilter ? () => setBuilding({ initial: reviewFilter }) : undefined} version={filterTick} />
                 <ScopeChoice
                   name="editor-scope"
                   filter={savedFilter}
@@ -953,6 +1046,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                   )}
                 </div>
               </>
+            ) : shownMembership === "none" ? (
+              <div className="al-section muted">It holds only the albums inside it. Its photo count is everything in them.</div>
             ) : (
               shownMembership === "filter" && (
                 <div className="al-section">
@@ -1023,6 +1118,16 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
             </div>
             <PhotoGrid photos={photos} focus={focusPhoto} onFocus={setFocusPhoto} onOpen={(id) => onOpenLarge(photos.map((x) => x.photo_id), id)} />
           </>
+        ) : !node ? (
+          <EmptyPane
+            membership={null}
+            title={base?.length ? "Choose an album" : "Your photos, in albums"}
+            text={
+              base?.length
+                ? "Its photos show here. Choose one in the tree, or make another with + Album."
+                : `An album gathers photos: by hand, by a saved filter that keeps it up to date as photos come in, or by holding other albums. Make one on the left.`
+            }
+          />
         ) : (
           node && (
             <>
@@ -1030,6 +1135,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                 <div className="al-col">
                   {shownMembership === "none" ? (
                     <strong>Holds other albums only</strong>
+                  ) : shownMembership === "filter" && shownFilterId === null ? (
+                    <strong>Choose its saved filter to see its photos</strong>
                   ) : pend && !pend.scope ? (
                     <strong>Choose where it looks to see its photos</strong>
                   ) : (
@@ -1058,7 +1165,43 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                       onAdd={(ids) => void addPhotos(ids)}
                     />
                   )}
-                  {!(pend && !pend.scope) && shownMembership !== "none" && (
+                  {shownMembership === "none" ? (
+                    <EmptyPane
+                      membership="none"
+                      title={`${node.name} holds albums`}
+                      text={
+                        childrenOf(nodes, node.ref).length
+                          ? "Its photos are the photos of the albums inside it; choose one of them in the tree to see its photos."
+                          : "Put albums inside it: with it chosen, + Album makes one inside, or drag an album onto it in the tree."
+                      }
+                      action={childrenOf(nodes, node.ref).length ? undefined : { label: `+ Album inside ${node.name}`, run: () => void newAlbum() }}
+                    />
+                  ) : shownMembership === "filter" && shownFilterId === null ? (
+                    <EmptyPane
+                      membership="filter"
+                      title="Choose its saved filter"
+                      text="A filter album holds the photos its saved filter matches, now and as new photos come in. Choose one on the left, or build a new one."
+                      action={{ label: "+ Build a new filter here…", run: () => setBuilding({ initial: null }) }}
+                      second={reviewFilter ? { label: "Use the filter from Photo Review", run: () => setBuilding({ initial: reviewFilter }) } : undefined}
+                    />
+                  ) : pend && !pend.scope ? (
+                    <EmptyPane
+                      membership="filter"
+                      title="Choose where it looks"
+                      text={`${filterLabel} is chosen. Choose where its filter looks, on the left, and its photos show here.`}
+                    />
+                  ) : !photos.length && preview ? (
+                    shownMembership === "hand_picked" ? (
+                      <EmptyPane
+                        membership="hand_picked"
+                        title={`Nothing in ${node.name} yet`}
+                        text="Find photos to add them here, or select photos in Photo Review and press A."
+                        action={{ label: "Find photos to add", run: () => setFinding(true) }}
+                      />
+                    ) : (
+                      <EmptyPane membership="filter" title="No photos match" text={`No photo matches ${filterLabel} ${scopeLabel}. Change its filter or where it looks.`} />
+                    )
+                  ) : (
                     <PhotoGrid photos={photos} focus={focusPhoto} onFocus={setFocusPhoto} onOpen={(id) => onOpenLarge(photos.map((x) => x.photo_id), id)} />
                   )}
                   {(preview?.photo_count ?? 0) > photos.length && photos.length > 0 && <p className="muted small al-pad">The first {photos.length} are shown.</p>}
@@ -1130,10 +1273,12 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       {building && node && (
         <AlbumFilterBuilder
           albumName={node.name}
-          filterId={shownFilterId}
-          onClose={() => setBuilding(false)}
-          onUse={(id, inPlace) => {
-            setBuilding(false);
+          filterId={building.initial ? null : shownFilterId}
+          initial={building.initial}
+          onClose={() => setBuilding(null)}
+          onUse={(id, inPlace, made) => {
+            setBuilding(null);
+            if (made && draft) localStorage.setItem(madeKey(draft.draft_id), JSON.stringify([...madeFilters(draft.draft_id), made]));
             setFilterTick((t) => t + 1);
             if (!inPlace) void chooseFilter(id);
           }}
@@ -1143,8 +1288,46 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   );
 }
 
+/** The start cards' words: what each kind of album is, for someone who has none yet. */
+const START_WORDS: Record<Membership, { title: string; note: string }> = {
+  hand_picked: { title: "Hand-picked album", note: "You choose the photos, one by one or many at once." },
+  filter: { title: "Filter album", note: "A saved filter decides, such as a year or a place. New photos join by themselves." },
+  none: { title: "Album that holds albums", note: "Holds other albums only, such as Family or Trips." },
+};
+
+/** An empty pane that says what goes here and how: never a bare "nothing". */
+function EmptyPane({ membership, title, text, action, second }: {
+  membership: Membership | null;
+  title: string;
+  text: string;
+  action?: { label: string; run: () => void };
+  second?: { label: string; run: () => void };
+}) {
+  return (
+    <div className="al-empty">
+      <span className="al-empty-icon">{membership ? <AlbumIcon membership={membership} size={22} /> : <Images size={22} strokeWidth={1.75} aria-hidden="true" />}</span>
+      <strong>{title}</strong>
+      <span className="al-empty-text">{text}</span>
+      {(action || second) && (
+        <span className="al-empty-acts">
+          {action && (
+            <button className="btn primary" onClick={action.run}>
+              {action.label}
+            </button>
+          )}
+          {second && (
+            <button className="btn" onClick={second.run}>
+              {second.label}
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function PhotoGrid({ photos, focus, onFocus, onOpen }: { photos: PhotoSummary[]; focus: number | null; onFocus: (id: number) => void; onOpen: (id: number) => void }) {
-  if (!photos.length) return <p className="muted al-pad">No photos to show.</p>;
+  if (!photos.length) return <p className="muted al-none">No photos to show.</p>;
   return (
     <div className="al-thumbs" role="grid" aria-label="Photos in the album">
       {photos.map((p) => (
