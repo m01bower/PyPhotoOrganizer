@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocationGroup, LocationSuggestion, MapArea, MapBubble } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
@@ -8,12 +8,22 @@ import { photoExtent } from "./MapCanvas";
 import { foundWords } from "./useFindPositions";
 import { MapStorage, sizeWords } from "./MapStorage";
 import { MapView, bubbleClass, joinOverlapping, noPositions } from "./MapView";
+import { MAP_MIN, PANEL_DEFAULT, PANEL_KEY, PANEL_MIN, clampPanel, presetWidth } from "./mapLayout";
+import { panelColumns } from "./MapPhotos";
 import { AREA_FROM_ZOOM, ATTRIBUTION, mapStyle } from "./mapStyle";
 
 // jsdom has no WebGL: the map itself is replaced by a stand-in that loads at once, on the world.
 const fitted: unknown[] = [];
+const resized: number[] = [];
+const made: number[] = [];
 vi.mock("maplibre-gl", () => {
   class FakeMap {
+    constructor() {
+      made.push(1);
+    }
+    resize() {
+      resized.push(1);
+    }
     on(event: string, run: () => void) {
       if (event === "load") setTimeout(run, 0);
     }
@@ -37,15 +47,23 @@ vi.mock("maplibre-gl", () => {
     addSource() {}
     addLayer() {}
   }
+  // The bubble markers go into the page, so a test can click them.
   class FakeMarker {
+    el: HTMLElement | undefined;
+    constructor(opts?: { element?: HTMLElement }) {
+      this.el = opts?.element;
+    }
     setLngLat() {
       return this;
     }
     addTo() {
+      if (this.el) document.body.appendChild(this.el);
       return this;
     }
     on() {}
-    remove() {}
+    remove() {
+      this.el?.remove();
+    }
   }
   return {
     Map: FakeMap,
@@ -74,6 +92,9 @@ beforeEach(() => {
 afterEach(() => {
   engine.restore();
   fitted.length = 0;
+  resized.length = 0;
+  made.length = 0;
+  localStorage.clear();
 });
 
 const bubble = (lat: number, lon: number, count: number): MapBubble => ({
@@ -360,5 +381,153 @@ describe("location review", () => {
     expect(around([sugg(1, null)])).toBeNull();
     const a = around([sugg(1, 43.3)])!;
     expect([a.south, a.north, a.west, a.east].map((v) => v.toFixed(2))).toEqual(["43.28", "43.32", "11.28", "11.32"]);
+  });
+});
+
+describe("more room for the photos beside the map", () => {
+  const WIDE = 1000; // the test setup gives every element this width
+  const showMap = (extra: Partial<Parameters<typeof MapView>[0]> = {}) =>
+    render(
+      <NoticeProvider>
+        <MapView onLocationReview={() => undefined} onMapStorage={() => undefined} onClose={() => undefined} {...extra} />
+      </NoticeProvider>,
+    );
+  const panel = () => screen.getByRole("complementary", { name: "Photos here" });
+  const panelWidth = () => parseInt(panel().style.width, 10);
+
+  beforeEach(() => {
+    localStorage.clear();
+    engine.on("places/list_map_bubbles", () => page([bubble(43.3, 11.3, 3)]));
+    engine.on("places/get_map_summary", () => WORLD_SUMMARY(3, 0));
+    engine.on("places/list_map_photos", () => page([photo(1), photo(2), photo(3)]));
+  });
+
+  it("opens as the boards show it, and the size buttons and the divider share the width, the map re-fitting", async () => {
+    showMap();
+    await waitFor(() => expect(fitted).toHaveLength(1));
+    expect(panelWidth()).toBe(PANEL_DEFAULT);
+    expect(screen.getByRole("button", { name: "Large map" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Large map" })).toHaveAttribute("title", "Large map");
+
+    resized.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Half map, half photos" }));
+    expect(panelWidth()).toBe(Math.round((WIDE - 6) / 2));
+    expect(screen.getByRole("button", { name: "Half map, half photos" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(resized.length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole("button", { name: "Mostly photos, small map" }));
+    expect(panelWidth()).toBe(presetWidth("photos", WIDE));
+    expect(WIDE - 6 - panelWidth()).toBeGreaterThanOrEqual(MAP_MIN);
+
+    fireEvent.click(screen.getByRole("button", { name: "Large map" }));
+    const divider = screen.getByRole("separator");
+    fireEvent.mouseDown(divider, { clientX: 1000 });
+    fireEvent.mouseMove(window, { clientX: 900 });
+    fireEvent.mouseUp(window);
+    expect(panelWidth()).toBe(PANEL_DEFAULT + 100);
+    expect(localStorage.getItem(PANEL_KEY)).toBe(String(PANEL_DEFAULT + 100));
+
+    // The divider stops: the photos never narrower than two thumbnails, the map never narrower than its least.
+    fireEvent.mouseDown(divider, { clientX: 1000 });
+    fireEvent.mouseMove(window, { clientX: 1300 });
+    expect(panelWidth()).toBe(PANEL_MIN);
+    fireEvent.mouseMove(window, { clientX: 0 });
+    expect(panelWidth()).toBe(WIDE - 6 - MAP_MIN);
+    fireEvent.mouseUp(window);
+    fireEvent.keyDown(divider, { key: "ArrowRight" });
+    expect(panelWidth()).toBe(WIDE - 6 - MAP_MIN - 20);
+  });
+
+  it("works in a small window: the panel and the map keep their least widths without overlapping", () => {
+    expect(clampPanel(PANEL_DEFAULT, 560)).toBe(560 - 6 - MAP_MIN);
+    expect(clampPanel(2000, 900)).toBe(900 - 6 - MAP_MIN);
+    expect(clampPanel(100, 900)).toBe(PANEL_MIN);
+    expect(presetWidth("photos", 600)).toBe(600 - 6 - MAP_MIN);
+    expect(panelColumns(PANEL_DEFAULT, "medium")).toBe(2); // the boards' two columns
+    expect(panelColumns(1000, "medium")).toBe(4);
+    expect(panelColumns(1000, "small")).toBe(7);
+  });
+
+  it("remembers the chosen width between sessions and flows the photos into more columns", async () => {
+    const first = showMap();
+    await waitFor(() => expect(fitted).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Mostly photos, small map" }));
+    const wide = panelWidth();
+    expect(localStorage.getItem(PANEL_KEY)).toBe(String(wide));
+    first.unmount();
+
+    showMap();
+    expect(panelWidth()).toBe(wide);
+    fireEvent.click(await screen.findByRole("button", { name: "3 photos" }));
+    const grid = await screen.findByRole("grid", { name: "Photos here" });
+    expect(grid).toHaveAttribute("aria-colcount", String(panelColumns(wide, "medium")));
+    expect(Number(grid.getAttribute("aria-colcount"))).toBeGreaterThan(2);
+  });
+
+  it("browses in place: selects like the grid, opens the large view and comes back with the map, selection and scroll kept", async () => {
+    let back: ((last: number) => void) | undefined;
+    const opened: [number[], number][] = [];
+    const closed = vi.fn();
+    showMap({
+      onClose: closed,
+      onOpenPhotos: (ids, start, b) => {
+        opened.push([ids, start]);
+        back = b;
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "3 photos" }));
+    await screen.findByText("3 photos here");
+    const cell = (id: number) => document.querySelector(`.map-thumbs [data-photo-id="${id}"]`) as HTMLElement;
+    const chosen = () => [1, 2, 3].filter((id) => cell(id).getAttribute("aria-selected") === "true");
+
+    fireEvent.click(cell(1));
+    fireEvent.click(cell(3), { shiftKey: true });
+    expect(chosen()).toEqual([1, 2, 3]);
+    fireEvent.click(cell(2), { ctrlKey: true });
+    expect(chosen()).toEqual([1, 3]);
+    fireEvent.click(cell(1));
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(chosen()).toEqual([2]);
+    fireEvent.keyDown(document.body, { key: "ArrowRight", shiftKey: true });
+    expect(chosen()).toEqual([2, 3]);
+
+    const scroller = screen.getByRole("grid", { name: "Photos here" });
+    scroller.scrollTop = 40;
+    fireEvent.keyDown(document.body, { key: " " });
+    expect(opened).toEqual([[[2, 3], 1]]);
+
+    // The large view covers the map; its Esc does not close the map.
+    const large = document.createElement("div");
+    large.className = "large-view";
+    document.body.appendChild(large);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    expect(closed).not.toHaveBeenCalled();
+    large.remove();
+    act(() => back?.(2));
+    expect(chosen()).toEqual([2, 3]);
+    expect(cell(2).className).toContain("focused");
+    expect(scroller.scrollTop).toBe(40);
+    expect(screen.getByText("3 photos here")).toBeInTheDocument();
+    expect(made).toHaveLength(1);
+    expect(fitted).toHaveLength(1);
+
+    fireEvent.doubleClick(cell(1));
+    expect(opened[1]).toEqual([[1, 2, 3], 0]);
+  });
+
+  it("gives the grid's right-click menu for the photos here", async () => {
+    engine.on("ratings/toggle_favourite", () => ({ changed: 2, failed: [] }));
+    showMap();
+    fireEvent.click(await screen.findByRole("button", { name: "3 photos" }));
+    await screen.findByText("3 photos here");
+    const cell = (id: number) => document.querySelector(`.map-thumbs [data-photo-id="${id}"]`) as HTMLElement;
+    fireEvent.click(cell(1));
+    fireEvent.click(cell(2), { ctrlKey: true });
+    fireEvent.contextMenu(cell(2), { clientX: 50, clientY: 60 });
+    const menu = screen.getByRole("menu");
+    expect(menu).toHaveTextContent("2 photos");
+    expect(menu).toHaveTextContent("Add to album…");
+    expect(menu).toHaveTextContent("Open large");
   });
 });

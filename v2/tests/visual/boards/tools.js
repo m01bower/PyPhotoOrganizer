@@ -30,6 +30,30 @@ module.exports = {
     await ui.wheel({ selector: '.map-bubble', name: '16' }, 14);
     await ui.click({ selector: '.map-bubble' }, { after: 400 });
   },
+  // Scene map-browse (not boards): the photos beside the map given more room.
+  async MapBrowseDefault(ui) {
+    await map(ui);
+    await ui.wheel({ selector: '.map-bubble' }, 8);
+  },
+  async MapBrowsePicked(ui) {
+    await map(ui);
+    await ui.wheel({ selector: '.map-bubble' }, 8);
+    await ui.click({ selector: '.map-bubble', name: '16' }, { after: 600 });
+  },
+  async MapBrowsePhotos(ui) {
+    await map(ui);
+    await ui.wheel({ selector: '.map-bubble' }, 8);
+    await ui.click({ selector: '.map-bubble', name: '16' }, { after: 600 });
+    await ui.click({ selector: 'button[aria-label="Mostly photos, small map"]' }, { after: 800 });
+    await ui.click({ selector: '.map-thumbs .cell' });
+    await ui.key('Right', ['shift']);
+  },
+  async MapBrowseBack(ui) {
+    await module.exports.MapBrowsePhotos(ui);
+    await ui.key(' ');
+    await ui.waitFor({ selector: '.large-view' });
+    await ui.key('Escape');
+  },
   async MapLocations(ui) {
     await ui.menu('Review', 'Location review');
     NO_WORLD.forEach((n) => ui.note(n));

@@ -123,7 +123,7 @@ export function PhotoReview() {
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [size, setSize] = useState<GridSize>(readSize);
   const [folded, setFolded] = useState<Set<string>>(new Set());
-  const [large, setLarge] = useState<{ ids: number[]; start: number } | null>(null);
+  const [large, setLarge] = useState<{ ids: number[]; start: number; back?: (last: number) => void } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dialog, setDialog] = useState<null | "saved" | "keys">(null);
   const [importView, setImportView] = useState<ImportView | null>(null);
@@ -773,6 +773,7 @@ export function PhotoReview() {
           onDelete={(id) => deleteScreens.openDeleteMarked([id])}
           onClose={(last) => {
             setLarge(null);
+            if (large.back) return large.back(last); // opened from the map: back to the map as it was
             setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last }));
           }}
         />
@@ -848,7 +849,11 @@ export function PhotoReview() {
               setView((v) => ({ ...v, barFilter: combineFilters(v.barFilter, area) }));
               setMapScreen(null);
             }}
-            onOpenPhotos={(ids, start) => setLarge({ ids, start: ids[start] })}
+            onOpenPhotos={(ids, start, back) => setLarge({ ids, start: ids[start], back })}
+            size={size}
+            showMarks={showMarks}
+            marks={marks}
+            onDeleteMarked={(ids) => deleteScreens.openDeleteMarked(ids)}
             onClose={() => setMapScreen(null)}
           />
         </Suspense>

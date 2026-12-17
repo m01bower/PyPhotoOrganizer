@@ -25,7 +25,7 @@ export function headingWords(g: GridGroup): string {
 
 export type GridSize = "small" | "medium" | "large";
 export const GRID_SIZES: GridSize[] = ["small", "medium", "large"];
-const CELL_WIDTH: Record<GridSize, number> = { small: 130, medium: 190, large: 290 };
+export const CELL_WIDTH: Record<GridSize, number> = { small: 130, medium: 190, large: 290 };
 const THUMB: Record<GridSize, ImageSize> = { small: "small", medium: "medium", large: "large" };
 const GAP = 6;
 const PAD = 12;

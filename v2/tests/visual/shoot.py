@@ -16,7 +16,7 @@ of them dark plus the "Light mode" boards light; --theme picks one theme for all
 --board takes a board name (PhotoReview, PhotoReviewLight...).
 --scene takes a scene (SCENES): shots that are not boards, on another library, each beside the
 board it is compared with; shot dark and light unless --theme is given, each theme on a fresh
-copy of its library. Libraries (tests/visual/fresh.py): "fresh" is an empty database and one
+copy of its library. Libraries (tests/visual/fresh.py, and "boards": the boards' own library.py): "fresh" is an empty database and one
 real import of made-up photos (no albums, saved filters or marks of the operator's own), "empty"
 the very first start (a new database, no archive disk). fresh-albums: the album editor from
 empty to a written filter album. fresh-start: the first start, area by area. fresh-all: every
@@ -72,6 +72,16 @@ SCENES: dict[str, dict] = {
             ("FreshStartReview", "ReviewFolders", "Needs review with no photos"),
             ("FreshStartMap", "MapItaly", "The map with no photos"),
             ("FreshStartUtilities", "UtilRename", "Utilities with no archive"),
+        ],
+    },
+    "map-browse": {
+        "library": "boards",
+        "title": "The map with more room for its photos: the divider and the three size buttons, on the boards' library",
+        "shots": [  # (script in boards/tools.js, board compared, what the shot shows)
+            ("MapBrowseDefault", "MapItaly", "The map as it first opens: a large map, the photos panel as the boards show it"),
+            ("MapBrowsePicked", "MapTuscany", "A bubble clicked, its photos two to a row beside the large map"),
+            ("MapBrowsePhotos", "MapTuscany", "Mostly photos, small map: the bubble's photos in many columns, two selected"),
+            ("MapBrowseBack", "MapTuscany", "Space opened the large view on the two selected; Esc came back to the map as it was"),
         ],
     },
     "fresh-all": {
@@ -147,7 +157,11 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
     for (lib, _scene, _theme), group in runs.items():
         folder, snapshot = work / lib, work / f"{lib}-as-built"
         if lib not in built:
-            built[lib] = fresh.build(folder, imported=lib != "empty")
+            if lib == "boards":
+                from tests.visual import library
+                built[lib] = library.build(folder)
+            else:
+                built[lib] = fresh.build(folder, imported=lib != "empty")
             shutil.copytree(folder, snapshot, symlinks=True)
             print(f"library {lib} ready", flush=True)
         else:                                  # the run before may have changed it: as built again
@@ -345,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.scene and args.board:
         sys.exit("give boards or scenes, not both (they use different libraries)")
     if "fresh" in args.scene:
-        args.scene = list(SCENES)
+        args.scene = [n for n in SCENES if SCENES[n].get("library", "fresh") != "boards"]
     shots = scene_plan(args.scene, args.theme) if args.scene else plan(boards, args.board, args.theme)
     if args.shot:
         shots = [s for s in shots if any(s["base"].startswith(n) for n in args.shot)]

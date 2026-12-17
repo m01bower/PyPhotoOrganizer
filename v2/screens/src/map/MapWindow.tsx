@@ -4,6 +4,8 @@
  */
 import { useState } from "react";
 import type { MapBounds } from "../api/types";
+import type { GridSize } from "../components/PhotoGrid";
+import type { Marks } from "../state/useMarks";
 import { LocationReview } from "./LocationReview";
 import "./map.css";
 import { MapStorage } from "./MapStorage";
@@ -15,11 +17,15 @@ interface Props {
   start: MapScreen;
   query?: Record<string, unknown> | null;
   onUseArea?: (bounds: MapBounds) => void;
-  onOpenPhotos?: (ids: number[], start: number) => void;
+  onOpenPhotos?: (ids: number[], start: number, back?: (last: number) => void) => void;
+  size?: GridSize;
+  showMarks?: boolean;
+  marks?: Marks;
+  onDeleteMarked?: (ids: number[]) => void;
   onClose: () => void;
 }
 
-export function MapWindow({ start, query, onUseArea, onOpenPhotos, onClose }: Props) {
+export function MapWindow({ start, query, onUseArea, onOpenPhotos, size, showMarks, marks, onDeleteMarked, onClose }: Props) {
   const [screen, setScreen] = useState<MapScreen>(start);
   const [storage, setStorage] = useState(false);
   const [visible, setVisible] = useState<MapBounds | null>(null);
@@ -32,6 +38,10 @@ export function MapWindow({ start, query, onUseArea, onOpenPhotos, onClose }: Pr
           onMapStorage={() => setStorage(true)}
           onUseArea={onUseArea}
           onOpenPhotos={onOpenPhotos}
+          size={size}
+          showMarks={showMarks}
+          marks={marks}
+          onDeleteMarked={onDeleteMarked}
           onClose={onClose}
           onView={setVisible}
         />

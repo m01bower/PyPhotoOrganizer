@@ -6,13 +6,22 @@
  * The engine groups the positions into cells per zoom (places/list_map_bubbles); the screen asks
  * again only when the map stops moving (about 0.2 seconds) and keeps answers per view, so going
  * back is instant.
+ *
+ * The divider between the map and the photos drags, and three buttons in the top bar pick a large
+ * map, half and half, or mostly photos (mapLayout.ts); the photos flow into as many columns as fit
+ * and are browsed in place like the grid (MapPhotos.tsx).
  */
-import { Download, Filter, MapPin, Search, X } from "lucide-react";
+import { Columns2, Download, Filter, Map as MapIcon, MapPin, LayoutGrid, Search, X } from "lucide-react";
 import { Marker, type Map as MlMap } from "maplibre-gl";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { call, callAll, photoImage } from "../api/client";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { call, callAll } from "../api/client";
 import type { MapBounds, MapBubble, MapSummary, PhotoSummary } from "../api/types";
 import { useNotices } from "../state/notices";
+import { photoStore } from "../state/photoStore";
+import { useMarks, type Marks } from "../state/useMarks";
+import type { GridSize } from "../components/PhotoGrid";
+import { DIVIDER, PRESETS, useMapLayout, type MapPreset } from "./mapLayout";
+import { MapPhotos } from "./MapPhotos";
 import { MapCanvas, frameOnPhotos, viewBounds, viewZoom } from "./MapCanvas";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -27,7 +36,15 @@ interface Props {
   onMapStorage: () => void;
   /** Use visible area as filter: the visible area becomes the location part of the filter. */
   onUseArea?: (bounds: MapBounds) => void;
-  onOpenPhotos?: (ids: number[], start: number) => void;
+  /** Opens the large view on ids at start; back is called with the last photo shown when it closes. */
+  onOpenPhotos?: (ids: number[], start: number, back?: (last: number) => void) => void;
+  /** The grid's thumbnail size, so the photos beside the map are as large as in the grid. */
+  size?: GridSize;
+  showMarks?: boolean;
+  /** Photo Review's marks (one Undo for both); the map makes its own when alone. */
+  marks?: Marks;
+  /** Delete marked photos… for these photos (the right-click menu). */
+  onDeleteMarked?: (ids: number[]) => void;
   /** Told the visible area whenever the map settles (Map storage offers it for Add an area…). */
   onView?: (bounds: MapBounds) => void;
   onClose: () => void;
@@ -90,6 +107,12 @@ export function noPositions(summary: MapSummary): boolean {
   return !summary.years.some((y) => y.count > 0);
 }
 
+const PRESET_ICONS: Record<MapPreset, ReactNode> = {
+  map: <MapIcon size={16} aria-hidden />,
+  half: <Columns2 size={16} aria-hidden />,
+  photos: <LayoutGrid size={16} aria-hidden />,
+};
+
 export function MapView({
   query = null,
   onLocationReview,
@@ -98,8 +121,16 @@ export function MapView({
   onOpenPhotos,
   onView,
   onClose,
+  size = "medium",
+  showMarks = true,
+  marks: givenMarks,
+  onDeleteMarked,
 }: Props) {
   const { fail, notify } = useNotices();
+  const ownMarks = useMarks();
+  const marks = givenMarks ?? ownMarks;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const layout = useMapLayout(bodyRef);
   const mapRef = useRef<MlMap | null>(null);
   const markers = useRef<Marker[]>([]);
   const cache = useRef(new Map<string, { bubbles: MapBubble[]; summary: MapSummary }>());
@@ -146,7 +177,13 @@ export function MapView({
     timer.current = window.setTimeout(() => void load(), SETTLE_MS);
   }, [load]);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      markers.current.forEach((m) => m.remove());
+    },
+    [],
+  );
   useEffect(() => {
     void load();
   }, [year, load]);
@@ -159,6 +196,7 @@ export function MapView({
           { bounds: b.bounds, query, year: yearRef.current, page_size: 1000 },
           1000,
         );
+        photoStore.put(photos);
         setPicked({ key: JSON.stringify(b.bounds), photos });
       } catch (e) {
         fail(e, "The photos of this bubble could not be listed");
@@ -211,6 +249,12 @@ export function MapView({
     [settle, load, query],
   );
 
+  // The map re-fits whenever its share of the window changes.
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => mapRef.current?.resize());
+    return () => window.cancelAnimationFrame(id);
+  }, [layout.width, layout.body]);
+
   const find = useFindPositions(() => {
     cache.current.clear();
     const map = mapRef.current;
@@ -233,6 +277,20 @@ export function MapView({
         </strong>
         <span className="muted">{summary ? `${photoCount(summary.photos_in_view)} in view` : "Loading…"}</span>
         <span className="spacer" />
+        <div className="map-sizes" role="group" aria-label="Map and photos sizes">
+          {PRESETS.map((p) => (
+            <button
+              key={p.key}
+              className={`btn ghost map-size${layout.preset === p.key ? " on" : ""}`}
+              title={p.label}
+              aria-label={p.label}
+              aria-pressed={layout.preset === p.key}
+              onClick={() => layout.choose(p.key)}
+            >
+              {PRESET_ICONS[p.key]}
+            </button>
+          ))}
+        </div>
         <button className="btn" onClick={onLocationReview}>
           Location review
         </button>
@@ -243,9 +301,29 @@ export function MapView({
           <X size={16} aria-hidden />
         </button>
       </header>
-      <div className="map-body">
+      <div className="map-body" ref={bodyRef}>
         <MapCanvas onReady={ready} />
-        <aside className="map-panel" aria-label="Photos here">
+        <div
+          className="map-divider"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Drag to give the map or the photos more room"
+          title="Drag to give the map or the photos more room"
+          aria-valuenow={layout.width}
+          tabIndex={0}
+          style={{ width: DIVIDER }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            layout.startDrag(e.clientX);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              layout.nudge((e.key === "ArrowLeft" ? 1 : -1) * (e.shiftKey ? 100 : 20));
+            }
+          }}
+        />
+        <aside className="map-panel" aria-label="Photos here" style={{ width: layout.width }}>
           {picked ? (
             <>
               <div className="map-panel-head">
@@ -254,30 +332,16 @@ export function MapView({
                   <X size={14} aria-hidden />
                 </button>
               </div>
-              <div className="map-thumbs">
-                {picked.photos.map((p, i) => (
-                  <img
-                    key={p.photo_id}
-                    src={photoImage(p, "small")}
-                    alt={p.file_name}
-                    title={p.file_name}
-                    tabIndex={0}
-                    onDoubleClick={() =>
-                      onOpenPhotos?.(
-                        picked.photos.map((x) => x.photo_id),
-                        i,
-                      )
-                    }
-                    onKeyDown={(e) =>
-                      e.key === " " &&
-                      onOpenPhotos?.(
-                        picked.photos.map((x) => x.photo_id),
-                        i,
-                      )
-                    }
-                  />
-                ))}
-              </div>
+              <MapPhotos
+                key={picked.key}
+                photos={picked.photos}
+                width={layout.width}
+                size={size}
+                showMarks={showMarks}
+                marks={marks}
+                onOpenPhotos={onOpenPhotos}
+                onDeleteMarked={onDeleteMarked}
+              />
             </>
           ) : (
             <div className="map-panel-info">
