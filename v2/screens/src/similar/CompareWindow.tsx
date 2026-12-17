@@ -14,6 +14,10 @@
  * keepers are chosen, the others go. The status line says exactly what Apply does, and nothing
  * changes until Apply: one action with one Undo. All marked to delete asks once more, on screen.
  * The suggested pick is only marked, never chosen. Controls are never greyed out.
+ *
+ * CC-046: a stack already decided opens again on the photos kept ("You kept these"), and a change of
+ * mind is applied the same way. Compare on a selection (photoIds) shows any photos, in a stack or
+ * not; nothing is merged there, and Apply moves the ones marked to delete to the delete vault.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { call, photoImage } from "../api/client";
@@ -21,6 +25,7 @@ import type { MergeKind, MergeView, PhotoSummary } from "../api/types";
 import { ChevronLeft, Columns3, Info, LayoutGrid, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { RedX } from "../components/PhotoCell";
 import { useNotices } from "../state/notices";
+import { selectionView } from "./selectionView";
 import { applyMark, chooseLayout, gridShape, rememberLayout, rememberedLayout, shortLine, statusWords, tally, usualAspect, type Layout, type Mark } from "./compareModel";
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
@@ -30,6 +35,10 @@ const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 interface Props {
   kind?: MergeKind;
   targetId: number;
+  /** Compare on a selection: these photos, whatever stack they are in (targetId is then unused). */
+  photoIds?: number[];
+  /** The stack was decided before: its photos left are the ones kept (CC-046). */
+  settled?: boolean;
   subtitle?: string;
   onClose: () => void;
   /** After Finish (and after Undo): reload what the grid shows. next: open the next group, if any. */
@@ -59,7 +68,9 @@ export async function sendToDeleteVault(photos: PhotoSummary[]): Promise<() => P
   };
 }
 
-export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Taken seconds apart", onClose, onFinished, onOpenLarge, onDeleteAll }: Props) {
+export function CompareWindow({ kind = "similar_group", targetId, photoIds, settled = false, subtitle, onClose, onFinished, onOpenLarge, onDeleteAll }: Props) {
+  const selection = photoIds !== undefined;
+  const photoKey = photoIds?.join(",") ?? "";
   const { notify, fail } = useNotices();
   const [base, setBase] = useState<MergeView | null>(null);
   const [preview, setPreview] = useState<MergeView | null>(null);
@@ -84,7 +95,11 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
 
   useEffect(() => {
     let live = true;
-    call("merge/get_merge_view", { kind, target_id: targetId })
+    const ids = photoKey ? photoKey.split(",").map(Number) : null;
+    (ids
+      ? Promise.all(ids.map((photo_id) => call("filters/get_photo", { photo_id }))).then(selectionView)
+      : call("merge/get_merge_view", { kind, target_id: targetId })
+    )
       .then((v) => {
         if (!live) return;
         setBase(v);
@@ -95,7 +110,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
     return () => {
       live = false;
     };
-  }, [kind, targetId]);
+  }, [kind, targetId, photoKey]);
 
   const columns = useMemo(() => base?.columns ?? [], [base]);
   const photoCount = columns.filter((c) => c.photo).length;
@@ -124,7 +139,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
   const perRow = layout === "grid" ? shape.cols : columns.length;
 
   useEffect(() => {
-    if (!kept.length) {
+    if (!kept.length || selection) {
       setPreview(null);
       return;
     }
@@ -135,7 +150,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
     return () => {
       live = false;
     };
-  }, [kind, targetId, kept, choices, fail]);
+  }, [kind, targetId, kept, choices, fail, selection]);
 
   const setMarks = useCallback((next: Record<number, Decision>) => {
     setDecisions((cur) => {
@@ -200,6 +215,35 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
     }
   }, [columns, onDeleteAll, notify, fail, onFinished]);
 
+  // A selection: nothing is merged; the photos marked to delete go to the delete vault, one Undo.
+  const finishSelection = useCallback(async () => {
+    const gone = columns.flatMap((c) => (c.photo && outcome(c, decisions) === "trash" ? [c.photo] : []));
+    if (!gone.length) {
+      notify("Nothing is marked to delete, so nothing changes: the photos stay as they are.");
+      onClose();
+      return;
+    }
+    setBusy(true);
+    try {
+      const undo = await sendToDeleteVault(gone);
+      notify(`Kept ${few(keptLetters)}; ${gone.length} photo${gone.length === 1 ? "" : "s"} moved to the delete vault.`, "done", {
+        label: "Undo",
+        run: () =>
+          void undo()
+            .then(() => {
+              notify("Undone: the photos are back as they were.", "done");
+              onFinished(false);
+            })
+            .catch((e) => fail(e, "Undo")),
+      });
+      onFinished(false);
+    } catch (e) {
+      fail(e, "Moving the photos to the delete vault");
+    } finally {
+      setBusy(false);
+    }
+  }, [columns, decisions, keptLetters, notify, fail, onClose, onFinished]);
+
   const finish = useCallback(async () => {
     if (busy) {
       notify("Still finishing the last step; a moment.");
@@ -215,6 +259,10 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
         return;
       }
       await deleteAll();
+      return;
+    }
+    if (selection) {
+      await finishSelection();
       return;
     }
     if (!preview) {
@@ -250,7 +298,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
     } finally {
       setBusy(false);
     }
-  }, [kept, counts, confirmAll, deleteAll, preview, busy, kind, targetId, choices, linkAsEdit, keptLetters, notify, fail, onFinished]);
+  }, [kept, counts, confirmAll, deleteAll, finishSelection, selection, preview, busy, kind, targetId, choices, linkAsEdit, keptLetters, notify, fail, onFinished]);
 
   const zoomStep = (dir: 1 | -1 | 0) =>
     setZoom((z) => {
@@ -347,8 +395,10 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
         <button className="btn" onClick={onClose}>
           <ChevronLeft size={14} aria-hidden="true" /> Back <span className="kbd">Esc</span>
         </button>
-        <strong className="compare-title">{base ? (kind === "duplicate_group" ? `${columns.length} copies of the same photo` : titleWords(columns.length)) : "Compare side by side"}</strong>
-        <span className="muted">{subtitle}</span>
+        <strong className="compare-title">
+          {!base ? "Compare side by side" : selection ? `${columns.length} selected photos` : kind === "duplicate_group" ? `${columns.length} copies of the same photo` : settled ? `The ${columns.length} you kept` : titleWords(columns.length)}
+        </strong>
+        <span className="muted">{subtitle ?? (selection ? "Side by side, as you selected them" : settled ? "Decided before; you can change your mind" : "Taken seconds apart")}</span>
         <span className="spacer" />
         <div className="seg" role="group" aria-label="Layout">
           <button className={!grid ? "on" : ""} aria-pressed={!grid} title="Side by side (G)" onClick={() => pickLayout("side")}>
@@ -405,6 +455,7 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
                       {isPick && <span className="pick">{kind === "similar_group" ? "Sharpest" : largestOf(columns) === i ? "Larger" : "Suggested"}</span>}
                       <span className="spacer" />
                       {out === "keep" && <span className="state keep">Keeping</span>}
+                      {!out && settled && col.photo && <span className="state kept-before">You kept this</span>}
                       {out === "trash" && <span className="state trash">Going to Trash</span>}
                     </div>
                     <div className="compare-stage" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => (drag.current = null)} onWheel={onWheel}>
@@ -484,6 +535,29 @@ export function CompareWindow({ kind = "similar_group", targetId, subtitle = "Ta
                   <p className="small">Press D on a photo to keep it, or Ctrl+Z to undo the last mark.</p>
                 )}
               </div>
+            ) : !kept.length && settled ? (
+              <>
+                <h2>You kept these {photoCount}</h2>
+                <p className="muted">
+                  You decided this stack before; the photos it sent to Trash are not shown. To change your mind, press D on a photo you no longer want, then apply. Nothing changes until then.
+                </p>
+              </>
+            ) : !kept.length && selection ? (
+              <>
+                <h2>Which do you want to keep?</h2>
+                <p className="muted">
+                  Press D on a photo you do not want; the others are kept. These photos are compared as you selected them, so nothing is merged: the ones you keep stay exactly as they are.
+                </p>
+              </>
+            ) : selection && kept.length ? (
+              <>
+                <h2>You are keeping {few(keptLetters)}</h2>
+                <p className="muted small">
+                  {trashLetters.length
+                    ? `${few(trashLetters)} ${trashLetters.length === 1 ? "goes" : "go"} to Trash. You can bring ${trashLetters.length === 1 ? "it" : "them"} back from Trash until it is emptied.`
+                    : "Nothing goes to Trash."}
+                </p>
+              </>
             ) : !kept.length ? (
               <>
                 <h2>Which do you want to keep?</h2>

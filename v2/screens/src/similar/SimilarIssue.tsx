@@ -4,29 +4,31 @@
  * then Compare all side by side or Keep all. Keep all is one merge with one Undo; nothing is sent
  * to Trash. The compare view opens through openStack, like the stack badge and the C key.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import type { MergeView } from "../api/types";
 import { useNotices } from "../state/notices";
-import { loadStacks, openStack } from "./stacks";
+import { openStack, reloadStacks, stackStore } from "./stacks";
 import { labelList, rowLabel } from "./words";
 
 export function SimilarIssue({ photoId, onChanged }: { photoId: number; onChanged: () => void }) {
   const { notify, fail } = useNotices();
   const [view, setView] = useState<MergeView | null>(null);
   const [busy, setBusy] = useState(false);
+  // Asked again whenever the stacks change (a decision, Undo, Delete or restore): never a stale count.
+  const version = useSyncExternalStore(stackStore.subscribe, stackStore.getVersion);
 
+  useEffect(() => setView(null), [photoId]);
   useEffect(() => {
     let live = true;
-    setView(null);
     call("similar/list_similar_groups", { photo_id: photoId, status: "open", page_size: 1 })
       .then((p) => (p.items[0] ? call("merge/get_merge_view", { kind: "similar_group", target_id: p.items[0].group_id }) : null))
       .then((v) => live && setView(v))
-      .catch(() => undefined);
+      .catch(() => live && setView(null));
     return () => {
       live = false;
     };
-  }, [photoId]);
+  }, [photoId, version]);
 
   const photos = (view?.columns ?? []).filter((c) => c.photo);
   const n = photos.length;
@@ -41,14 +43,14 @@ export function SimilarIssue({ photoId, onChanged }: { photoId: number; onChange
     try {
       const ids = photos.map((c) => c.photo!.photo_id);
       const r = await call("merge/approve_merge", { kind: "similar_group", target_id: view.target_id, kept_photo_ids: ids, choices: {} });
-      loadStacks().catch(() => undefined);
+      reloadStacks().catch(() => undefined);
       onChanged();
       notify(`Kept all ${ids.length}; this stack will not be flagged again.`, "done", {
         label: "Undo",
         run: () =>
           void call("merge/undo_merge", { merge_id: r.merge_id })
             .then(() => {
-              loadStacks().catch(() => undefined);
+              reloadStacks().catch(() => undefined);
               onChanged();
               notify("Undone: the stack is back.", "done");
             })

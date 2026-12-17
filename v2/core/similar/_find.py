@@ -36,7 +36,7 @@ from core.contracts.shapes import JobId, PhotoId
 from core.db.connection import utc_now
 from core.shared import runtime, storage
 from core.shared.jobs import JobHandle
-from core.similar._common import CURRENT, IN_VAULT, Shot, library_shots, settings_row
+from core.similar._common import CURRENT, IN_VAULT, STACKED, Shot, library_shots, settings_row
 from core.shared.image_hash import sharpness
 from core.similar._hashing import as_array, bits, distances, phash_file
 
@@ -238,12 +238,11 @@ def _save(conn: sqlite3.Connection, cluster: list[Shot], shots: dict[int, Shot],
 
 
 def sync_issues(conn: sqlite3.Connection) -> None:
-    """PhotoIssues 'similar_stack' (L4's own kind): exactly the members of open similar groups."""
-    stacked = ("SELECT m.photo_id FROM SimilarGroupMembers m JOIN SimilarGroups g ON g.id = m.group_id "
-               "WHERE g.kind = 'similar' AND g.status = 'open'")
-    conn.execute(f"DELETE FROM PhotoIssues WHERE issue = 'similar_stack' AND photo_id NOT IN ({stacked})")
+    """PhotoIssues 'similar_stack' (L4's own kind): exactly the photos still in the archive of the open
+    similar groups that hold two or more of them (CC-046)."""
+    conn.execute(f"DELETE FROM PhotoIssues WHERE issue = 'similar_stack' AND photo_id NOT IN ({STACKED})")
     conn.execute(f"INSERT OR IGNORE INTO PhotoIssues (photo_id, issue, created_timestamp) "
-                 f"SELECT DISTINCT photo_id, 'similar_stack', ? FROM ({stacked})", (utc_now(),))
+                 f"SELECT DISTINCT photo_id, 'similar_stack', ? FROM ({STACKED})", (utc_now(),))
 
 
 # -- the job -----------------------------------------------------------------------------

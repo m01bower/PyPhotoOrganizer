@@ -22,6 +22,15 @@ _CLOSED_REVIEW = ("Approved", "Archived")       # no longer in Needs review
 
 CURRENT = "NOT EXISTS (SELECT 1 FROM UniquePhotos r WHERE r.revised_photo = u.file_hash)"
 IN_VAULT = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = u.photo_id AND COALESCE(d.is_restored, 0) = 0)"
+# A stack member (SimilarGroupMembers m) that is in the delete vault: not one of the stack's photos (CC-046).
+MEMBER_VAULTED = ("EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = m.photo_id "
+                  "AND COALESCE(d.is_restored, 0) = 0)")
+# The photos the grid flags as stacked (PhotoIssues 'similar_stack'): the members still in the archive
+# of the open similar groups that hold at least two of them (CC-046).
+STACKED = ("SELECT m.photo_id FROM SimilarGroupMembers m WHERE NOT " + MEMBER_VAULTED + " AND m.group_id IN ("
+           "SELECT g.id FROM SimilarGroups g JOIN SimilarGroupMembers m ON m.group_id = g.id "
+           "WHERE g.kind = 'similar' AND g.status = 'open' AND NOT " + MEMBER_VAULTED + " "
+           "GROUP BY g.id HAVING COUNT(*) >= 2)")
 
 
 def on() -> None:

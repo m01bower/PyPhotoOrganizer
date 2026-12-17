@@ -1,83 +1,140 @@
 /**
  * Everything Photo Review needs from L4 in one hook, so its own code holds one small block:
- * - compare(photoId): the C key and Actions › Compare side by side open the photo's stack;
+ * - compare(): the C key, the selection bar and right-click › Compare side by side. Two or more
+ *   photos selected: those photos, side by side, whether or not they are in a stack. One photo: its
+ *   stack, open or already decided (CC-046: "Compare these 3 again");
  * - openList(): Actions › Similar photos (the stacks and the look-alike search);
  * - element: the windows, rendered once at the end of Photo Review.
- * The stack badge, the Issues box and the menu all reach compare through openStack's event.
+ * The stack badge, the Issues box and the details panel reach a photo's stack through openStack's
+ * event; only that stack-specific way says "This photo is not in a stack".
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
+import type { SimilarGroup } from "../api/types";
 import { useNotices } from "../state/notices";
 import { CompareWindow } from "./CompareWindow";
 import { SimilarWindow } from "./SimilarWindow";
-import { OPEN_STACK_EVENT, loadStacks } from "./stacks";
+import { OPEN_STACK_EVENT, loadStacks, reloadStacks } from "./stacks";
 
 interface Options {
   focusId: number | null;
+  /** The photos selected (two or more compare as a selection). */
+  selectedIds?: number[];
+  /** Bumped whenever the grid reloads (a Delete, a restore): the stack flags are asked for again. */
+  gridVersion?: number;
   /** Reload the grid and the changed photos after a stack is decided. */
   onChanged: () => void;
   onOpenLarge: (ids: number[], start: number) => void;
 }
 
-export function useSimilar({ focusId, onChanged, onOpenLarge }: Options) {
+type Target = { groupId: number; settled: boolean } | { photoIds: number[] };
+
+/** The stack a photo belongs to that compare can open: open first, else one decided before; null if none. */
+export async function stackOf(photoId: number): Promise<{ group: SimilarGroup | null; left: number }> {
+  const page = await call("similar/list_similar_groups", { photo_id: photoId, page_size: 10 });
+  const usable = page.items.filter((g) => g.count >= 2);
+  const group = usable.find((g) => g.status === "open") ?? usable[0] ?? null;
+  return { group, left: group?.count ?? page.items[0]?.count ?? 0 };
+}
+
+export function useSimilar({ focusId, selectedIds = [], gridVersion = 0, onChanged, onOpenLarge }: Options) {
   const { notify, fail } = useNotices();
   const [list, setList] = useState<null | "stacks" | "lookalikes">(null);
-  const [compareId, setCompareId] = useState<number | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
   const [token, setToken] = useState(0);
   const fromList = useRef(false);
   const focus = useRef(focusId);
   focus.current = focusId;
+  const selected = useRef(selectedIds);
+  selected.current = selectedIds;
 
+  // The stack flags follow the grid: a Delete or a restore elsewhere changes which photos are stacked.
   useEffect(() => {
-    loadStacks().catch(() => undefined);
-  }, []);
+    const t = setTimeout(() => loadStacks().catch(() => undefined), gridVersion ? 600 : 0);
+    return () => clearTimeout(t);
+  }, [gridVersion]);
 
-  const compare = useCallback(
+  const compareSelection = useCallback(
+    async (ids: number[]) => {
+      try {
+        // the selection is exactly a stack's photos: open the stack, so their details can be merged
+        const { group } = await stackOf(ids[0]);
+        if (group && group.count === ids.length) {
+          const g = await call("similar/get_similar_group", { group_id: group.group_id });
+          const live = new Set(g.members.filter((m) => m.photo.stage !== "in_vault").map((m) => m.photo.photo_id));
+          if (ids.every((id) => live.has(id))) {
+            fromList.current = false;
+            setTarget({ groupId: group.group_id, settled: group.status !== "open" });
+            return;
+          }
+        }
+      } catch {
+        // no stack to use: compare the selection as it is
+      }
+      fromList.current = false;
+      setTarget({ photoIds: ids });
+    },
+    [],
+  );
+
+  /** The stack-specific way in (badge, Issues box, details panel): one photo's stack. */
+  const compareStack = useCallback(
     async (photoId: number | null) => {
       if (photoId === null) {
         notify("Select a photo in a stack first; its stack opens side by side.");
         return;
       }
       try {
-        const page = await call("similar/list_similar_groups", { photo_id: photoId, status: "open", page_size: 1 });
-        const group = page.items[0];
+        const { group, left } = await stackOf(photoId);
         if (group) {
           fromList.current = false;
-          setCompareId(group.group_id);
-        } else {
-          notify("This photo is not in a stack to look at. Actions › Similar photos › Look-alikes finds photos that look like it.", "info", {
-            label: "Look-alikes",
-            run: () => setList("lookalikes"),
-          });
+          setTarget({ groupId: group.group_id, settled: group.status !== "open" });
+          return;
         }
+        const many = selected.current.length >= 2 ? [...selected.current] : null;
+        const words =
+          left === 1
+            ? "Only this photo of its stack is left, so there is nothing to compare it with."
+            : "This photo is not in a stack to look at. Actions › Similar photos › Look-alikes finds photos that look like it.";
+        notify(
+          words,
+          "info",
+          many
+            ? { label: `Compare the ${many.length} selected photos`, run: () => void compareSelection(many) }
+            : { label: "Look-alikes", run: () => setList("lookalikes") },
+        );
       } catch (e) {
         fail(e, "Opening the stack");
       }
     },
-    [notify, fail],
+    [notify, fail, compareSelection],
   );
 
   useEffect(() => {
-    const onOpen = (e: Event) => void compare((e as CustomEvent<number>).detail);
+    const onOpen = (e: Event) => void compareStack((e as CustomEvent<number>).detail);
     window.addEventListener(OPEN_STACK_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_STACK_EVENT, onOpen);
-  }, [compare]);
+  }, [compareStack]);
 
   const finished = useCallback(
     async (next: boolean) => {
-      loadStacks().catch(() => undefined);
+      reloadStacks().catch(() => undefined);
       onChanged();
       setToken((t) => t + 1);
-      if (!next) return;
+      if (!next) {
+        setTarget(null);
+        return;
+      }
       if (fromList.current) {
         try {
           const page = await call("similar/list_similar_groups", { status: "open", page_size: 1 });
-          setCompareId(page.items[0]?.group_id ?? null);
-          if (!page.items[0]) notify("That was the last stack to look at.", "done");
+          const g = page.items[0];
+          setTarget(g ? { groupId: g.group_id, settled: false } : null);
+          if (!g) notify("That was the last stack to look at.", "done");
         } catch {
-          setCompareId(null);
+          setTarget(null);
         }
-      } else setCompareId(null);
+      } else setTarget(null);
     },
     [onChanged, notify],
   );
@@ -93,17 +150,38 @@ export function useSimilar({ focusId, onChanged, onOpenLarge }: Options) {
           onOpenLarge={onOpenLarge}
           onCompare={(id) => {
             fromList.current = true;
-            setCompareId(id);
+            setTarget({ groupId: id, settled: false });
           }}
         />
       )}
-      {compareId !== null && (
-        <CompareWindow key={compareId} targetId={compareId} onClose={() => setCompareId(null)} onFinished={(n) => void finished(n)} onOpenLarge={onOpenLarge} />
+      {target && "groupId" in target && (
+        <CompareWindow
+          key={`g${target.groupId}`}
+          targetId={target.groupId}
+          settled={target.settled}
+          onClose={() => setTarget(null)}
+          onFinished={(n) => void finished(n)}
+          onOpenLarge={onOpenLarge}
+        />
+      )}
+      {target && "photoIds" in target && (
+        <CompareWindow
+          key={`p${target.photoIds.join(",")}`}
+          targetId={0}
+          photoIds={target.photoIds}
+          onClose={() => setTarget(null)}
+          onFinished={(n) => void finished(n)}
+          onOpenLarge={onOpenLarge}
+        />
       )}
     </>
   );
 
-  const compareFocused = useCallback(() => void compare(focus.current), [compare]);
+  const compare = useCallback(() => {
+    const ids = selected.current;
+    if (ids.length >= 2) void compareSelection([...ids]);
+    else void compareStack(ids[0] ?? focus.current);
+  }, [compareSelection, compareStack]);
   const openList = useCallback(() => setList("stacks"), []);
-  return { compare: compareFocused, openList, element };
+  return { compare, openList, element };
 }

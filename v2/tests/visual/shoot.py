@@ -25,6 +25,7 @@ other area after the first import, then marking, and importing a second time. tr
 fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
 "module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028).
+compare-again: a stack of six decided, then its three kept compared again (CC-046).
 empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
@@ -174,6 +175,15 @@ SCENES: dict[str, dict] = {
             ("CompareGrid12", "ComparePhotos", "Twelve similar photos open with C: a grid, every photo as big as it can be, one short line each"),
             ("CompareGrid12Marked", "CompareKeep", "D on nine photos: the three left unmarked are kept, the status line says so"),
             ("CompareGrid12Details", "ComparePhotos", "Details on (I): every detail under each photo; the grid scrolls down, never sideways"),
+        ],
+    },
+    "compare-again": {
+        "library": "boards",
+        "prepare": "scene_compare:six",
+        "title": "A stack of six decided (three kept), back in Photos, then the three kept compared again (CC-046)",
+        "shots": [  # (script in boards/compare.js, board compared, what the shot shows)
+            ("CompareAgainPanel", "PhotoReviewSimilar", "After keeping three of six: the panel says You kept these 3, its button Compare these 3 again; no stale Compare 6"),
+            ("CompareAgainOpen", "ComparePhotos", "Compare these 3 again: the three kept, each marked You kept this, ready for a change of mind"),
         ],
     },
     "sidebar": {

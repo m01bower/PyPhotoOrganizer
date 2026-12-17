@@ -234,6 +234,12 @@ def _target(kind: str, target_id: int) -> tuple[dict | None, list[int], dict | N
         raise not_found(kind.replace("_", " "), target_id)
     if kind == "similar_group" and not features.is_on(runtime.db(), "similar_photos"):
         raise feature_off("similar_photos")
+    if kind == "similar_group":   # CC-046: its photos still in the library; settled, it opens again on them
+        left = [p for p in g["members"] if p in fakes.library().photos]
+        if len(left) < 2:
+            raise ServiceError(ErrorCode.CONFLICT, "fewer than two photos of this stack are left",
+                               {"status": g["status"], "left": len(left)})
+        return g, left, None
     if g["status"] != "open":
         raise ServiceError(ErrorCode.CONFLICT, "the group is already settled", {"status": g["status"]})
     if any(p not in fakes.library().photos for p in g["members"]):
@@ -422,7 +428,7 @@ def approve_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_pho
         g, members, sc = _target(kind, target_id)
         rec = _new_record()
         filled, folders = _apply(ctx, rec, None if g is None else target_id, kept, view["to_vault"], view["_plan"],
-                                 choices, sc, keep_all=g is not None and len(kept) == len(members))
+                                 choices, sc, keep_all=g is not None and len(kept) == len(g["members"]))
         if link_as_edit:
             _st["links"].append(tuple(kept))
             rec["links"] = 1

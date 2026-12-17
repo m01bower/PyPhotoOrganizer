@@ -812,3 +812,38 @@ the engine-only `run_set_review_status`. Owners to build:
   "a scanner's border" in places: screens to update).
 - Not built: a perspective fix (a new edit kind) and splitting a scan of several prints into separate photos.
 - Status: done
+
+### CC-046 · A decided stack counts only its photos left, and opens again on them
+- Asked by: the operator through the compare builder, 2026-12-17 ("I review 6 similar photos, remove all but 2, go
+  back to Photos: the panel still says compare 6 side by side, and the button gives an error ... I can't see the
+  ones left side by side"); built by the compare builder, acting for the architect.
+- Why: a stack decision is saved by the merge (C4), which settles the group but cannot clear L4's own stack flag
+  (PhotoIssues `similar_stack`); the flag stayed until a Find similar job, so the kept photos still looked stacked,
+  their panel kept the old count, and compare refused the settled group (CONFLICT). A photo deleted from an open
+  stack made compare refuse the whole stack the same way.
+- Change:
+  - Similar (L4), `list_similar_groups` and `get_similar_group` (documentation): `count` is the stack's photos
+    still in the archive (members in the delete vault are not counted). Before answering, besides CC-043, the
+    stack flags are put in step: exactly the photos still in the archive of the open stacks that hold two or more
+    of them (`_groups.keep_in_step`; the Find similar job's `sync_issues` uses the same rule). `members` of
+    `get_similar_group` still lists the members in the vault (stage in_vault).
+  - Merge (C4), `get_merge_view`, `preview_merge`, `approve_merge` on a `similar_group`: the group is its members
+    still in the archive, and it opens whether open, settled or kept all; fewer than two left is CONFLICT ("fewer
+    than two photos of this stack are left", detail `status`, `left`). Approving decides those photos again:
+    members already in the vault keep their decision (reject); the status is `settled` when any member is
+    rejected, else `kept_all`. The group's ChangeLog entry holds its real old status and settled time, so Undo of
+    a second decision puts back the first one, not an open stack. Duplicate groups are unchanged (settled is still
+    CONFLICT). The merge stand-in does the same over its made-up library.
+  - No signature, schema, shape or error code change; types.ts regenerated (doc lines only).
+- Tests: contract test `test_a_settled_similar_stack_opens_again_on_the_photos_kept` (tests/contracts/test_merge.py,
+  stand-in and real); module tests tests/modules/similar/test_compare_again.py (six decided to three: flags cleared,
+  live count, compare on the three, a second decision and its Undo; a Delete from an open stack counts and compares
+  only the photos left, one left is nothing to compare; a stack kept whole opens again).
+- Screens (src/similar): the stack flags are asked for again after every decision, Undo and grid reload; the details
+  panel, the Issues box's stack line and the badges reload from the engine when they change; a photo of a decided
+  stack shows "You kept these N · Compare these N again", which opens the kept photos marked "You kept this".
+  Compare on a selection of two or more (C, the selection bar, right-click) always opens those photos, in a stack
+  or not (built from filters.get_photo; nothing merged; Apply sends the photos marked to delete to the delete vault
+  with one Undo); "This photo is not in a stack" shows only for one photo's stack, and offers the selection.
+- Who is affected: similar (L4), merge (C4); Photo Review's compare, stack badge, Issues box and details panel.
+- Status: done

@@ -58,10 +58,13 @@ def _apply_plan(ctx: RequestContext, conn: sqlite3.Connection, moves: _apply.Fil
         old = {str(r[0]): r[1] for r in conn.execute(
             "SELECT photo_id, decision FROM SimilarGroupMembers WHERE group_id = ?", (t.target_id,))}
         keep = "linked_edit" if link else "separate" if len(kept) > 1 else "keep"
-        new = {m: (keep if int(m) in kept else "reject") for m in old}
-        status = "kept_all" if len(kept) == len(t.members) else "settled"
+        # members already in the delete vault keep their decision (CC-046: a settled stack decided again)
+        new = {m: (keep if int(m) in kept else "reject" if int(m) in t.members else old[m] or "reject")
+               for m in old}
+        status = "settled" if "reject" in new.values() else "kept_all"
         _apply.set_detail(ctx, conn, kept[0], "group",
-                          {"group_id": t.target_id, "status": "open", "settled": None, "decisions": old},
+                          {"group_id": t.target_id, "status": t.group["status"],
+                           "settled": t.group["settled_timestamp"], "decisions": old},
                           {"group_id": t.target_id, "status": status, "settled": utc_now(), "decisions": new})
     if t.kind == "sidecar_conflict":
         row = conn.execute("SELECT detail FROM PhotoIssues WHERE photo_id = ? AND issue = 'sidecar_conflict'",
