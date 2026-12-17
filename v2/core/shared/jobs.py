@@ -52,7 +52,8 @@ JOB_TYPES: frozenset[str] = frozenset({
     "rebuild_album", "export_album", "export_photos", "check_in", "delete_marked", "purge_vault",
     "purge_audit", "export_audit", "metadata_upgrade", "move_into_standard_layout", "underwater_fix",
     "underwater_model_download", "map_download", "place_photos", "suggest_albums", "migration",
-    "auto_import", "rebuild_thumbnails", "check_archive", "backup_database", "test",
+    "auto_import", "rebuild_thumbnails", "check_archive", "backup_database", "backup_check", "backup_restore",
+    "test",
 })
 """Every job type. Adding one is a contract change (CONTRACT_CHANGES.md)."""
 

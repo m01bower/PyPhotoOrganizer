@@ -603,3 +603,36 @@ the engine-only `run_set_review_status`. Owners to build:
   made), Settings › Archive and disks (shows the defaults, moves them, tidies a vault), every screen that said
   "(and others)" or showed only the first failure's reason (state/failureWords.ts).
 - Status: done
+
+### CC-030 · Backup to a home server: a new module, schema 4, three job types
+- Asked by: the operator, 2026-12-17 ("this has to be iron clad … 100% sure it works in rough situations"); built
+  by the backup builder, acting for the architect. Decision D-45.
+- Change:
+  - New module `backup` (`core/backup/service.py`, stand-in, jobs.py; added to `core.MODULES`). Shapes
+    `BackupStatus`, `BackupProblem`, `BackupRefusal`, `BackupSettings`, `BackupSettingsChanges`, `BackupEstimate`,
+    `BackupSnapshot`, `RestoredFile`, `RestoreCheck`; Literals `BackupState`, `BackupSpeed`, `ProblemKind`,
+    `RefusalKind`. Functions: `get_backup_status`, `get_backup_settings`, `set_backup_settings(changes)`,
+    `set_backup_folder(location)`, `preview_backup`, `start_backup_now`, `start_backup_check`,
+    `list_backup_snapshots(cursor, page_size)`, `start_restore(snapshot_id, location)`,
+    `restore_file_from_backup(root_id, relative_path)`, `create_backup_line`. Errors as their docstrings say.
+  - D-30 exception (as CC-026): `set_backup_folder` and `start_restore` take a folder the operator chose, and the
+    status shows the backup folder back.
+  - Schema 4: `DatabaseMetadata.library_id`, `library_generation`, `backup_lineage`, written only by core.backup;
+    `core/db/connection.py` upgrades 3 → 4 by adding the columns (tests/db and the albums v3 upgrade test now
+    expect 4).
+  - Job types `backup_check` and `backup_restore` (core.shared.jobs.JOB_TYPES); `backup_database` is now the
+    whole-library backup run, registered by core/backup/jobs.py (resumable) instead of core.shared.backup.
+  - `core.shared.backup.start_backup` (Utilities' Back up the database and its schedules) starts the backup module's
+    run; a backup disk located on this computer becomes the backup folder when none is chosen; the result is the
+    run's (`outcome`, `snapshot_id`, `files_copied`, ...) instead of `relative_path`/`bytes`.
+  - `runtime.start_catch_ups` also starts the backup watcher (backs up whenever the folder can be reached).
+  - Ownership: core.backup writes DatabaseMetadata library_id, library_generation, backup_lineage and
+    last_backup_timestamp/status, and its journal beside the database (`<database file>.backup/`).
+- Tests: contract tests `tests/contracts/test_backup.py` (stand-in and real); module tests `tests/modules/backup/`
+  (fault-injection harness `faults.py`, `test_faults.py`, `test_property.py`, `test_restore.py`, `test_scale.py`,
+  `test_parts.py`); `tests/shared/test_backup.py` rewritten for the hand-over; types in `screens/src/api/types.ts`;
+  Vitest for Settings › Backup.
+- Who is affected: utilities (Back up the database now backs up the whole library), Settings › Backup (rebuilt), the
+  main window (a reminder when the last good backup is old), migration (new columns take their defaults; a migrated
+  library gets its ID on its first backup), the 4.0 viewer (reads `_layout.find_latest`).
+- Status: done

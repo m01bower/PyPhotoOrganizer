@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES)."""
 OPERATOR_NAME = "Me"
@@ -285,4 +285,22 @@ def _upgrade_2_to_3(conn: sqlite3.Connection) -> None:
     upgrade(conn, _schema_sql())
 
 
-_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3}
+def _upgrade_3_to_4(conn: sqlite3.Connection) -> None:
+    """CC-030: the library's backup identity (library_id, library_generation, backup_lineage)."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(DatabaseMetadata)")}
+        for col, decl in (("library_id", "TEXT"), ("library_generation", "INTEGER NOT NULL DEFAULT 0"),
+                          ("backup_lineage", "TEXT NOT NULL DEFAULT '[]'")):
+            if have and col not in have:
+                conn.execute(f"ALTER TABLE DatabaseMetadata ADD COLUMN {col} {decl}")
+        conn.execute("PRAGMA user_version = 4")
+        if have:
+            conn.execute("UPDATE DatabaseMetadata SET schema_version = 4 WHERE id = 1")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+_UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3, 3: _upgrade_3_to_4}
