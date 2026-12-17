@@ -74,11 +74,18 @@ class ExportItemPreview(TypedDict):
     warnings: list[str]            # e.g. Lightroom catalog-only edits, Mylio rewrites its sidecars
 
 
+class ExportNote(TypedDict):      # CC-048
+    text: str                      # a note as it is in the photos' own warnings
+    photos: int                    # how many of the photos it is about
+
+
 class ExportPreview(TypedDict):
     photos: int
     files: int                     # images plus sidecars
-    warnings: list[str]
+    warnings: list[str]            # about the export as a whole; the Lightroom note only when it applies (CC-048)
     sample: list[ExportItemPreview]   # the first 50 photos
+    images: dict[str, int]         # CC-048: how many photos go out each way (image_action), over every photo
+    notes: list[ExportNote]        # CC-048: each photo note once, with its count, over every photo
 
 
 class CheckOut(TypedDict):
@@ -119,7 +126,10 @@ def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMo
 
     Why: the operator sees before exporting which sidecars are updated, left
     as they are or not exported, and any catalog warnings.
-    Outcome: counts, warnings and the first 50 photos in detail.
+    Outcome: counts, warnings and the first 50 photos in detail; over every photo, how many go
+    out each way (images) and each photo note once with how many photos it is about (notes,
+    CC-048). The Lightroom catalog note is in warnings only when a photo's XMP sidecar, written
+    by Lightroom or Camera Raw, goes out.
     sidecar_formats None means the archive's setting.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown mode,
     picture or sidecar format); unknown photos are left out and named in warnings.

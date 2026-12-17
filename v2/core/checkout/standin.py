@@ -119,9 +119,16 @@ def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMo
         known = [pid for pid in dict.fromkeys(photo_ids) if pid in fakes.library().photos]
         items = [_item(pid, mode, formats, picture) for pid in known]
     warnings = [f"photo {pid} was not found" for pid in photo_ids if pid not in known]
-    warnings.append("Edits made in Lightroom with automatic XMP writing off stay in its catalog and cannot come back")
+    # the made-up sidecars were not written by Lightroom, so its catalog note never applies (CC-048)
+    images: dict[str, int] = {}
+    notes: dict[str, int] = {}
+    for i in items:
+        images[i["image_action"]] = images.get(i["image_action"], 0) + 1
+        for w in i["warnings"]:
+            notes[w] = notes.get(w, 0) + 1
     return {"photos": len(items), "files": sum(1 + len(i["sidecars"]) for i in items),
-            "warnings": warnings, "sample": items[:50]}  # type: ignore[typeddict-item]
+            "warnings": warnings, "sample": items[:50], "images": images,  # type: ignore[typeddict-item]
+            "notes": [{"text": t, "photos": n} for t, n in notes.items()]}
 
 
 def _export_handler(h: JobHandle) -> dict[str, Any]:

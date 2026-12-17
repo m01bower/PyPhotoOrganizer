@@ -42,6 +42,8 @@ WRITABLE = {".jpg", ".jpeg", ".heic", ".heif", ".tif", ".tiff", ".png", ".webp"}
 APP_SPECIFIC = {"aae", "dop", "cos", "on1", "pp3"}
 LIGHTROOM_WARNING = ("Edits made in Lightroom with \"Automatically write changes into XMP\" off stay in its "
                      "catalog and cannot come back")
+# An XMP sidecar Lightroom or Camera Raw wrote: its tool's name or its develop settings (CC-048)
+_LIGHTROOM_MARKS = (b"lightroom", b"ns.adobe.com/camera-raw-settings")
 _EMPTY_XMP = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
               '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
               '</rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>\n')
@@ -67,6 +69,7 @@ class _Plan:
     image_action: str
     edit_state: str                     # "" unless the copy is drawn with the photo's edits
     knowledge: str | None               # 'image', 'sidecar' (the xmp) or None
+    lightroom: bool = False             # its XMP goes out and was written by Lightroom (CC-048)
     sidecars: list[_Sidecar] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -163,6 +166,7 @@ def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[s
         p.sidecars.append(sc)
         if s["kind"] == "xmp":
             xmp = sc
+            p.lightroom = _from_lightroom(sc)
         if sc.content is not None and b"mylio" in sc.content.lower() and mode == "enriched":
             p.warnings.append("Mylio may rewrite this sidecar on its next sync; correct it through Mylio if so")
     if mode == "enriched":
@@ -185,6 +189,19 @@ def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[s
     return p
 
 
+def _from_lightroom(sc: _Sidecar) -> bool:
+    """The XMP sidecar was written by Lightroom or Camera Raw (its first 64 KB are looked at)."""
+    head = sc.content[:65536] if sc.content is not None else b""
+    if sc.content is None and sc.source is not None:
+        try:
+            with open(sc.source, "rb") as f:
+                head = f.read(65536)
+        except OSError:
+            return False
+    head = head.lower()
+    return any(m in head for m in _LIGHTROOM_MARKS)
+
+
 def _shape(p: _Plan) -> dict[str, Any]:
     return {"photo_id": p.pid, "image_action": p.image_action,
             "sidecars": [{"name": s.name, "action": s.action} for s in p.sidecars], "warnings": list(p.warnings)}
@@ -198,15 +215,26 @@ def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any
     db = runtime.db()
     formats = c.check_formats(sidecar_formats) if sidecar_formats is not None else c.get_formats(db)
     items, warnings = [], []
+    images_out: dict[str, int] = {}
+    notes: dict[str, int] = {}          # each photo note, in the order first met, with its count
+    lightroom = False
     for pid in ids:
         try:
-            items.append(_shape(plan(ctx, db, pid, mode, formats, picture)))
+            p = plan(ctx, db, pid, mode, formats, picture)
         except c.ItemFailed as e:
             warnings.append(f"photo {pid} was not found" if e.code is ErrorCode.NOT_FOUND
                             else f"photo {pid}: {e.reason}")
-    warnings.append(LIGHTROOM_WARNING)
+            continue
+        items.append(_shape(p))
+        images_out[p.image_action] = images_out.get(p.image_action, 0) + 1
+        for w in dict.fromkeys(p.warnings):
+            notes[w] = notes.get(w, 0) + 1
+        lightroom = lightroom or p.lightroom
+    if lightroom:                       # only when a photo came with Lightroom's XMP and it goes out (CC-048)
+        warnings.append(LIGHTROOM_WARNING)
     files = sum(1 + sum(1 for s in i["sidecars"] if s["action"] != "not_exported") for i in items)
-    return {"photos": len(items), "files": files, "warnings": warnings, "sample": items[:SAMPLE]}
+    return {"photos": len(items), "files": files, "warnings": warnings, "sample": items[:SAMPLE],
+            "images": images_out, "notes": [{"text": t, "photos": n} for t, n in notes.items()]}
 
 
 # -- starting -------------------------------------------------------------------------------

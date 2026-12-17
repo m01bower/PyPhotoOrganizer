@@ -73,7 +73,7 @@ module.exports = {
     return cleanup(ui, id);
   },
   // A corner of Crop for me's box dragged a little outward on the print on the desk, the mouse still
-  // down: the loupe magnifies the corner from the full-size picture, away from the pointer.
+  // down: the loupe sits right on the pointer, its cross on the point under it, magnified.
   async CropLoupe(ui) {
     const id = await openEdit(ui, 'desk');
     await cropForMe(ui);
@@ -87,8 +87,115 @@ module.exports = {
     }
     await ui.waitFor({ selector: '.ed-loupe' }, 3000);
     await ui.settle(600);
+    const l = await ui.eval(`(() => { const b = document.querySelector('.ed-loupe').getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, place: document.querySelector('.ed-loupe').dataset.place,
+        events: getComputedStyle(document.querySelector('.ed-loupe')).pointerEvents }; })()`);
+    if (l.place !== 'pointer' || Math.abs(l.x - (r.x - 10)) > 1 || Math.abs(l.y - (r.y - 10)) > 1) {
+      ui.note(`FAILED: the loupe is not centred on the pointer (${JSON.stringify(l)}, pointer ${r.x - 10},${r.y - 10})`);
+    }
+    if (l.events !== 'none') ui.note('FAILED: the loupe takes pointer events');
     return async () => {
       ui.mouse('mouseUp', r.x - 10, r.y - 10);
+      await ui.post('edits/delete_edits', { photo_ids: [id] });
+    };
+  },
+  // The bottom right corner dragged into the stage's bottom right corner: the loupe shifts just
+  // enough to stay whole, as near the pointer as it can be.
+  async CropLoupeEdge(ui) {
+    const id = await openEdit(ui, 'desk');
+    await ui.key('c');
+    await ui.waitFor({ selector: '.ed-crop' });
+    const r = await ui.eval(`(() => { const b = document.querySelector('.ed-corner.br').getBoundingClientRect();
+      const s = document.querySelector('.ed-stage').getBoundingClientRect();
+      return { x: b.right - 3, y: b.bottom - 3, sx: s.right, sy: Math.min(s.bottom, innerHeight) }; })()`);
+    ui.mouse('mouseMove', r.x, r.y);
+    ui.mouse('mouseDown', r.x, r.y);
+    for (let i = 1; i <= 6; i++) {
+      ui.mouse('mouseMove', r.x - i, r.y - i);
+      await ui.sleep(16);
+    }
+    await ui.waitFor({ selector: '.ed-loupe' }, 3000);
+    await ui.settle(600);
+    const l = await ui.eval(`(() => { const e = document.querySelector('.ed-loupe'); const b = e.getBoundingClientRect();
+      return { right: b.right, bottom: b.bottom, place: e.dataset.place }; })()`);
+    if (l.place !== 'shifted' || l.right > r.sx + 0.5 || l.bottom > r.sy + 0.5) ui.note(`FAILED: the loupe is not kept whole at the edge (${JSON.stringify(l)}, stage ${r.sx},${r.sy})`);
+    return async () => {
+      ui.mouse('mouseUp', r.x - 6, r.y - 6);
+      await ui.post('edits/delete_edits', { photo_ids: [id] });
+    };
+  },
+  // Crop for me on the print, zoomed in to 300%, then Space held and the photo dragged over the box
+  // until its top left corner is in view, then a little with the middle button: the photo moves both
+  // times, the box stays, and Space does not press the Cancel button that has the focus.
+  async CropZoomPan(ui) {
+    const id = await openEdit(ui, 'desk');
+    await cropForMe(ui);
+    for (let i = 0; i < 3; i++) await ui.key('=', ['control']);
+    await ui.settle(800);
+    await ui.focus({ selector: 'button', name: 'Cancel' });
+    const box = () => ui.eval(`document.querySelector('.ed-crop') && document.querySelector('.ed-crop').getAttribute('style')`);
+    const scroll = () => ui.eval(`(() => { const f = document.querySelector('.ed-frame.fitted').parentElement; return [f.scrollLeft, f.scrollTop]; })()`);
+    const before = await box();
+    const s0 = await scroll();
+    const c = await ui.eval(`(() => { const b = document.querySelector('.ed-stage').getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + Math.min(b.height, innerHeight - b.top) / 2 }; })()`);
+    ui.keyDown(' ');
+    await ui.sleep(50);
+    ui.keyDown(' ');                       // the key's own repeat
+    await ui.settle(200);
+    if (!(await ui.has({ selector: '.ed-fit.grab' }))) ui.note('FAILED: no grab hand while Space is held');
+    // drag the box's top left corner (off screen at 300%) toward the middle of the stage
+    for (let pass = 0; pass < 3; pass++) {           // a few drags, as a hand would
+      const k = await ui.eval(`(() => { const b = document.querySelector('.ed-corner.tl').getBoundingClientRect(); return { x: b.left, y: b.top }; })()`);
+      const dx = Math.max(-450, Math.min(450, c.x - k.x - 200));
+      const dy = Math.max(-350, Math.min(350, c.y - k.y - 150));
+      if (Math.abs(dx) < 5 && Math.abs(dy) < 5) break;
+      ui.mouse('mouseMove', c.x - dx / 2, c.y - dy / 2);
+      ui.mouse('mouseDown', c.x - dx / 2, c.y - dy / 2);
+      for (let i = 1; i <= 12; i++) {
+        ui.mouse('mouseMove', c.x - dx / 2 + (dx * i) / 12, c.y - dy / 2 + (dy * i) / 12);
+        await ui.sleep(16);
+      }
+      ui.mouse('mouseUp', c.x + dx / 2, c.y + dy / 2);
+      await ui.settle(150);
+    }
+    ui.keyUp(' ');
+    await ui.settle(400);
+    const s1 = await scroll();
+    if (!(await ui.has({ selector: '.ed-crop' }))) ui.note('FAILED: Space pressed the focused Cancel button: the crop tool closed');
+    if (s1[0] === s0[0] && s1[1] === s0[1]) ui.note(`FAILED: Space + drag did not move the zoomed photo (${s0} -> ${s1})`);
+    if ((await box()) !== before) ui.note('FAILED: Space + drag changed the crop box');
+    // the middle button, back the other way
+    ui.mouse('mouseMove', c.x, c.y);
+    ui.mouse('mouseDown', c.x, c.y, 'middle');
+    for (let i = 1; i <= 6; i++) {
+      ui.mouse('mouseMove', c.x + 5 * i, c.y + 3 * i, 'middle');
+      await ui.sleep(16);
+    }
+    ui.mouse('mouseUp', c.x + 30, c.y + 18, 'middle');
+    await ui.settle(400);
+    const s2 = await scroll();
+    if (s2[0] === s1[0] && s2[1] === s1[1]) ui.note(`FAILED: the middle button did not move the zoomed photo (${s1} -> ${s2})`);
+    if ((await box()) !== before) ui.note('FAILED: the middle button changed the crop box');
+    ui.note(`scrolled ${s0} -> ${s1} (Space) -> ${s2} (middle button)`);
+    return cleanup(ui, id);
+  },
+  // At Fit, Space held and a drag on the picture: nothing to move, so the picture says to zoom in first.
+  async CropPanAtFit(ui) {
+    const id = await openEdit(ui, 'desk');
+    await ui.key('c');
+    await ui.waitFor({ selector: '.ed-crop' });
+    const c = await ui.eval(`(() => { const b = document.querySelector('.ed-frame').getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    ui.keyDown(' ');
+    ui.mouse('mouseMove', c.x, c.y);
+    ui.mouse('mouseDown', c.x, c.y);
+    ui.mouse('mouseMove', c.x - 30, c.y - 20);
+    await ui.settle(200);
+    if (!(await ui.has({ selector: '.ed-pan-hint' }))) ui.note('FAILED: no "Zoom in first" hint at Fit');
+    return async () => {
+      ui.mouse('mouseUp', c.x - 30, c.y - 20);
+      ui.keyUp(' ');
       await ui.post('edits/delete_edits', { photo_ids: [id] });
     };
   },

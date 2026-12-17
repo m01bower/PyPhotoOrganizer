@@ -153,7 +153,9 @@
 .ed-side.chosen::after, .ed-side:focus-visible::after { background: var(--accent); }
 .ed-corner { z-index: 2; }
 .ed-frame.spacing, .ed-frame.spacing .ed-crop, .ed-frame.spacing .ed-corner, .ed-frame.spacing .ed-side { cursor: grab; }
-/* The loupe: the picture under the pointer, magnified, away from the pointer while a corner or side is dragged */
+.ed-fit.moving, .ed-fit.moving .ed-frame, .ed-fit.moving .ed-frame * { cursor: grabbing !important; }
+.ed-pan-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: 80%; background: rgba(20, 22, 26, 0.85); color: #f2f3f5; padding: 6px 12px; border-radius: 4px; font-size: 13px; font-weight: 600; pointer-events: none; text-align: center; }
+/* The loupe: the picture under the pointer, magnified, centred on the pointer while a corner or side is dragged */
 .ed-loupe { position: absolute; z-index: 5; overflow: hidden; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 8px 28px rgba(0, 0, 0, 0.5); background: var(--photo-backdrop); pointer-events: none; }
 .ed-loupe-world { position: absolute; }
 .ed-loupe-world img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

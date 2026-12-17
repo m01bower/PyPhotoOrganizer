@@ -459,9 +459,16 @@ describe("The crop box's handles", () => {
     expect(pc(nudgeBox(B, "br", -0.1, 0.1, null))).toEqual([20, 20, 50, 60]);
   });
 
-  it("puts the loupe in the quarter opposite the pointer", () => {
-    expect(loupePlace({ x: 100, y: 80 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 804, top: 604, place: "bottom-right" });
-    expect(loupePlace({ x: 900, y: 700 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 16, top: 16, place: "top-left" });
+  it("centres the loupe on the pointer, and near an edge shifts it just enough to stay whole", () => {
+    expect(loupePlace({ x: 500, y: 400 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 410, top: 310, place: "pointer" });
+    expect(loupePlace({ x: 300, y: 650 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 210, top: 560, place: "pointer" });
+    // top left corner of the stage: pushed right and down only as far as needed
+    expect(loupePlace({ x: 20, y: 30 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 0, top: 0, place: "shifted" });
+    expect(loupePlace({ x: 120, y: 30 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 30, top: 0, place: "shifted" });
+    // bottom right: pulled back in
+    expect(loupePlace({ x: 990, y: 790 }, { w: 1000, h: 800 }, 180)).toEqual({ left: 820, top: 620, place: "shifted" });
+    // a stage smaller than the loupe: its top left
+    expect(loupePlace({ x: 50, y: 50 }, { w: 100, h: 100 }, 180)).toEqual({ left: 0, top: 0, place: "shifted" });
   });
 });
 
@@ -511,14 +518,25 @@ describe("Cropping by hand in the edit view", () => {
     expect(Math.abs(t + h / 2 - (t0 + h0 / 2))).toBeLessThanOrEqual(1); // about the middle
   });
 
-  it("shows the loupe away from the pointer while a corner is dragged, and hides it on release", async () => {
+  it("shows the loupe centred on the pointer while a corner is dragged, and hides it on release", async () => {
     const { view, frame } = await openCrop();
     expect(view.querySelector(".ed-loupe")).toBeNull();
     fireEvent.pointerDown(handle(view, /^Top left corner/), { clientX: 0, clientY: 0 });
     fireEvent.pointerMove(frame, { clientX: 20, clientY: 10 });
-    const loupe = view.querySelector<HTMLElement>(".ed-loupe")!;
+    let loupe = view.querySelector<HTMLElement>(".ed-loupe")!;
     expect(loupe).not.toBeNull();
-    expect(loupe.dataset.place).toBe("bottom-right"); // the pointer is top left
+    // the pointer is at the stage's top left: the loupe as near as it can be, whole
+    expect(loupe.dataset.place).toBe("shifted");
+    expect([loupe.style.left, loupe.style.top]).toEqual(["0px", "0px"]);
+    expect(getComputedStyle(loupe).pointerEvents).toBe("none");
+    fireEvent.pointerMove(frame, { clientX: 400, clientY: 300 });
+    loupe = view.querySelector<HTMLElement>(".ed-loupe")!;
+    expect(loupe.dataset.place).toBe("pointer");
+    expect([loupe.style.left, loupe.style.top]).toEqual(["310px", "210px"]); // centred on (400, 300)
+    // its cross is the point under the pointer: the magnified picture puts that point at the middle
+    const world = loupe.querySelector<HTMLElement>(".ed-loupe-world")!;
+    expect([parseFloat(world.style.left), parseFloat(world.style.top)]).toEqual([90 - 1 * 350, 90 - 1 * 350]);
+    fireEvent.pointerMove(frame, { clientX: 20, clientY: 10 });
     expect(loupe.querySelector(".ed-loupe-crop")).not.toBeNull();
     expect(loupe.querySelectorAll(".ed-loupe-cross")).toHaveLength(2);
     // the full-size picture is asked for once, for the loupe
@@ -572,5 +590,126 @@ describe("Cropping by hand in the edit view", () => {
     key("Enter");
     await waitFor(() => expect(engine.callsTo("edits/add_edit")).toHaveLength(1));
     expect(engine.callsTo("edits/add_edit")[0]).toEqual({ photo_ids: [1], edit: { kind: "crop", params: { shape: "free", orientation: "wide", left: 0, top: 0, right: 0.75, bottom: 0.5 } } });
+  });
+
+  /** The stage's scroll position, which jsdom does not keep by itself. */
+  function scrollable(fit: HTMLElement) {
+    const at = { left: 300, top: 200 };
+    Object.defineProperty(fit, "scrollLeft", { configurable: true, get: () => at.left, set: (v: number) => (at.left = v) });
+    Object.defineProperty(fit, "scrollTop", { configurable: true, get: () => at.top, set: (v: number) => (at.top = v) });
+    return at;
+  }
+  const space = (type: "keydown" | "keyup", extra: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent(type, { key: " ", bubbles: true, cancelable: true, ...extra });
+    act(() => {
+      window.dispatchEvent(e);
+    });
+    return e;
+  };
+
+  it("Space + drag moves the zoomed photo with a grab hand, over the box too, and Space does nothing else", async () => {
+    const { view, frame } = await openCrop();
+    fireEvent.click(within(view).getByRole("button", { name: "Zoom in" }));
+    const fit = view.querySelector(".ed-fit") as HTMLElement;
+    const at = scrollable(fit);
+    const down = space("keydown");
+    expect(down.defaultPrevented).toBe(true);
+    expect(frame.className).toContain("spacing");
+    expect(fit.className).toContain("grab");
+    space("keydown", { repeat: true }); // the key's own repeat changes nothing
+    fireEvent.pointerDown(handle(view, /^Top left corner/), { clientX: 10, clientY: 10, button: 0 });
+    expect(fit.className).toContain("moving");
+    fireEvent.pointerMove(fit, { clientX: 60, clientY: 40 });
+    expect(at).toEqual({ left: 250, top: 170 });
+    fireEvent.pointerUp(fit);
+    expect(fit.className).not.toContain("moving");
+    expect(cropBox(view)).toEqual([0, 0, 100, 100]); // the box stayed
+    expect(view.querySelector(".ed-loupe")).toBeNull();
+    // a focused button is not pressed by Space's key-up
+    const up = space("keyup");
+    expect(up.defaultPrevented).toBe(true);
+    expect(frame.className).not.toContain("spacing");
+    expect(within(view).getByText("1 of 1")).toBeInTheDocument();
+    // from a slider just used (the turn's Angle, say), Space still means "hold to move the photo"; typed text keeps it
+    for (const [type, moves] of [["range", true], ["text", false]] as const) {
+      const field = document.createElement("input");
+      field.type = type;
+      view.querySelector(".ed-panel")!.appendChild(field);
+      act(() => field.focus());
+      const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+      act(() => {
+        field.dispatchEvent(e);
+      });
+      expect(e.defaultPrevented).toBe(moves);
+      expect(frame.className.includes("spacing")).toBe(moves);
+      space("keyup");
+      field.remove();
+    }
+  });
+
+  it("the middle button, and a plain drag outside the box, move a zoomed photo; a drag on the box still crops", async () => {
+    const { view, frame } = await openCrop();
+    fireEvent.click(within(view).getByRole("button", { name: "Zoom in" }));
+    const fit = view.querySelector(".ed-fit") as HTMLElement;
+    const at = scrollable(fit);
+    // the middle button on a corner: the photo moves, the corner does not
+    fireEvent.pointerDown(handle(view, /^Bottom right corner/), { clientX: 100, clientY: 100, button: 1 });
+    fireEvent.pointerMove(fit, { clientX: 80, clientY: 90 });
+    fireEvent.pointerUp(fit);
+    expect(at).toEqual({ left: 320, top: 210 });
+    expect(cropBox(view)).toEqual([0, 0, 100, 100]);
+    // a smaller box, then a plain drag on the picture outside it
+    fireEvent.pointerDown(handle(view, /^Bottom right corner/), { clientX: 100, clientY: 100, button: 0 });
+    fireEvent.pointerMove(frame, { clientX: 50, clientY: 50 });
+    fireEvent.pointerUp(frame);
+    expect(cropBox(view)).toEqual([0, 0, 50, 50]);
+    fireEvent.pointerDown(frame.querySelector("img")!, { clientX: 90, clientY: 90, button: 0 });
+    fireEvent.pointerMove(fit, { clientX: 70, clientY: 95 });
+    fireEvent.pointerUp(fit);
+    expect(at).toEqual({ left: 340, top: 205 });
+    expect(cropBox(view)).toEqual([0, 0, 50, 50]);
+    // inside the box a plain drag still moves the box, not the photo
+    fireEvent.pointerDown(view.querySelector(".ed-crop")!, { clientX: 20, clientY: 20, button: 0 });
+    fireEvent.pointerMove(frame, { clientX: 30, clientY: 30 });
+    fireEvent.pointerUp(frame);
+    expect(cropBox(view)).toEqual([10, 10, 50, 50]);
+    expect(at).toEqual({ left: 340, top: 205 });
+  });
+
+  it("at Fit there is nothing to move: Space, Space + drag and the middle button say to zoom in first", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { view, frame } = await openCrop();
+      const fit = view.querySelector(".ed-fit") as HTMLElement;
+      const at = scrollable(fit);
+      const hint = "Zoom in first (Ctrl+scroll) to move around";
+      space("keydown");
+      expect(within(view).getByText(hint)).toBeInTheDocument();
+      expect(frame.className).toContain("spacing"); // the grab hand still shows
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(within(view).queryByText(hint)).toBeNull();
+      fireEvent.pointerDown(handle(view, /^Top left corner/), { clientX: 0, clientY: 0, button: 0 });
+      fireEvent.pointerMove(fit, { clientX: 30, clientY: 30 });
+      fireEvent.pointerUp(fit);
+      expect(within(view).getByText(hint)).toBeInTheDocument();
+      expect(cropBox(view)).toEqual([0, 0, 100, 100]);
+      space("keyup");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      fireEvent.pointerDown(frame, { clientX: 50, clientY: 50, button: 1 });
+      expect(within(view).getByText(hint)).toBeInTheDocument();
+      expect(at).toEqual({ left: 300, top: 200 });
+      // a plain drag outside the box at Fit is no request to move: no hint
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      fireEvent.pointerDown(frame.querySelector("img")!, { clientX: 50, clientY: 50, button: 0 });
+      expect(within(view).queryByText(hint)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

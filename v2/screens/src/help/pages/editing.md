@@ -15,7 +15,7 @@ The picture changes as you move a slider; letting go saves the change. There is 
 
 Press **Crop** (or `C`). Drag a corner, or the bar in the middle of a side to move only that side; drag inside the box to move it. With a fixed shape (Square, 4 : 3 …) a side keeps the shape by growing or shrinking the other way about the middle. While you drag a corner or a side, a round loupe shows the picture under the pointer magnified, with the crop line and a cross on the exact point; it sits on the far side of the picture from the pointer and goes away when you let go.
 
-For fine work, zoom in with the zoom button, `Ctrl +` or `Ctrl` and the mouse wheel; the wheel scrolls, and holding `Space` while you drag moves the zoomed photo. The arrow keys move the corner, side or box you grabbed last by one screen dot, ten with `Shift`. The arrows by **Suggestion 1 of 3** and `↑` `↓` step through Crop for me's suggestions until you grab the box.
+For fine work, zoom in with the zoom button, `Ctrl +` or `Ctrl` and the mouse wheel; the wheel scrolls, and holding `Space` while you drag moves the zoomed photo (so does dragging with the middle mouse button, or dragging outside the crop box). At Fit there is nothing to move: zoom in first. While you drag a corner or side, a magnifier sits right on the pointer, its cross on the exact point. The arrow keys move the corner, side or box you grabbed last by one screen dot, ten with `Shift`. The arrows by **Suggestion 1 of 3** and `↑` `↓` step through Crop for me's suggestions until you grab the box.
 
 ## Crop for me
 
