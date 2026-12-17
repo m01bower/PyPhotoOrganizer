@@ -31,7 +31,7 @@ const START: { id: string; words: string }[] = [
 export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props) {
   const current = page ? pageById(page) : undefined;
   const [query, setQuery] = useState("");
-  const [openTopics, setOpenTopics] = useState<Set<string>>(() => new Set(current ? [current.topic] : []));
+  const [openTopics, setOpenTopics] = useState<Set<string>>(() => new Set([current ? current.topic : "Getting started"]));
   const hits = useMemo(() => searchHelp(query), [query]);
   const pageTop = useRef<HTMLElement>(null);
 

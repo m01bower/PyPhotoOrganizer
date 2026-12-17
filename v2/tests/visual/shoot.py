@@ -15,9 +15,12 @@ Boards: every board of the Board list but Tablet and Phone (not built). Without 
 of them dark plus the "Light mode" boards light; --theme picks one theme for all given boards.
 --board takes a board name (PhotoReview, PhotoReviewLight...).
 --scene takes a scene (SCENES): shots that are not boards, on another library, each beside the
-board it is compared with. fresh-albums: a fresh library (tests/visual/fresh.py: an empty
-database and a real import, no albums, no saved filters of the operator's own), the album
-editor from empty to a written filter album; shot dark and light unless --theme is given.
+board it is compared with; shot dark and light unless --theme is given, each theme on a fresh
+copy of its library. Libraries (tests/visual/fresh.py): "fresh" is an empty database and one
+real import of made-up photos (no albums, saved filters or marks of the operator's own), "empty"
+the very first start (a new database, no archive disk). fresh-albums: the album editor from
+empty to a written filter album. fresh-start: the first start, area by area. fresh-all: every
+other area after the first import, then marking, and importing a second time.
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -58,17 +61,107 @@ SCENES: dict[str, dict] = {
             ("FreshAlbumsWritten", "AlbumTree", "Where it looks chosen and written: the album shows its photos"),
         ],
     },
+    "fresh-start": {
+        "library": "empty",
+        "title": "The very first start: a new database, no archive disk chosen, no photos",
+        "shots": [  # (script in boards/freshall.js, board compared, what the shot shows)
+            ("FreshStart", "PhotoReview", "The first start: Photo Review with no archive and no photos"),
+            ("FreshStartImport", "ImportStart", "Import… with no archive disk chosen yet"),
+            ("FreshStartDisks", "SettingsAppearance", "Settings, Archive and disks: no archive disk yet"),
+            ("FreshStartReview", "ReviewFolders", "Needs review with no photos"),
+            ("FreshStartMap", "MapItaly", "The map with no photos"),
+            ("FreshStartUtilities", "UtilRename", "Utilities with no archive"),
+        ],
+    },
+    "fresh-all": {
+        "library": "fresh",
+        "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",
+        "shots": [
+            ("FreshReview", "PhotoReview", "Photo Review right after the first import, the first photo chosen"),
+            ("FreshReviewFilterBar", "FilterFinal", "The filter bar's Date shortcut on the fresh library"),
+            ("FreshReviewWindow", "FilterFinalWindow", "The filter window with no filter yet"),
+            ("FreshSavedFilters", "FilterList", "Saved filters with only the system filters"),
+            ("FreshNeedsReview", "ReviewFolders", "Needs review after the first import"),
+            ("FreshNeedsReviewDates", "ReviewFolders", "Needs review, the photos whose date came from the file name"),
+            ("FreshDuplicates", "ReviewDuplicates", "Duplicates: the import dropped its exact copies"),
+            ("FreshSimilar", "PhotoReviewSimilar", "Similar photos: the one stack the import found"),
+            ("FreshMap", "MapItaly", "The map with the base map"),
+            ("FreshLocations", "MapLocations", "Location review"),
+            ("FreshEdit", "EditView", "Edit on a fresh photo"),
+            ("FreshUnderwater", "UnderwaterDive", "Underwater fix on a fresh photo"),
+            ("FreshDeleteNone", "DeleteMarked", "Delete marked photos with nothing marked"),
+            ("FreshVault", "DeleteVault", "Delete vault, empty"),
+            ("FreshUtilities", "UtilRename", "Utilities: Rename archive files"),
+            ("FreshUtilCheck", "UtilCheck", "Utilities: Check the archive"),
+            ("FreshUtilSimilar", "UtilRunning", "Utilities: Find similar photos"),
+            ("FreshSettingsGeneral", "SettingsAppearance", "Settings: General"),
+            ("FreshSettingsAppearance", "SettingsAppearance", "Settings: Appearance"),
+            ("FreshSettingsDisks", "SettingsAppearance", "Settings: Archive and disks"),
+            ("FreshSettingsImport", "SettingsAppearance", "Settings: Import"),
+            ("FreshSettingsMap", "SettingsMap", "Settings: Map storage"),
+            ("FreshSettingsFeatures", "SettingsFeatures", "Settings: Features"),
+            ("FreshSettingsKeys", "SettingsAppearance", "Settings: Keys"),
+            ("FreshSettingsAccounts", "SettingsAppearance", "Settings: Accounts"),
+            ("FreshSettingsBackup", "SettingsAppearance", "Settings: Backup"),
+            ("FreshSettingsAdvanced", "SettingsAppearance", "Settings: Advanced"),
+            ("FreshSettingsPeople", "SettingsAppearance", "Settings: People…"),
+            ("FreshHelp", "HelpHome", "Help"),
+            ("FreshHelpKeys", "HelpKeys", "Keyboard shortcuts"),
+            # these change the library: last, in this order (each theme starts from the same library)
+            ("FreshDeleteMarked", "DeleteMarked", "Delete marked photos after marking three with Red X"),
+            ("FreshImportAgain", "ImportStart", "Import… a second time: the archive disk and the last source known"),
+            ("FreshImportAgainDone", "ImportHistory", "The second import done: new photos and the copies it left out"),
+            ("FreshImportAgainReview", "PhotoReview", "Photo Review after the second import"),
+        ],
+    },
 }
 
 
 def scene_plan(names: list[str], theme: str | None) -> list[dict[str, str]]:
+    """Each scene's shots in its order, each theme in turn (a theme's run starts from the library as
+    built, so shots that change it run in order and the other theme sees the same states)."""
     shots = []
     for name in names:
-        for script, board, what in SCENES[name]["shots"]:
-            for t in ([theme] if theme else ["dark", "light"]):
+        for t in ([theme] if theme else ["dark", "light"]):
+            for script, board, what in SCENES[name]["shots"]:
                 shots.append({"name": script, "base": script, "theme": t, "file": script + ("-light" if t == "light" else ""),
-                              "board": board, "what": what, "scene": name})
+                              "board": board, "what": what, "scene": name, "library": SCENES[name].get("library", "fresh")})
     return shots
+
+
+def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: int) -> int:
+    """Build each library the shots need once, then for each (library, scene, theme) run the shooter on a
+    fresh copy of it; the results of every run go into out/results.json."""
+    from tests.visual import fresh
+    code = 0
+    results: list[dict] = []
+    built: dict[str, tuple[Path, dict[str, str]]] = {}
+    runs: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for s in shots:
+        runs.setdefault((s["library"], s["scene"], s["theme"]), []).append(s)
+    for (lib, _scene, _theme), group in runs.items():
+        folder, snapshot = work / lib, work / f"{lib}-as-built"
+        if lib not in built:
+            built[lib] = fresh.build(folder, imported=lib != "empty")
+            shutil.copytree(folder, snapshot, symlinks=True)
+            print(f"library {lib} ready", flush=True)
+        else:                                  # the run before may have changed it: as built again
+            shutil.rmtree(folder)
+            shutil.copytree(snapshot, folder, symlinks=True)
+        db, env = built[lib]
+        os.environ.update(env)
+        cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
+               "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
+               "ready": ".menu-btn" if lib == "empty" else "[role=gridcell]"}
+        cfg_path = work / "config.json"
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        code = run_driver(cfg_path, env, timeout) or code
+        done = out / "results.json"
+        if done.exists():
+            results += json.loads(done.read_text(encoding="utf-8"))
+            done.unlink()
+    (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    return code
 
 
 def write_scene_index(out: Path, shots: list[dict[str, str]], results: list[dict]) -> Path:
@@ -230,7 +323,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m tests.visual.shoot", description=__doc__.split("\n\n")[0])
     p.add_argument("--board", action="append", default=[], help="a board name (repeat for more); default all")
     p.add_argument("--theme", choices=["dark", "light"], help="one theme for every board; default dark, Light boards light")
-    p.add_argument("--scene", action="append", default=[], choices=sorted(SCENES), help="a scene instead of boards (repeat for more)")
+    p.add_argument("--scene", action="append", default=[], choices=sorted(SCENES) + ["fresh"],
+                   help="a scene instead of boards (repeat for more); fresh: every fresh scene")
+    p.add_argument("--shot", action="append", default=[], help="with --scene: only the shots whose script name starts with this")
     p.add_argument("--out", type=Path, default=None, help="output folder (default $CLAUDE_SCRATCH/pyphoto-boards)")
     p.add_argument("--timeout", type=int, default=600, help="seconds before the shooter is stopped")
     args = p.parse_args(argv)
@@ -244,7 +339,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(f"unknown board(s): {', '.join(unknown)}")
     if args.scene and args.board:
         sys.exit("give boards or scenes, not both (they use different libraries)")
+    if "fresh" in args.scene:
+        args.scene = list(SCENES)
     shots = scene_plan(args.scene, args.theme) if args.scene else plan(boards, args.board, args.theme)
+    if args.shot:
+        shots = [s for s in shots if any(s["base"].startswith(n) for n in args.shot)]
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         old.unlink()
@@ -252,17 +351,16 @@ def main(argv: list[str] | None = None) -> int:
     work = Path(tempfile.mkdtemp(prefix="pyphoto-boards-"))
     try:
         if args.scene:
-            from tests.visual import fresh
-            db, env = fresh.build(work / "library")
+            code = shoot_scenes(work, out, shots, args.timeout)
         else:
             from tests.visual import library
             db, env = library.build(work / "library")
-        print(f"library ready ({time.time() - started:.0f} s)", flush=True)
-        cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
-               "out": str(out), "boards": shots}
-        cfg_path = work / "config.json"
-        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
-        code = run_driver(cfg_path, env, args.timeout)
+            print(f"library ready ({time.time() - started:.0f} s)", flush=True)
+            cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
+                   "out": str(out), "boards": shots}
+            cfg_path = work / "config.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            code = run_driver(cfg_path, env, args.timeout)
     finally:
         from core.shared import exiftool
         exiftool.close_all()

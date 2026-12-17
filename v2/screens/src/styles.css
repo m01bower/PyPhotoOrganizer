@@ -246,6 +246,21 @@
 .grid-area { flex: 1; min-height: 0; position: relative; background: var(--grid-bg); }
 .grid-scroll { position: absolute; inset: 0; overflow: auto; padding-top: 4px; }
 .grid-empty { padding: 40px; text-align: center; }
+/* The grid's empty states (GridEmpty): a first start's steps, or a view with no photo. */
+.empty-card { max-width: 540px; margin: 48px auto 0; padding: 24px 28px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 10px; color: var(--text); }
+.empty-card h2 { margin: 0; font-size: 17px; color: var(--text); }
+.empty-card p { margin: 0; line-height: 1.45; }
+.empty-icon { color: var(--accent); }
+.empty-steps { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.empty-steps li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.empty-steps li.done { border-color: var(--green); }
+.empty-steps li.done > svg { color: var(--green); flex: none; }
+.empty-steps .step-no { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.empty-steps .step-words { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.empty-steps .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.empty-card > .link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+.empty-actions { display: flex; gap: 8px; margin-top: 4px; }
+.empty-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .grid-error { padding: 8px 12px; color: var(--red); }
 .group-head {
   display: flex;
@@ -333,6 +348,9 @@
   border-left: 1px solid var(--line);
 }
 .details-empty { padding: 24px 8px; text-align: center; }
+.details-none { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 18px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-2); }
+.details-none > strong { color: var(--text); font-size: 14px; }
+.details-none p { margin: 0; line-height: 1.45; }
 .preview { position: relative; border-radius: var(--radius); overflow: hidden; background: var(--photo-backdrop); flex-shrink: 0; }
 .preview img { width: 100%; max-height: 260px; object-fit: contain; display: block; }
 .preview-btn {

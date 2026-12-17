@@ -6,7 +6,8 @@
  * "Empty the vault…" each ask twice on screen, never in a browser dialog, then run the engine's
  * purge job with progress (vault.start_purge_deleted_photos, vault.start_purge_vault).
  */
-import { RotateCcw, Trash2 } from "lucide-react";
+import { Archive, RotateCcw, Trash2 } from "lucide-react";
+import { EmptyState } from "../review/EmptyState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, photoImage } from "../api/client";
 import type { DeletedPhoto, JobStatus, Page } from "../api/types";
@@ -180,29 +181,37 @@ export function DeleteVault({ onClose, onChanged }: { onClose: () => void; onCha
             <progress max={job?.progress_total ?? 1} value={job?.progress_total ? job.progress_done : undefined} />
           </div>
         ) : (
-          <span className="muted">{ticked.size ? `${ticked.size.toLocaleString()} ticked` : "Tick photos to restore them or erase their files."}</span>
+          <span className="muted">{rows && !rows.length ? "" : ticked.size ? `${ticked.size.toLocaleString()} ticked` : "Tick photos to restore them or erase their files."}</span>
         )}
       </div>
-      <button className="btn" onClick={() => setTicked(ticked.size ? new Set() : new Set(restorable.map((r) => r.photo.photo_id)))}>
-        {ticked.size ? "Untick all" : "Tick all"}
-      </button>
-      <button className="btn primary dl-icon-btn" onClick={() => void restore()}>
-        <RotateCcw size={14} aria-hidden /> Restore {photoWords(tickedRows.length)}
-      </button>
-      <button className="btn dl-icon-btn" onClick={askErase}>
-        <Trash2 size={14} aria-hidden /> Erase {fileWords(tickedRows.length)} for good…
-      </button>
-      <button className="btn dl-danger" onClick={() => void askEmpty()}>
-        Empty the vault…
-      </button>
+      {rows && !rows.length ? (
+        <span className="dl-nothing">Nothing in the vault</span>
+      ) : (
+        <>
+          <button className="btn" onClick={() => setTicked(ticked.size ? new Set() : new Set(restorable.map((r) => r.photo.photo_id)))}>
+            {ticked.size ? "Untick all" : "Tick all"}
+          </button>
+          <button className="btn primary dl-icon-btn" onClick={() => void restore()}>
+            <RotateCcw size={14} aria-hidden /> Restore {photoWords(tickedRows.length)}
+          </button>
+          <button className="btn dl-icon-btn" onClick={askErase}>
+            <Trash2 size={14} aria-hidden /> Erase {fileWords(tickedRows.length)} for good…
+          </button>
+          <button className="btn dl-danger" onClick={() => void askEmpty()}>
+            Empty the vault…
+          </button>
+        </>
+      )}
     </>
   );
 
   return (
     <Modal title="Delete vault" onClose={onClose} className="dl-window" foot={foot} back>
       <p className="dl-sub muted">
-        {rows
-          ? `${photoWords(restorable.length)} can be restored · ${sizeWords(restorableBytes)}. Deleted photos wait here until you erase them; erasing removes the file for good but keeps its record and history.`
+        {rows && !rows.length
+          ? "Deleted photos wait here until you erase them."
+          : rows
+            ? `${photoWords(restorable.length)} can be restored · ${sizeWords(restorableBytes)}. Deleted photos wait here until you erase them; erasing removes the file for good but keeps its record and history.`
           : "Loading the delete vault…"}
       </p>
       {confirm && (
@@ -230,7 +239,19 @@ export function DeleteVault({ onClose, onChanged }: { onClose: () => void; onCha
           </div>
         </div>
       )}
-      {rows && !rows.length && <p>The delete vault is empty. Photos you delete come here first and can be brought back.</p>}
+      {rows && !rows.length && (
+        <EmptyState
+          icon={<Archive size={30} strokeWidth={1.6} aria-hidden="true" />}
+          title="The delete vault is empty"
+          actions={
+            <button className="btn" onClick={onClose}>
+              Back to photos
+            </button>
+          }
+        >
+          Photos you delete come here first and can be brought back until you erase them. Erasing removes the file for good but keeps its record and history.
+        </EmptyState>
+      )}
       {rows && rows.length > 0 && (
         <table className="table dl-table">
           <thead>

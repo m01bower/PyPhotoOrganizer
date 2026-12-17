@@ -18,6 +18,8 @@
 .pop-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 4px 8px; }
 .pop-head .btn { padding: 3px 14px; }
 .popover.shortcut-pop { min-width: 560px; padding: 8px 10px; }
+.popover.shortcut-pop:has(.date-editor) { min-width: 660px; }
+.shortcut-pop .date-range.date-range { flex-wrap: nowrap; }
 .pop-lines { border-top: 1px solid var(--line); margin: 0 -10px -8px; }
 .pop-lines .line { padding: 0 10px; }
 
@@ -95,3 +97,6 @@
 .check input { accent-color: var(--accent); }
 .check-foot { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding-top: 4px; }
 .line-pick.on.elsewhere { opacity: 0.85; }
+.rules-empty { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--text-2); font-size: 12px; line-height: 1.45; }
+.rules-empty strong { color: var(--text); font-size: 13px; }
+.line-none { padding: 1px 6px; font-size: 12px; }

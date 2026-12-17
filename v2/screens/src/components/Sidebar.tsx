@@ -49,7 +49,7 @@ function pickKey(p: Pick): string {
   return p.kind === "node" ? p.ref : `${p.rule.kind}:${JSON.stringify(p.rule)}`;
 }
 
-function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded }: {
+function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded, emptyNote }: {
   load: Loader;
   parent: string | null;
   depth: number;
@@ -58,6 +58,8 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded }: 
   token: number;
   /** The top level's items once loaded (the section's count in its heading). */
   onLoaded?: (items: Item[]) => void;
+  /** What an empty top level says (a fresh library): what goes here and how. */
+  emptyNote?: string;
 }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +82,7 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded }: 
 
   if (error) return <div className="tree-note muted" style={{ paddingLeft: 12 + depth * 14 }}>{error}</div>;
   if (!items) return <div className="tree-note muted" style={{ paddingLeft: 12 + depth * 14 }}>Loading…</div>;
-  if (!items.length && depth === 0) return <div className="tree-note muted">Nothing here yet.</div>;
+  if (!items.length && depth === 0) return <div className="tree-note muted">{emptyNote ?? "Nothing here yet."}</div>;
 
   return (
     <ul className="tree" role={depth === 0 ? "tree" : "group"}>
@@ -306,6 +308,18 @@ function headingCount(key: string, items: Item[]): number | undefined {
   return undefined;
 }
 
+/** What an empty section says. */
+const EMPTY_NOTES: Record<string, string> = {
+  pinned: "No pinned albums. Pin an album in the album editor to keep it at the top here.",
+  archive_folders: "No photos in the archive yet.",
+  original_folders: "No imports yet: the folders photos came from show here.",
+  saved: "No saved filters. Set a filter on the bar, then Save.",
+  tags: "No tags yet. Add tags to photos in the details panel.",
+};
+
+/** Sections closed at the start whose heading still shows its count (as the boards do). */
+const COUNTED_CLOSED = ["saved", "tags"];
+
 const SECTIONS: { key: string; title: string; open: boolean; icon?: string }[] = [
   { key: "pinned", title: "Pinned", open: true },
   { key: "library", title: "Library", open: true },
@@ -336,6 +350,19 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
     };
   }, [refreshToken]);
 
+  // A closed section's count, before it is opened (its list is loaded only when opened).
+  useEffect(() => {
+    let live = true;
+    for (const key of COUNTED_CLOSED) {
+      LOADERS[key](null)
+        .then((items) => live && setCounts((c) => ({ ...c, [key]: headingCount(key, items) })))
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [refreshToken]);
+
   const trashItem = (label: string, icon: ReactNode, run: (e: MouseEvent) => void) => (
     <li>
       <div className="node" style={{ paddingLeft: 6 }}>
@@ -361,6 +388,7 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
               activeKey={activeKey}
               onPick={pick}
               token={refreshToken}
+              emptyNote={EMPTY_NOTES[s.key]}
               onLoaded={(items) => setCounts((c) => ({ ...c, [s.key]: headingCount(s.key, items) }))}
             />
           </Section>

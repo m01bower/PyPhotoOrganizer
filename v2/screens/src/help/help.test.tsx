@@ -111,6 +111,13 @@ describe("the pages", () => {
     for (const p of PAGES) expect(p.text, p.id).not.toMatch(/\b(File|Filter|View|Actions) ›/);
   });
 
+  it("the key list has the board's Review and compare keys, each one a real key of its window", () => {
+    const words = KEYS.map(([k, w]) => `${k}: ${w}`);
+    for (const line of ["A, D, C: Approve, reject", "K, D, O: Keep, Trash, keep only this", "L: Leave this group for later", "Enter: Accept the suggested fix", "Ctrl+S: Write album changes", "Ctrl+Enter: Start the import"]) {
+      expect(words.some((w) => w.startsWith(line))).toBe(true);
+    }
+  });
+
   it("the Keyboard shortcuts page is made from the ? window's key list", () => {
     const keys = pageById("keys")!.text;
     for (const [k, what] of KEYS) expect(keys).toContain(`\`${k}\`: ${what}`);
@@ -211,6 +218,9 @@ describe("Help in Photo Review", () => {
     helpMenu(/^Help/);
     const help = screen.getByRole("dialog", { name: "Help" });
     expect(within(help).getByRole("heading", { name: "How can we help?" })).toBeInTheDocument();
+    // a new user lands on Getting started open, its pages listed
+    expect(within(help).getByRole("button", { name: "Getting started", expanded: true })).toBeInTheDocument();
+    expect(within(help).getByRole("button", { name: "Importing", expanded: false })).toBeInTheDocument();
     const box = within(help).getByRole("searchbox", { name: "Search help" });
     fireEvent.change(box, { target: { value: "delete vault" } });
     const results = within(help).getByRole("list", { name: "Search results" });

@@ -8,7 +8,7 @@
  *   on export (checkout).
  */
 import { useEffect, useState } from "react";
-import { call } from "../api/client";
+import { ApiCallError, call } from "../api/client";
 import type { AuditReminder, GoogleAccount, JobStatus, Schedule, StorageRoot, ThumbnailCacheInfo, Utility } from "../api/types";
 import { sizeWords } from "../import/words";
 import { MapStoragePanel } from "../map/MapStorage";
@@ -17,6 +17,10 @@ import { useNotices } from "../state/notices";
 import { scheduleWords, when } from "../utilities/words";
 import { useArchiveSettings } from "./GeneralPage";
 import { Page, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
+import type { SettingsPage } from "./SettingsWindow";
+
+/** Another Settings page, for a page that points to one. */
+type GoTo = (page: SettingsPage) => void;
 
 const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
 
@@ -52,9 +56,10 @@ export function MapPage() {
   );
 }
 
-export function AccountsPage() {
+export function AccountsPage({ onPage }: { onPage?: GoTo }) {
   const { notify, fail } = useNotices();
   const [account, setAccount] = useState<GoogleAccount | null>(null);
+  /** Why the account cannot be read: "feature" when Google Photos export is off, else the engine's words. */
   const [off, setOff] = useState<string | null>(null);
   const load = () =>
     call("albumexport/get_google_account", {})
@@ -62,7 +67,9 @@ export function AccountsPage() {
         setAccount(a);
         setOff(null);
       })
-      .catch((e: unknown) => setOff(e instanceof Error ? e.message : "The account could not be read."));
+      .catch((e: unknown) =>
+        setOff(e instanceof ApiCallError && e.code === "NOT_AVAILABLE" ? "feature" : e instanceof ApiCallError ? e.plain : "The account could not be read."),
+      );
   useEffect(() => {
     void load();
   }, []);
@@ -86,8 +93,14 @@ export function AccountsPage() {
   return (
     <Page title="Accounts" note="Accounts the app signs in to. The app never sees your password; Google keeps it, and the sign-in is kept in this computer's keyring.">
       <Section title="Google Photos" note="Used by Google Photos export, to copy albums to Google Photos and keep them up to date.">
-        {off ? (
-          <Row label="Not available" note={`${off} Turn on Google Photos export under Settings › Features first.`}>
+        {off === "feature" ? (
+          <Row label="Google Photos export is off" note="Turn it on under Features to sign in and copy albums to Google Photos.">
+            <button className="btn primary" onClick={() => (onPage ? onPage("features") : notify("Open Settings › Features and turn on Google Photos export."))}>
+              Open Features
+            </button>
+          </Row>
+        ) : off ? (
+          <Row label="Not available" note={off}>
             <button className="btn" onClick={() => void load()}>
               Check again
             </button>
@@ -123,7 +136,7 @@ export function AccountsPage() {
   );
 }
 
-export function BackupPage() {
+export function BackupPage({ onPage }: { onPage?: GoTo }) {
   const { notify, fail } = useNotices();
   const disks = useSetting<StorageRoot[]>(async () => (await call("storage/list_storage_roots", { kind: "backup", page_size: 100 })).items, "Reading the backup disks");
   const [util, setUtil] = useState<Utility | null>(null);
@@ -173,7 +186,13 @@ export function BackupPage() {
         {disks.value === null ? (
           <p className="muted">Loading…</p>
         ) : !disks.value.length ? (
-          <p className="st-note">No backup disk yet. Add one under Settings › Archive and disks, kind Backup disk.</p>
+          <div className="st-empty">
+            <strong>No backup disk yet</strong>
+            <span className="muted">A backup disk holds a second copy of every archive file. Add one under Archive and disks, as kind Backup disk.</span>
+            <button className="btn primary" onClick={() => (onPage ? onPage("disks") : notify("Open Settings › Archive and disks to add a backup disk."))}>
+              + Add a backup disk…
+            </button>
+          </div>
         ) : (
           disks.value.map((d) => (
             <Row key={d.root_id} label={d.name} note={d.located_here ? (d.volume_label ? `On this computer, disk ${d.volume_label}` : "On this computer") : "Not found on this computer"}>
@@ -187,6 +206,13 @@ export function BackupPage() {
 }
 
 const SIDECARS = ["xmp", "aae", "dop", "cos", "on1", "pp3"];
+
+/** "Nothing is older than 16 December 2024 yet", or "1,204 changes are older than 16 December 2024". */
+export function reminderWords(r: AuditReminder): string {
+  const day = new Date(`${r.older_than.slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  if (!r.changes) return `Nothing is older than ${day} yet`;
+  return `${r.changes.toLocaleString()} ${r.changes === 1 ? "change is" : "changes are"} older than ${day}`;
+}
 
 export function AdvancedPage() {
   const { notify } = useNotices();
@@ -209,7 +235,7 @@ export function AdvancedPage() {
         </Row>
       </Section>
       <Section title="Change history" note="Every change is recorded. You are reminded to export and remove entries older than this many years (Utilities › Purge audit history).">
-        <Row label="Remind after (years)" note={reminder.value ? `${reminder.value.changes.toLocaleString()} entries are older than ${reminder.value.older_than.slice(0, 10)}` : undefined}>
+        <Row label="Remind after (years)" note={reminder.value ? reminderWords(reminder.value) : undefined}>
           <SaveOnBlur type="number" label="Remind after years" value={reminder.value ? String(reminder.value.years) : ""} onSave={(v) => void reminder.save(() => call("audit/set_audit_reminder_years", { years: num(v) }))} />
         </Row>
       </Section>

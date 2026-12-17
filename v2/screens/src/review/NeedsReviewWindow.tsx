@@ -16,13 +16,14 @@
  * Every decision is one Undo step. Controls are never greyed out: one that cannot act says why.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Images, Maximize2 } from "lucide-react";
 import { call, photoImage } from "../api/client";
 import { plainDate } from "../api/filters";
 import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
 import { takenWords } from "../components/IssuesBox";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
+import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
 import { KeyHint, ReviewPane } from "./ReviewPane";
 import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, foundVerdict, plural, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 import "./review.css";
@@ -233,13 +234,17 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
     [review, current],
   );
   const typedDate = typedAnswer(exact, typed);
+  // A group whose photos each get a different date (a folder of phone photos, each dated by its own
+  // file name): the suggestion is each photo's own date, never one date for all.
+  const ownDates = !current?.shift && !!current?.suggested && !current.suggested.is_limit && !!photos?.some((p) => p.will_get?.value !== current.suggested?.value);
   const n = ticked.length;
   const forN = `for ${plural(n, "photo")}`;
   const noIdea = queue === "no_idea" && !current?.shift && !(current?.suggested && !current.suggested.is_limit) && !answers.length;
   const cameraClash = review?.evidence?.dates_found?.some((d) => d.family === "camera" && d.is_conflict) ?? false;
 
   let buttonWords: string;
-  if (choice === "suggested") buttonWords = current?.suggested ? `${current.shift ? "Keep the camera dates" : `Use ${shortDate(current.suggested)}`} ${forN}` : "Use the suggested date";
+  if (choice === "suggested")
+    buttonWords = current?.suggested ? `${current.shift ? "Keep the camera dates" : ownDates ? "Use each photo's own date" : `Use ${shortDate(current.suggested)}`} ${forN}` : "Use the suggested date";
   else if (choice === "shift") buttonWords = `Move ${plural(n, "photo")}`;
   else if (choice === "other") buttonWords = typedDate ? `Use ${plainDate(typedDate.value)} ${forN}` : "Use this date";
   else {
@@ -312,7 +317,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
         return;
       }
       if (queue === "spot_check") return settle(() => call("review/remove_from_spot_check", { photo_ids: ticked }), "Checked");
-      return settle(() => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true }), `${takenWords(current.suggested)} used`);
+      return settle(() => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true }), ownDates ? "Each photo's own date used" : `${takenWords(current.suggested)} used`);
     }
     if (choice === "shift") {
       if (!current.shift) {
@@ -459,10 +464,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
       asideLabel="Decision"
       aside={
         !current ? (
-          <div className="rv-box">
-            <div className="title">Nothing to decide here</div>
-            <span className="muted">Choose another list in the sidebar.</span>
-          </div>
+          <div className="empty-aside">{groups ? "Nothing to decide here" : "Loading…"}</div>
         ) : (
           <>
             {focusId !== null && photos?.length ? (
@@ -475,10 +477,10 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
             ) : null}
             <div className="rv-box rv-question">
               <div className="dr-line">
-                <span className="title">{noIdea ? "Do you know the date?" : current.shift ? "Move all of them by the same amount?" : current.question}</span>
+                <span className="title">{noIdea ? "Do you know the date?" : current.shift ? "Move all of them by the same amount?" : ownDates ? "Are these dates right?" : current.question}</span>
                 <span className="muted rv-n">{plural(n, "photo")}</span>
               </div>
-              <span className="rv-why-text">{whyWords(current, review, noIdea)}</span>
+              <span className="rv-why-text">{ownDates ? "Each photo has its own clue: the date under each one comes from its own file name or file date." : whyWords(current, review, noIdea)}</span>
               {noIdea ? (
                 <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} />
               ) : (
@@ -489,8 +491,8 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
                       id="suggested"
                       choice={choice}
                       setChoice={setChoice}
-                      title={current.shift ? "Keep the camera dates" : queue === "spot_check" ? `${takenWords(current.suggested)} is right` : takenWords(current.suggested)}
-                      note={current.shift ? takenWords(current.suggested) : sourceWords(current.suggested)}
+                      title={current.shift ? "Keep the camera dates" : ownDates ? "Each photo's own date" : queue === "spot_check" ? `${takenWords(current.suggested)} is right` : takenWords(current.suggested)}
+                      note={current.shift ? takenWords(current.suggested) : ownDates ? "The date under each photo" : sourceWords(current.suggested)}
                       tag={current.shift ? (review?.flags.includes("unset_clock") ? "Clock never set" : cameraClash ? "Clash" : undefined) : "Suggested"}
                       bad={!!current.shift}
                     />
@@ -530,7 +532,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
         )
       }
     >
-      {groups && !ordered.length && <p className="rv-empty">Nothing waits in this list. Choose another list in the sidebar.</p>}
+      {groups && !ordered.length && <EmptyList queue={queue} counts={counts} onQueue={onQueue} />}
       {shown.map((g) => {
         const i = ordered.indexOf(g);
         const open = g.group_id === currentId;
@@ -796,5 +798,41 @@ function SidecarList({ onCompare, refreshToken }: { onCompare: (id: number) => v
         </div>
       ))}
     </div>
+  );
+}
+
+/** An empty list: no photos yet (Import…), or nothing left here and where photos still wait. */
+function EmptyList({ queue, counts, onQueue }: { queue: ReviewQueue | null; counts: ReviewCounts | null; onQueue?: (q: ReviewQueue) => void }) {
+  const library = useLibraryCount(counts);
+  if (library === 0)
+    return (
+      <EmptyState
+        icon={<Images size={30} strokeWidth={1.6} aria-hidden="true" />}
+        title="No photos yet"
+        actions={
+          <button className="btn primary" onClick={() => runMenu("file.import")}>
+            Import…
+          </button>
+        }
+      >
+        Import photos first. Any whose date needs a decision wait here, grouped so that one answer settles many.
+      </EmptyState>
+    );
+  const other = counts ? QUEUES.find((q) => q.key !== queue && counts[q.key] > 0) : undefined;
+  return (
+    <EmptyState
+      title="Nothing left to check here"
+      actions={
+        other && onQueue ? (
+          <button className="btn" onClick={() => onQueue(other.key)}>
+            Open {other.label} ({counts?.[other.key].toLocaleString()})
+          </button>
+        ) : undefined
+      }
+    >
+      {other && counts
+        ? `${plural(counts[other.key], "photo")} still ${counts[other.key] === 1 ? "waits" : "wait"} in ${other.label}.`
+        : "Every date in this list has been settled. Photos that need a look after the next import show up here."}
+    </EmptyState>
   );
 }

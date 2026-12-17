@@ -178,6 +178,7 @@ describe("the Import window offers the page", () => {
     engine.on("imports/start_import", () => {
       throw new FakeError(412, "PRECONDITION_FAILED", "no archive disk with room is connected to this machine");
     });
+    roots = [root(1, "Photos A", { located_here: false, free_bytes: null })];   // a disk, but not on this computer
   });
 
   it("a start refused for want of an archive disk links to Settings › Archive and disks", async () => {
@@ -190,6 +191,7 @@ describe("the Import window offers the page", () => {
   });
 
   it("in the app, the link opens the Settings window at that page", async () => {
+    roots = [];   // no archive disk at all: the Import window says so before asking the engine
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     act(() => {

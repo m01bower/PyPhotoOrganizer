@@ -33,16 +33,15 @@ async function newAlbum(ui, name) {
   await ui.key('Enter');
 }
 
-/** + Album, Filter, + Build a new filter here…, Year 2019 and 2021, Use. */
+/** + Album, Filter, + Build a new filter here…, Year 2022 and 2023 (on the Year line, newest first), Use. */
 async function built(ui) {
   await newAlbum(ui, 'Summer trips');
   await ui.click({ selector: '.al-kind', name: 'Filter' });
   await ui.click({ selector: 'button[aria-label="Saved filter"]' });
   await ui.click({ selector: '[role=option]', name: '+ Build a new filter here…' });
   await ui.waitFor({ selector: '.al-fb' });
-  await ui.click({ selector: '.al-fb .line-more', name: 'Set Year' });
-  await ui.click({ selector: '.al-fb .pill', name: '2019' });
-  await ui.click({ selector: '.al-fb .pill', name: '2021' });
+  await ui.click({ selector: '.al-fb .line-pick', name: 'Year: 2022' });
+  await ui.click({ selector: '.al-fb .line-pick', name: 'Year: 2023' });
 }
 
 module.exports = {

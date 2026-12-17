@@ -34,3 +34,8 @@
 .dl-row-thumb { display: flex; align-items: center; justify-content: center; width: 92px; height: 60px; background: var(--photo-backdrop); border-radius: 4px; overflow: hidden; font-size: 11px; }
 .dl-row-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .dl-icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+/* nothing to act on: the footer says so where the buttons were (canvas DeleteMarked: "Nothing marked"),
+   and the empty state sits in the middle of the window */
+.dl-nothing { color: var(--text-2); min-width: 160px; text-align: center; }
+.dl-window .modal-body { display: flex; flex-direction: column; }
+.dl-window .modal-body > .dl-table, .dl-window .modal-body > .dl-group { flex-shrink: 0; }
