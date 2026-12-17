@@ -9,14 +9,20 @@
  *
  * When no photo has the red X but photos are selected (the Delete key), the window offers
  * "Mark these N photos and delete": they get the red X (ratings.toggle_red_x) and then go the same way.
+ *
+ * Before anything moves, the delete vault is made ready (storage.get_root_in_use, CC-026): an archive
+ * without one gets it beside the archive folder, and the operator is told where once, with a link to
+ * Settings › Archive and disks. When it cannot be made there, the window asks where deleted photos go
+ * ("Choose where deleted photos go…") and carries on once a place is chosen. Never a dead end.
  */
 import { Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { call, photoImage } from "../api/client";
+import { ApiCallError, call, photoImage } from "../api/client";
 import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { RedX } from "../components/PhotoCell";
 import { EmptyState } from "../review/EmptyState";
+import { PlaceChooser } from "../settings/PlaceChooser";
 import { useNotices } from "../state/notices";
 import { MAX_BATCH, chunks, dayWords, failedWords, photoWords, sizeWords } from "./words";
 
@@ -28,6 +34,15 @@ const GROUPS: { reason: RedXReason["reason"]; title: string; line: (r: RedXReaso
 ];
 
 const STEP = 100;
+
+/** Settings › Archive and disks, where the delete vault is shown and moved. */
+const openDisks = () => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "settings.disks" }));
+
+/** The "tidy the vault into its own folder" line is shown once per session. */
+let toldUntidy = false;
+
+/** Why the delete vault is not ready, and what to do: choose a place, or say where the vault is. */
+type NoVault = { needs: "choose_folder" | "locate"; rootId: number | null; why: string };
 
 export function DeleteMarked({ offerIds, onClose, onDone }: {
   /** Selected photos to offer when nothing has the red X (the Delete key); empty for Ctrl+Delete. */
@@ -42,6 +57,45 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
   const [totalBytes, setTotalBytes] = useState(0);
   const [kept, setKept] = useState<Set<number>>(new Set());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [noVault, setNoVault] = useState<NoVault | null>(null);
+  /** What Delete was doing when the vault was not ready: run again once a place is chosen. */
+  const waiting = useRef<(() => void) | null>(null);
+
+  /** The delete vault is ready, made beside the archive when there was none; false when the operator must choose. */
+  const vaultReady = useCallback(
+    async (retry: () => void): Promise<boolean> => {
+      try {
+        const r = await call("storage/get_root_in_use", { kind: "delete_vault" });
+        if (r.created)
+          notify(`Deleted photos now go to a new folder named “${r.folder_name ?? r.root.name}”, beside your archive folder on the same disk.`, "info", {
+            label: "Change it in Settings › Archive and disks",
+            run: openDisks,
+          });
+        else if (r.untidy && !toldUntidy) {
+          toldUntidy = true;
+          notify("The delete vault keeps its year folders straight in the folder chosen for it.", "info", { label: "Tidy it into its own folder…", run: openDisks });
+        }
+        return true;
+      } catch (e) {
+        const err = e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" ? e : null;
+        const needs = err?.details.needs;
+        if (err && (needs === "choose_folder" || needs === "locate")) {
+          waiting.current = retry;
+          setNoVault({ needs, rootId: typeof err.details.root_id === "number" ? err.details.root_id : null, why: err.plain });
+        } else fail(e, "Delete marked photos");
+        return false;
+      }
+    },
+    [notify, fail],
+  );
+
+  const placeChosen = (where: string) => {
+    setNoVault(null);
+    notify(`Deleted photos now go to ${where}. Change it in Settings › Archive and disks.`, "done", { label: "Open Settings › Archive and disks", run: openDisks });
+    const again = waiting.current;
+    waiting.current = null;
+    again?.();
+  };
 
   useEffect(() => {
     let live = true;
@@ -95,7 +149,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
       setProgress(null);
       if (moved.length) {
         notify(
-          `${photoWords(moved.length)} moved to the delete vault. Nothing was erased: Review › Delete vault brings them back.${unmark.length ? ` ${photoWords(unmark.length)} unmarked and kept.` : ""}${failedWords(failed, "moved")}`,
+          `${photoWords(moved.length)} moved to the delete vault. Nothing was erased: Review › Delete vault brings them back.${unmark.length ? ` ${photoWords(unmark.length)} unmarked and kept.` : ""}${failedWords(failed, "moved", ids.length)}`,
           failed.length ? "warn" : "done",
           {
             label: "Undo",
@@ -103,7 +157,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
               void Promise.all(chunks(moved, MAX_BATCH).map((piece) => call("vault/restore_deleted_photos", { photo_ids: piece })))
                 .then((rs) => {
                   const back = rs.reduce((n, r) => n + r.changed, 0);
-                  notify(`${photoWords(back)} brought back from the delete vault.${failedWords(rs.flatMap((r) => r.failed), "brought back")}`, "done");
+                  notify(`${photoWords(back)} brought back from the delete vault.${failedWords(rs.flatMap((r) => r.failed), "brought back", moved.length)}`, "done");
                   onDone();
                 })
                 .catch((e) => fail(e, "Undo")),
@@ -112,7 +166,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
         onDone();
         onClose();
       } else if (failed.length) {
-        notify(`No photo was moved to the delete vault.${failedWords(failed, "moved")}`, "warn");
+        notify(`No photo was moved to the delete vault.${failedWords(failed, "moved", ids.length)}`, "warn");
       }
     },
     [notify, fail, onDone, onClose],
@@ -131,14 +185,19 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
       notify(photos.length ? "Every photo is unmarked, so nothing would be deleted. Click a photo to mark it again." : "No photo has the red X. Press D on a photo in the grid to mark it.");
       return;
     }
-    void send(ticked, [...kept]);
-  }, [progress, photos, ticked, kept, send, notify]);
+    const ids = ticked;
+    const unmark = [...kept];
+    void vaultReady(() => void send(ids, unmark)).then((ok) => {
+      if (ok) void send(ids, unmark);
+    });
+  }, [progress, photos, ticked, kept, send, notify, vaultReady]);
 
   const markAndDelete = async () => {
     if (progress) {
       notify("The photos are already being moved to the delete vault; wait for it to finish.");
       return;
     }
+    if (!(await vaultReady(() => void markAndDelete()))) return;
     try {
       const r = await call("ratings/toggle_red_x", { photo_ids: offerIds });
       if (r.action !== "added") {
@@ -235,12 +294,13 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
       <p className="dl-sub muted">
         <Trash2 size={14} aria-hidden /> A last look before they go to the delete vault.
       </p>
+      {noVault && <NoVaultPanel noVault={noVault} onReady={placeChosen} />}
       {!photos ? (
         <div className="muted">Loading the photos with the red X…</div>
       ) : offering ? (
         <p>
           No photo has the red X yet. You chose {photoWords(offerIds.length)}: mark them for delete and move them to the delete vault now? You can
-          bring them back from File › Delete vault, or with Undo.
+          bring them back from Review › Delete vault, or with Undo.
         </p>
       ) : !photos.length ? (
         <EmptyState
@@ -299,5 +359,45 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
         })
       )}
     </Modal>
+  );
+}
+
+/** The delete vault cannot be made or used: say why and let the operator choose a place (or say where it is). */
+function NoVaultPanel({ noVault, onReady }: { noVault: NoVault; onReady: (where: string) => void }) {
+  const [folder, setFolder] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const why = noVault.why ? noVault.why[0].toUpperCase() + noVault.why.slice(1) : "";
+  const locate = async () => {
+    if (!folder.trim() || noVault.rootId === null) {
+      setError("Type the full path of the delete vault's folder first.");
+      return;
+    }
+    try {
+      await call("storage/set_root_location", { root_id: noVault.rootId, location: folder.trim() });
+      onReady(folder.trim());
+    } catch (e) {
+      setError(`That folder cannot be used: ${e instanceof ApiCallError ? e.plain : String(e)}.`);
+    }
+  };
+  return (
+    <div className="dl-novault" role="alert">
+      <strong>Deleted photos need a place to go before they can be moved.</strong>
+      <p className="muted">{why}. Nothing has been moved or marked yet.</p>
+      {noVault.needs === "locate" && (
+        <div className="st-place">
+          <input className="input wide" aria-label="Where the delete vault is" placeholder="The full path of the delete vault's folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
+          <button className="btn" onClick={() => void locate()}>
+            Say where the delete vault is
+          </button>
+          {error && (
+            <p className="st-error" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="muted small">Or start a new delete vault somewhere else:</p>
+        </div>
+      )}
+      <PlaceChooser kind="delete_vault" label="Choose where deleted photos go…" onDone={(_r, place) => onReady(place)} />
+    </div>
   );
 }

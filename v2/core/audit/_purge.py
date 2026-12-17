@@ -61,7 +61,7 @@ def _backup_root() -> int:
     row = db.query_one("SELECT id FROM StorageRoots WHERE kind = 'backup' AND status = 'active' "
                        "ORDER BY position, id LIMIT 1")
     if row is None:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no backup storage has been set up")
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "there is no backup disk; add one under Settings › Archive and disks")
     storage.root_location(db, row[0])          # PRECONDITION_FAILED when not located on this machine
     return int(row[0])
 

@@ -1,5 +1,5 @@
 /** Plain words shared by Delete marked photos and the delete vault. */
-import type { Failure, VaultReason } from "../api/types";
+import type { VaultReason } from "../api/types";
 
 export { sizeWords } from "../import/words";
 
@@ -26,11 +26,8 @@ export const REASON_WORDS: Record<VaultReason, string> = {
   other: "Deleted for another reason",
 };
 
-/** " 2 could not be: the photo is checked out" or "". */
-export function failedWords(failed: Failure[], verb: string): string {
-  if (!failed.length) return "";
-  return ` ${failed.length.toLocaleString()} could not be ${verb}: ${failed[0].reason}${failed.length > 1 ? " (and others)" : ""}.`;
-}
+/** " Both could not be moved: …" or "" (state/failureWords.ts). */
+export { failedWords } from "../state/failureWords";
 
 /** Split a list into pieces of `size`. */
 export function chunks<T>(list: T[], size: number): T[][] {

@@ -80,12 +80,11 @@ def set_photo_owner(ctx: RequestContext, photo_ids: Any, person_id: Any) -> Batc
 
 # -- revisions -------------------------------------------------------------------------------
 
-def _prior_root(db: Any) -> int:
-    row = db.query_one("SELECT id FROM StorageRoots WHERE kind = 'prior_revision' AND status = 'active' "
-                       "ORDER BY position IS NULL, position, id LIMIT 1")
-    if row is None:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no Prior Revision Archive has been set up")
-    return int(row[0])
+def _prior_root(ctx: RequestContext) -> int:
+    """The prior revisions root in use, made beside the archive folder when there is none (CC-026).
+    PRECONDITION_FAILED (needs choose_folder or locate) when it cannot be made or used."""
+    import core.storage.service as storage_roots      # here: storage's layout utility imports this module
+    return int(storage_roots.get_root_in_use(ctx, "prior_revision")["root"]["root_id"])
 
 
 def _current_for_revision(db: Any, photo_id: Any) -> Any:
@@ -133,7 +132,7 @@ def add_revision(ctx: RequestContext, photo_id: Any, root_id: Any, relative_path
             return str(cur["file_hash"])
         if db.query_one("SELECT 1 FROM UniquePhotos WHERE file_hash = ?", (new_hash,)) is not None:
             raise ServiceError(ErrorCode.CONFLICT, "that file is already in the archive", {"file_hash": new_hash})
-        prior_id = _prior_root(db)
+        prior_id = _prior_root(ctx)
         folder, _, name = cur["relative_path"].rpartition("/")
         stem, ext = _naming.split_name(name)
         prior_rel = storage.join_relative(folder, _naming.free_name(stem, ext, _store.used_names(db, prior_id, folder)))

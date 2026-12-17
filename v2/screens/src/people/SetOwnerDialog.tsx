@@ -10,6 +10,7 @@ import { Modal } from "../components/Dialogs";
 import { useNotices } from "../state/notices";
 import { NEW_PERSON, NewPersonField } from "./NewPerson";
 import { usePeople } from "./people";
+import { reasonsWords } from "../state/failureWords";
 
 export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone: () => void; onClose: () => void }) {
   const { notify, fail } = useNotices();
@@ -29,7 +30,7 @@ export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone
     try {
       const r = await call("archive/set_photo_owner", { photo_ids: ids, person_id: owner });
       const name = known ?? people.find((p) => p.person_id === owner)?.name ?? "them";
-      const left = r.failed.length ? ` ${r.failed.length} could not be changed: ${r.failed[0].reason}` : "";
+      const left = r.failed.length ? ` ${r.failed.length} could not be changed: ${reasonsWords(r.failed)}` : "";
       notify(`${r.changed.toLocaleString()} photo${r.changed === 1 ? "" : "s"} now belong to ${name}.${left}`, r.failed.length ? "warn" : "done");
       onDone();
       onClose();

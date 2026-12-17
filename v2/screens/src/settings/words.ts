@@ -8,8 +8,14 @@ import { sizeWords } from "../import/words";
 export const KIND_WORDS: Record<RootKind, { name: string; note: string }> = {
   archive: { name: "Archive disk", note: "Holds the photos. Archive disks are filled in order, each up to its fill limit." },
   video: { name: "Video disk", note: "Holds the videos when videos are kept on their own disks." },
-  prior_revision: { name: "Earlier versions", note: "Keeps the earlier version of a photo when it is edited or replaced." },
-  delete_vault: { name: "Delete vault", note: "Holds deleted photos until the vault is emptied." },
+  prior_revision: {
+    name: "Prior revisions",
+    note: "Keeps the earlier file of a photo when a new one replaces it (turned for good, a better copy, a checked-in edit). Unless another place was chosen, it is a folder beside the archive folder, on the same disk.",
+  },
+  delete_vault: {
+    name: "Delete vault",
+    note: "Holds deleted photos until the vault is emptied, so a delete can be undone. Unless another place was chosen, it is a folder beside the archive folder, on the same disk.",
+  },
   backup: { name: "Backup disk", note: "Where backups of the archive are written." },
   album: { name: "Album copies", note: "Made by an album export." },
   export: { name: "Export folder", note: "Made by an export or check-out." },
@@ -18,6 +24,14 @@ export const KIND_WORDS: Record<RootKind, { name: string; note: string }> = {
 
 /** The kinds this page can add; the others are made by what uses them. */
 export const ADDABLE: RootKind[] = ["archive", "video", "prior_revision", "delete_vault", "backup"];
+
+/** The delete vault and prior revisions: always there once there is an archive, moved with a place chooser (CC-026). */
+export const isSpecial = (kind: RootKind): kind is "delete_vault" | "prior_revision" => kind === "delete_vault" || kind === "prior_revision";
+
+/** The last part of a folder path as typed or picked: "Photos" from "/media/disk/Photos/". */
+export function folderName(path: string): string {
+  return path.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+}
 
 /** Archive and video disks have a fill order and a fill limit. */
 export const isFilled = (kind: RootKind): boolean => kind === "archive" || kind === "video";

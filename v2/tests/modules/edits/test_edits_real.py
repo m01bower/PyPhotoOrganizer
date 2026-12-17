@@ -339,7 +339,11 @@ def test_apply_rotations_with_only_straighten_keeps_the_turn_as_a_flag(archive, 
     assert _rows(archive.db, "SELECT orientation FROM PhotoFields WHERE photo_id = ?", pid) == [(6,)]
 
 
-def test_apply_rotations_without_a_prior_archive_fails_and_keeps_everything(archive, ctx, tmp_path):
+def test_apply_rotations_with_an_unreachable_prior_archive_fails_and_keeps_everything(archive, ctx, tmp_path):
+    """CC-026: a prior revisions root this computer does not know the place of is never replaced silently."""
+    _prior_root(archive.db, tmp_path)
+    archive.db.write(lambda c: c.execute("DELETE FROM RootLocations WHERE root_id IN "
+                                         "(SELECT id FROM StorageRoots WHERE kind = 'prior_revision')"))
     pid = archive("a.jpg", size=(200, 150))
     edits.update_orientation(ctx, [pid], 1)
     before = (tmp_path / "archive" / "a.jpg").read_bytes()

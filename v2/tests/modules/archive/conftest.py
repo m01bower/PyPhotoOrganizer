@@ -17,7 +17,8 @@ from tests import photo_factory
 
 OTHER_MODULES = {"albumexport", "albums", "audit", "checkout", "copies", "dates", "edits", "filewriter", "filters",
                  "images", "imports", "jobs", "merge", "migration", "places", "ratings", "review", "settings",
-                 "similar", "storage", "underwater", "utilities", "vault"}
+                 "similar", "underwater", "utilities", "vault"}
+"""Stand-ins for the other modules. Storage is real: a revision asks it for the prior revisions root (CC-026)."""
 
 
 def sha(path: Path) -> str:

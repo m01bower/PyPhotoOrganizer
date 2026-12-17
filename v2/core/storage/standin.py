@@ -19,7 +19,8 @@ from core.contracts.shapes import JobId, Page, RootId
 from core.db.connection import utc_now
 from core.jobs.service import get_job
 from core.shared import fakes, runtime
-from core.storage.service import (LayoutPreview, RootKind, StorageRoot, StorageRootChanges, StorageRootSpec)
+from core.storage.service import (EnsuredRoot, LayoutPreview, RootKind, SpecialKind, StorageRoot, StorageRootChanges,
+                                  StorageRootSpec, TidyPreview)
 
 CREATABLE = ("archive", "video", "prior_revision", "delete_vault", "backup")
 FILLED = ("archive", "video")
@@ -174,7 +175,126 @@ def set_root_location(ctx: RequestContext, root_id: RootId, location: str) -> St
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "that folder cannot be found or read on this computer",
                            {"root_id": root_id})
     _locations[root_id] = str(path)
+    if r["kind"] == "archive":
+        for kind in NAMES:
+            if not _active(kind):
+                _make_default(kind)
     return _shape(r)
+
+
+# -- the delete vault and prior revisions (CC-026): no files are made or moved -------------
+NAMES = {"delete_vault": "Delete vault", "prior_revision": "Prior revisions"}
+
+
+def _active(kind: str) -> list[dict[str, Any]]:
+    return [r for r in _ordered() if r["kind"] == kind and r["status"] == "active"]
+
+
+def _new(kind: str, path: str) -> int:
+    rid = _state["next_root"]
+    _state["next_root"] += 1
+    _roots[rid] = {"root_id": rid, "kind": kind, "name": NAMES[kind], "position": None, "fill_limit_pct": None,
+                   "status": "active", "volume_label": None, "years": None, "used": 0, "size": 2 * TB}
+    _locations[rid] = path
+    return rid
+
+
+def _ensured(kind: str, rid: int, created: bool, folder_name: str | None) -> EnsuredRoot:
+    untidy = kind == "delete_vault" and not Path(_locations[rid]).name.casefold().endswith("delete vault")
+    return {"root": _shape(_roots[rid]), "created": created, "folder_name": folder_name, "untidy": untidy}
+
+
+def _make_default(kind: str) -> EnsuredRoot:
+    archive = next((r for r in _ordered() if r["kind"] == "archive" and r["root_id"] in _locations), None)
+    if archive is None:
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no archive folder is found on this computer to put it beside",
+                           {"needs": "choose_folder", "kind": kind})
+    where = Path(_locations[archive["root_id"]])
+    target = where.parent / f"{where.name} - {NAMES[kind]}"
+    return _ensured(kind, _new(kind, str(target)), True, target.name)
+
+
+def _target(kind: str, location: Any) -> Path:
+    if not isinstance(location, str) or not location.strip() or not _is_absolute(location.strip()):
+        raise invalid("location", "choose a folder: the full path of a folder is needed")
+    place = Path(location.strip())
+    if not place.is_dir():
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "that folder cannot be found on this computer")
+    own = place.name.casefold() == NAMES[kind].casefold() and not any(place.iterdir())
+    target = place if own else place / NAMES[kind]
+    for r in _roots.values():
+        disk = _locations.get(r["root_id"])
+        if r["kind"] in FILLED and disk and (target == Path(disk) or Path(disk) in target.parents):
+            raise invalid("location", "that folder is inside the archive; choose a place outside it")
+    return target
+
+
+def _check_kind(kind: Any) -> None:
+    if kind not in NAMES:
+        raise invalid("kind", f"must be one of {', '.join(NAMES)}")
+
+
+def get_root_in_use(ctx: RequestContext, kind: SpecialKind) -> EnsuredRoot:
+    return _ensure(kind, None)
+
+
+def set_root_place(ctx: RequestContext, kind: SpecialKind, location: str) -> EnsuredRoot:
+    if location is None:
+        raise invalid("location", "choose a folder: the full path of a folder is needed")
+    return _ensure(kind, location)
+
+
+def _ensure(kind: Any, location: Any) -> EnsuredRoot:
+    _check_kind(kind)
+    with fakes.lock():
+        active = _active(kind)
+        here = [r for r in active if r["root_id"] in _locations]
+        if location is not None:
+            target = _target(kind, location)
+            if here and Path(_locations[here[0]["root_id"]]) in (target, Path(location.strip())):
+                return _ensured(kind, here[0]["root_id"], False, None)
+            for r in active:
+                r["status"] = "retired"
+            return _ensured(kind, _new(kind, str(target)), True, None)
+        if here:
+            return _ensured(kind, here[0]["root_id"], False, None)
+        if not active:
+            return _make_default(kind)
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED,
+                           f"this computer does not know where the {NAMES[kind].lower()} folder is",
+                           {"needs": "locate", "kind": kind, "root_id": active[0]["root_id"]})
+
+
+def preview_root_place(ctx: RequestContext, kind: SpecialKind, location: str) -> str:
+    _check_kind(kind)
+    return str(_target(kind, location))
+
+
+def _tidy_preview(root_id: RootId) -> TidyPreview:
+    r = _root(root_id)
+    if r["kind"] != "delete_vault":
+        raise invalid("root_id", "only a delete vault can be tidied into its own folder")
+    if root_id not in _locations:
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "this computer does not know where that storage is yet",
+                           {"root_id": root_id})
+    place = Path(_locations[root_id])
+    needed = not place.name.casefold().endswith("delete vault")
+    files = len(fakes.library().vault) if needed else 0
+    return {"root_id": root_id, "needed": needed, "files": files, "missing": 0, "place": str(place),
+            "folder": str(place / "Delete vault" if needed else place)}
+
+
+def preview_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
+    return _tidy_preview(root_id)
+
+
+def set_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
+    with fakes.lock():
+        p = _tidy_preview(root_id)
+        if not p["needed"]:
+            raise ServiceError(ErrorCode.CONFLICT, "the delete vault is already in its own folder", {"root_id": root_id})
+        _locations[root_id] = p["folder"]
+        return p
 
 
 def list_missing_root_locations(ctx: RequestContext, cursor: str | None = None,

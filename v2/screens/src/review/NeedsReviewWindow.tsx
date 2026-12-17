@@ -27,6 +27,7 @@ import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
 import { KeyHint, ReviewPane } from "./ReviewPane";
 import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, foundVerdict, plural, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 import "./review.css";
+import { reasonsWords } from "../state/failureWords";
 
 /** The other Needs review lists, by the name the engine gives them (Spec 3, System filters). */
 export type OtherList = "Places disagree" | "Notes files disagree" | "Duplicates" | "Similar photos" | "Underwater check";
@@ -279,7 +280,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
       setBusy(true);
       try {
         const r = await run();
-        const failedWords = r.failed.length ? `; ${plural(r.failed.length, "photo")} could not: ${r.failed[0].reason}` : "";
+        const failedWords = r.failed.length ? `; ${plural(r.failed.length, "photo")} could not: ${reasonsWords(r.failed)}` : "";
         notify(`${done} for ${plural(r.changed, "photo")}${failedWords}`, r.failed.length ? "warn" : "done", { label: "Undo", run: () => void undo() });
         onChanged();
         setToken((t) => t + 1);

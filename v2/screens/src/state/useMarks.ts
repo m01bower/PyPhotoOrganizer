@@ -8,6 +8,7 @@ import { call } from "../api/client";
 import type { BatchResult, ColourLabel, PhotoSummary } from "../api/types";
 import { useNotices } from "./notices";
 import { photoStore } from "./photoStore";
+import { reasonsWords } from "./failureWords";
 
 function okIds(ids: number[], result: BatchResult): number[] {
   const failed = new Set(result.failed.map((f) => f.id));
@@ -43,7 +44,7 @@ export function useMarks(onUndone?: () => void): Marks {
     (what: string, ids: number[], result: BatchResult) => {
       const failed = result.failed.length;
       const words = failed
-        ? `${what}: ${plural(result.changed, "photo")} changed, ${failed} could not be (${result.failed[0].reason})`
+        ? `${what}: ${plural(result.changed, "photo")} changed, ${failed} could not be (${reasonsWords(result.failed)})`
         : `${what}: ${plural(ids.length, "photo")}`;
       notify(words, failed ? "warn" : "done", { label: "Undo", run: () => void undo() });
     },

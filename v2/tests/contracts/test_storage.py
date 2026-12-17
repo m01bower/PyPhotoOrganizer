@@ -110,3 +110,50 @@ def test_move_into_standard_layout_and_undo(impl, ctx):
     assert storage.preview_move_into_standard_layout(ctx)["files_to_move"] == p["files_to_move"]
     assert _code(storage.undo_move_into_standard_layout, ctx, job_id) is ErrorCode.CONFLICT
     assert _code(storage.undo_move_into_standard_layout, ctx, 999_999) is ErrorCode.NOT_FOUND
+
+
+# -- CC-026: the delete vault and prior revisions are always there ---------------------------------
+
+
+def test_root_in_use_and_the_default_beside_the_archive(impl, ctx):
+    r = storage.get_root_in_use(ctx, "delete_vault")
+    assert not r["created"] and r["root"]["kind"] == "delete_vault" and r["root"]["located_here"]
+    assert r["folder_name"] is None and r["untidy"] is True              # the sample vault's folder is "vault"
+    assert _code(storage.get_root_in_use, ctx, "archive") is ErrorCode.INVALID_INPUT
+    for v in storage.list_storage_roots(ctx, kind="delete_vault")["items"]:
+        storage.update_storage_root(ctx, v["root_id"], {"status": "retired"})
+    made = storage.get_root_in_use(ctx, "delete_vault")
+    assert made["created"] and made["folder_name"] == "archive-a - Delete vault" and not made["untidy"]
+    assert made["root"]["name"] == "Delete vault" and made["root"]["status"] == "active"
+    again = storage.get_root_in_use(ctx, "delete_vault")
+    assert not again["created"] and again["root"]["root_id"] == made["root"]["root_id"]
+
+
+def test_a_chosen_place_gets_its_own_folder(impl, ctx, tmp_path):
+    old = storage.get_root_in_use(ctx, "prior_revision")["root"]["root_id"]
+    assert storage.preview_root_place(ctx, "prior_revision", str(tmp_path)) == str(tmp_path / "Prior revisions")
+    named = tmp_path / "prior REVISIONS"
+    named.mkdir()
+    assert storage.preview_root_place(ctx, "prior_revision", str(named)) == str(named)    # empty, with the name
+    r = storage.set_root_place(ctx, "prior_revision", str(tmp_path))
+    assert r["created"] and r["root"]["kind"] == "prior_revision" and r["root"]["located_here"]
+    assert storage.get_storage_root(ctx, old)["status"] == "retired"
+    assert storage.get_root_in_use(ctx, "prior_revision")["root"]["root_id"] == r["root"]["root_id"]
+    assert not storage.set_root_place(ctx, "prior_revision", str(tmp_path))["created"]
+    assert _code(storage.set_root_place, ctx, "prior_revision", "relative") is ErrorCode.INVALID_INPUT
+    assert _code(storage.set_root_place, ctx, "prior_revision", str(tmp_path / "no")) is ErrorCode.EXTERNAL_FAILED
+    assert _code(storage.preview_root_place, ctx, "backup", str(tmp_path)) is ErrorCode.INVALID_INPUT
+
+
+def test_a_vault_is_tidied_into_its_own_folder_once(impl, ctx):
+    vault_id = storage.get_root_in_use(ctx, "delete_vault")["root"]["root_id"]
+    p = storage.preview_vault_own_folder(ctx, vault_id)
+    assert p["needed"] and p["root_id"] == vault_id and p["files"] >= 1
+    assert p["folder"].startswith(p["place"]) and p["folder"].endswith("Delete vault")
+    assert storage.set_vault_own_folder(ctx, vault_id)["files"] == p["files"]
+    assert not storage.preview_vault_own_folder(ctx, vault_id)["needed"]
+    assert storage.get_root_in_use(ctx, "delete_vault")["untidy"] is False
+    assert _code(storage.set_vault_own_folder, ctx, vault_id) is ErrorCode.CONFLICT
+    prior = storage.get_root_in_use(ctx, "prior_revision")["root"]["root_id"]
+    assert _code(storage.preview_vault_own_folder, ctx, prior) is ErrorCode.INVALID_INPUT
+    assert _code(storage.preview_vault_own_folder, ctx, 999_999) is ErrorCode.NOT_FOUND

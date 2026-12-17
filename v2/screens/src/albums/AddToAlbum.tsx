@@ -13,6 +13,7 @@ import { useNotices } from "../state/notices";
 import { AlbumIcon } from "./icons";
 import { NewAlbumDialog } from "./NewAlbumDialog";
 import { loadAlbums, photoWords } from "./tree";
+import { reasonsWords } from "../state/failureWords";
 
 const MAX_CHECK = 1000;
 /** Up to this many photos, every album row says how many of them it holds ("All 3 in", "1 of 3 in"). */
@@ -124,7 +125,7 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
       const before = new Set(alreadyIn ?? []);
       const added = alreadyIn ? ids.filter((id) => !before.has(id)) : null;
       const album = picked;
-      const failed = r.failed.length ? ` ${r.failed.length} could not be added: ${r.failed[0].reason}` : "";
+      const failed = r.failed.length ? ` ${r.failed.length} could not be added: ${reasonsWords(r.failed)}` : "";
       notify(
         `${photoWords(r.changed)} added to ${album.path.join(" › ")}.${failed}`,
         r.failed.length ? "warn" : "done",

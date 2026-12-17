@@ -39,3 +39,7 @@
 .dl-nothing { color: var(--text-2); min-width: 160px; text-align: center; }
 .dl-window .modal-body { display: flex; flex-direction: column; }
 .dl-window .modal-body > .dl-table, .dl-window .modal-body > .dl-group { flex-shrink: 0; }
+
+/* The delete vault cannot be made beside the archive (CC-026): choose where deleted photos go. */
+.dl-novault { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--amber); border-radius: 6px; padding: 12px 14px; margin: 0 0 12px; }
+.dl-novault p { margin: 0; }

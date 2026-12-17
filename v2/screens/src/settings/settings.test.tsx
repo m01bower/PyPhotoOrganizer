@@ -72,7 +72,7 @@ describe("Settings › Archive and disks", () => {
     expect(within(rows[1]).getByText("90%")).toBeInTheDocument();
     expect(within(rows[1]).getByText("2001 to 2019")).toBeInTheDocument();
     expect(within(rows[2]).getAllByText("Not found on this computer")).toHaveLength(2);
-    expect(within(rows[3]).getByText("Earlier versions")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("Prior revisions")).toBeInTheDocument();
     expect(within(rows[3]).getByText("On this computer, disk SEAGATE")).toBeInTheDocument();
     expect(screen.queryByText(/No archive disk yet/)).toBeNull();
   });

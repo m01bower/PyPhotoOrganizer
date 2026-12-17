@@ -65,6 +65,7 @@ export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeo
 export type SortField = "date_taken" | "date_added" | "file_name" | "rating" | "colour_label" | "date_score" | "file_size" | "original_folder";
 export type Source = "screen" | "job" | "import" | "web" | "mcp" | "migration" | "test";
 export type SourceKind = "card" | "folder" | "phone";
+export type SpecialKind = "delete_vault" | "prior_revision";
 export type TableAction = "copy" | "copy_with_photo_ids" | "convert_paths" | "must_be_empty" | "rebuilt" | "dropped";
 export type TargetType = "folder" | "meural" | "google_photos";
 export type TreeName = "library" | "needs_review" | "archive_folders" | "places" | "original_folders" | "ratings_colours" | "import_sessions";
@@ -629,6 +630,14 @@ export interface EditList {
   quarter_turns: number;
   can_undo: boolean;
   can_redo: boolean;
+}
+
+/** The root of a kind in use on this machine (CC-026). */
+export interface EnsuredRoot {
+  root: StorageRoot;
+  created: boolean;
+  folder_name: string | null;
+  untidy: boolean;
 }
 
 export interface EventClue {
@@ -1968,6 +1977,16 @@ export interface ThumbnailCacheInfo {
   limit_mb: number;
 }
 
+/** Tidying a delete vault into its own folder (CC-026). place and folder are shown to the operator, who chose the place (an exception to D-30 the operator asked for). */
+export interface TidyPreview {
+  root_id: number;
+  needed: boolean;
+  files: number;
+  missing: number;
+  place: string;
+  folder: string;
+}
+
 /** An amount to move a date by, each part signed: {"hours": 3} or {"years": -1}. Parts left out are 0; at least one part must be non-zero. */
 export interface TimeShift {
   years?: number;
@@ -2758,6 +2777,8 @@ export interface ApiFunctions {
   "similar/update_similar_settings": { params: { changes: SimilarSettingsChange }; result: SimilarSettings };
   /** Add a storage root, such as another archive disk. */
   "storage/create_storage_root": { params: { spec: StorageRootSpec }; result: StorageRoot };
+  /** The delete vault or prior revisions root in use on this machine, made when there is none (CC-026). */
+  "storage/get_root_in_use": { params: { kind: SpecialKind }; result: EnsuredRoot };
   /** One storage root. */
   "storage/get_storage_root": { params: { root_id: number }; result: StorageRoot };
   /** Whether videos are stored on their own video disks (off by default). */
@@ -2768,8 +2789,16 @@ export interface ApiFunctions {
   "storage/list_storage_roots": { params: { kind?: RootKind | null; cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
   /** How many files Move into standard layout would move, with a sample. */
   "storage/preview_move_into_standard_layout": { params: {  }; result: LayoutPreview };
+  /** The full folder set_root_place would use, to show before saving (CC-026). */
+  "storage/preview_root_place": { params: { kind: SpecialKind; location: string }; result: string };
+  /** Whether a delete vault's files sit straight in the folder chosen for it, and what tidying moves (CC-026). */
+  "storage/preview_vault_own_folder": { params: { root_id: number }; result: TidyPreview };
   /** Say where a storage root is on this machine (D-30: the one path this module takes). */
   "storage/set_root_location": { params: { root_id: number; location: string }; result: StorageRoot };
+  /** Use a place chosen by hand for the delete vault or prior revisions from now on (CC-026). */
+  "storage/set_root_place": { params: { kind: SpecialKind; location: string }; result: EnsuredRoot };
+  /** Move a delete vault's recorded files into its own "Delete vault" folder inside the chosen one (CC-026). */
+  "storage/set_vault_own_folder": { params: { root_id: number }; result: TidyPreview };
   /** Store new videos on their own disks, or with the photos. */
   "storage/set_videos_on_own_disks": { params: { on: boolean }; result: boolean };
   /** Move every file into the number-folder layout (year/month/day). */
@@ -2942,6 +2971,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "similar/get_similar_group",
   "similar/get_similar_settings",
   "similar/list_similar_groups",
+  "storage/get_root_in_use",
   "storage/get_storage_root",
   "storage/get_videos_on_own_disks",
   "storage/list_missing_root_locations",

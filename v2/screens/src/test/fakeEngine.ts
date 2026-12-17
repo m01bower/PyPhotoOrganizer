@@ -124,6 +124,13 @@ export function fakeEngine(n = 9): FakeEngine {
     },
     "ratings/set_colour_label": (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }),
     "ratings/undo_last_apply": () => ({ changed: 1, failed: [] }),
+    // The delete vault is ready (CC-026): Delete asks before moving anything.
+    "storage/get_root_in_use": (p) => ({
+      root: { root_id: p.kind === "delete_vault" ? 5 : 4, kind: p.kind, name: p.kind === "delete_vault" ? "Delete vault" : "Prior revisions", position: null, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 0, first_year: null, last_year: null },
+      created: false,
+      folder_name: null,
+      untidy: false,
+    }),
   };
 
   const restore = setFetch(async (input, init) => {
