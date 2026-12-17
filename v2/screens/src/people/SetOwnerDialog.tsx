@@ -1,28 +1,34 @@
 /**
  * Set owner… for the selected photos (CC-004 item 3): choose whose photos they are. Photos keep
  * their owner when their import source changes owner later; this is how to change those already in
- * the archive. Calls archive.set_photo_owner and reports what it could not change.
+ * the archive. Calls archive.set_photo_owner and reports what it could not change. "New person…" at
+ * the end adds someone and makes them the owner of these photos in one go.
  */
 import { useState } from "react";
 import { call } from "../api/client";
 import { Modal } from "../components/Dialogs";
 import { useNotices } from "../state/notices";
+import { NEW_PERSON, NewPersonField } from "./NewPerson";
 import { usePeople } from "./people";
 
 export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone: () => void; onClose: () => void }) {
   const { notify, fail } = useNotices();
   const { people } = usePeople();
-  const [chosen, setChosen] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<number | "new" | null>(null);
   const many = ids.length === 1 ? "this photo" : `these ${ids.length.toLocaleString()} photos`;
 
-  const apply = async () => {
-    if (chosen === null) {
+  const apply = async (owner: number | "new" | null = chosen, known?: string) => {
+    if (owner === null) {
       notify("Choose whose photos they are first.");
       return;
     }
+    if (owner === "new") {
+      notify("Type the new person's name and choose Add.");
+      return;
+    }
     try {
-      const r = await call("archive/set_photo_owner", { photo_ids: ids, person_id: chosen });
-      const name = people.find((p) => p.person_id === chosen)?.name ?? "them";
+      const r = await call("archive/set_photo_owner", { photo_ids: ids, person_id: owner });
+      const name = known ?? people.find((p) => p.person_id === owner)?.name ?? "them";
       const left = r.failed.length ? ` ${r.failed.length} could not be changed: ${r.failed[0].reason}` : "";
       notify(`${r.changed.toLocaleString()} photo${r.changed === 1 ? "" : "s"} now belong to ${name}.${left}`, r.failed.length ? "warn" : "done");
       onDone();
@@ -57,7 +63,14 @@ export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone
             </span>
           </label>
         ))}
+        <label className={`answer${chosen === "new" ? " picked" : ""}`}>
+          <input type="radio" name="owner" checked={chosen === "new"} onChange={() => setChosen("new")} />
+          <span className="answer-text">
+            <strong>{NEW_PERSON}</strong>
+          </span>
+        </label>
       </div>
+      {chosen === "new" && <NewPersonField onCancel={() => setChosen(null)} onAdded={(p) => apply(p.person_id, p.name)} />}
       <p className="muted small">People are added and renamed in Settings › People.</p>
     </Modal>
   );

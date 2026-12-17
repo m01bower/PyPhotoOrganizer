@@ -5,8 +5,9 @@
  */
 import { useState } from "react";
 import { call } from "../api/client";
-import type { ArchiveSettings, ArchiveSettingsChange, FilenameTemplate, Person } from "../api/types";
+import type { ArchiveSettings, ArchiveSettingsChange, FilenameTemplate } from "../api/types";
 import { PeopleWindow } from "../people/PeopleWindow";
+import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
 import { NAME_TEMPLATES } from "../utilities/panes";
 import { Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
@@ -28,7 +29,7 @@ export function GeneralPage() {
   const { notify } = useNotices();
   const { settings, change } = useArchiveSettings();
   const names = useSetting<FilenameTemplate>(() => call("archive/get_filename_template", {}), "Reading the name template");
-  const people = useSetting<Person[]>(() => call("settings/list_people", {}), "Reading the people");
+  const { people } = usePeople();
   const [peopleOpen, setPeopleOpen] = useState(false);
 
   const folder = settings?.organization_template ?? "";
@@ -75,7 +76,7 @@ export function GeneralPage() {
         />
       </Section>
       <Section title="People" note="Whose photos the archive keeps. Each import source says whose photos it holds, and filters can pick by person.">
-        <Row label={(people.value ?? []).map((p) => p.name).join(", ") || "Loading…"}>
+        <Row label={people.map((p) => p.name).join(", ") || "Loading…"}>
           <button className="btn" onClick={() => setPeopleOpen(true)}>
             Change…
           </button>
@@ -99,12 +100,7 @@ export function GeneralPage() {
         </Row>
       </Section>
       {peopleOpen && (
-        <PeopleWindow
-          onClose={() => {
-            setPeopleOpen(false);
-            people.reload();
-          }}
-        />
+        <PeopleWindow onClose={() => setPeopleOpen(false)} />
       )}
     </div>
   );
