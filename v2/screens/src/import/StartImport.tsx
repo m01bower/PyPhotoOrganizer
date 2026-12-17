@@ -39,6 +39,8 @@ const ORIGINALS_WORDS: Record<OriginalsMode, { note: string; foot: string }> = {
 
 interface Props {
   archive: StorageRoot | null;
+  /** True when the archive has no disk yet (a first start): there is nowhere to import into. */
+  noArchive?: boolean;
   running: JobStatus | null;
   onStarted: (job: JobStatus, after: AfterImport) => void;
   onShowRunning: () => void;
@@ -46,7 +48,7 @@ interface Props {
   onOpenDisks?: () => void;
 }
 
-export function StartImport({ archive, running, onStarted, onShowRunning, onOpenDisks }: Props) {
+export function StartImport({ archive, noArchive = false, running, onStarted, onShowRunning, onOpenDisks }: Props) {
   const { notify, fail } = useNotices();
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
@@ -142,6 +144,12 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
 
   const start = useCallback(async () => {
     if (!request) return;
+    if (noArchive) {
+      const words = "There is no archive disk yet, so the photos have nowhere to go. Choose where the archive goes first.";
+      if (onOpenDisks) notify(words, "warn", { label: "Open Settings › Archive and disks", run: onOpenDisks });
+      else notify(`${words} It is in Settings › Archive and disks.`, "warn");
+      return;
+    }
     if (!request.sources.length) {
       notify("Tick at least one source to import from.", "warn");
       return;
@@ -165,7 +173,7 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
     } finally {
       setStarting(false);
     }
-  }, [request, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks]);
+  }, [request, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks]);
 
   const scheduleOvernight = async (time: string) => {
     if (!request) return;
@@ -355,9 +363,23 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
                 </tr>
               )}
               {sources?.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="muted">
-                    No sources yet. Add a folder, or a camera card or phone, to import from.
+                <tr className="iw-empty-row">
+                  <td colSpan={8}>
+                    <div className="iw-empty-sources" role="status">
+                      <strong>No sources yet</strong>
+                      <span className="muted">
+                        A source is a folder, camera card or phone your photos come from. Each is remembered, so the next import brings only
+                        what is new.
+                      </span>
+                      <div className="row-gap">
+                        <button className="btn primary" onClick={() => void addFolder("folder")}>
+                          <Folder size={14} aria-hidden="true" /> Add folder…
+                        </button>
+                        <button className="btn" onClick={() => void addFolder("card")}>
+                          <CardSim size={14} aria-hidden="true" /> Add camera, card or phone…
+                        </button>
+                      </div>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -519,10 +541,28 @@ export function StartImport({ archive, running, onStarted, onShowRunning, onOpen
 
       <aside className="iw-right" aria-label="Ready to import">
         <div className="iw-ready">
+          {noArchive && (
+            <div className="iw-callout iw-callout-block" role="status">
+              <HardDrive size={16} aria-hidden="true" />
+              <div className="col">
+                <strong>No archive disk yet</strong>
+                <span className="small">Imported photos are copied to the archive disk. Choose where the archive goes before the first import.</span>
+                <button className="btn primary" onClick={() => (onOpenDisks ? onOpenDisks() : notify("Archive disks are in Settings › Archive and disks."))}>
+                  + Add an archive disk…
+                </button>
+              </div>
+            </div>
+          )}
           <div className="muted">Ready to import</div>
-          <div className="iw-big">{preview ? toImport.toLocaleString() : "–"}</div>
-          <div className="muted">
-            {preview ? `new photos from ${plural(tickedCount, "source")}` : tickedCount ? "Counting…" : "Tick a source to see what it holds"}
+          {preview && <div className="iw-big">{toImport.toLocaleString()}</div>}
+          <div className={preview ? "muted" : "iw-ready-hint"}>
+            {preview
+              ? `new photos from ${plural(tickedCount, "source")}`
+              : tickedCount
+                ? "Counting…"
+                : sources?.length === 0
+                  ? "Add a source on the left to see what it holds."
+                  : "Tick a source to see what it holds."}
           </div>
           {previewError && (
             <p className="iw-error">
@@ -763,7 +803,9 @@ function AddSource({ kind: firstKind, onClose, onAdd }: { kind: SourceKind; onCl
           </div>
         </label>
         <label className="col">
-          Name <span className="muted small">(leave empty to use the folder's name)</span>
+          <span>
+            Name <span className="muted small">(leave empty to use the folder's name)</span>
+          </span>
           <input className="input wide" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
       </div>

@@ -95,9 +95,9 @@ export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
           ) : page === "keys" ? (
             <KeysPage />
           ) : page === "accounts" ? (
-            <AccountsPage />
+            <AccountsPage onPage={onPage} />
           ) : page === "backup" ? (
-            <BackupPage />
+            <BackupPage onPage={onPage} />
           ) : (
             <AdvancedPage />
           )}

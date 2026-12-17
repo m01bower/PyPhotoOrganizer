@@ -32,6 +32,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "F", words: "Favourite on or off", id: "favourite", std: "F" },
       { keys: "D", words: "Red X on or off (delete later)", id: "red_x", std: "D" },
       { keys: "A", words: "Add to album", id: "add_to_album", std: "A" },
+      { keys: "Enter", words: "Accept the suggested fix (Needs review)" },
     ],
   },
   {
@@ -54,11 +55,18 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Ctrl+Z", words: "Undo the last marks change", id: "undo", std: "Ctrl+Z" },
       { keys: "Ctrl+Del", words: "Delete marked photos", id: "delete_marked", std: "Ctrl+Delete" },
       { keys: "Delete", words: "Delete the marked or selected photos (asks first)" },
+      { keys: "Ctrl+S", words: "Write album changes (Album editor)" },
+      { keys: "Ctrl+Enter", words: "Start the import (Import window)" },
     ],
   },
   {
-    group: "In the large view",
-    items: [{ keys: "I", words: "Show or hide details", id: "details", std: "I" }],
+    group: "Review and compare",
+    items: [
+      { keys: "A, D, C", words: "Approve, reject, correct the date (Waiting for approval)" },
+      { keys: "K, D, O", words: "Keep, Trash, keep only this (compare)" },
+      { keys: "L", words: "Leave this group for later (Needs review)" },
+      { keys: "I", words: "Show or hide details (large view)", id: "details", std: "I" },
+    ],
   },
 ];
 

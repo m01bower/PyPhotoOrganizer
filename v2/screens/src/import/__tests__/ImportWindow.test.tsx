@@ -171,6 +171,57 @@ describe("Start an import", () => {
   });
 });
 
+describe("the very first start: no archive disk, no sources", () => {
+  function first() {
+    engine.on("storage/list_storage_roots", () => page([]));
+    engine.on("imports/list_import_sources", () => page([]));
+    const onOpenSettings = vi.fn();
+    render(
+      <NoticeProvider>
+        <ImportWindow initial="start" onClose={vi.fn()} onShowPhotos={vi.fn()} onOpenUtilities={vi.fn()} onOpenSettings={onOpenSettings} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    return onOpenSettings;
+  }
+
+  it("says there is no archive disk, at the top and in Ready to import, and both go to Archive and disks", async () => {
+    const onOpenSettings = first();
+    expect(await screen.findByText("No sources yet")).toBeInTheDocument();
+    const ready = screen.getByRole("complementary", { name: "Ready to import" });
+    expect(within(ready).getByText("No archive disk yet")).toBeInTheDocument();
+    expect(within(ready).getByText("Add a source on the left to see what it holds.")).toBeInTheDocument();
+    fireEvent.click(within(ready).getByRole("button", { name: "+ Add an archive disk…" }));
+    expect(onOpenSettings).toHaveBeenLastCalledWith("disks");
+    fireEvent.click(screen.getByRole("button", { name: "Choose where the archive goes" }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("Import photos says why it cannot start and offers the disks page; it never calls the engine", async () => {
+    const onOpenSettings = first();
+    await screen.findByText("No sources yet");
+    fireEvent.click(screen.getByRole("button", { name: /Import photos/ }));
+    expect(await screen.findByText(/no archive disk yet, so the photos have nowhere to go/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings › Archive and disks" }));
+    expect(onOpenSettings).toHaveBeenCalledWith("disks");
+    expect(engine.callsTo("imports/start_import")).toEqual([]);
+  });
+
+  it("the empty source list has its own Add buttons, which open Add a source", async () => {
+    first();
+    const empty = (await screen.findByText("No sources yet")).closest(".iw-empty-sources") as HTMLElement;
+    fireEvent.click(within(empty).getByRole("button", { name: /Add camera, card or phone/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a source" });
+    expect(within(dialog).getByRole("radio", { name: "Camera card" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("with a disk, the top line names it with the photos in the archive", async () => {
+    engine.on("filters/list_tree_nodes", () => page([{ node_ref: "library:all", label: "All photos", count: 1534, has_children: false }]));
+    open();
+    expect(await screen.findByText(/Photos A · 1,534 photos in the archive · 412 GB free/)).toBeInTheDocument();
+  });
+});
+
 describe("Running", () => {
   it("shows the steps, the totals and the originals note; Stop asks first", async () => {
     engine.on("jobs/list_jobs", () => page([job()]));
