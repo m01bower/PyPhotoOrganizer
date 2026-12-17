@@ -1,60 +1,94 @@
-"""Schema 4 to 5 (CC-045): the large-archive indexes are added in one transaction, and the hot lookups use them."""
+"""Schema 3 to 4 (CC-045): the large-archive indexes are added in one transaction, a failed or killed upgrade
+leaves schema 3 and the next start finishes it, and the hot lookups use the indexes."""
 from __future__ import annotations
 
 import sqlite3
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from core.db import SCHEMA_VERSION, create_database, open_database
-from core.db import upgrade_v5
+from core.db import upgrade_v4
 from core.db.connection import _schema_sql
 
 NEW = {"idx_evidence_staging", "idx_clues_staging", "idx_gps_photo", "idx_staging_folder", "idx_unique_root_path"}
+V2 = Path(__file__).resolve().parents[2]
 
 
 def _indexes(con) -> set[str]:
     return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
 
 
-def _older(path, version: int) -> None:
-    """A database as schema `version` had it: without the schema 5 indexes."""
+def _as_schema_3(path) -> None:
+    """A database as schema 3 had it: without the schema 4 indexes."""
     create_database(path).close()
     con = sqlite3.connect(path)
     for name in NEW:
         con.execute(f"DROP INDEX {name}")
-    con.execute(f"PRAGMA user_version = {version}")
-    con.execute("UPDATE DatabaseMetadata SET schema_version = ?", (version,))
+    con.execute("PRAGMA user_version = 3")
+    con.execute("UPDATE DatabaseMetadata SET schema_version = 3")
     con.commit()
     con.close()
 
 
-def test_schema_5_names_the_new_indexes():
-    assert SCHEMA_VERSION == 5
-    assert {s.split()[5] for s in upgrade_v5.indexes(_schema_sql())} == NEW
+def _at(path) -> tuple[int, int, set[str]]:
+    con = sqlite3.connect(path)
+    try:
+        return (con.execute("PRAGMA user_version").fetchone()[0],
+                con.execute("SELECT schema_version FROM DatabaseMetadata").fetchone()[0], NEW & _indexes(con))
+    finally:
+        con.close()
 
 
-@pytest.mark.parametrize("version", [4, 3])      # 3: straight after the 3 to 4 step, in one start-up
-def test_an_older_database_gets_the_indexes(tmp_path, version):
-    path = tmp_path / "old.db"
-    _older(path, version)
-    db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == 5
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 5
-    assert NEW <= {r[0] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    db.close()
+def test_schema_4_names_the_new_indexes():
+    assert SCHEMA_VERSION == 4
+    assert {s.split()[5] for s in upgrade_v4.indexes(_schema_sql())} == NEW
 
 
-def test_a_failed_upgrade_leaves_schema_4(tmp_path, monkeypatch):
-    path = tmp_path / "v4.db"
-    _older(path, 4)
-    real = upgrade_v5.indexes
-    monkeypatch.setattr(upgrade_v5, "indexes", lambda sql: [*real(sql), "CREATE INDEX broken ON NoSuchTable(x)"])
+def test_a_schema_3_database_gets_the_indexes(tmp_path):
+    path = tmp_path / "v3.db"
+    _as_schema_3(path)
+    open_database(path).close()
+    assert _at(path) == (4, 4, NEW)
+
+
+def test_a_failed_upgrade_leaves_schema_3(tmp_path, monkeypatch):
+    path = tmp_path / "v3.db"
+    _as_schema_3(path)
+    real = upgrade_v4.indexes
+    monkeypatch.setattr(upgrade_v4, "indexes", lambda sql: [*real(sql), "CREATE INDEX broken ON NoSuchTable(x)"])
     with pytest.raises(sqlite3.OperationalError):
         open_database(path)
-    con = sqlite3.connect(path)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 4
-    assert not NEW & _indexes(con)
-    con.close()
+    assert _at(path) == (3, 3, set())
+
+
+KILLED = """
+import os, signal, sys
+sys.path.insert(0, sys.argv[1])
+from core.db import open_database, upgrade_v4
+real = upgrade_v4.indexes
+def two_then_die(sql):
+    for i, statement in enumerate(real(sql)):
+        if i == 2:
+            os.kill(os.getpid(), signal.SIGKILL)     # killed with two indexes made, nothing committed
+        yield statement
+upgrade_v4.indexes = two_then_die
+open_database(sys.argv[2])
+"""
+
+
+def test_a_killed_upgrade_resumes_cleanly(tmp_path):
+    path = tmp_path / "v3.db"
+    _as_schema_3(path)
+    done = subprocess.run([sys.executable, "-c", KILLED, str(V2), str(path)], capture_output=True, timeout=60)
+    assert done.returncode != 0                                # it really died
+    assert _at(path) == (3, 3, set())                          # nothing half done
+    db = open_database(path)                                   # the next start
+    assert db.query("PRAGMA integrity_check")[0][0] == "ok"
+    db.close()
+    assert _at(path) == (4, 4, NEW)
 
 
 @pytest.mark.parametrize("sql, index", [

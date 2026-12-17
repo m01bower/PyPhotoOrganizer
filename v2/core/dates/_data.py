@@ -45,7 +45,7 @@ SKIPPED_STATUSES = ("Unpaired", "Skipped", "Filtered")
 STAMPED_MIN_FILES = 12
 SCORED_STEPS = ("scored", "chosen", "merged", "filed")
 FOLDER_EXPR = "replace(source_path, '\\', '/')"
-"""A staged file's path with forward slashes: the expression idx_staging_folder indexes (schema 5)."""
+"""A staged file's path with forward slashes: the expression idx_staging_folder indexes (schema 4)."""
 FOLDER_CACHE_SIZE = 4096
 _FOLDERS: dict[tuple[Any, ...], tuple[tuple[Any, ...], ev.FolderInfo]] = {}
 """Folders read before: (folder, stop_at, era, today, holidays) -> (stamp, info). See Loader.folder."""

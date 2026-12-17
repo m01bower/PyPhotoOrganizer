@@ -786,17 +786,17 @@ the engine-only `run_set_review_status`. Owners to build:
 - Not changed: duplicate groups (kind duplicate, decided through Duplicates); the vault.
 - Status: done
 
-### CC-045 · Schema 5: indexes for a large archive; the places job takes turns; a job's last write is retried
+### CC-045 · Schema 4: indexes for a large archive; the places job takes turns; a job's last write is retried
 - Asked by: the migration builder's 10,000 and 50,000-photo scale runs (the operator's archive is about 40,000
   photos and growing); built by the scale builder, acting for the architect, 2026-12-17.
 - Change:
-  - Schema version 5 (`core/db/schema.sql`, `SCHEMA_VERSION = 5`; schema 4 is CC-030's backup identity). Five
-    indexes, no table, column or row change:
+  - Schema version 4 (`core/db/schema.sql`, `SCHEMA_VERSION = 4`; CC-030's backup identity follows as 4 to 5).
+    Five indexes, no table, column or row change:
     `idx_evidence_staging` MetadataEvidence(staging_id), `idx_clues_staging` EventClues(staging_id),
     `idx_gps_photo` PhotoGPS(photo_id, status), `idx_staging_folder` ImportStaging(replace(source_path, '\', '/')),
     `idx_unique_root_path` UniquePhotos(root_id, relative_path).
-    `open_database` upgrades a schema 4 database in one transaction (`core/db/upgrade_v5.py`), also straight after
-    the 3 to 4 step in the same start-up; a failure leaves it at schema 4. Upgrade notes for every step are in `SCHEMA_VERSION`'s docstring (`core/db/connection.py`).
+    `open_database` upgrades a schema 3 database in one transaction with CREATE INDEX IF NOT EXISTS
+    (`core/db/upgrade_v4.py`); a failure or a killed process leaves it at schema 3, and the next start upgrades it. Upgrade notes for every step are in `SCHEMA_VERSION`'s docstring (`core/db/connection.py`).
   - `Database.try_write(fn) -> bool` (`core/db/connection.py`): a write made only if no other writer holds the
     database at that moment. Albums (C9) uses it to keep a smart album's count while listing, so `list_albums` never
     waits behind a long job. Albums also builds a page of the tree (`list_albums`, pinned, recent, found) from one
@@ -818,9 +818,9 @@ the engine-only `run_set_review_status`. Owners to build:
 - Why: without the indexes each lookup of one file's evidence, clues, positions or folder read the whole table, so
   the migration, imports and the places job grew with the square of the archive (10,000 photos: 26 minutes; 50,000:
   the places job alone about 30 minutes, app writes failing as busy while it ran).
-- Who is affected: the database (schema 5: an older 3.0 build refuses a schema 5 database), places (L3), dates (C3),
+- Who is affected: the database (schema 4: an older 3.0 build refuses a schema 4 database), places (L3), dates (C3),
   albums (C9, `cached_count`), the job runner. Screens: none.
-- Tests: `tests/db/test_upgrade_v5.py`, `tests/shared/test_jobs_finish.py`,
+- Tests: `tests/db/test_upgrade_v4.py`, `tests/shared/test_jobs_finish.py`,
   `tests/modules/places/test_places_job_shares.py` (a concurrent writer with a 300 ms busy wait never fails while
   the job runs; it fails on the old code), `tests/modules/dates/test_folder_cache.py`; opt-in scale run
   `tests/scale/engine_scale.py` (`PYPHOTO_SCALE_TESTS=1`, `tests/scale/test_engine_scale.py`).
