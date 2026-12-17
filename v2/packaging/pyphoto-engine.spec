@@ -49,6 +49,8 @@ a = Analysis(
         # Crop for me's print finder (core/edits/_printfinder.py): its salient-object model, run by cv2.dnn.
         (str(V2 / "core" / "edits" / "models" / "u2netp.onnx"), "core/edits/models"),
         (str(V2 / "core" / "edits" / "models" / "u2netp.LICENSE.txt"), "core/edits/models"),
+        (str(V2 / "core" / "edits" / "models" / "face_detection_yunet_2023mar.onnx"), "core/edits/models"),
+        (str(V2 / "core" / "edits" / "models" / "face_detection_yunet_2023mar.LICENSE.txt"), "core/edits/models"),
     ],
     # The holidays library imports each country and market module by name when it is first asked for it.
     hiddenimports=engine_modules + collect_submodules("uvicorn") + collect_submodules("holidays"),

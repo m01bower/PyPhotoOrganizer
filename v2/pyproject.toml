@@ -27,7 +27,7 @@ include = ["core*", "api*"]
 "core.shared" = ["exiftool.config"]
 "core.db" = ["schema.sql"]
 # Crop for me's print finder (core/edits/_printfinder.py, CC-044): U-2-Net-p, Apache 2.0, run by cv2.dnn.
-"core.edits" = ["models/u2netp.onnx", "models/u2netp.LICENSE.txt"]
+"core.edits" = ["models/u2netp.onnx", "models/u2netp.LICENSE.txt", "models/face_detection_yunet_2023mar.onnx", "models/face_detection_yunet_2023mar.LICENSE.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
