@@ -76,9 +76,11 @@ class _Plan:
 
 def _stored_sidecars(db: Database, pid: int) -> list[sqlite3.Row]:
     """One stored sidecar per kind: locked before probable, newest first."""
-    rows = db.query("SELECT kind, source_path, content, root_id, relative_path, sha256 FROM Sidecars WHERE photo_id = ? AND version_kind = 'original' "
-                    "AND link_strength IN ('locked', 'probable') "
-                    "ORDER BY CASE link_strength WHEN 'locked' THEN 0 ELSE 1 END, id DESC", (pid,))
+    # Imported sidecars are recorded against the staged file; the kept copy's are the photo's.
+    rows = db.query("SELECT kind, source_path, content, root_id, relative_path, sha256 FROM Sidecars WHERE (photo_id = ? "
+                    "OR staging_id IN (SELECT id FROM ImportStaging WHERE photo_id = ? AND is_kept = 1)) "
+                    "AND version_kind = 'original' AND link_strength IN ('locked', 'probable') "
+                    "ORDER BY CASE link_strength WHEN 'locked' THEN 0 ELSE 1 END, id DESC", (pid, pid))
     seen: dict[str, sqlite3.Row] = {}
     for r in rows:
         seen.setdefault(r["kind"], r)

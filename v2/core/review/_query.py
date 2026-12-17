@@ -440,8 +440,12 @@ def _replaced(old: dict[str, Any]) -> str:
 
 
 def _sidecars(photo_id: int) -> list[dict[str, Any]]:
-    rows = runtime.db().query("SELECT source_path, kind, link_strength, is_stale FROM Sidecars WHERE photo_id = ? "
-                              "AND version_kind = 'original' AND link_strength != 'none' ORDER BY id", (photo_id,))
+    # An imported sidecar is recorded against its staged file (the photo is not known when it is
+    # found), so the kept copy's sidecars are found through ImportStaging.
+    rows = runtime.db().query("SELECT source_path, kind, link_strength, is_stale FROM Sidecars WHERE (photo_id = ? "
+                              "OR staging_id IN (SELECT id FROM ImportStaging WHERE photo_id = ? AND is_kept = 1)) "
+                              "AND version_kind = 'original' AND link_strength != 'none' ORDER BY id",
+                              (photo_id, photo_id))
     return [{"file_name": r["source_path"].replace("\\", "/").rsplit("/", 1)[-1], "kind": r["kind"],
              "strength": r["link_strength"], "stale": bool(r["is_stale"])} for r in rows]
 
