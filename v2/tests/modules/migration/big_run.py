@@ -70,7 +70,7 @@ class Watch:
 
 def _stage(message: str | None) -> str:
     m = message or ""
-    return "copy tables" if m.startswith("Copying") else m or "(starting)"
+    return "copy tables" if m.startswith("Copying") else m.split(" (")[0] or "(starting)"
 
 
 def run(ctx: RequestContext, big: Big, timeout: float = 3600) -> tuple[dict[str, Any], dict[str, Any], Watch]:
@@ -475,8 +475,13 @@ def _print_watch(label: str, w: Watch) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
+    import faulthandler
     import shutil
+    import signal
     import tempfile
+
+    if hasattr(signal, "SIGUSR1"):           # kill -USR1 <pid> prints every thread's stack, for a run that hangs
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
 
     from core.db import create_database, open_database
     from tests.modules.migration import big_v1

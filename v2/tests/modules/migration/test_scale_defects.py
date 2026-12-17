@@ -31,7 +31,22 @@ def test_camera_gps_is_put_on_the_map(engine, ctx, tmp_path):
     for pid, (lat, lon) in want.items():
         assert abs(placed[pid][0] - lat) < 1e-5 and abs(placed[pid][1] - lon) < 1e-5
     text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text(encoding="utf-8")
-    assert f"job {place['id']} places them" in text
+    assert f"job {place['id']} placed them" in text
+
+
+def test_nothing_of_the_migration_writes_while_the_places_job_runs(engine, ctx, tmp_path):
+    # Was: the places job was started and the migration went on to its last writes at once. The places job
+    # writes back to back, so at 10,000 photos those writes stayed busy until they gave up, and the migration
+    # job was left 'running' for good. Now the migration writes everything first, then waits for the job.
+    big = big_v1.build(tmp_path / "old", photos=120, albums=8, big_album=30)
+    job, report, _ = big_run.run(ctx, big)
+    assert job["state"] == "succeeded"
+    db = runtime.db()
+    mig = db.query_one("SELECT id, finished_timestamp FROM Jobs WHERE type = 'migration'")
+    place = db.query_one("SELECT started_timestamp, finished_timestamp FROM Jobs WHERE type = 'place_photos'")
+    session = db.query_one("SELECT end_timestamp FROM ImportSession WHERE session_id = ?", (f"migration-{mig[0]}",))
+    assert session[0] <= place["started_timestamp"] and place["finished_timestamp"] <= mig["finished_timestamp"]
+    assert job["result"]["archive_read"]["files"] > 0
 
 
 def test_dates_are_scored_folder_by_folder_in_large_batches(engine, ctx, tmp_path, monkeypatch):

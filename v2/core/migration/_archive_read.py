@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from typing import Any
 
 import core.archive.service as archive
@@ -154,6 +155,45 @@ def _summary(sid: str, review_from: int) -> dict[str, Any]:
             "kept_dates": int(levels.get(None, 0))}
 
 
+PLACES_POLL_S = 0.5
+ACTIVE = ("queued", "running", "cancelling", "paused", "interrupted")
+
+
+def _place(h: JobHandle, total: int) -> str | None:
+    """Camera GPS onto the map and positions suggested for the rest, in a place_photos job of its own (resumable,
+    with its own progress), waited for here so that nothing else of the migration writes while it runs. Returns
+    what became of it, for the report; None when the migration was asked to stop."""
+    db = runtime.db()
+    row = (db.query_one(f"SELECT id FROM Jobs WHERE type = 'place_photos' AND state IN ({', '.join('?' * len(ACTIVE))}) "
+                        "ORDER BY id DESC LIMIT 1", ACTIVE)              # a resumed run, or the operator, started it
+           or db.query_one("SELECT id FROM Jobs WHERE type = 'place_photos' AND id > ? ORDER BY id DESC LIMIT 1",
+                           (h.job_id,)))                                 # this run's, already ended
+    try:
+        job_id = row[0] if row else places.start_location_suggestions(h.ctx, None)
+    except ServiceError as exc:                                          # map_places off: nothing to place
+        return f"not done ({exc.message})"
+    shown = None
+    while True:
+        job = db.query_one("SELECT state, progress_done, progress_total, result FROM Jobs WHERE id = ?", (job_id,))
+        if job is None or job["state"] not in ACTIVE:
+            break
+        if h.should_stop():
+            return None
+        if job["progress_total"] and (job["progress_done"], job["progress_total"]) != shown:
+            shown = (job["progress_done"], job["progress_total"])
+            try:                                     # only a progress line: never worth failing the migration for
+                h.progress(total, total, f"{LABELS['places']} ({shown[0]:,} of {shown[1]:,})")
+            except ServiceError:
+                pass
+        time.sleep(PLACES_POLL_S)
+    if job is None:
+        return f"job {job_id} was removed before it finished"
+    if job["state"] == "succeeded":
+        return f"job {job_id} placed them"
+    reason = (json.loads(job["result"] or "{}").get("error") or {}).get("message", "")
+    return f"job {job_id} {job['state']}{f' ({reason})' if reason else ''}; run Location suggestions again"
+
+
 def run(h: JobHandle) -> dict[str, Any] | None:
     """Carry the step on from the checkpoint; the report with archive_read, or None when stopped."""
     db, ctx = runtime.db(), h.ctx
@@ -191,15 +231,9 @@ def run(h: JobHandle) -> dict[str, Any] | None:
             return None
         phase("places")
     if cp["phase"] == "places":
-        # A job of its own: it is resumable and shows its progress, and its suggestions read every photo's
-        # evidence, which would hold the migration up (run_record_import_places does it in one call).
+        # Every write of the migration's own comes first: the place_photos job writes back to back, and a
+        # write waiting behind it can stay busy until it gives up (a job whose last write failed stays running).
         h.progress(total, total, LABELS["places"])
-        waiting = db.query_one("SELECT id FROM Jobs WHERE type = 'place_photos' AND state IN ('queued', 'running', "
-                               "'paused', 'interrupted') ORDER BY id DESC LIMIT 1")      # a resumed run started it
-        try:
-            placed = f"job {waiting[0] if waiting else places.start_location_suggestions(ctx, None)} places them"
-        except ServiceError as exc:                  # map_places off: nothing to place
-            placed = f"not done ({exc.message})"
         summary = _summary(sid, cp["review_from"])
 
         def finish(conn: sqlite3.Connection) -> None:
@@ -207,6 +241,11 @@ def run(h: JobHandle) -> dict[str, Any] | None:
                          "total_errors = ? WHERE session_id = ?", (utc_now(), summary["files"], summary["failed"], sid))
             audit_route.record_change(ctx, conn, "job", h.job_id, "archive_read", None, summary)
         db.write(finish)
-        _report.add_archive_read(h.job_id, summary, placed)
-        phase("done", archive_read=summary)
+        phase("placing", archive_read=summary)
+    if cp["phase"] == "placing":
+        placed = _place(h, total)
+        if placed is None:
+            return None
+        _report.add_archive_read(h.job_id, cp["archive_read"], placed)
+        phase("done")
     return {**cp["report"], "archive_read": cp["archive_read"]}
