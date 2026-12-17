@@ -513,6 +513,19 @@ the engine-only `run_set_review_status`. Owners to build:
   as saved filters (step d keeps what it cannot read).
 - Status: done
 
+### CC-021 · Every listed album carries its count with what is inside it
+- Asked by: the operator, through the album mockup ("Italy 486": an album that only holds albums shows the
+  photos inside it); built by the albums builder (D-44).
+- Change: `photo_count_with_sub_albums: int` moves from `AlbumDetail` to `AlbumNode`, so `list_albums`,
+  `list_pinned_albums`, `list_recent_albums` and `find_albums` carry it: the distinct photos of the album and of
+  every album inside it, by the same rule the album's view uses (not in the vault; photos still in review
+  count). An album with nothing inside it has the same number as `photo_count`. `AlbumDetail` keeps it
+  through `AlbumNode`. A branch of hand-picked albums is counted in one query.
+- Why: the cover wall, its group headings and the album list show it; without it an album that only holds
+  albums read 0.
+- Who is affected: albums (C9, real module and stand-in), the Albums tab.
+- Status: done
+
 ### CC-025 · Album export: two Refresh modes, set by sync deletions
 - Asked by: the operator, 2026-12-17 ("If SYNC is on then I would do the changes 1-3. If Sync is off, then dump and
   ignore what is there"); built by the album-export builder.

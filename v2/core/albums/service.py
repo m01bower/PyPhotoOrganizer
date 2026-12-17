@@ -80,6 +80,7 @@ class AlbumNode(Album):
     """An album as the tree shows it."""
     has_children: bool
     path: list[str]                        # names from the top, ending with this album
+    photo_count_with_sub_albums: int       # distinct photos of the album and every album inside it (CC-021)
 
 
 class AlbumDetail(AlbumNode):
@@ -96,7 +97,6 @@ class AlbumDetail(AlbumNode):
     copy_name_mode: Literal["archive", "template"]
     copy_name_template: str | None
     sync_deletions: bool
-    photo_count_with_sub_albums: int
     last_refresh: str | None
 
 

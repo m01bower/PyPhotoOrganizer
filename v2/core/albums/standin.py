@@ -180,6 +180,8 @@ def _node(ctx: RequestContext, a: dict[str, Any]) -> AlbumNode:
     shape["shared_with"] = [p for p in a.get("shared_with", []) if p in fakes.library().people]
     shape["has_children"] = bool(_children(a["album_id"]))
     shape["path"] = _path(a["album_id"])
+    shape["photo_count_with_sub_albums"] = (shape["photo_count"] if not shape["has_children"]
+                                            else len(_members_below(ctx, a["album_id"])))
     return shape  # type: ignore[return-value]
 
 
@@ -192,7 +194,6 @@ def _detail(ctx: RequestContext, a: dict[str, Any]) -> AlbumDetail:
               "export_root_id": a.get("export_root_id"), "target_ref": a.get("target_ref"),
               "copy_name_mode": a.get("copy_name_mode", "archive"),
               "copy_name_template": a.get("copy_name_template"), "sync_deletions": a.get("sync_deletions", True),
-              "photo_count_with_sub_albums": len(_members_below(ctx, a["album_id"])),
               "last_refresh": a.get("last_refresh")})
     return d  # type: ignore[return-value]
 

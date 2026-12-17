@@ -62,7 +62,8 @@ export function isWithin(albums: AlbumNode[], id: number | null, ancestor: numbe
  * photos of the albums inside it when it holds only albums. */
 export function albumPhotosFilter(a: { album_id: number; membership: string; photo_count: number; has_children: boolean }, rules: Filter | null): Filter | null {
   if (a.membership === "filter") return rules;
-  return makeFilter([{ type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: a.photo_count === 0 && a.has_children }]);
+  // Photos still in review are in the album too: the view shows them, as its count does (CC-021).
+  return { ...makeFilter([{ type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: a.photo_count === 0 && a.has_children }]), include_in_review: true };
 }
 
 /** The Sort choices of an album's photos (the album keeps its choice). */

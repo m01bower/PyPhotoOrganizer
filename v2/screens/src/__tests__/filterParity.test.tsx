@@ -230,7 +230,7 @@ describe("Reads as", () => {
         ],
       },
     };
-    expect(filterSentence(f)).toBe("(Date is 14 to 21 June 2019, and Tags is not Family) and (Rating is 4 stars or more, or Favourite is yes)");
+    expect(filterSentence(f)).toBe("(Date is 14 to 21 June 2019, and Tags is not Family) and (Rating is 4 stars or more, or Favourite is marked)");
     expect(filterSentence(makeFilter())).toBe("Every photo");
   });
 });

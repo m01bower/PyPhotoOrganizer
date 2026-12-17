@@ -40,7 +40,7 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
   const shown = (list: AlbumNode[]) =>
     list
       .filter((a) => show === "all" || a.membership === show)
-      .sort((a, b) => (order === "count" ? b.photo_count - a.photo_count : a.name.localeCompare(b.name)));
+      .sort((a, b) => (order === "count" ? b.photo_count_with_sub_albums - a.photo_count_with_sub_albums : a.name.localeCompare(b.name)));
   const groups: { key: string; title: string; album: AlbumNode | null; items: AlbumNode[] }[] = [];
   groups.push({ key: "pinned", title: "Pinned", album: null, items: shown(albums.filter((a) => a.is_pinned)) });
   for (const p of albums.filter((a) => a.has_children)) {
@@ -69,7 +69,7 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
             </span>
           </span>
           <span className="al-cover-name">
-            <strong>{a.name}</strong> <span className="muted">{a.photo_count.toLocaleString()}</span>
+            <strong>{a.name}</strong> <span className="muted">{a.photo_count_with_sub_albums.toLocaleString()}</span>
           </span>
         </button>
       </li>
@@ -162,6 +162,11 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
                   <strong className="al-group-title">{g.title}</strong>
                 )}
                 <span className="muted">{g.items.length}</span>
+                {g.album && (
+                  <span className="muted al-group-photos">
+                    · {g.album.photo_count_with_sub_albums.toLocaleString()} {g.album.photo_count_with_sub_albums === 1 ? "photo" : "photos"}
+                  </span>
+                )}
               </div>
               {!folded.has(g.key) && <ul className="al-covers">{g.items.map((a) => cover(a, g.key))}</ul>}
             </section>

@@ -205,10 +205,16 @@ def stored_member_rows(album_id: int) -> list[sqlite3.Row]:
 
 
 def stored_count(album_id: int) -> int:
+    return stored_count_of([album_id])
+
+
+def stored_count_of(album_ids: list[int]) -> int:
+    """Distinct photos put in these hand-picked albums, as their view shows them: not in the vault."""
+    marks = ", ".join("?" for _ in album_ids)
     return q1("SELECT COUNT(DISTINCT photo_id) FROM ("
-              " SELECT photo_id FROM AlbumMembers WHERE album_id = ?"
-              " UNION ALL SELECT photo_id FROM AlbumPhotos WHERE album_id = ? AND photo_id IS NOT NULL)"
-              f" WHERE photo_id NOT IN ({IN_VAULT})", (album_id, album_id))[0]
+              f" SELECT photo_id FROM AlbumMembers WHERE album_id IN ({marks})"
+              f" UNION ALL SELECT photo_id FROM AlbumPhotos WHERE album_id IN ({marks}) AND photo_id IS NOT NULL)"
+              f" WHERE photo_id NOT IN ({IN_VAULT})", (*album_ids, *album_ids))[0]
 
 
 def member_snapshot(album_id: int) -> list[dict[str, Any]]:

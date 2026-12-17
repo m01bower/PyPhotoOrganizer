@@ -36,6 +36,7 @@ function album(album_id: number, name: string, parent: AlbumNode | null, extra: 
     shared_with: [],
     has_children: false,
     path: [...(parent?.path ?? []), name],
+    photo_count_with_sub_albums: extra.photo_count ?? 2,
     ...extra,
   };
 }
@@ -46,7 +47,7 @@ let rules: Map<number, Filter>;
 
 function treeOf(): AlbumNode[] {
   const grandkids = album(1, "Grandkids", null, { is_pinned: true, shared_with: [2], photo_count: 2310 });
-  const italy = album(2, "Italy", null, { has_children: true, is_protected: true, photo_count: 486 });
+  const italy = album(2, "Italy", null, { has_children: true, is_protected: true, photo_count: 0, photo_count_with_sub_albums: 486 });
   const best = album(3, "Best of Italy", italy, { membership: "filter", write_tags: false, shared_with: [2, 3], photo_count: 24 });
   const venice = album(4, "Venice", italy, { photo_count: 142 });
   const sunsets = album(5, "Sunsets", null, { membership: "filter", write_tags: false, photo_count: 318 });
@@ -142,6 +143,8 @@ describe("the cover wall (frame 2)", () => {
     const italy = screen.getByRole("region", { name: "Italy" });
     expect(within(italy).getByText("Best of Italy")).toBeInTheDocument();
     expect(within(italy).getByText("Smart")).toBeInTheDocument();
+    // an album that only holds albums counts the photos inside it (CC-021)
+    expect(within(italy).getByText(/486 photos/)).toBeInTheDocument();
     const loose = screen.getByRole("region", { name: "Not in a group" });
     expect(within(loose).getByText("Sunsets")).toBeInTheDocument();
     expect(within(loose).getByText("Family")).toBeInTheDocument();
@@ -201,6 +204,7 @@ describe("a smart album (frames 3 and 4)", () => {
     expect(within(panel).getByText("Anna")).toBeInTheDocument();
     expect(within(panel).getByText(/Sharing to other computers and phones starts with version 4.0/)).toBeInTheDocument();
     // the list on the left: kind and count
+    expect(screen.getAllByRole("button", { name: /^Italy/ })[0].textContent).toMatch(/486/);
     const row = screen.getAllByRole("button", { name: /Best of Italy/ })[0];
     expect(row.textContent).toMatch(/Smart/);
     expect(row.textContent).toMatch(/24/);
@@ -285,6 +289,9 @@ describe("a new smart album (frames 5 and 6)", () => {
     expect(screen.getByText("No rules yet")).toBeInTheDocument();
     expect(screen.getByText(/Click a word in the row above/)).toBeInTheDocument();
     expect(screen.getByText("Pick what it holds")).toBeInTheDocument();
+    // no rules yet holds no photos: nothing is asked of the engine, and no error is shown
+    expect(engine.callsTo("filters/list_photos").filter((p) => JSON.stringify(p.filter).includes("photo_ids"))).toEqual([]);
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
     expect(screen.getAllByText("Untitled smart album").length).toBeGreaterThan(0);
     expect(within(panel).getByLabelText("Inside")).toHaveValue("");
     expect(within(panel).getByText("You")).toBeInTheDocument();
@@ -342,6 +349,8 @@ describe("a hand-picked album (frame 7)", () => {
     const panel = screen.getByLabelText("Album settings");
     await waitFor(() => expect(within(panel).getByLabelText("Name")).toHaveValue("Venice"));
     expect(panel.textContent).toMatch(/Hand-picked album/);
+    // its photos still in review are in it too, as its count says (the list and the grid agree)
+    expect(engine.callsTo("filters/list_photos").some((p) => (p.filter as Filter | null)?.include_in_review === true)).toBe(true);
     expect(panel.textContent).not.toMatch(/Its rules are the bar/);
     const family = screen.getAllByRole("button", { name: /Family/ })[0];
     fireEvent.drop(family, { dataTransfer: dataTransfer({ [DRAG_PHOTOS]: "[1,2]" }) });

@@ -226,7 +226,7 @@ export function ruleValue(r: FilterRule): string {
       return (r.labels ?? []).map((l) => (l === "none" ? "No label" : l)).join(" or ");
     case "favourite":
     case "red_x":
-      return "yes";
+      return r.negate ? "not marked" : "marked";
     case "original_folder":
       return r.folder?.split("/").pop() ?? "";
     case "issue":
@@ -259,7 +259,7 @@ export function ruleValue(r: FilterRule): string {
     case "library":
       return (r.root_ids ?? []).map((id) => LIBRARY_NAMES.get(id) ?? `library ${id}`).join(" or ");
     case "date_conflict":
-      return "yes";
+      return r.negate ? "none found" : "found";
     case "date_flag":
       return (r.issues ?? []).map(issueWords).join(" or ");
     case "folder_reliability":
@@ -307,10 +307,11 @@ export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
 
 /**
  * A rule as the filter bar and Your filter show it: its name, whether it is "is not", and its value.
- * Favourite and Red X read "yes" or "no" rather than "is not yes".
+ * Rules that are on or off read in plain words, never "yes" or "no": Favourite marked, Red X not
+ * marked, Date conflict found or none found.
  */
 export function ruleWords(r: FilterRule): { name: string; not: boolean; value: string } {
-  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict") return { name: RULE_WORDS[r.kind], not: false, value: r.negate ? "no" : "yes" };
+  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict") return { name: RULE_WORDS[r.kind], not: false, value: ruleValue(r) };
   return { name: RULE_WORDS[r.kind], not: !!r.negate, value: ruleValue(r) };
 }
 

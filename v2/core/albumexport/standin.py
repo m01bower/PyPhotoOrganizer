@@ -63,13 +63,17 @@ def _album(album_id: AlbumId) -> dict[str, Any]:
 
 
 def _members(album_id: AlbumId) -> list[int]:
-    a = _album(album_id)
-    lib = fakes.library()
-    if a.get("membership") == "filter":
-        if a.get("filter_id") == 2:
-            return [p.photo_id for p in lib.photos.values() if "Trips|Italy|Venice" in p.tags]
-        return [p.photo_id for p in lib.photos.values() if p.rating >= 4]
-    return [pid for pid in lib.album_members.get(album_id, []) if pid in lib.photos]
+    """The album's photos as the albums module has them (a smart album's own rules, CC-018; a
+    hand-picked album's members), asked through its service."""
+    _album(album_id)
+    import core.albums.service as albums
+    ctx, ids, cursor = RequestContext.new("job"), [], None
+    while True:
+        page = albums.list_album_photos(ctx, album_id, include_sub_albums=False, cursor=cursor, page_size=1000)
+        ids += [p["photo_id"] for p in page["items"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            return ids
 
 
 def _settings(album_id: AlbumId) -> dict[str, Any]:

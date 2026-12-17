@@ -132,7 +132,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     if (isNew || !detail) return NOTHING;
     return albumPhotosFilter(detail, null) ?? NOTHING;
   }, [smart, draft, isNew, detail]);
-  const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[]);
+  // No rules yet (or no album open) means no photos: an empty view, not a question for the engine.
+  const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
   const covers = useCovers(albums);
 
   const changedAll = useCallback(() => {
@@ -459,7 +460,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
             {a.export_enabled && <Upload size={11} aria-label="Exported" />}
             {a.is_protected && <Lock size={11} aria-label="Protected" />}
           </span>
-          <span className="al-li-count">{a.photo_count.toLocaleString()}</span>
+          <span className="al-li-count">{a.photo_count_with_sub_albums.toLocaleString()}</span>
         </button>
       </li>
     );
@@ -527,7 +528,11 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           <strong>{title}</strong> <span className="muted">{headWords}</span>
           <span className="spacer" />
           {!isNew && detail && (
-            <button className="btn ghost small" onClick={() => onOpenInPhotos(detail, (smart ? draft : albumPhotosFilter(detail, null)) ?? NOTHING)} title="Show these photos in the Photos grid">
+            <button className="btn ghost small" onClick={() => {
+                const f = smart ? (hasRules(draft) ? draft : null) : albumPhotosFilter(detail, null);
+                if (!f) return notify(`${detail.name} has no rules yet, so it holds no photos. Pick what it holds on the bar above first.`);
+                onOpenInPhotos(detail, f);
+              }} title="Show these photos in the Photos grid">
               <ImagePlus size={13} aria-hidden="true" /> Open in Photos
             </button>
           )}

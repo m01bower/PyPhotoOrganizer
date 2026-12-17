@@ -40,6 +40,9 @@ def test_tree_levels_and_counts(impl, ctx):
     kids = {a["name"]: a for a in albums.list_albums(ctx, 1)["items"]}
     assert kids["Tuscany 2019"]["photo_count"] == 6 and kids["Venice 2022"]["photo_count"] == 13
     assert kids["Venice 2022"]["path"] == ["Trips", "Venice 2022"]
+    # CC-021: every listed album carries its count with what is inside it (distinct photos)
+    assert top[0]["photo_count_with_sub_albums"] == 19 and top[1]["photo_count_with_sub_albums"] == top[1]["photo_count"]
+    assert kids["Tuscany 2019"]["photo_count_with_sub_albums"] == 6
     picker = albums.list_albums(ctx, 1, include_filter_albums=False)["items"]
     assert [a["name"] for a in picker] == ["Tuscany 2019"]
     detail = albums.get_album(ctx, 1)

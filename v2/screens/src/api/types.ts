@@ -123,6 +123,7 @@ export interface AlbumDetail {
   shared_with: number[];
   has_children: boolean;
   path: string[];
+  photo_count_with_sub_albums: number;
   rules: Filter | null;
   suggest_filter_id: number | null;
   sort: SortKey[];
@@ -135,7 +136,6 @@ export interface AlbumDetail {
   copy_name_mode: CopyNameMode;
   copy_name_template: string | null;
   sync_deletions: boolean;
-  photo_count_with_sub_albums: number;
   last_refresh: string | null;
 }
 
@@ -217,6 +217,7 @@ export interface AlbumNode {
   shared_with: number[];
   has_children: boolean;
   path: string[];
+  photo_count_with_sub_albums: number;
 }
 
 /** What a change does to one album: "5 photos join (4 to 9)". */

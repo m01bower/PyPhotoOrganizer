@@ -287,7 +287,10 @@ Saved filters are no longer something the operator keeps: Save on the filter bar
 smart album** (Name, Inside, the rules as one sentence with today's count, Create), and also offers
 **Update <album>'s rules** when the bar came from a smart album's **Open in Photos**. The sidebar's
 Saved filters section is removed; the system lists stay inside the engine for Needs review and the
-bar's checklist ("Review lists"). Contract changes CC-018 to CC-020.
+bar's checklist ("Review lists"). Contract changes CC-018 to CC-021. An album's count is the photos its
+view shows (photos still in review included); an album that holds albums counts every distinct photo inside
+it, on the covers, the group headings and the list. A smart album with no rules yet holds no photos (not an
+error), and rules that are on or off read in plain words (Red X not marked, Favourite marked).
 - **The Albums tab** opens on a cover wall grouped by what each album is in (Pinned first, "Not in
   a group" last), with Smart and Shared marks, New album, New smart album, All / Hand-picked /
   Smart and Sort. A cover opens the album view: the album list on the left (cover, kind, count),

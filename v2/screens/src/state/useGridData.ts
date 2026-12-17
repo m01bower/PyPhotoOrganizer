@@ -52,7 +52,9 @@ export function sortFor(newestFirst: boolean): SortKey[] | null {
 }
 
 /** sort, when given, is used instead of the date order newestFirst picks (the Albums tab's Sort). */
-export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newestFirst: boolean, sort: SortKey[] | null = null): GridData {
+/** `none`: the view holds no photos by definition (a smart album with no rules yet, the cover wall):
+ * nothing is asked of the engine and the grid is empty. */
+export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newestFirst: boolean, sort: SortKey[] | null = null, none = false): GridData {
   const [groups, setGroups] = useState<GridGroup[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,9 +63,9 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
   const [reloadToken, setReloadToken] = useState(0);
   const photos = useRef(new Map<string, GroupPhotos>());
   const generation = useRef(0);
-  const query = useRef({ filter, groupBy, newestFirst, sort });
-  query.current = { filter, groupBy, newestFirst, sort };
-  const queryKey = JSON.stringify([filter, groupBy, newestFirst, sort]);
+  const query = useRef({ filter, groupBy, newestFirst, sort, none });
+  query.current = { filter, groupBy, newestFirst, sort, none };
+  const queryKey = JSON.stringify([filter, groupBy, newestFirst, sort, none]);
 
   const fetchPage = useCallback(async (key: string, keys: string[], gen: number) => {
     const entry = photos.current.get(key) ?? { ids: [], cursor: null, done: false, loading: false };
@@ -71,6 +73,14 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
     entry.loading = true;
     photos.current.set(key, entry);
     const q = query.current;
+    if (q.none) {
+      entry.done = true;
+      entry.loading = false;
+      setTotal(0);
+      setGroups([{ key: "", keys: [], label: "", level: 0, count: 0, leaf: true }]);
+      setVersion((v) => v + 1);
+      return;
+    }
     try {
       const page = await call("filters/list_photos", {
         filter: q.filter,
@@ -113,7 +123,7 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
     const { filter: f, groupBy: g, newestFirst: n } = query.current;
     (async () => {
       try {
-        if (!g.length) {
+        if (!g.length || query.current.none) {
           await fetchPage("", [], gen);
         } else {
           const res = await call("filters/list_photo_groups", { filter: f, group_by: g, newest_first: n, page_size: 1000 });

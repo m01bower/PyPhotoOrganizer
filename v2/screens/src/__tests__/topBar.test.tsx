@@ -215,7 +215,7 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
     () => screen.findByRole("dialog", { name: "Export to a photo frame" }),
     // the button sits on the cover wall, so the library has an album
     (e) => e.on("albums/list_albums", (p) => ({
-      items: p.parent_id == null ? [{ album_id: 1, name: "Family", parent_id: null, membership: "hand_picked", group_by: [], write_tags: true, is_protected: false, is_pinned: false, export_enabled: false, export_shape: "one_folder", target_type: null, owner_id: 1, photo_count: 2, shared_with: [], has_children: false, path: ["Family"] }] : [],
+      items: p.parent_id == null ? [{ album_id: 1, name: "Family", parent_id: null, membership: "hand_picked", group_by: [], write_tags: true, is_protected: false, is_pinned: false, export_enabled: false, export_shape: "one_folder", target_type: null, owner_id: 1, photo_count: 2, photo_count_with_sub_albums: 2, shared_with: [], has_children: false, path: ["Family"] }] : [],
       next_cursor: "",
       total: p.parent_id == null ? 1 : 0,
     })),

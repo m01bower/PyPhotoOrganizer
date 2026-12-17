@@ -46,7 +46,7 @@ def node(ctx: RequestContext, a: dict[str, Any], *, live: bool = False) -> dict[
         count = len(mem.members(ctx, a)) if live else _sync.cached_count(ctx, a)
     else:
         count = st.stored_count(a["id"])
-    return {
+    out = {
         "album_id": a["id"], "name": a["album_name"], "parent_id": a["parent_id"], "membership": a["membership"],
         "group_by": st.group_by(a),
         "write_tags": _bool(a["write_tags"]), "is_protected": _bool(a["is_protected"]),
@@ -55,6 +55,18 @@ def node(ctx: RequestContext, a: dict[str, Any], *, live: bool = False) -> dict[
         "photo_count": count, "shared_with": st.shared_with(a), "has_children": st.has_children(a["id"]),
         "path": st.path(a["id"]),
     }
+    out["photo_count_with_sub_albums"] = count if not out["has_children"] else below_count(ctx, a["id"])
+    return out
+
+
+def below_count(ctx: RequestContext, album_id: int) -> int:
+    """Distinct photos of an album and every album inside it (CC-021). A branch of hand-picked albums
+    is counted in SQL; one with a smart album in it asks for the smart albums' photos."""
+    ids = [album_id, *st.descendants(album_id)]
+    marks = ", ".join("?" for _ in ids)
+    if st.q1(f"SELECT COUNT(*) FROM Albums WHERE id IN ({marks}) AND membership = 'filter'", tuple(ids))[0]:
+        return len(mem.members_below(ctx, album_id))
+    return st.stored_count_of(ids)
 
 
 def detail(ctx: RequestContext, album_id: int) -> dict[str, Any]:
@@ -66,8 +78,6 @@ def detail(ctx: RequestContext, album_id: int) -> dict[str, Any]:
         "export_root_id": a["storage_root_id"], "target_ref": a["target_ref"],
         "copy_name_mode": a["copy_name_mode"], "copy_name_template": a["copy_name_template"],
         "sync_deletions": _bool(a["sync_deletions"]),
-        "photo_count_with_sub_albums": d["photo_count"] if not d["has_children"]
-        else len(mem.members_below(ctx, album_id)),
         "last_refresh": a["last_refresh"],
     })
     return d
