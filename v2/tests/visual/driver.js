@@ -145,6 +145,19 @@ function ui(win, notes) {
       if (p && !p.clicked) wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y });
       await sleep(150);
     },
+    /** Drag an element sideways by dx pixels with the mouse (the sidebar's divider). */
+    async drag(spec, dx) {
+      await api.waitFor(spec);
+      const p = await js(`window.__v.point(${q(spec)}, true)`);
+      wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y });
+      wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      for (let i = 1; i <= 5; i++) {
+        wc.sendInputEvent({ type: 'mouseMove', x: Math.round(p.x + (dx * i) / 5), y: p.y, button: 'left' });
+        await sleep(30);
+      }
+      wc.sendInputEvent({ type: 'mouseUp', x: p.x + dx, y: p.y, button: 'left', clickCount: 1 });
+      await api.settle();
+    },
     /** Turn the mouse wheel over an element (up: zoom in on a map), steps notches. */
     async wheel(spec, steps = 1, up = true) {
       await api.waitFor(spec);

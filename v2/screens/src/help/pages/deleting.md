@@ -2,7 +2,7 @@ Nothing is thrown away without you, and what is deleted can be brought back unti
 
 ## Mark photos to delete
 
-Press `D` on a photo (or click **Red X** in the details panel) to mark it with a red X. Press `D` again to take the mark off. A mark changes nothing on the disk. The sidebar's **Trash and duplicates › Marked with Red X** shows every marked photo.
+Press `D` on a photo (or click **Red X** in the details panel) to mark it with a red X. Press `D` again to take the mark off. A mark changes nothing on the disk. The sidebar's **Review › Trash › Marked with Red X** shows every marked photo.
 
 ## Delete the marked photos
 

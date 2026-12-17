@@ -23,6 +23,7 @@ import { Popover } from "./components/Popover";
 import { GridEmpty } from "./components/GridEmpty";
 import { GRID_SIZES, PhotoGrid, type GridSize } from "./components/PhotoGrid";
 import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
+import { useSidebarLayout } from "./components/useSidebarLayout";
 import { NoticeArea, useNotices } from "./state/notices";
 import { photoStore } from "./state/photoStore";
 import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "./state/selection";
@@ -109,6 +110,7 @@ export const MENU_COMMANDS: Record<string, [string, string]> = {
   "review.edit": ["Review", "Edit"],
   "review.underwater": ["Review", "Underwater fix"],
   "review.location": ["Review", "Location review"],
+  "review.similar": ["Review", "Similar photos"],
   "review.delete": ["Review", "Delete marked photos…"],
 };
 /** The old name, still imported by src/help's test. */
@@ -133,7 +135,8 @@ export function PhotoReview() {
   const [exportOpen, setExportOpen] = useState(false); // L1 Album export
   const [sideToken, setSideToken] = useState(0);
   const [showDetails, setShowDetails] = useState(true);
-  const [showSidebar, setShowSidebar] = useState(true);
+  const side = useSidebarLayout(); // width (draggable divider), hidden or shown (Ctrl+B), both kept
+  const { shown: showSidebar, setShown: setShowSidebar } = side;
   const [groupPicker, setGroupPicker] = useState(false);
   const [themePicker, setThemePicker] = useState(false);
   const [showMarks, setShowMarks] = useState(readShowMarks);
@@ -600,7 +603,7 @@ export function PhotoReview() {
   const ctxIds = targetIds(selection);
 
   return (
-    <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`}>
+    <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`} style={side.style}>
       <MenuBar menus={menus} onSearch={search} />
       {showSidebar && (
         <Sidebar
@@ -609,6 +612,7 @@ export function PhotoReview() {
           refreshToken={sideToken}
         />
       )}
+      {side.divider}
       <main className="centre">
         <TabsBar tabs={tabs} active={activeTab} onSelect={(id) => void switchTab(id)} onClose={(id) => void closeTab(id)} onNew={() => void newTab()} />
         <FilterBar
@@ -646,7 +650,7 @@ export function PhotoReview() {
                 </button>
               ))}
             </div>
-            <button className={`btn ghost${showSidebar ? " on" : ""}`} aria-label="Show or hide the sidebar" aria-pressed={showSidebar} onClick={() => setShowSidebar((s) => !s)}>
+            <button className={`btn ghost${showSidebar ? " on" : ""}`} aria-label="Show or hide the sidebar" title="Show or hide the sidebar (Ctrl+B)" aria-pressed={showSidebar} onClick={() => setShowSidebar((s) => !s)}>
               <PanelLeft size={15} aria-hidden="true" />
             </button>
             <button className={`btn ghost${showDetails ? " on" : ""}`} aria-label="Show or hide the details" aria-pressed={showDetails} onClick={() => setShowDetails((s) => !s)}>

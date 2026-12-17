@@ -74,6 +74,14 @@ SCENES: dict[str, dict] = {
             ("FreshStartUtilities", "UtilRename", "Utilities with no archive"),
         ],
     },
+    "sidebar": {
+        "library": "fresh",
+        "title": "The sidebar's width: dragged wider, and hidden with Ctrl+B",
+        "shots": [  # (script in boards/sidebar.js, board compared, what the shot shows)
+            ("SidebarWide", "PhotoReview", "The sidebar dragged 150 px wider (no board)"),
+            ("SidebarHidden", "PhotoReview", "The sidebar hidden with Ctrl+B (no board)"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",

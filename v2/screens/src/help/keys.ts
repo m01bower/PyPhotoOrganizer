@@ -42,6 +42,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Ctrl+K", words: "Search", id: "search", std: "Ctrl+K" },
       { keys: "Ctrl+I", words: "Import window", id: "import", std: "Ctrl+I" },
       { keys: "M", words: "Map", id: "map", std: "M" },
+      { keys: "Ctrl+B", words: "Show or hide the sidebar", id: "sidebar", std: "Ctrl+B" },
       { keys: "E", words: "Edit the photo", id: "edit", std: "E" },
       { keys: "U", words: "Underwater fix", id: "underwater", std: "U" },
       { keys: "C", words: "Compare side by side", id: "compare", std: "C" },

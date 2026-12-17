@@ -4,7 +4,7 @@ Type in the search box at the top (`Ctrl+K`): a place, a year, a tag, an album o
 
 ## The sidebar
 
-The left side lists your library in sections: Pinned, Library, Needs review, Archive folders, Original folders, Albums, Saved filters, Tags, Ratings and colours, Map, and Trash and duplicates. Each line shows how many photos it holds. Click one to show its photos; `Ctrl`+click opens it in a new tab.
+The left side lists your library in two groups. The top group is for finding and viewing photos: Pinned, Library, Folders, Albums, Map and Tags. Below a thin line, the second group is for work: Review (Needs review, Duplicates, Similar photos, Location review and the Trash), Ratings, Saved filters and Original folders. Each line shows how many photos it holds. Click one to show its photos; `Ctrl`+click opens it in a new tab. Features switched off in **Settings › Features** leave the sidebar too. Drag the sidebar's right edge to make it wider or narrower (double-click the edge for the usual width), and press `Ctrl+B` to hide or show it; both are kept for next time.
 
 ## The filter bar
 

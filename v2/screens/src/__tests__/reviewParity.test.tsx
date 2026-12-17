@@ -90,8 +90,11 @@ describe("sidebar", () => {
     expect(screen.getByRole("button", { name: /Dates that look wrong/ })).toBeInTheDocument();
     const labels = [...document.querySelectorAll(".sidebar .node-text")].map((e) => e.textContent);
     expect(labels.indexOf("Quick review")).toBeLessThan(labels.indexOf("Needs a date"));
-    expect(screen.getByRole("button", { name: /Duplicates/ }).closest("li")).toHaveClass("tree-divider");
-    await waitFor(() => expect(document.querySelector(".sidebar .box-summary")?.textContent).toBe("11"));
+    // Duplicates has its own line in Review, not repeated under Needs review
+    expect(screen.getAllByRole("button", { name: /^Duplicates/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /^Duplicates/ }).closest("ul")?.closest("li")).toBeNull();
+    const review = screen.getAllByRole("button", { name: "Review" }).find((b) => b.classList.contains("box-toggle"))!;
+    await waitFor(() => expect(review.parentElement?.querySelector(".box-summary")?.textContent).toBe("11"));
   });
 });
 

@@ -7,7 +7,8 @@ import { useEffect, useState, type ReactNode } from "react";
 
 const STORE = "pyphoto.folds";
 
-function readFolds(): Record<string, boolean> {
+/** The remembered folds, by id (also the sidebar's folding lines: Review › Needs review, Trash). */
+export function readFolds(): Record<string, boolean> {
   try {
     return JSON.parse(localStorage.getItem(STORE) ?? "{}");
   } catch {
@@ -15,7 +16,7 @@ function readFolds(): Record<string, boolean> {
   }
 }
 
-function saveFold(id: string, open: boolean): void {
+export function saveFold(id: string, open: boolean): void {
   try {
     const all = readFolds();
     all[id] = open;

@@ -480,7 +480,7 @@ describe("Photo Review menu", () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     const menu = (item: string) => {
-      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: "Review" }));
       fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${item}`) }));
     };
     const side = (label: string) => within(screen.getByRole("navigation", { name: "Sidebar" })).getAllByRole("button", { name: new RegExp(`^${label}`) })[0];
