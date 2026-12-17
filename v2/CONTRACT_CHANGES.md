@@ -512,3 +512,38 @@ the engine-only `run_set_review_status`. Owners to build:
   The migration tool (L9) is unchanged: it copies 2.x SavedQueries as they are, so after a migration they are left
   as saved filters (step d keeps what it cannot read).
 - Status: done
+
+### CC-025 · Album export: two Refresh modes, set by sync deletions
+- Asked by: the operator, 2026-12-17 ("If SYNC is on then I would do the changes 1-3. If Sync is off, then dump and
+  ignore what is there"); built by the album-export builder.
+- Change, in `core/albumexport/service.py` (real module and stand-in):
+  - `ExportPlan` gains `missing: int` (the album's copies gone from the folder or damaged, put back), `extra_files:
+    list[str]` (files in the export folder the album did not make, paths below it), `left_alone: list[LeftAlone]`
+    and `mirror: bool` (Refresh keeps the folder exactly like the album). New shape `LeftAlone` {path, why:
+    "system" | "link" | "other_album"}. Rebuild's plan has `mirror` false and the new lists empty.
+  - `start_refresh_export(ctx, album_id, remove_files: list[str] | None = None)`: the preview's `extra_files` the
+    operator confirmed. Only those, still there and still not the album's, are removed; INVALID_INPUT when not a
+    list of paths. The job result gains `put_back`, `extra_removed` and `extra_kept`.
+  - `preview_refresh_export` may answer PRECONDITION_FAILED (sync deletions on and the export folder is not there,
+    such as a card not plugged in); it reads the folder, never writes it.
+  - Behaviour: sync deletions on reads the folder (a Meural card: only meural1 to meural4), puts back missing or
+    damaged copies (size differs from the archive file), removes members that left and the confirmed extra files.
+    OS files (dot names, Thumbs.db, desktop.ini, System Volume Information, $RECYCLE.BIN, hidden/system on
+    Windows), links (never followed, never removed) and other albums' copies at the same root are left alone;
+    a new member's copy already there with the right size is still recognised (CC-005 item 5), not listed.
+    Removals and put-backs are recorded through the audit route (fields `export_extra_removed`,
+    `export_copy_put_back`). Sync deletions off: copies only, nothing checked or removed. Refresh all exports
+    removes no extra file (no preview), counting them in `extra_kept`. Google Photos: the app's copies missing from
+    its album are put back during the Refresh (the scope `photoslibrary.readonly.appcreateddata` is added to the
+    sign-in; a sign-in made before cannot list the album, which is reported and the rest goes on); photos added
+    some other way are left alone (Google does not let the app see or remove them). No schema change; the stored
+    setting stays `sync_deletions`.
+- Tests: contract tests `test_refresh_has_two_modes_set_by_sync_deletions`, `test_remove_files_must_be_a_list_of_paths`
+  and the updated plan shapes in `tests/contracts/test_albumexport.py`; module tests
+  `tests/modules/albumexport/test_sync_modes.py`; Vitest in `screens/src/albumexport/ExportWindow.test.tsx`; types
+  in `screens/src/api/types.ts`.
+- Who is affected: albumexport (L1), the Export to a photo frame window, and the album editor's Export section
+  (albums/ExportSection.tsx: its Refresh starts without a preview, so it removes no extra file; it should show
+  `RefreshPreview` from albumexport/ExportWindow.tsx and pass `remove_files`, and name the setting with
+  `MIRROR_WORDS`).
+- Status: done

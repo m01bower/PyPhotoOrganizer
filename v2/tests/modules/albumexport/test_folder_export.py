@@ -111,7 +111,8 @@ def test_member_that_left_is_removed_only_with_sync_deletions(engine, ctx):
     _run(ctx, albumexport.start_refresh_export(ctx, 2))
     assert gone.exists()
     albumexport.update_album_export(ctx, 2, {"sync_deletions": True})
-    assert albumexport.preview_refresh_export(ctx, 2) == {"add": 0, "replace": 0, "remove": 1}
+    plan = albumexport.preview_refresh_export(ctx, 2)
+    assert (plan["add"], plan["replace"], plan["remove"], plan["missing"], plan["extra_files"]) == (0, 0, 1, 0, [])
     job = _run(ctx, albumexport.start_refresh_export(ctx, 2))
     assert job["result"]["removed"] == 1 and not gone.exists()
 

@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AlbumExport, AlbumNode, GoogleAccount } from "../api/types";
+import type { AlbumExport, AlbumNode, ExportPlan, GoogleAccount } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
-import { ExportWindow, NUMBERED_TEMPLATE, planWords, sinceWords } from "./ExportWindow";
+import { COPIES_ONLY, ExportWindow, MIRROR_WORDS, NUMBERED_TEMPLATE, planWords, refreshLines, sinceWords } from "./ExportWindow";
 
+const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({ add: 0, replace: 0, remove: 0, missing: 0, extra_files: [], left_alone: [], mirror: true, ...p });
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
 function node(album_id: number, name: string, extra: Partial<AlbumNode> = {}): AlbumNode {
@@ -42,7 +43,7 @@ beforeEach(() => {
     sample: [{ photo_id: 1, copy_name: p.mode === "template" ? "0001_IMG_1001.jpg" : "IMG_1001.jpg" }],
     clashes: 0,
   }));
-  engine.on("albumexport/preview_refresh_export", () => ({ add: 2, replace: 1, remove: 0 }));
+  engine.on("albumexport/preview_refresh_export", () => plan({ add: 2, replace: 1, mirror: state.sync_deletions }));
   engine.on("albumexport/start_refresh_export", () => 11);
   engine.on("jobs/get_job", () => ({
     job_id: 11, type: "export_album", state: "succeeded", progress_done: 3, progress_total: null, message: null,
@@ -65,7 +66,12 @@ describe("words", () => {
   it("says what changed since the last Refresh and what a Refresh will do", () => {
     expect(sinceWords(state)).toBe("2 new, 1 changed");
     expect(sinceWords({ ...state, new: 0, changed: 0 })).toBe("up to date");
-    expect(planWords({ add: 2, replace: 0, remove: 4 })).toBe("copy 2, remove 4");
+    expect(planWords(plan({ add: 2, remove: 4 }))).toBe("copy 2, remove 4");
+    expect(refreshLines(plan({ add: 2, replace: 1, missing: 1, remove: 3, extra_files: ["a.txt"] }), "folder")).toEqual([
+      "2 new", "1 replaced", "1 missing, put back", "3 removed (left the album)", "1 file this album didn't make will be removed",
+    ]);
+    expect(refreshLines(plan({ add: 2, mirror: false }), "folder")).toEqual(["2 new", "0 replaced"]);
+    expect(refreshLines(plan({ add: 1, remove: 2 }), "google_photos")).toEqual(["1 new", "0 replaced", "2 removed (left the album)"]);
   });
 });
 
@@ -76,11 +82,73 @@ describe("Export to a photo frame", () => {
     expect(screen.getAllByText(/Frame SD card/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
     const dialog = await screen.findByRole("dialog", { name: "Refresh the copies" });
-    expect(within(dialog).getByText(/copy 2, replace 1/)).toBeTruthy();
+    expect(within(dialog).getByText("2 new")).toBeTruthy();
+    expect(within(dialog).getByText("1 replaced")).toBeTruthy();
     expect(engine.callsTo("albumexport/start_refresh_export")).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText(/Refresh: 2 copied, 1 replaced, 0 removed, 4 already there/)).toBeTruthy();
     expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 2 }]);
+  });
+
+  it("with the folder kept like the album, lists every file it would remove and removes nothing until confirmed", async () => {
+    const extras = Array.from({ length: 30 }, (_, i) => `Old trip/IMG_${1000 + i}.JPG`);
+    engine.on("albumexport/preview_refresh_export", () =>
+      plan({ add: 2, missing: 1, remove: 1, extra_files: ["notes.txt", ...extras], left_alone: [{ path: ".DS_Store", why: "system" }, { path: "linked", why: "link" }] }),
+    );
+    open();
+    await screen.findByText("2 new, 1 changed");
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(dialog).getByText("Keep the folder exactly like the album.")).toBeTruthy();
+    expect(within(dialog).getByText("1 missing, put back")).toBeTruthy();
+    expect(within(dialog).getByText("1 removed (left the album)")).toBeTruthy();
+    expect(within(dialog).getByText("31 files this album didn't make will be removed")).toBeTruthy();
+    const list = within(dialog).getByRole("list", { name: "Files that will be removed" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(31);
+    expect(within(list).getByText("Old trip/IMG_1029.JPG")).toBeTruthy();
+    const left = within(dialog).getByRole("list", { name: "Files left alone" });
+    expect(within(left).getByText(".DS_Store")).toBeTruthy();
+    expect(within(dialog).getByText(/Files the computer makes \(such as .DS_Store/)).toBeTruthy();
+    // Cancel: nothing starts
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(engine.callsTo("albumexport/start_refresh_export")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    const again = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    fireEvent.click(within(again).getByRole("button", { name: "Refresh and remove 31 files" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 2, remove_files: ["notes.txt", ...extras] }]));
+  });
+
+  it("with copies only, says files already in the folder are left as they are and removes nothing", async () => {
+    state = { ...state, sync_deletions: false };
+    open();
+    await screen.findByText("2 new, 1 changed");
+    expect(screen.getByLabelText(MIRROR_WORDS.label)).toHaveProperty("checked", false);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(dialog).getByText(COPIES_ONLY)).toBeTruthy();
+    expect(within(dialog).queryByText(/missing, put back/)).toBeNull();
+    expect(within(dialog).queryByRole("list", { name: "Files that will be removed" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 2 }]));
+  });
+
+  it("names the setting plainly and saves it as sync deletions", async () => {
+    open();
+    await screen.findByText("2 new, 1 changed");
+    expect(screen.getByText(MIRROR_WORDS.on)).toBeTruthy();
+    expect(screen.getByText(MIRROR_WORDS.off)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(MIRROR_WORDS.label));
+    await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toContainEqual({ album_id: 2, changes: { sync_deletions: false } }));
+  });
+
+  it("for a Google Photos album, says missing photos are put back and others are left alone", async () => {
+    state = { ...state, target_type: "google_photos", target_name: "Kitchen frame" };
+    open();
+    await screen.findByText("2 new, 1 changed");
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(dialog).getByText(/Google Photos does not let the app remove them/)).toBeTruthy();
+    expect(within(dialog).queryByText(/missing, put back/)).toBeNull();
   });
 
   it("saves names and shape at once, and shows the names copies would get", async () => {

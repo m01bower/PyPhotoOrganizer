@@ -666,6 +666,10 @@ export interface ExportPlan {
   add: number;
   replace: number;
   remove: number;
+  missing: number;
+  extra_files: string[];
+  left_alone: LeftAlone[];
+  mirror: boolean;
 }
 
 export interface ExportPreview {
@@ -1067,6 +1071,12 @@ export interface LayoutPreview {
   files_in_place: number;
   roots: number[];
   sample: LayoutMove[];
+}
+
+/** A file in the export folder that a Refresh with sync deletions leaves as it is (CC-025). */
+export interface LeftAlone {
+  path: string;
+  why: "system" | "link" | "other_album";
 }
 
 export interface LevelAccuracy {
@@ -2217,7 +2227,7 @@ export interface ApiFunctions {
   "albumexport/preview_copy_names": { params: { album_id: number; mode: CopyNameMode; template?: string | null }; result: CopyNamePreview };
   /** What Rebuild would do: every copy the album made removed, every current member copied again. */
   "albumexport/preview_rebuild_export": { params: { album_id: number }; result: ExportPlan };
-  /** What Refresh would do: copies to add, replace and (with sync deletions) remove. */
+  /** What Refresh would do: copies to add and replace and, with sync deletions, copies to put back and remove. */
   "albumexport/preview_refresh_export": { params: { album_id: number }; result: ExportPlan };
   /** Finish signing in with the code Google handed back. */
   "albumexport/set_google_sign_in_code": { params: { state: string; code: string }; result: GoogleAccount };
@@ -2226,7 +2236,7 @@ export interface ApiFunctions {
   /** Refresh every album with export on (the Refresh all exports utility). */
   "albumexport/start_refresh_all_exports": { params: {  }; result: number };
   /** Bring an album's copies up to date (Refresh). */
-  "albumexport/start_refresh_export": { params: { album_id: number }; result: number };
+  "albumexport/start_refresh_export": { params: { album_id: number; remove_files?: string[] | null }; result: number };
   /** Change an album's export settings; keys left out stay as they are. */
   "albumexport/update_album_export": { params: { album_id: number; changes: AlbumExportChange }; result: AlbumExport };
   /** Add a change to the end of a draft. Nothing in the tree changes. */

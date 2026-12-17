@@ -106,6 +106,12 @@ module.exports = {
   FreshSettingsBackup: settings('Backup'),
   FreshSettingsAdvanced: settings('Advanced'),
   FreshSettingsPeople: settings('People…'),
+  async FreshImportNewPerson(ui) {
+    await ui.menu('Import', 'Import…');
+    await ui.fill({ selector: '.import-window select[aria-label^="Whose photos"]' }, 'new');
+    await ui.focus("New person's name");
+    await ui.type('Anna');
+  },
   async FreshHelp(ui) { await ui.menu('Help', 'Help'); },
   async FreshHelpKeys(ui) { await ui.key('?'); },
 

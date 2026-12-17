@@ -33,7 +33,7 @@ describe("tabs and sidebar", () => {
   it("opens a new tab, keeps the last one open, and a sidebar node sets the view", async () => {
     engine.on("filters/list_tree_nodes", (p) =>
       p.tree === "library"
-        ? { items: [{ node_ref: "library:undated", label: "Undated", count: 2, has_children: false }], next_cursor: "" }
+        ? { items: [{ node_ref: "library:recent", label: "Recent imports", count: 2, has_children: false }], next_cursor: "" }
         : { items: [], next_cursor: "" },
     );
     render(<App />);
@@ -44,8 +44,8 @@ describe("tabs and sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "New tab" }));
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
 
-    fireEvent.click(await screen.findByRole("button", { name: /Undated/ }));
-    await waitFor(() => expect(engine.callsTo("filters/get_node_filter")).toContainEqual({ node_ref: "library:undated" }));
-    await waitFor(() => expect(screen.getByText("Undated", { selector: ".grid-title" })).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole("button", { name: /^Just imported/ }));
+    await waitFor(() => expect(engine.callsTo("filters/get_node_filter")).toContainEqual({ node_ref: "library:recent" }));
+    await waitFor(() => expect(screen.getByText("Just imported", { selector: ".grid-title" })).toBeInTheDocument());
   });
 });

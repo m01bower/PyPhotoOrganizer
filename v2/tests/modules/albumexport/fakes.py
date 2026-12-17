@@ -44,6 +44,7 @@ class FakeGoogle:
         self.refuse_refresh = False
         self.fail_names: set[str] = set()                    # add_photo fails for these file names
         self.calls: list[str] = []
+        self.fail_list = False                               # list_album_items fails (an old sign-in's scopes)
         self._ids = itertools.count(1)
 
     def sign_in_url(self, state: str, challenge: str) -> str:
@@ -80,6 +81,12 @@ class FakeGoogle:
     def remove_photos(self, access: str, album_id: str, media_ids: list[str]) -> None:
         for m in media_ids:
             self.albums[album_id]["items"].pop(m, None)
+
+    def list_album_items(self, access: str, album_id: str) -> set[str]:
+        self.calls.append("list")
+        if self.fail_list:
+            raise _google.GoogleFailed("403: insufficient scope")
+        return set(self.albums[album_id]["items"])
 
     def names(self, title: str) -> list[str]:
         return sorted(n for a in self.albums.values() if a["title"] == title for n, _ in a["items"].values())

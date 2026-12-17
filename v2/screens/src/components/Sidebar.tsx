@@ -1,15 +1,17 @@
 /**
  * The sidebar (Spec 7, Sidebar): boxed, folding sections in two groups by how they are used (the
  * operator's order, which overrides the boards'), with a thin line between them:
- * - finding and viewing photos: Pinned, Library, Folders, Albums, Map, Tags;
- * - work: Review (Needs review with its date levels, Duplicates, Similar photos, Location review,
- *   Trash), Ratings, Original folders. Saved filters are smart albums now (D-44), under Albums.
- * Each node shows its photo count; Pinned, Library, Albums and Review start open. Clicking a node
+ * - finding and viewing photos: the All photos line (every photo, chosen when nothing narrower is),
+ *   Pinned, Folders, Albums, Map, Tags;
+ * - work: Review (Just imported with the recent imports, Needs review with its date levels,
+ *   Duplicates, Similar photos, Location review, Trash), Ratings, Original folders. Saved filters
+ *   are smart albums now (D-44), under Albums.
+ * Each node shows its photo count; Pinned, Albums and Review start open. Clicking a node
  * shows its photos; Ctrl+click opens it in a new tab. A Review line opens its screen (the sidebar is
  * the Review screens' only home; there are no menus). Features switched off in Settings › Features hide their sections and lines.
  */
 import {
-  Calendar, CalendarX2, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Download, Filter, Folder, Image, Images, Info, Lock,
+  Calendar, CalendarX2, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Download, Filter, Folder, Images, Info, Lock,
   MapPin, Palette, Plus, Square, Star, Tag, Trash2, Upload, Waves, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -41,7 +43,7 @@ interface Item {
   run?: () => void;
   /** The action opens a screen (the Review lines): drawn as an ordinary line, not as an action. */
   opens?: boolean;
-  /** Listed but left out of the section heading's count (Saved filters: the system filters). */
+  /** Listed but left out of the section heading's count. */
   uncounted?: boolean;
   /** A folding line open at the start (Review › Needs review), remembered under foldId. */
   startOpen?: boolean;
@@ -170,11 +172,18 @@ const treeLoader =
     }));
   };
 
-const LIBRARY_ICONS: Record<string, ReactNode> = {
-  "library:all": <Image size={ICON} aria-hidden="true" />,
-  "library:recent": <Download size={ICON} aria-hidden="true" />,
-  "library:undated": <CalendarX2 size={ICON} aria-hidden="true" />,
-};
+/** The engine's library lines (All photos, Recent imports, …); none when they cannot be read. */
+async function libraryNodes() {
+  try {
+    return (await call("filters/list_tree_nodes", { tree: "library", parent_ref: null, page_size: 500 })).items;
+  } catch {
+    return [];
+  }
+}
+
+/** Every photo, those still in Needs review too (CC-010): the All photos line. */
+const ALL_PHOTOS = { kind: "node", ref: "library:all", label: "All photos" } satisfies Pick;
+const JUST_IMPORTED = { kind: "node", ref: "library:recent", label: "Just imported" } satisfies Pick;
 
 /**
  * The Needs review lists as the boards show them: the four date levels first, with their numbered
@@ -251,14 +260,16 @@ function useFeatures(): FeatureOn {
 const menu = (command: string) => () => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: command }));
 
 /**
- * Review: Needs review (opens Needs review; its lists below it: the date levels, then Before 1900
- * and the others below a thin line), Duplicates, Similar photos, Location review, then Trash
- * (Marked with Red X, Delete vault). Duplicates and Similar photos have their own lines, so they
+ * Review: Just imported (the photos of the recent imports, each import below it), Needs review
+ * (opens Needs review; its lists below it: the date levels, then Before 1900 and the others below
+ * a thin line; Needs a date there holds every undated photo), Duplicates, Similar photos,
+ * Location review, then Trash (Marked with Red X, Delete vault). Duplicates and Similar photos have their own lines, so they
  * are not repeated under Needs review.
  */
 const reviewLoader =
   (on: FeatureOn): Loader =>
   async (parent) => {
+    if (parent === JUST_IMPORTED.ref) return LOADERS.library(parent);
     if (parent === "review:needs") {
       const items = (await needsReviewItems()).filter(
         (it) => it.engineLabel !== "Duplicates" && it.engineLabel !== "Similar photos" && (on("map_places") || it.engineLabel !== "Places disagree"),
@@ -274,12 +285,17 @@ const reviewLoader =
         { id: "trash:vault", label: "Delete vault", hasChildren: false, icon: <Trash2 size={ICON} aria-hidden="true" />, run: menu("file.delete-vault"), opens: true },
       ];
     }
-    const [lists, redX] = await Promise.all([needsReviewItems().catch(() => []), redXCount()]);
+    const [lists, redX, library] = await Promise.all([needsReviewItems().catch(() => []), redXCount(), libraryNodes()]);
     const node = (label: string) => lists.find((it) => it.engineLabel === label);
     const waiting = lists.filter((it) => DATE_LEVELS.test(it.engineLabel)).reduce((n, it) => n + (it.count ?? 0), 0);
     const dup = node("Duplicates");
     const similar = node("Similar photos");
+    const recent = library.find((n) => n.node_ref === JUST_IMPORTED.ref);
     const items: Item[] = [
+      {
+        id: JUST_IMPORTED.ref, label: JUST_IMPORTED.label, count: recent?.count, hasChildren: recent?.has_children ?? false,
+        foldId: "side.review.recent", icon: <Download size={ICON} aria-hidden="true" />, pick: JUST_IMPORTED,
+      },
       {
         id: "review:needs", label: "Needs review", count: waiting, hasChildren: true, startOpen: true, foldId: "side.review.needs",
         icon: <ClipboardCheck size={ICON} aria-hidden="true" />, run: menu("actions.needs-review"), opens: true,
@@ -338,7 +354,7 @@ const albumIcon = (membership: string, depth: number): ReactNode =>
 const lockMark = <span className="node-lock" title="Protected"><Lock size={12} aria-hidden="true" /></span>;
 
 const LOADERS: Record<string, Loader> = {
-  library: treeLoader("library", (ref, depth) => (depth === 0 ? LIBRARY_ICONS[ref] : undefined)),
+  library: treeLoader("library"),
   archive_folders: treeLoader("archive_folders", (_r, depth) => (depth === 0 ? <Calendar size={ICON} aria-hidden="true" /> : undefined)),
   original_folders: treeLoader("original_folders", (_r, depth) => (depth === 0 ? <Folder size={ICON} aria-hidden="true" /> : undefined)),
   ratings_colours: treeLoader("ratings_colours", (ref) =>
@@ -426,10 +442,9 @@ interface SectionDef {
   feature?: Feature;
 }
 
-/** Finding and viewing photos; the Map line goes between Albums and Tags. */
+/** Finding and viewing photos, below the All photos line; the Map line goes between Albums and Tags. */
 const FIND: SectionDef[] = [
   { key: "pinned", title: "Pinned", open: true },
-  { key: "library", title: "Library", open: true },
   { key: "archive_folders", title: "Folders", open: false },
   { key: "albums", title: "Albums", open: true },
 ];
@@ -442,7 +457,7 @@ const WORK: SectionDef[] = [
   { key: "original_folders", title: "Original folders", open: false },
 ];
 
-/** The sections in order, as shown with these features (the Map line is not a section). */
+/** The sections in order, as shown with these features (the All photos and Map lines are not sections). */
 export function sidebarSections(on: FeatureOn = () => true): string[] {
   return [...FIND, ...FIND_AFTER_MAP, ...WORK].filter((s) => !s.feature || on(s.feature)).map((s) => s.title);
 }
@@ -453,6 +468,7 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
   const pick = useCallback((p: Pick, newTab: boolean) => onPick(p, newTab), [onPick]);
   const [counts, setCounts] = useState<Record<string, number | undefined>>({});
   const [placed, setPlaced] = useState<number | undefined>(undefined);
+  const [allCount, setAllCount] = useState<number | undefined>(undefined);
   const mapOn = on("map_places");
   const loaders = useMemo<Record<string, Loader>>(() => ({ ...LOADERS, review: reviewLoader(on) }), [on]);
 
@@ -467,6 +483,15 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
       live = false;
     };
   }, [refreshToken, mapOn]);
+
+  // The All photos line's count (none when it cannot be read).
+  useEffect(() => {
+    let live = true;
+    void libraryNodes().then((nodes) => live && setAllCount(nodes.find((n) => n.node_ref === ALL_PHOTOS.ref)?.count));
+    return () => {
+      live = false;
+    };
+  }, [refreshToken]);
 
   // A closed section's count, before it is opened (its list is loaded only when opened).
   useEffect(() => {
@@ -500,8 +525,28 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
     );
   };
 
+  // Chosen when nothing narrower is: no other line, album, tag, search or Review screen.
+  const allChosen = activeKey === ALL_PHOTOS.ref;
   return (
     <nav className="sidebar" aria-label="Sidebar">
+      <section className={`box side-link side-all${allChosen ? " active" : ""}`}>
+        <div className="box-head">
+          <button
+            className="box-toggle"
+            aria-current={allChosen ? "true" : undefined}
+            onClick={(e: MouseEvent) => pick(ALL_PHOTOS, e.ctrlKey || e.metaKey)}
+            onAuxClick={(e: MouseEvent) => e.button === 1 && pick(ALL_PHOTOS, true)}
+          >
+            <Images size={ICON} aria-hidden="true" />
+            <span className="box-title">All photos</span>
+          </button>
+          {allCount !== undefined && (
+            <span className="box-summary" title="Every photo in the archive">
+              {allCount.toLocaleString()}
+            </span>
+          )}
+        </div>
+      </section>
       {FIND.map(section)}
       {mapOn && (
         <section className="box side-link">

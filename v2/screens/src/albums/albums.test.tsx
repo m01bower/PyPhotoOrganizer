@@ -366,6 +366,36 @@ describe("a hand-picked album (frame 7)", () => {
   });
 });
 
+describe("the right panel's Export (CC-025)", () => {
+  it("Refresh shows its preview first and removes only the files confirmed there; the setting keeps the folder exactly like the album", async () => {
+    let sync = true;
+    engine.on("albumexport/get_album_export", () => ({
+      album_id: 4, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
+      copy_name_template: null, sync_deletions: sync, new: 2, changed: 0, gone: 0, exported_count: 4, last_refresh: null, last_rebuild: null,
+    }));
+    engine.on("albumexport/update_album_export", (p) => {
+      sync = Boolean((p.changes as { sync_deletions?: boolean }).sync_deletions);
+      return { album_id: 4, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
+        copy_name_template: null, sync_deletions: sync, new: 2, changed: 0, gone: 0, exported_count: 4, last_refresh: null, last_rebuild: null };
+    });
+    engine.on("albumexport/preview_copy_names", () => ({ sample: [], clashes: 0 }));
+    engine.on("albumexport/preview_refresh_export", () => ({ add: 2, replace: 0, remove: 1, missing: 0, extra_files: ["notes.txt"], left_alone: [], mirror: true }));
+    engine.on("albumexport/start_refresh_export", () => 11);
+    engine.on("jobs/get_job", () => ({ job_id: 11, type: "export_album", state: "succeeded", progress_done: 3, progress_total: null, message: null,
+      result: { added: 2, replaced: 0, removed: 2 }, errors: [], created: "", started: "", finished: "" }));
+    tab({ kind: "album", id: 4 });
+    const panel = await screen.findByLabelText("Album settings");
+    fireEvent.click(await within(panel).findByRole("button", { name: /Set up export/ }));
+    expect(await screen.findByLabelText("Keep the folder exactly like the album")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /^Refresh$/ }));
+    const preview = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(preview).getByText("notes.txt")).toBeInTheDocument();
+    expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([]);
+    fireEvent.click(within(preview).getByRole("button", { name: "Refresh and remove 1 file" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 4, remove_files: ["notes.txt"] }]));
+  });
+});
+
 describe("who can see it", () => {
   it("removes a person with ×, and New person… adds one and shares with them", async () => {
     engine.on("albums/set_album_shared_with", (p) => detailOf({ ...albums[2], shared_with: p.person_ids as number[] }));

@@ -2,14 +2,16 @@
  * Export, inside the album's settings (board AlbumExport; Spec 7, Export to a photo frame): Off
  * with "Set up export…", or the target (Folder, Meural card, Google Photos album), where the copies
  * go, their names and shape, "Since the last Refresh (2 Dec 2026): 2 new, 1 changed" and Refresh and
- * Rebuild. Export settings and Refresh act at once (they copy files and do not change the tree, so
- * they do not wait for Write); Rebuild asks first, because it deletes the album's own copies.
+ * Rebuild, and "Keep the folder exactly like the album" (CC-025). Export settings save at once;
+ * Refresh shows its preview first (RefreshPreview: every file it would remove is named, and only
+ * those confirmed are passed as remove_files); Rebuild asks first, because it deletes the album's
+ * own copies.
  */
 import { Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
-import type { AlbumExport, AlbumExportChange, CopyNamePreview, JobStatus } from "../api/types";
-import { GoogleBox, NUMBERED_TEMPLATE, planWords, sinceWords } from "../albumexport/ExportWindow";
+import type { AlbumExport, AlbumExportChange, CopyNamePreview, ExportPlan, JobStatus } from "../api/types";
+import { GoogleBox, MIRROR_WORDS, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords } from "../albumexport/ExportWindow";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 
@@ -38,6 +40,8 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   const [folder, setFolder] = useState("");
   const [names, setNames] = useState<CopyNamePreview | null>(null);
   const [rebuild, setRebuild] = useState<string | null>(null);
+  /** Refresh's preview (CC-025): nothing is copied or removed until it is confirmed. */
+  const [preview, setPreview] = useState<ExportPlan | null>(null);
   const [job, setJob] = useState<JobStatus | null>(null);
 
   const load = useCallback(async () => {
@@ -122,7 +126,18 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   const refresh = async () => {
     if (!exp?.enabled) return notify(`Choose where ${albumName} is copied to first.`);
     try {
-      void follow(await call("albumexport/start_refresh_export", { album_id: exp.album_id }), "Refresh");
+      setPreview(await call("albumexport/preview_refresh_export", { album_id: exp.album_id }));
+    } catch (e) {
+      fail(e, "Refresh");
+    }
+  };
+
+  const doRefresh = async (removeFiles: string[]) => {
+    setPreview(null);
+    if (!exp) return;
+    try {
+      const params = { album_id: exp.album_id, ...(removeFiles.length ? { remove_files: removeFiles } : {}) };
+      void follow(await call("albumexport/start_refresh_export", params), "Refresh");
     } catch (e) {
       fail(e, "Refresh");
     }
@@ -259,6 +274,15 @@ export function ExportSection({ albumId, albumName, onChanged }: {
           </button>
         </div>
       )}
+      {exp.enabled && target && (
+        <div className="al-col al-mirror">
+          <label className="al-row-gap">
+            <input type="checkbox" checked={exp.sync_deletions} onChange={(e) => void save({ sync_deletions: e.target.checked })} /> {MIRROR_WORDS.label}
+          </label>
+          <span className="muted small">{exp.sync_deletions ? MIRROR_WORDS.on : MIRROR_WORDS.off}</span>
+        </div>
+      )}
+      {preview && exp && <RefreshPreview plan={preview} target={exp.target_type} onCancel={() => setPreview(null)} onConfirm={(files) => void doRefresh(files)} />}
       {exp.enabled && target && (
         <div className="al-refresh">
           <div className="al-row-gap">

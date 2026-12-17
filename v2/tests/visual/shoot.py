@@ -95,6 +95,15 @@ SCENES: dict[str, dict] = {
             ("MapBrowseBack", "MapTuscany", "Space opened the large view on the two selected; Esc came back to the map as it was"),
         ],
     },
+    "export-refresh": {
+        "library": "boards",
+        "title": "Export to a photo frame: the Refresh preview with the folder kept like the album, and with copies only",
+        "shots": [  # (script in boards/export.js, board compared, what the shot shows)
+            ("ExportRefreshMirror", "AlbumExport",
+             "Keep the folder exactly like the album: new, missing, and every file the album didn't make, listed first"),
+            ("ExportRefreshCopiesOnly", "AlbumExport", "Copies only: files already in the folder are left as they are"),
+        ],
+    },
     "sidebar": {
         "library": "fresh",
         "title": "The sidebar's width: dragged wider, and hidden with Ctrl+B",
@@ -136,6 +145,7 @@ SCENES: dict[str, dict] = {
             ("FreshSettingsBackup", "SettingsAppearance", "Settings: Backup"),
             ("FreshSettingsAdvanced", "SettingsAppearance", "Settings: Advanced"),
             ("FreshSettingsPeople", "SettingsAppearance", "Settings: People…"),
+            ("FreshImportNewPerson", "ImportStart", "Import…, Whose photos: New person… chosen, a name typed, not added yet (no board)"),
             ("FreshHelp", "HelpHome", "Help"),
             ("FreshHelpKeys", "HelpKeys", "Keyboard shortcuts"),
             # these change the library: last, in this order (each theme starts from the same library)
