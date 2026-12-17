@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -269,6 +270,46 @@ def start_rebuild_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId] | Non
         photo_ids = list(dict.fromkeys(photo_ids))
     runtime.jobs().register(JOB_TYPE, _rebuild, resumable=True)
     return runtime.jobs().submit(ctx, JOB_TYPE, {"photo_ids": photo_ids})
+
+
+def _edit_state(db: Database, photo: Photo) -> str:
+    """"" when the photo shows exactly as its file (no edits, no turn of its own); otherwise its edit state."""
+    if photo.video or Path(photo.relative_path).suffix.lower() not in _render.WRITE_FORMATS:
+        return ""
+    if not photo.edits:
+        if photo.orientation is None:
+            return ""
+        try:
+            if _render.file_flag(storage.resolve(db, photo.root_id, photo.relative_path)) == photo.orientation:
+                return ""
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"{Path(photo.relative_path).name} could not be read",
+                               {"reason": str(exc)}) from exc
+    return photo.state
+
+
+def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
+    db = runtime.db()
+    return _edit_state(db, find_photo(db, photo_id))
+
+
+def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
+    if not isinstance(destination, str) or not Path(destination).is_absolute():
+        raise invalid("destination", "must be an absolute file path")
+    db = runtime.db()
+    photo = find_photo(db, photo_id)
+    source = storage.resolve(db, photo.root_id, photo.relative_path)
+    dest = Path(destination)
+    state = _edit_state(db, photo)
+    if not state:
+        try:
+            shutil.copyfile(source, dest)
+        except OSError as exc:
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"{source.name} could not be copied",
+                               {"reason": exc.strerror or str(exc)}) from exc
+        return ""
+    _render.write_full(source, dest, orientation=photo.orientation, edits=photo.edits)
+    return state
 
 
 def get_thumbnail_cache(ctx: RequestContext) -> ThumbnailCacheInfo:

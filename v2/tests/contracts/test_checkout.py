@@ -37,6 +37,20 @@ def test_preview_and_export_check_inputs(impl, ctx, tmp_path):
         assert e.value.code is ErrorCode.INVALID_INPUT
 
 
+def test_an_edited_photo_goes_out_edited_unless_original_is_asked(impl, ctx, tmp_path):  # CC-029
+    from core.edits import service as edits
+    edits.add_edit(ctx, [3], {"kind": "brightness", "params": {"amount": 20}})
+    assert checkout.preview_export(ctx, [3])["sample"][0]["image_action"] == "copy_edited"
+    assert checkout.preview_export(ctx, [3], picture="original")["sample"][0]["image_action"] != "copy_edited"
+    job = _run(ctx, checkout.start_export(ctx, [3], str(tmp_path / "Out"), picture="original"))
+    assert job["state"] == "succeeded" and job["result"]["changed"] == 1
+    for call in (lambda: checkout.preview_export(ctx, [3], picture="raw"),  # type: ignore[arg-type]
+                 lambda: checkout.start_export(ctx, [3], str(tmp_path), picture="raw")):  # type: ignore[arg-type]
+        with pytest.raises(ServiceError) as e:
+            call()
+        assert e.value.code is ErrorCode.INVALID_INPUT
+
+
 def test_export_with_check_out_records_and_reports_bad_photos(impl, ctx, tmp_path):
     job = _run(ctx, checkout.start_export(ctx, [3, 999_999], str(tmp_path / "Out"), check_out=True))
     assert job["state"] == "succeeded"

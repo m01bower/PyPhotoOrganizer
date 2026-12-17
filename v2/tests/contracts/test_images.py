@@ -84,3 +84,22 @@ def test_cache_limit(impl, ctx):
     assert images.get_thumbnail_cache(ctx)["limit_mb"] == 5000
     for bad in (0, 99, 2_000_000, True):
         assert _code(images.set_thumbnail_cache_limit, ctx, bad) is ErrorCode.INVALID_INPUT
+
+
+def test_edit_state_and_edited_copy(impl, ctx, tmp_path):  # CC-029
+    from PIL import Image
+
+    from core.edits import service as edits
+    assert images.run_get_edit_state(ctx, 1) == ""
+    edits.add_edit(ctx, [1], {"kind": "brightness", "params": {"amount": 20}})
+    state = images.run_get_edit_state(ctx, 1)
+    assert state and isinstance(state, str)
+    edits.add_edit(ctx, [1], {"kind": "contrast", "params": {"amount": 10}})
+    assert images.run_get_edit_state(ctx, 1) not in ("", state)
+    dest = tmp_path / "copy.jpg"
+    assert images.run_write_edited_copy(ctx, 1, str(dest)) == images.run_get_edit_state(ctx, 1)
+    with Image.open(dest) as img:
+        assert img.width > 0
+    assert _code(images.run_write_edited_copy, ctx, 1, "relative.jpg") is ErrorCode.INVALID_INPUT
+    assert _code(images.run_get_edit_state, ctx, 999_999) is ErrorCode.NOT_FOUND
+    assert _code(images.run_write_edited_copy, ctx, 999_999, str(tmp_path / "x.jpg")) is ErrorCode.NOT_FOUND

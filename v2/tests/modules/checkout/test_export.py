@@ -104,7 +104,7 @@ def test_straightening_is_applied_to_the_copy_only(lib, ctx, tmp_path):
     pid = lib.photo()
     lib.straighten(pid, 5)
     before = sha(lib.file(pid))
-    assert checkout.preview_export(ctx, [pid])["sample"][0]["image_action"] == "copy_straightened"
+    assert checkout.preview_export(ctx, [pid])["sample"][0]["image_action"] == "copy_edited"
     _export(ctx, lib, [pid], tmp_path / "out")
     copy = tmp_path / "out" / "2019-06-14_10-00-00.jpg"
     with Image.open(copy) as a, Image.open(lib.file(pid)) as b:

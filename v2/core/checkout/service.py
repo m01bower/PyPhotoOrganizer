@@ -20,8 +20,14 @@ Rules every function here follows:
   .dop, .cos, .on1, .pp3) are never rewritten, the knowledge goes into the
   image or a companion .xmp; RAW files are never written (their sidecar is);
   Google Takeout .json and .picasa.ini are never exported.
-- Stored straightenings are applied to the exported copy; quarter turns stay
-  the orientation flag. The archive file is never changed.
+- The exported picture looks as the photo does in the app (CC-029): picture
+  "edited" (default) draws every edit and turn into the copy at full size,
+  upright with orientation flag 1, keeping its EXIF; picture "original" copies
+  the archive file byte for byte. A photo with no edits and no turn is always
+  copied byte for byte; RAW files and videos always go out untouched. The
+  archive file is never changed. Approving a returned edited copy whose picture
+  changed takes the edits that went out off the photo (they are in its new
+  file) and leaves its turn as it was shown.
 - The destination arrives as text from the folder picker (D-30, choosing an
   export folder), is checked and stored as an export root, and never comes
   back out: shapes show the root's name only.
@@ -51,6 +57,7 @@ from core.shared import runtime
 from core.shared.runtime import contract
 
 ExportMode = Literal["enriched", "original"]
+ExportPicture = Literal["edited", "original"]      # CC-029
 CheckOutStatus = Literal["Out", "Returned unchanged", "Returned changed", "In review", "Accepted"]
 CheckInOutcome = Literal["unchanged", "edit_settings_only", "metadata_changed", "pixels_changed", "conflict"]
 
@@ -62,7 +69,7 @@ class SidecarAction(TypedDict):
 
 class ExportItemPreview(TypedDict):
     photo_id: PhotoId
-    image_action: Literal["copy", "copy_with_metadata", "copy_straightened", "copy_raw_untouched"]
+    image_action: Literal["copy", "copy_with_metadata", "copy_edited", "copy_raw_untouched"]  # CC-029
     sidecars: list[SidecarAction]
     warnings: list[str]            # e.g. Lightroom catalog-only edits, Mylio rewrites its sidecars
 
@@ -107,24 +114,24 @@ class ExportRecord(TypedDict):
 
 @contract
 def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMode = "enriched",
-                   sidecar_formats: list[str] | None = None) -> ExportPreview:
+                   sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> ExportPreview:
     """What an export would write for each photo: the image and each sidecar, with warnings.
 
     Why: the operator sees before exporting which sidecars are updated, left
     as they are or not exported, and any catalog warnings.
     Outcome: counts, warnings and the first 50 photos in detail.
     sidecar_formats None means the archive's setting.
-    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown mode or
-    sidecar format); unknown photos are left out and named in warnings.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown mode,
+    picture or sidecar format); unknown photos are left out and named in warnings.
     """
     from core.checkout import _export
-    return _export.preview(ctx, photo_ids, mode, sidecar_formats)  # type: ignore[return-value]
+    return _export.preview(ctx, photo_ids, mode, sidecar_formats, picture)  # type: ignore[return-value]
 
 
 @contract
 def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
                  mode: ExportMode = "enriched", check_out: bool = False,
-                 sidecar_formats: list[str] | None = None) -> JobId:
+                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> JobId:
     """Export photos with their sidecars to a folder; with check_out, check each one out.
 
     Why: the way to edit a photo in another app, or to hand copies to someone.
@@ -133,11 +140,11 @@ def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str
     where and when. Its result is a BatchResult plus files written; a photo
     that cannot be exported is in failed (NOT_FOUND, EXTERNAL_FAILED).
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs, a destination
-    that is empty or not absolute, unknown mode or sidecar format),
+    that is empty or not absolute, unknown mode, picture or sidecar format),
     EXTERNAL_FAILED (the folder cannot be reached or written).
     """
     from core.checkout import _export
-    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats)
+    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats, picture)
 
 
 @contract

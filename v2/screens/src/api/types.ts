@@ -32,6 +32,7 @@ export type DuplicateListKind = "nothing_to_choose" | "needs_operator";
 export type EditKind = "quick_fix" | "auto_enhance" | "red_eye" | "straighten" | "crop" | "brightness" | "contrast" | "saturation" | "underwater";
 export type EvidenceOrigin = "file" | "sidecar" | "filename" | "folder" | "os";
 export type ExportMode = "enriched" | "original";
+export type ExportPicture = "edited" | "original";
 export type Feature = "review_before_archive" | "date_names" | "similar_photos" | "map_places" | "holidays" | "ratings_labels" | "tags" | "underwater_fix" | "write_into_files" | "google_photos_export";
 export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKept" | "Queued" | "Approved" | "Archived" | "Rejected";
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
@@ -694,7 +695,7 @@ export interface EvidenceLine {
 
 export interface ExportItemPreview {
   photo_id: number;
-  image_action: "copy" | "copy_with_metadata" | "copy_straightened" | "copy_raw_untouched";
+  image_action: "copy" | "copy_with_metadata" | "copy_edited" | "copy_raw_untouched";
   sidecars: SidecarAction[];
   warnings: string[];
 }
@@ -2424,7 +2425,7 @@ export interface ApiFunctions {
   /** Every export, newest first, optionally for one photo. */
   "checkout/list_export_log": { params: { photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<ExportRecord> };
   /** What an export would write for each photo: the image and each sidecar, with warnings. */
-  "checkout/preview_export": { params: { photo_ids: number[]; mode?: ExportMode; sidecar_formats?: string[] | null }; result: ExportPreview };
+  "checkout/preview_export": { params: { photo_ids: number[]; mode?: ExportMode; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: ExportPreview };
   /** Turn down the changes of check-outs waiting In review. */
   "checkout/reject_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
   /** Choose the sidecar types written on export. */
@@ -2432,7 +2433,7 @@ export interface ApiFunctions {
   /** Check photos back in from where they were checked out. */
   "checkout/start_check_in": { params: { check_out_ids: number[] }; result: number };
   /** Export photos with their sidecars to a folder; with check_out, check each one out. */
-  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null }; result: number };
+  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: number };
   /** Every copy of one photo ever found, kept first (details panel, Copies view). */
   "copies/get_copy_group": { params: { photo_id: number }; result: CopyGroup };
   /** The photo filter's settings, with the camera override (Settings, Import page). */
