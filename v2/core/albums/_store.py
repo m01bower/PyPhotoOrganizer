@@ -217,6 +217,19 @@ def stored_count_of(album_ids: list[int]) -> int:
               f" WHERE photo_id NOT IN ({IN_VAULT})", (*album_ids, *album_ids))[0]
 
 
+def stored_counts(album_ids: list[int]) -> dict[int, int]:
+    """stored_count of each album, in one query per 900 albums."""
+    out: dict[int, int] = {}
+    for chunk in chunks(album_ids):
+        m = marks(len(chunk))
+        out.update({r[0]: r[1] for r in q(
+            "SELECT album_id, COUNT(DISTINCT photo_id) FROM ("
+            f" SELECT album_id, photo_id FROM AlbumMembers WHERE album_id IN ({m})"
+            f" UNION ALL SELECT album_id, photo_id FROM AlbumPhotos WHERE album_id IN ({m}) AND photo_id IS NOT NULL)"
+            f" WHERE photo_id NOT IN ({IN_VAULT}) GROUP BY album_id", (*chunk, *chunk))})
+    return out
+
+
 def member_snapshot(album_id: int) -> list[dict[str, Any]]:
     """Every stored row of an album, as it is, so Undo can put it back."""
     out = [{"table": "AlbumMembers", **dict(r)} for r in

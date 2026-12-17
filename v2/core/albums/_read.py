@@ -41,30 +41,76 @@ def _bool(v: Any) -> bool:
     return bool(v)
 
 
-def node(ctx: RequestContext, a: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
+class _Tree:
+    """The whole album tree (parents, names, order) and the stored counts of one page's hand-picked albums,
+    each read in one query, so a page of the sidebar costs a few queries however many albums it shows: a list
+    made while a long job runs is not held up statement by statement."""
+
+    def __init__(self, albums: list[dict[str, Any]]):
+        rows = st.q("SELECT id, parent_id, album_name, membership FROM Albums ORDER BY sort_order, id")
+        self.parent = {r[0]: r[1] for r in rows}
+        self.name = {r[0]: r[2] for r in rows}
+        self.smart = {r[0] for r in rows if r[3] == "filter"}
+        self.kids: dict[int, list[int]] = {}
+        for r in rows:
+            if r[1] is not None:
+                self.kids.setdefault(r[1], []).append(r[0])
+        self.counts = st.stored_counts([a["id"] for a in albums if a["membership"] != "filter"])
+
+    def has_children(self, album_id: int) -> bool:
+        return bool(self.kids.get(album_id))
+
+    def path(self, album_id: int) -> list[str]:
+        """As st.path: the names from the top down to the album."""
+        chain = [album_id]
+        up = self.parent.get(album_id)
+        while up is not None and up not in chain and up in self.name:
+            chain.append(up)
+            up = self.parent.get(up)
+        return [self.name[i] for i in reversed(chain)]
+
+    def descendants(self, album_id: int) -> list[int]:
+        out, todo, seen = [], [album_id], {album_id}
+        while todo:
+            for k in self.kids.get(todo.pop(0), []):
+                if k not in seen:
+                    seen.add(k)
+                    out.append(k)
+                    todo.append(k)
+        return out
+
+
+def node(ctx: RequestContext, a: dict[str, Any], *, live: bool = False, tree: _Tree | None = None) -> dict[str, Any]:
     if a["membership"] == "filter":
         count = len(mem.members(ctx, a)) if live else _sync.cached_count(ctx, a)
     else:
-        count = st.stored_count(a["id"])
+        count = tree.counts.get(a["id"], 0) if tree else st.stored_count(a["id"])
     out = {
         "album_id": a["id"], "name": a["album_name"], "parent_id": a["parent_id"], "membership": a["membership"],
         "group_by": st.group_by(a),
         "write_tags": _bool(a["write_tags"]), "is_protected": _bool(a["is_protected"]),
         "is_pinned": _bool(a["is_pinned"]), "export_enabled": _bool(a["export_enabled"]),
         "export_shape": a["export_shape"], "target_type": a["target_type"], "owner_id": a["owner_id"],
-        "photo_count": count, "shared_with": st.shared_with(a), "has_children": st.has_children(a["id"]),
-        "path": st.path(a["id"]),
+        "photo_count": count, "shared_with": st.shared_with(a),
+        "has_children": tree.has_children(a["id"]) if tree else st.has_children(a["id"]),
+        "path": tree.path(a["id"]) if tree else st.path(a["id"]),
     }
-    out["photo_count_with_sub_albums"] = count if not out["has_children"] else below_count(ctx, a["id"])
+    out["photo_count_with_sub_albums"] = count if not out["has_children"] else below_count(ctx, a["id"], tree)
     return out
 
 
-def below_count(ctx: RequestContext, album_id: int) -> int:
+def below_count(ctx: RequestContext, album_id: int, tree: _Tree | None = None) -> int:
     """Distinct photos of an album and every album inside it (CC-021). A branch of hand-picked albums
     is counted in SQL; one with a smart album in it asks for the smart albums' photos."""
-    ids = [album_id, *st.descendants(album_id)]
-    marks = ", ".join("?" for _ in ids)
-    if st.q1(f"SELECT COUNT(*) FROM Albums WHERE id IN ({marks}) AND membership = 'filter'", tuple(ids))[0]:
+    if tree is not None:
+        ids = [album_id, *tree.descendants(album_id)]
+        smart = any(i in tree.smart for i in ids)
+    else:
+        ids = [album_id, *st.descendants(album_id)]
+        marks = ", ".join("?" for _ in ids)
+        smart = bool(st.q1(f"SELECT COUNT(*) FROM Albums WHERE id IN ({marks}) AND membership = 'filter'",
+                           tuple(ids))[0])
+    if smart:
         return len(mem.members_below(ctx, album_id))
     return st.stored_count_of(ids)
 
@@ -84,7 +130,9 @@ def detail(ctx: RequestContext, album_id: int) -> dict[str, Any]:
 
 
 def nodes(ctx: RequestContext, rows: list[dict[str, Any]], cursor: str | None, page_size: int | None) -> Page[Any]:
-    return page(rows, cursor, page_size, lambda a: node(ctx, a))
+    got = page(rows, cursor, page_size)
+    tree = _Tree(got["items"])
+    return {**got, "items": [node(ctx, a, tree=tree) for a in got["items"]]}
 
 
 def list_albums(ctx: RequestContext, parent_id: int | None, include_filter_albums: bool, cursor: str | None,

@@ -19,6 +19,7 @@ import bisect
 import json
 import re
 import sqlite3
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -33,7 +34,9 @@ from core.shared.audit_route import record_change
 from core.shared.jobs import JobHandle
 
 JOB_TYPE = "place_photos"
-BATCH = 100
+BATCH = 200
+CAMERA_MESSAGE = "Placing camera positions"
+SUGGEST_MESSAGE = "Working out suggested positions"
 TRACK_GAP = timedelta(minutes=30)
 RELIABILITY_ORDER = {"high": 0, "area_only": 1, "none": 2}
 METHOD_WORDS = {"track": "from a location track", "neighbour": "from photos taken before and after",
@@ -48,18 +51,28 @@ _WORDS = re.compile(r"[^\W\d_]+(?:[ '\-][^\W\d_]+)*", re.UNICODE)
 # -- the job ---------------------------------------------------------------
 def run(job: JobHandle) -> dict[str, Any]:
     ids = job.params.get("photo_ids")
-    start = int((job.checkpoint or {}).get("done", 0))
-    camera = _positions.record_camera_positions(job.ctx, ids) if start == 0 else 0
+    cp = job.checkpoint or {}
+    start = int(cp.get("done", 0))
+    camera = int(cp.get("camera", 0))
+    if "camera" not in cp:          # older checkpoints have no "camera": the camera step is done when done > 0
+        if start == 0:
+            job.progress(0, None, CAMERA_MESSAGE)
+            camera = _positions.record_camera_positions(
+                job.ctx, ids, lambda done, total: job.progress(done, total, CAMERA_MESSAGE))
+        job.save_checkpoint({"done": start, "added": int(cp.get("added", 0)), "camera": camera})
+    job.progress(start, None, SUGGEST_MESSAGE)
     targets = _targets(ids)
     s = _Suggester()
-    added = int((job.checkpoint or {}).get("added", 0))
+    added = int(cp.get("added", 0))
+    job.progress(start, len(targets), SUGGEST_MESSAGE)
     for i in range(start, len(targets), BATCH):
-        chunk = targets[i:i + BATCH]
-        added += runtime.db().write(lambda conn: sum(s.offer(job.ctx, conn, pid) for pid in chunk))
-        job.save_checkpoint({"done": i + len(chunk), "added": added})
-        job.progress(i + len(chunk), len(targets), "Working out suggested positions")
+        added += s.offer_batch(job.ctx, targets[i:i + BATCH])
+        done = min(i + BATCH, len(targets))
+        job.save_checkpoint({"done": done, "added": added, "camera": camera})
+        job.progress(done, len(targets), SUGGEST_MESSAGE)
         if job.should_stop():
             break
+        time.sleep(_positions.PAUSE_S)
     return {"changed": added, "failed": [], "suggested": added, "camera_positions": camera}
 
 
@@ -80,10 +93,9 @@ def record_import(ctx: RequestContext, session_id: Any) -> BatchResult:
     targets = _targets(ids)
     suggested = 0
     if targets:
-        s = _Suggester()
+        s = _Suggester(words_only=True)
         for i in range(0, len(targets), BATCH):
-            chunk = targets[i:i + BATCH]
-            suggested += db.write(lambda conn: sum(s.offer(ctx, conn, pid, words_only=True) for pid in chunk))
+            suggested += s.offer_batch(ctx, targets[i:i + BATCH])
     return {"changed": placed + suggested, "failed": []}
 
 
@@ -113,26 +125,36 @@ def _offset(text: str | None) -> timedelta | None:
 
 
 class _Suggester:
-    """The anchors (camera GPS photos), day offsets and known place names, read once per job."""
+    """The anchors (camera GPS photos), day offsets and known place names, read once per job.
 
-    def __init__(self) -> None:
+    offer_batch works out a batch's suggestions with reads only (each photo's place words read for the
+    whole batch at once, by index), then writes them in one short transaction."""
+
+    def __init__(self, words_only: bool = False) -> None:
         db = runtime.db()
+        self.words_only = words_only
         self.window = timedelta(minutes=_common.neighbour_settings()[0])
         self.distance = _common.neighbour_settings()[1]
-        rows = db.query("SELECT g.photo_id, g.latitude, g.longitude, g.gps_datetime, f.taken_local, f.taken_utc_offset "
-                        "FROM PhotoGPS g JOIN PhotoFields f ON f.photo_id = g.photo_id WHERE g.status = 'approved' "
-                        "AND g.method = 'camera' AND g.latitude IS NOT NULL")
-        self.anchors = sorted((t, r["photo_id"], r["latitude"], r["longitude"]) for r in rows
-                              if (t := _local(r["taken_local"])) is not None)
-        self.times = [a[0] for a in self.anchors]
+        self.anchors: list[tuple[datetime, int, float, float]] = []
         self.day_offset: dict[str, timedelta] = {}     # local day -> UTC offset seen on camera GPS times
-        for r in rows:
-            t, gps = _local(r["taken_local"]), r["gps_datetime"]
-            if t is not None and gps:
-                self.day_offset.setdefault(r["taken_local"][:10], t - _common.parse_time("gps", gps).replace(tzinfo=None))
-        self.names = {r["photo_id"]: (r["relative_path"] or r["file_name"] or "").replace("\\", "/").rsplit("/", 1)[-1]
-                      for r in db.query("SELECT photo_id, relative_path, file_name FROM UniquePhotos "
-                                        "WHERE photo_id IS NOT NULL")}
+        self.names: dict[int, str] = {}
+        self.tracks = False
+        if not words_only:
+            rows = db.query("SELECT g.photo_id, g.latitude, g.longitude, g.gps_datetime, f.taken_local, "
+                            "f.taken_utc_offset FROM PhotoGPS g JOIN PhotoFields f ON f.photo_id = g.photo_id "
+                            "WHERE g.status = 'approved' AND g.method = 'camera' AND g.latitude IS NOT NULL")
+            self.anchors = sorted((t, r["photo_id"], r["latitude"], r["longitude"]) for r in rows
+                                  if (t := _local(r["taken_local"])) is not None)
+            for r in rows:
+                t, gps = _local(r["taken_local"]), r["gps_datetime"]
+                if t is not None and gps:
+                    self.day_offset.setdefault(r["taken_local"][:10],
+                                               t - _common.parse_time("gps", gps).replace(tzinfo=None))
+            self.names = {r["photo_id"]: (r["relative_path"] or r["file_name"] or "").replace("\\", "/").rsplit("/", 1)[-1]
+                          for r in db.query("SELECT photo_id, relative_path, file_name FROM UniquePhotos "
+                                            "WHERE photo_id IS NOT NULL")}
+            self.tracks = db.query_one("SELECT 1 FROM TrackPoints LIMIT 1") is not None
+        self.times = [a[0] for a in self.anchors]
         self.known: dict[str, tuple[str, str | None, str | None]] = {}
         for r in db.query("SELECT DISTINCT country, region, city FROM PhotoGPS WHERE country IS NOT NULL "
                           "AND status != 'rejected'"):
@@ -141,29 +163,74 @@ class _Suggester:
                     self.known.setdefault(name.lower(), (r["country"], r["region"] if level != "country" else None,
                                                          r["city"] if level == "city" else None))
 
-    def offer(self, ctx: RequestContext, conn: sqlite3.Connection, pid: int, words_only: bool = False) -> int:
-        """Offer the photo its first suggestion; words_only: place words only (at import)."""
-        f = conn.execute("SELECT taken_local, taken_utc_offset FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
-        taken = _local(f["taken_local"]) if f else None
-        offered = conn.execute("SELECT method, latitude, longitude, country, region, city FROM PhotoGPS "
-                               "WHERE photo_id = ? AND status IN ('suggested', 'rejected')", (pid,)).fetchall()
-        ways = (self._place_word(conn, pid),) if words_only else \
-            (self._track(f, taken), self._neighbour(taken), self._place_word(conn, pid))
-        for found in ways:
-            if found is None:
-                continue
-            if any(_same(found, o) for o in offered):
-                continue
-            found.update(photo_id=pid, status="suggested", created_timestamp=utc_now())
-            sid = conn.execute(f"INSERT INTO PhotoGPS ({', '.join(found)}) VALUES ({', '.join('?' * len(found))})",
-                               tuple(found.values())).lastrowid
-            row = conn.execute("SELECT * FROM PhotoGPS WHERE id = ?", (sid,)).fetchone()
-            record_change(ctx, conn, "photo", pid, "place_suggestion", None, _positions.suggestion_of(row))
-            return 1
-        return 0
+    def offer_batch(self, ctx: RequestContext, pids: list[int]) -> int:
+        """Offer each photo its first suggestion not offered before. Returns how many were offered."""
+        db = runtime.db()
+        conn = db.connection()
+        fields = {r["photo_id"]: r for r in _rows(conn, "SELECT photo_id, taken_local, taken_utc_offset FROM "
+                                                        "PhotoFields WHERE photo_id IN ({})", pids)}
+        words = self._words(conn, pids)
+        ways: dict[int, list[dict[str, Any]]] = {}
+        for pid in pids:
+            f = fields.get(pid)
+            taken = _local(f["taken_local"]) if f else None
+            found = (self._place_word(*words.get(pid, ({}, []))),) if self.words_only else \
+                (self._track(f, taken), self._neighbour(taken), self._place_word(*words.get(pid, ({}, []))))
+            if any(found):
+                ways[pid] = [w for w in found if w is not None]
+        if not ways:
+            return 0
+
+        def write(c: sqlite3.Connection) -> int:
+            offered: dict[int, list[sqlite3.Row]] = {}
+            for r in _rows(c, "SELECT photo_id, method, latitude, longitude, country, region, city FROM PhotoGPS "
+                              "WHERE photo_id IN ({}) AND status IN ('suggested', 'rejected')", list(ways)):
+                offered.setdefault(r["photo_id"], []).append(r)
+            n = 0
+            for pid, found_ways in ways.items():
+                for found in found_ways:
+                    if any(_same(found, o) for o in offered.get(pid, [])):
+                        continue
+                    row = {**found, "photo_id": pid, "status": "suggested", "created_timestamp": utc_now()}
+                    sid = c.execute(f"INSERT INTO PhotoGPS ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                                    tuple(row.values())).lastrowid
+                    new = c.execute("SELECT * FROM PhotoGPS WHERE id = ?", (sid,)).fetchone()
+                    record_change(ctx, c, "photo", pid, "place_suggestion", None, _positions.suggestion_of(new))
+                    n += 1
+                    break
+            return n
+        return db.write(write)
+
+    def _words(self, conn: sqlite3.Connection, pids: list[int]) -> dict[int, tuple[dict[str, str], list[tuple[str, str]]]]:
+        """Each photo's place fields (the kept copy first) and its keyword and folder-word clues, for a batch.
+        A row's photo is its own photo_id, else its staged file's (EVIDENCE_PHOTO); read by index both ways."""
+        out: dict[int, tuple[dict[str, str], list[tuple[str, str]]]] = {}
+        tags = tuple(PLACE_FIELDS)
+        marks = ", ".join("?" * len(tags))
+        evidence = []
+        for sql in ("SELECT e.photo_id AS pid, e.tag_name, e.value, IFNULL(s.is_kept, 0) AS kept, e.id "
+                    "FROM MetadataEvidence e LEFT JOIN ImportStaging s ON s.id = e.staging_id "
+                    f"WHERE e.photo_id IN ({{}}) AND e.tag_name IN ({marks}) AND e.value IS NOT NULL",
+                    "SELECT s.photo_id AS pid, e.tag_name, e.value, s.is_kept AS kept, e.id "
+                    "FROM ImportStaging s JOIN MetadataEvidence e ON e.staging_id = s.id "
+                    f"WHERE s.photo_id IN ({{}}) AND e.photo_id IS NULL AND e.tag_name IN ({marks}) "
+                    "AND e.value IS NOT NULL"):
+            evidence += _rows(conn, sql, pids, tags)
+        for r in sorted(evidence, key=lambda r: (-r["kept"], r["id"])):
+            out.setdefault(r["pid"], ({}, []))[0].setdefault(PLACE_FIELDS[r["tag_name"]], r["value"].strip())
+        clues = []
+        for sql in ("SELECT e.photo_id AS pid, e.clue_type, e.value, e.id FROM EventClues e WHERE e.photo_id IN ({}) "
+                    "AND e.clue_type IN ('keyword', 'folder_word')",
+                    "SELECT s.photo_id AS pid, e.clue_type, e.value, e.id FROM ImportStaging s JOIN EventClues e "
+                    "ON e.staging_id = s.id WHERE s.photo_id IN ({}) AND e.photo_id IS NULL "
+                    "AND e.clue_type IN ('keyword', 'folder_word')"):
+            clues += _rows(conn, sql, pids)
+        for r in sorted(clues, key=lambda r: (r["clue_type"] != "keyword", r["id"])):
+            out.setdefault(r["pid"], ({}, []))[1].append((r["clue_type"], r["value"]))
+        return out
 
     def _track(self, f: Any, taken: datetime | None) -> dict[str, Any] | None:
-        if taken is None:
+        if taken is None or not self.tracks:
             return None
         offset = _offset(f["taken_utc_offset"]) or self.day_offset.get(f["taken_local"][:10])
         if offset is None:
@@ -198,21 +265,12 @@ class _Suggester:
                   f"{int(_common.distance_m(near[2], near[3], (before[2] + after[2]) / 2, (before[3] + after[3]) / 2))} m away")
         return _estimate("neighbour", (before[2] + after[2]) / 2, (before[3] + after[3]) / 2, near[1], reason)
 
-    def _place_word(self, conn: sqlite3.Connection, pid: int) -> dict[str, Any] | None:
-        fields: dict[str, str] = {}
-        for r in conn.execute("SELECT e.tag_name, e.value FROM MetadataEvidence e LEFT JOIN ImportStaging s "
-                              f"ON s.id = e.staging_id WHERE {_common.EVIDENCE_PHOTO} = ? AND e.tag_name IN "
-                              f"({', '.join('?' * len(PLACE_FIELDS))}) AND e.value IS NOT NULL "
-                              "ORDER BY IFNULL(s.is_kept, 0) DESC, e.id",
-                              (pid, *PLACE_FIELDS)):
-            fields.setdefault(PLACE_FIELDS[r[0]], r[1].strip())
+    def _place_word(self, fields: dict[str, str], clues: list[tuple[str, str]]) -> dict[str, Any] | None:
         if fields.get("country"):
             reason = "City, region and country in the metadata: " + ", ".join(
                 v for v in (fields.get("city"), fields.get("region"), fields["country"]) if v)
             return _area(fields["country"], fields.get("region"), fields.get("city"), reason)
-        for kind, value in conn.execute("SELECT e.clue_type, e.value FROM EventClues e LEFT JOIN ImportStaging s "
-                                        f"ON s.id = e.staging_id WHERE {_common.EVIDENCE_PHOTO} = ? AND e.clue_type "
-                                        "IN ('keyword', 'folder_word') ORDER BY e.clue_type DESC, e.id", (pid,)):
+        for kind, value in clues:
             phrases = _WORDS.findall(value)
             # the whole value, its runs of words ("San Gimignano"), then each word alone ("Holiday Spain")
             for word in [value, *phrases, *(w for ph in phrases for w in re.split(r"[ '\-]", ph))]:
@@ -229,6 +287,15 @@ class _Suggester:
         if p is not None:
             return p.country, p.region, p.city
         return self.known.get(word.lower())
+
+
+def _rows(conn: sqlite3.Connection, sql: str, ids: list[int], extra: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+    """sql with "IN ({})" filled for ids (at most 500 a query), then the extra parameters."""
+    out: list[sqlite3.Row] = []
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        out += conn.execute(sql.format(", ".join("?" * len(chunk))), (*chunk, *extra)).fetchall()
+    return out
 
 
 def _estimate(method: str, lat: float, lon: float, based_on: int | None, reason: str) -> dict[str, Any]:

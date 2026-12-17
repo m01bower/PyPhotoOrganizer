@@ -113,8 +113,8 @@ def test_a_version_1_database_is_upgraded_for_large_sidecars(tmp_path):
     """)
     con.close()
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 3
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 3
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 5
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 5
     cols = _columns(db, "Sidecars")
     assert cols["content"]["notnull"] == 0 and {"root_id", "relative_path"} <= set(cols)
     assert tuple(db.query_one("SELECT source_path, content FROM Sidecars")) == ("a.xmp", b"\x01")

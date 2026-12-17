@@ -76,8 +76,9 @@ def used_names(db: Database, root_id: int, folder: str) -> set[str]:
     if path.is_dir():
         names |= {n.lower() for n in os.listdir(path)}
     prefix = folder + "/" if folder else ""
-    for r in db.query("SELECT relative_path FROM UniquePhotos WHERE root_id = ? AND substr(relative_path, 1, ?) = ?",
-                      (root_id, len(prefix), prefix)):
+    # a range on (root_id, relative_path), which idx_unique_root_path serves: '0' is the character after '/'
+    within, args = ("relative_path >= ? AND relative_path < ?", (prefix, folder + "0")) if folder else ("1", ())
+    for r in db.query(f"SELECT relative_path FROM UniquePhotos WHERE root_id = ? AND {within}", (root_id, *args)):
         rest = r[0][len(prefix):]
         if "/" not in rest:
             names.add(rest.lower())

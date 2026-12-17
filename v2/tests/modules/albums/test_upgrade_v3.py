@@ -130,8 +130,8 @@ def rules_of(db, aid):
 
 def test_version_and_table(upgraded):
     db = upgraded
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 3
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 3
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 5
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 5
     cols = {r[1] for r in db.query("PRAGMA table_info(Albums)")}
     assert {"rules_json", "shared_with"} <= cols and not {"filter_id", "scope"} & cols
     indexes = {r[1] for r in db.query("PRAGMA index_list(Albums)")}
