@@ -8,6 +8,7 @@ import { Plus, X } from "lucide-react";
 import { call } from "../api/client";
 import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS } from "../api/filters";
 import type { ColourLabel, DateRange, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
+import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
 import { usePeople } from "../people/people";
 import { HOLIDAYS_CHANGED } from "../settings/holidaysFeature";
 
@@ -552,18 +553,32 @@ function HolidayEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<Filte
   );
 }
 
-/** Whose photos (CC-004, D-39): one or more people; "is not" leaves their photos out. */
+/** Whose photos (CC-004, D-39): one or more people; "is not" leaves their photos out. "New person…" adds someone and picks them. */
 function OwnerEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
   const { people } = usePeople();
+  const [adding, setAdding] = useState(false);
+  const chosen = rule.person_ids ?? [];
   return (
     <div>
-      <Pills
-        options={people.map((p) => p.person_id)}
-        chosen={rule.person_ids ?? []}
-        onToggle={(id) => set({ person_ids: toggle(rule.person_ids, id) })}
-        words={(id) => people.find((p) => p.person_id === id)?.name ?? `Person ${id}`}
-      />
-      {people.length < 2 && <div className="muted small">Add the people whose photos you keep in Settings › People.</div>}
+      <div className="pills">
+        {people.map((p) => (
+          <button key={p.person_id} className={`pill${chosen.includes(p.person_id) ? " on" : ""}`} aria-pressed={chosen.includes(p.person_id)} onClick={() => set({ person_ids: toggle(rule.person_ids, p.person_id) })}>
+            {p.name}
+          </button>
+        ))}
+        <button className="pill" onClick={() => setAdding(true)}>
+          {NEW_PERSON}
+        </button>
+      </div>
+      {adding && (
+        <NewPersonField
+          onCancel={() => setAdding(false)}
+          onAdded={(p) => {
+            setAdding(false);
+            if (!chosen.includes(p.person_id)) set({ person_ids: [...chosen, p.person_id] });
+          }}
+        />
+      )}
     </div>
   );
 }

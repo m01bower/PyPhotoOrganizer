@@ -126,6 +126,7 @@ SCENES: dict[str, dict] = {
             ("FreshSettingsBackup", "SettingsAppearance", "Settings: Backup"),
             ("FreshSettingsAdvanced", "SettingsAppearance", "Settings: Advanced"),
             ("FreshSettingsPeople", "SettingsAppearance", "Settings: People…"),
+            ("FreshImportNewPerson", "ImportStart", "Import…, Whose photos: New person… chosen, a name typed, not added yet (no board)"),
             ("FreshHelp", "HelpHome", "Help"),
             ("FreshHelpKeys", "HelpKeys", "Keyboard shortcuts"),
             # these change the library: last, in this order (each theme starts from the same library)
