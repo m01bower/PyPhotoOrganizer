@@ -6,8 +6,10 @@ on it: imports.run_read_step reads each file where it is in the archive (only re
 shared worker pool, dates.run_score_step scores the dates found under 3.0's rules, and
 archive.run_reread_step fills camera, size and the other searchable fields and sends photos to
 Needs review exactly as an import would (level 2 or worse), plus those whose 3.0 date differs
-from the date folder they are filed under, keeping every date the operator corrected or accepted.
-No file is moved: a review decision moves it.
+from the date folder they are filed under, keeping every date the operator corrected or accepted;
+then it starts places' location suggestions job over the archive, which first puts the camera GPS
+found on the map and then offers positions for the rest (what the engine's start-up catch-up does,
+but at once). No file is moved: a review decision moves it.
 Why: 2.x stored no camera, size or date evidence, so without this 3.0 cannot filter by camera,
 judge quality or rescore dates. The archive is only read: nothing moves, nothing is written.
 Outcome: the session's files end at step 'filed' (or 'failed' with a problem); the job's result
@@ -28,10 +30,12 @@ import sqlite3
 from typing import Any
 
 import core.archive.service as archive
+from core.contracts.errors import ServiceError
 from core.contracts.shapes import StepProgress
 import core.dates.service as dates
 from core.db.connection import BATCH_SIZE, utc_now
 import core.imports.service as imports
+import core.places.service as places
 from core.migration import _report, _rows
 from core.shared import audit_route, runtime, workers
 from core.shared.jobs import JobHandle
@@ -39,7 +43,7 @@ from core.shared.jobs import JobHandle
 STEP = "archive"
 SESSION_NAME = "Archive read after migration"
 LABELS = {"read": "Reading the archive's files", "score": "Judging the dates",
-          "fill": "Filling in camera, size and dates"}
+          "fill": "Filling in camera, size and dates", "places": "Placing photos on the map"}
 FILED_ELSEWHERE = "filed under a different date"
 """archive.run_reread_step's review reason for a photo whose 3.0 date is not its date folder's."""
 
@@ -50,6 +54,14 @@ class Stalled(RuntimeError):
 
 def session_id(job_id: int) -> str:
     return f"migration-{job_id}"
+
+
+def score_batch(total: int) -> int:
+    """Files per date scoring call: about a twentieth of the archive (500 to 5,000). Each call first reads
+    every file of the folders its photos were found in (their 2.x source folders, often tens of thousands of
+    files), which costs the same for 500 photos as for 5,000; small calls made the step grow with the square of
+    the archive, and twenty calls still move the progress on every few seconds."""
+    return min(5_000, max(BATCH_SIZE * 5, total // 20))
 
 
 def worker_count() -> int:
@@ -69,6 +81,13 @@ def _list(sid: str) -> None:
         "AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.file_hash = u.file_hash AND COALESCE(d.is_restored, 0) = 0) "
         "ORDER BY u.photo_id, u.rowid")
     first = {r["photo_id"]: r["source_path"] for r in rows if r["revised_photo"] is None and r["source_path"]}
+    found = {r["file_hash"]: r["source_path"] or first.get(r["photo_id"]) or r["relative_path"].rsplit("/", 1)[-1]
+             for r in rows}
+    # A photo's versions stay together, and photos of one folder follow each other: date scoring reads a whole
+    # folder for each batch that touches it, so batches that span every folder make it quadratic.
+    folder = {r["photo_id"]: _rows.norm(first.get(r["photo_id"]) or found[r["file_hash"]]).rpartition("/")[0]
+              for r in rows}
+    rows = sorted(rows, key=lambda r: (folder[r["photo_id"]], r["photo_id"]))
     now = utc_now()
 
     def write(conn: sqlite3.Connection) -> None:
@@ -79,7 +98,7 @@ def _list(sid: str) -> None:
                      (sid, now, json.dumps(sorted({r["root_id"] for r in rows})), SESSION_NAME,
                       "the archive's files, read where they are after the migration (CC-014)"))
         for r in rows:
-            found_at = r["source_path"] or first.get(r["photo_id"]) or r["relative_path"].rsplit("/", 1)[-1]
+            found_at = found[r["file_hash"]]
             kept = not r["replaced"]
             conn.execute(
                 "INSERT INTO ImportStaging (session_id, source_path, source_root_id, source_relative_path, "
@@ -96,6 +115,7 @@ def _list(sid: str) -> None:
 def _drive(h: JobHandle, label: str, call: Any, before: int, total: int) -> bool:
     """Call a step until nothing remains. False when asked to stop."""
     done = before
+    h.progress(min(done, total), total, label)       # the new phase shows before its first call ends
     while True:
         p: StepProgress = call()
         done += p["done"] + len(p["failed"])
@@ -161,7 +181,7 @@ def run(h: JobHandle) -> dict[str, Any] | None:
                                      (sid,)))
         phase("score")
     if cp["phase"] == "score":
-        if not _drive(h, LABELS["score"], lambda: dates.run_score_step(ctx, sid, BATCH_SIZE),
+        if not _drive(h, LABELS["score"], lambda: dates.run_score_step(ctx, sid, score_batch(total)),
                       _count(sid, "step IN ('scored', 'filed', 'failed')"), total):
             return None
         phase("fill")
@@ -169,6 +189,17 @@ def run(h: JobHandle) -> dict[str, Any] | None:
         if not _drive(h, LABELS["fill"], lambda: archive.run_reread_step(ctx, sid, BATCH_SIZE),
                       _count(sid, "step IN ('filed', 'failed')"), total):
             return None
+        phase("places")
+    if cp["phase"] == "places":
+        # A job of its own: it is resumable and shows its progress, and its suggestions read every photo's
+        # evidence, which would hold the migration up (run_record_import_places does it in one call).
+        h.progress(total, total, LABELS["places"])
+        waiting = db.query_one("SELECT id FROM Jobs WHERE type = 'place_photos' AND state IN ('queued', 'running', "
+                               "'paused', 'interrupted') ORDER BY id DESC LIMIT 1")      # a resumed run started it
+        try:
+            placed = f"job {waiting[0] if waiting else places.start_location_suggestions(ctx, None)} places them"
+        except ServiceError as exc:                  # map_places off: nothing to place
+            placed = f"not done ({exc.message})"
         summary = _summary(sid, cp["review_from"])
 
         def finish(conn: sqlite3.Connection) -> None:
@@ -176,6 +207,6 @@ def run(h: JobHandle) -> dict[str, Any] | None:
                          "total_errors = ? WHERE session_id = ?", (utc_now(), summary["files"], summary["failed"], sid))
             audit_route.record_change(ctx, conn, "job", h.job_id, "archive_read", None, summary)
         db.write(finish)
-        _report.add_archive_read(h.job_id, summary)
+        _report.add_archive_read(h.job_id, summary, placed)
         phase("done", archive_read=summary)
     return {**cp["report"], "archive_read": cp["archive_read"]}

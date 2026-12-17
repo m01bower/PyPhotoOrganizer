@@ -151,6 +151,9 @@ class Run:
             for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
                 if t not in KEEP_TABLES:
                     conn.execute(f'DELETE FROM "{t}"')
+            # emptied tables count from 1 again, so a rerun gives the same storage root and row IDs
+            conn.execute(f"DELETE FROM sqlite_sequence WHERE name NOT IN ({','.join('?' * len(KEEP_TABLES))})",
+                         tuple(KEEP_TABLES))
             for col, kind, name in _plan.LOCATION_ROOTS:
                 if meta.get(col):
                     roots["kinds"][kind] = root(conn, kind, name, meta[col], 1 if kind in ("archive", "video") else None)
@@ -361,11 +364,13 @@ def run(h: JobHandle) -> dict[str, Any] | None:
         if report is None:
             return None
         h.save_checkpoint({"step": _archive_read.STEP, "report": report})
+        _old.remove_folder(_old.work_folder(_v2_path(), h.params["token"]))   # only now: a resume no longer needs it
     return _archive_read.run(h)
 
 
 def _copy(h: JobHandle) -> dict[str, Any] | None:
-    """Copy and check. Foreign keys are off on this thread's connection meanwhile (see the module notes)."""
+    """Copy and check. Foreign keys are off on this thread's connection meanwhile (see the module notes).
+    The snapshot stays until run() has saved the checkpoint that no longer needs it."""
     conn = runtime.db().connection()
     conn.execute("PRAGMA foreign_keys = OFF")
     r: Run | None = None
@@ -381,7 +386,6 @@ def _copy(h: JobHandle) -> dict[str, Any] | None:
                 return None
         report = r.check()
         r.snap.close()
-        _old.remove_folder(r.folder)
         return report
     except BaseException:
         if r is not None:
