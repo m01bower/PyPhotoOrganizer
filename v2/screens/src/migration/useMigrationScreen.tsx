@@ -1,12 +1,11 @@
-/** Photo Review's hook into the migration window: one File menu item and the window when it is open. */
-import { useState, type ReactNode } from "react";
-import type { MenuItem } from "../components/MenuBar";
+/** Photo Review's hook into the migration window: open() (from the Import screen) and the window when it is open. */
+import { useCallback, useState, type ReactNode } from "react";
 import { MigrationWindow } from "./MigrationWindow";
 
-export function useMigrationScreen(): { menuItems: MenuItem[]; element: ReactNode } {
-  const [open, setOpen] = useState(false);
+export function useMigrationScreen(): { open: () => void; element: ReactNode } {
+  const [shown, setShown] = useState(false);
   return {
-    menuItems: [{ label: "Migrate from 2.x…", run: () => setOpen(true) }],
-    element: open ? <MigrationWindow onClose={() => setOpen(false)} /> : null,
+    open: useCallback(() => setShown(true), []),
+    element: shown ? <MigrationWindow onClose={() => setShown(false)} /> : null,
   };
 }

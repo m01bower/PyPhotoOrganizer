@@ -3,7 +3,7 @@
  * left, the page on the right. Pages link to each other and end with a button into the app and
  * their See also list. It is part of the app, so it works offline.
  */
-import { ChevronDown, ChevronRight, CircleHelp, Keyboard, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, FolderOpen, Keyboard, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Markdown } from "./markdown";
 import { PAGES, TOPICS, pageById, type HelpPage } from "./pages";
@@ -20,6 +20,8 @@ interface Props {
   onCommand: (command: string) => void;
   /** Set to what Enter in the search does: open the first result. */
   onEnter: MutableRefObject<() => void>;
+  /** Show log folder (the desktop app opens it; a browser says where messages go). */
+  onShowLogFolder?: () => void;
 }
 
 const START: { id: string; words: string }[] = [
@@ -28,7 +30,7 @@ const START: { id: string; words: string }[] = [
   { id: "settings", words: "Dark, light or match the system" },
 ];
 
-export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props) {
+export function HelpWindow({ page, onPage, onClose, onCommand, onEnter, onShowLogFolder }: Props) {
   const current = page ? pageById(page) : undefined;
   const [query, setQuery] = useState("");
   const [openTopics, setOpenTopics] = useState<Set<string>>(() => new Set([current ? current.topic : "Getting started"]));
@@ -69,6 +71,11 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props)
         <button className="btn ghost hp-icon-btn" onClick={() => go("keys")}>
           <Keyboard size={15} aria-hidden /> Keyboard shortcuts
         </button>
+        {onShowLogFolder && (
+          <button className="btn ghost hp-icon-btn" onClick={onShowLogFolder}>
+            <FolderOpen size={15} aria-hidden /> Show log folder
+          </button>
+        )}
         <button className="btn ghost" aria-label="Close Help" onClick={onClose}>
           <X size={16} aria-hidden />
         </button>

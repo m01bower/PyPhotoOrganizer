@@ -16,7 +16,7 @@ Thumbnails are kept in the `thumbnails` folder in the same place; they can alway
 
 ## Logs
 
-The desktop app writes what it does, and any problem, to `main.log` (the last three files of about 5 MB each are kept). To find it, choose **Help › Show log folder**. It is:
+The desktop app writes what it does, and any problem, to `main.log` (the last three files of about 5 MB each are kept). To find it, click **?** at the top right for Help, then **Show log folder**. It is:
 
 - Linux and Windows: the `logs` folder inside the app's folder above
 - Mac: `~/Library/Logs/PyPhotoOrganizer`

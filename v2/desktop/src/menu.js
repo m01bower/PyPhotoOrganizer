@@ -1,12 +1,14 @@
 /*
- * The window's own menu (C18): none, as decided in D-41 (one menu bar, five menus).
+ * The window's own menu (C18): none. The page has no menus either (operator, 2026-12-17, replacing
+ * D-41's menu bar): its top bar has plain tabs (Photos, Albums, Import, Utilities, the Settings
+ * gear and Help), each going to one place.
  *
- * What: the page's menu bar (Import, Review, Albums, Settings, Help) is the app's only menu bar.
- * Linux and Windows get no application menu; a Mac keeps its minimal app menu with Quit and the
+ * What: Linux and Windows show no native menu bar.
+ * A Mac keeps its minimal app menu with Quit and the
  * standard Edit roles, so copy and paste work in text fields. The keys the old native menu
  * handled are the page's (Ctrl+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1); the wrapper keeps only
  * Ctrl+Q (Quit) and, in development, Reload and Toggle Developer Tools.
- * Why: the packaged app showed two menu bars; the page owns every action and key.
+ * Why: the packaged app showed two menu bars; the page owns every place, action and key.
  * Outcome: macAppMenu() for Menu.buildFromTemplate on a Mac; appKey(input, isDev) names the
  * wrapper's own key, if any, for a webContents 'before-input-event'.
  */

@@ -1,7 +1,7 @@
 /**
- * Photo Review's hook into the delete screens (Spec 7, Delete marked photos; D-41): Delete marked
+ * Photo Review's hook into the delete screens (Spec 7, Delete marked photos): Delete marked
  * photos… (Ctrl+Delete), the plain Delete key (the red-X photos, or an offer to mark the selection),
- * and the delete vault (File › Delete vault). Nothing is deleted without the window.
+ * and the delete vault (the sidebar's Review › Trash › Delete vault). Nothing is deleted without the window.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { DeleteMarked } from "./DeleteMarked";

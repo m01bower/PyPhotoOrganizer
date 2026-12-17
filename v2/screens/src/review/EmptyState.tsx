@@ -30,7 +30,7 @@ export function EmptyState({ icon = "done", title, children, actions, label }: P
   );
 }
 
-/** Run a menu command of Photo Review's menu bar ("file.import", "file.import-history", "file.utilities"). */
+/** Run a Photo Review command (COMMAND_HOMES: "file.import", "file.import-history", "file.utilities"). */
 export function runMenu(command: string): void {
   window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: command }));
 }

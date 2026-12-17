@@ -479,12 +479,10 @@ describe("Photo Review menu", () => {
     engine.on("merge/get_duplicate_rules", () => RULES);
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
-    const menu = (item: string) => {
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: "Review" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${item}`) }));
-    };
     const side = (label: string) => within(screen.getByRole("navigation", { name: "Sidebar" })).getAllByRole("button", { name: new RegExp(`^${label}`) })[0];
-    menu("Needs review");
+    // There are no menus: Needs review opens from the sidebar's Review section.
+    const openNeedsReview = async () => fireEvent.click(await waitFor(() => side("Needs review")));
+    await openNeedsReview();
     const win = await screen.findByRole("dialog", { name: "Needs review" });
     await within(win).findByRole("button", { name: "Use 1987 for 2 photos" });
     expect(screen.getByRole("navigation", { name: "Sidebar" })).toBeTruthy(); // the sidebar stays
@@ -505,19 +503,21 @@ describe("Photo Review menu", () => {
     expect(screen.queryByRole("dialog", { name: "Needs review" })).toBeNull();
     key("Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Duplicates" })).toBeNull());
-    menu("Duplicate rules");
+    // Duplicate rules… lives inside Duplicates: its Rules button
+    fireEvent.click(side("Duplicates"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Duplicates" })).getAllByRole("button", { name: /Rules$/ })[0]);
     expect(await screen.findByRole("region", { name: "Duplicate rules" })).toBeTruthy();
     key("Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Duplicates" })).toBeNull());
     // any other sidebar node goes back to the photos
-    menu("Needs review");
+    await openNeedsReview();
     await screen.findByRole("dialog", { name: "Needs review" });
     const notReview = within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("button", { name: /^All photos/ });
     fireEvent.click(notReview);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Needs review" })).toBeNull());
     // Underwater check opens the Underwater fix screen on the photos waiting for a check
     engine.on("filters/list_photos", (p) => page(p.filter && (p.page_size as number) === 500 ? [photo(3)] : [photo(1), photo(2), photo(3)]));
-    menu("Needs review");
+    await openNeedsReview();
     await screen.findByRole("dialog", { name: "Needs review" });
     fireEvent.click(side("Underwater check"));
     expect(await screen.findByRole("dialog", { name: "Underwater fix" })).toBeTruthy();

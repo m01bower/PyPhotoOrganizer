@@ -21,6 +21,7 @@
 .iw-nav-item { display: flex; align-items: center; gap: 10px; background: none; border: none; border-left: 3px solid transparent; padding: 8px 12px; text-align: left; color: var(--text-2); }
 .iw-nav-item:hover { background: var(--surface-3); }
 .iw-nav-item.on { background: var(--surface-3); border-left-color: var(--accent); color: var(--text); }
+.iw-nav-sep { border-top: 1px solid var(--line); margin: 8px 12px; }
 .iw-nav-label { flex: 1; }
 .iw-icon { width: 16px; display: inline-flex; justify-content: center; color: var(--muted); }
 .iw-nav-item.on .iw-icon { color: var(--text); }

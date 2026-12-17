@@ -6,6 +6,7 @@
 .st-nav-item { padding: 7px 14px; background: none; border: none; border-left: 3px solid transparent; color: var(--text); text-align: left; cursor: pointer; }
 .st-nav-item:hover { background: var(--surface-2); }
 .st-nav-item.on { background: var(--accent-soft); border-left-color: var(--accent); }
+.st-nav-people { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
 .st-page { min-height: 0; min-width: 0; overflow: hidden; }
 .st-pad { padding: 18px 22px; overflow: auto; height: 100%; box-sizing: border-box; }
 .st-pad h2, .st-title h2 { margin: 0 0 6px; font-size: 18px; }

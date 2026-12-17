@@ -1,8 +1,8 @@
 /**
  * Everything Photo Review needs from Needs review and Duplicates in one hook, so its own code holds
  * one small block:
- * - openNeedsReview(): Review › Needs review;
- * - openDuplicates(): Review › Duplicates; openRules(): Review › Duplicate rules…;
+ * - openNeedsReview(): the sidebar's Review › Needs review;
+ * - openDuplicates(): the sidebar's Review › Duplicates; openRules(): its Rules button;
  * - pickFromSidebar(pick): while Needs review is open, the sidebar's Needs review lists choose what
  *   it shows (true: handled); any other sidebar pick goes back to the photos (false: Photo Review
  *   shows it as usual);
@@ -197,6 +197,8 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
     openNeedsReview: useCallback(() => setWin({ kind: "review", queue: null }), []),
     openDuplicates: useCallback(() => setWin({ kind: "duplicates", rules: false }), []),
     openRules: useCallback(() => setWin({ kind: "duplicates", rules: true }), []),
+    /** Close Needs review or Duplicates (the top bar's Photos tab). */
+    close,
     element,
   };
 }

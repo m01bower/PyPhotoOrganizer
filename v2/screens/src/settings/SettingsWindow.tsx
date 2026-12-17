@@ -22,7 +22,7 @@ import { BackToPhotos } from "../components/BackToPhotos";
 export type SettingsPage =
   | "general" | "appearance" | "disks" | "import" | "map" | "holidays" | "features" | "keys" | "accounts" | "backup" | "advanced";
 
-/** The pages, in order; Photo Review's Settings menu opens each one (D-41). */
+/** The pages, in order, down the left of the Settings window (the top bar's gear opens it). */
 export const SETTINGS_PAGES: { key: SettingsPage; label: string }[] = [
   { key: "general", label: "General" },
   { key: "appearance", label: "Appearance" },
@@ -48,10 +48,12 @@ interface Props {
   theme: { choice: ThemeChoice; setChoice: (c: ThemeChoice) => void };
   /** Photo Review's marks on photos, which Appearance turns on and off. */
   marks?: { on: boolean; set: (on: boolean) => void };
+  /** People…: who the archive keeps photos for (its own window). */
+  onPeople?: () => void;
   onClose: () => void;
 }
 
-export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
+export function SettingsWindow({ page, onPage, theme, marks, onPeople, onClose }: Props) {
   const holidaysOn = useHolidaysOn();
   // Opened from the Filter window ("Edit holiday calendar…"): shown over it, and Esc comes back to it.
   const [over] = useState(() => !!document.querySelector(".filter-window"));
@@ -90,6 +92,11 @@ export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
               {p.label}
             </button>
           ))}
+          {onPeople && (
+            <button className="st-nav-item st-nav-people" onClick={onPeople}>
+              People…
+            </button>
+          )}
         </nav>
         <main className="st-page">
           {page === "disks" ? (

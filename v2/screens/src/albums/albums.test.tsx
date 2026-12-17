@@ -477,9 +477,10 @@ describe("in Photo Review", () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
   }
-  const menu = (m: string, item: RegExp) => {
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: m }));
-    fireEvent.click(screen.getByRole("menuitem", { name: item }));
+  // The filter bar's Save › Save as album… (there are no menus; the top bar has plain tabs).
+  const saveAsAlbum = () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save as album/ }));
   };
 
   it("A opens Add to album for the selection, and asks for photos first", async () => {
@@ -500,30 +501,30 @@ describe("in Photo Review", () => {
     expect(engine.callsTo("ratings/toggle_red_x")).toEqual([]);
   });
 
-  it("Albums › Add to album…, Album editor… and New album… open their windows", async () => {
+  it("right-click › Add to album…, the sidebar's New album and the Albums tab open their windows", async () => {
     await start();
-    fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1001/ }));
-    menu("Albums", /Add to album/);
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: /IMG_1001/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Add to album/ }));
     expect(await screen.findByRole("dialog", { name: "Add 1 photo to an album" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    menu("Albums", /New album/);
+    fireEvent.click(await within(screen.getByRole("navigation", { name: "Sidebar" })).findByRole("button", { name: /^New album/ }));
     expect(await screen.findByRole("dialog", { name: "New album" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    menu("Albums", /Album editor/);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Albums" }));
     expect(await screen.findByRole("dialog", { name: "Albums" })).toBeInTheDocument();
     expect(await screen.findByRole("tree", { name: "Album tree" })).toBeInTheDocument();
   });
 
-  it("Albums › Save as album… asks for a filter first", async () => {
+  it("the filter bar's Save as album… asks for a filter first", async () => {
     await start();
-    menu("Albums", /Save as album/);
+    saveAsAlbum();
     expect(await screen.findByText(/Set a filter first/)).toBeInTheDocument();
   });
 
-  it("Albums › Save as album… saves the filter in use", async () => {
+  it("the filter bar's Save as album… saves the filter in use", async () => {
     engine.on("filters/get_node_filter", () => makeFilter([{ type: "rule", kind: "favourite" }]));
     await start();
-    menu("Albums", /Save as album/);
+    saveAsAlbum();
     expect(await screen.findByRole("dialog", { name: "Save as album" })).toBeInTheDocument();
     await waitFor(() => expect(engine.callsTo("filters/preview_filter").at(-1)).toEqual({ filter: makeFilter([{ type: "rule", kind: "favourite" }]) }));
   });

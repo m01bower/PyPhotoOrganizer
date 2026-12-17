@@ -12,11 +12,11 @@ Above the grid, the filter bar has one-click shortcuts: Date, Marks, Favourite, 
 
 ## The filter window
 
-For anything more, open the filter window (**Review › Filter window…**, or `Ctrl+F`). Every filter is on the left, in sections: When, Where, What, Marks and Date quality. Click a line to set it. On the right, **Your filter** shows the rules so far in plain words, with the number of photos. Switch between "and" and "or", or add a group. **Show photos** applies it.
+For anything more, open the filter window (the **Filter** button on the filter bar, or `Ctrl+F`). Every filter is on the left, in sections: When, Where, What, Marks and Date quality. Click a line to set it. On the right, **Your filter** shows the rules so far in plain words, with the number of photos. Switch between "and" and "or", or add a group. **Show photos** applies it.
 
 ## Save a filter
 
-**Save** keeps the filter under a name, in the sidebar's Saved filters. **Review › Saved filters…** lists them to open, rename or copy. A filter can also become an album that always holds whatever matches: see [Albums and photo frames](#albums).
+**Save** keeps the filter under a name, in the sidebar's Saved filters. **Manage saved filters…** at the end of that section lists them to open, rename or copy. A filter can also become an album that always holds whatever matches: see [Albums and photo frames](#albums).
 
 ## Tabs, groups and order
 

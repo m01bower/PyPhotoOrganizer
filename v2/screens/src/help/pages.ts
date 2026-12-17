@@ -36,7 +36,7 @@ export interface HelpPage {
   topic: string;
   text: string;
   related: string[];
-  /** The button at the end of the page: its words and the menu command it runs (DESKTOP_COMMANDS). */
+  /** The button at the end of the page: its words and the command it runs (COMMAND_HOMES in PhotoReview.tsx). */
   opens?: { label: string; command: string };
 }
 
@@ -51,7 +51,7 @@ const keysText = [
 /** In the order of the contents: Spec 7's ten topics. */
 export const PAGES: HelpPage[] = [
   { id: "getting-started", title: "Getting started", topic: "Getting started", text: gettingStarted, related: ["copy-or-move", "archive-disks", "photo-review"], opens: { label: "Open the Settings window", command: "file.settings" } },
-  { id: "migration", title: "Moving from PyPhotoOrganizer 2.x", topic: "Getting started", text: migration, related: ["getting-started", "where-kept"] },
+  { id: "migration", title: "Moving from PyPhotoOrganizer 2.x", topic: "Getting started", text: migration, related: ["getting-started", "where-kept"], opens: { label: "Open Move over from PyPhotoOrganizer 2.x", command: "file.migrate" } },
   { id: "settings", title: "Settings", topic: "Getting started", text: settings, related: ["archive-disks", "people"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "archive-disks", title: "Settings › Archive and disks", topic: "Getting started", text: archiveDisks, related: ["getting-started", "utilities", "deleting"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "importing", title: "Importing", topic: "Importing", text: importing, related: ["copy-or-move", "import-waiting", "import-history"], opens: { label: "Open the Import window", command: "file.import" } },
@@ -62,13 +62,13 @@ export const PAGES: HelpPage[] = [
   { id: "photo-review", title: "Photo Review", topic: "Finding photos", text: photoReview, related: ["finding", "large-view", "keys"] },
   { id: "large-view", title: "The large view", topic: "Finding photos", text: largeView, related: ["photo-review", "keys"] },
   { id: "finding", title: "Finding and filtering", topic: "Finding photos", text: finding, related: ["photo-review", "albums"], opens: { label: "Open the filter window", command: "filter.window" } },
-  { id: "people", title: "People and whose photos", topic: "Finding photos", text: people, related: ["importing", "finding"] },
+  { id: "people", title: "People and whose photos", topic: "Finding photos", text: people, related: ["importing", "finding"], opens: { label: "Open People", command: "settings.people" } },
   { id: "needs-review", title: "Needs review and dates", topic: "Dates and Needs review", text: needsReview, related: ["import-waiting", "copies"], opens: { label: "Open Needs review", command: "actions.needs-review" } },
   { id: "copies", title: "Copies, duplicates and similar shots", topic: "Copies and similar photos", text: copies, related: ["compare", "import-waiting", "deleting"], opens: { label: "Open Duplicates", command: "actions.duplicates" } },
   { id: "compare", title: "Compare side by side", topic: "Copies and similar photos", text: compare, related: ["copies", "deleting"] },
   { id: "deleting", title: "Deleting and the delete vault", topic: "Copies and similar photos", text: deleting, related: ["compare", "import-waiting", "archive-disks"], opens: { label: "Open the delete vault", command: "file.delete-vault" } },
   { id: "albums", title: "Albums and photo frames", topic: "Albums and exports", text: albums, related: ["finding", "export"], opens: { label: "Open the album editor", command: "albums.editor" } },
-  { id: "export", title: "Export and check-out", topic: "Albums and exports", text: exporting, related: ["albums"] },
+  { id: "export", title: "Export and check-out", topic: "Albums and exports", text: exporting, related: ["albums"], opens: { label: "Open Checked-out photos", command: "export.checkouts" } },
   { id: "editing", title: "Editing and the underwater fix", topic: "Editing", text: editing, related: ["utilities"] },
   { id: "map", title: "Map and places", topic: "Map and places", text: map, related: ["finding"], opens: { label: "Open the map", command: "view.map" } },
   { id: "where-kept", title: "Where things are kept", topic: "Utilities", text: whereKept, related: ["utilities", "archive-disks"] },

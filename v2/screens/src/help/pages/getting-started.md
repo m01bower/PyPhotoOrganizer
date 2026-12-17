@@ -2,7 +2,7 @@ PyPhotoOrganizer 3.0 copies your photos from cameras, cards, phones and folders 
 
 ## 1. Choose the archive disk
 
-1. Choose **Settings › Archive and disks** (or press `Ctrl+,` and choose **Archive and disks**).
+1. Click the gear at the top right for Settings, and choose **Archive and disks** (`Ctrl+,` opens Settings too).
 2. Choose **Add an archive disk…** (or **Add a disk…** once you have one), and leave the kind on **Archive disk**.
 3. Give the disk a name, such as Photos A, and choose its folder on this computer. In the desktop app **Choose…** opens a folder window; in a browser, type the full path.
 
@@ -12,13 +12,13 @@ Imported photos go into this folder in year, month and day folders, such as 2019
 
 ## 2. Your first import
 
-1. Open the Import window: **Import › Import…**, or press `Ctrl+I`.
+1. Click the **Import** tab at the top, or press `Ctrl+I`.
 2. Under **Import from**, choose **Add camera, card or phone…** or **Add folder…**.
 3. Tick the sources to import from. On the right, **Ready to import** counts the new photos.
 4. Choose **Copy** (your originals stay where they are) or **Move**. See [Copy or Move: your originals](#copy-or-move).
 5. Press the import button, or `Ctrl+Enter`.
 
-You can close the Import window while it works and carry on in Photo Review. **Import › Import…** shows how far it is.
+You can close the Import window while it works and carry on in Photo Review. The **Import** tab shows how far it is.
 
 ## 3. Look at your photos
 

@@ -205,19 +205,24 @@ describe("the Import window offers the page", () => {
     expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
   });
 
-  it("the Settings menu opens each page; file.settings opens Appearance", async () => {
+  it("the top bar's gear opens Settings, whose pages are down its left; file.settings opens Appearance", async () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
-    const bar = screen.getByRole("navigation", { name: "Menu bar" });
-    fireEvent.click(within(bar).getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Archive and disks/ }));
+    const gear = () => within(screen.getByRole("navigation", { name: "Tools" })).getByRole("button", { name: "Settings" });
+    fireEvent.click(gear());
     let win = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(within(win).getByRole("button", { name: "Archive and disks" }));
     expect(within(win).getByRole("button", { name: "Archive and disks" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(win).getByRole("button", { name: "Close Settings" }));
-    fireEvent.click(within(bar).getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Appearance/ }));
+    fireEvent.click(gear());
     win = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(win).getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    // People… is at the foot of the pages
+    fireEvent.click(within(win).getByRole("button", { name: "People…" }));
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    expect(await screen.findByRole("dialog", { name: /People/ })).toBeInTheDocument();
+    fireEvent.click(gear());
+    win = await screen.findByRole("dialog", { name: "Settings" });
     fireEvent.click(within(win).getByRole("button", { name: "Close Settings" }));
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
     act(() => {

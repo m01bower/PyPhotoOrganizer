@@ -2,7 +2,7 @@ Edits never change your original file. They are kept with the photo, and you can
 
 ## The Edit view
 
-Select a photo and press `E` (or **Review › Edit**). The side panel has:
+Select a photo and press `E` (or right-click it and choose **Edit**). The side panel has:
 
 - **Quick Fix** and **Auto Enhance**, one click each.
 - Crop, turn, red-eye, and straighten (with **Straighten for me**).
@@ -12,7 +12,7 @@ The picture changes as you move a slider; letting go saves the change. There is 
 
 ## The underwater fix
 
-Underwater photos lose their reds with depth. Select the photos of a dive and press `U` (or **Review › Underwater fix**). Each photo is measured on its own and fixed; it is one step, with one Undo.
+Underwater photos lose their reds with depth. Select the photos of a dive and press `U` (or right-click one and choose **Underwater fix**, or use **Underwater fix** on the bar below the grid). Each photo is measured on its own and fixed; it is one step, with one Undo.
 
 - The first time, a depth model of about 100 MB is downloaded, with a progress bar.
 - **Whole dive** works on every photo of the dive; its sliders change all of them except the ones you touched up by hand.

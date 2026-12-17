@@ -1,5 +1,5 @@
 /**
- * Photo Review's hook into the Utilities window: opening it (File › Utilities…) and, once at
+ * Photo Review's hook into the Utilities window: opening it (the top bar's Utilities tab) and, once at
  * start, the scheduler notice: if the scheduler service is not running and work is waiting,
  * say so, with Run now (Spec 3, Scheduled jobs).
  */
@@ -15,6 +15,9 @@ const WAITING_WORDS: Partial<Record<UtilityKey, (n: number) => string>> = {
 
 export function useUtilitiesScreens(selectedIds: number[], openImportHistory: () => void, showPhoto?: (photoId: number) => void): {
   open: (start?: UtilityKey) => void;
+  /** The window is open (the top bar shows its tab as chosen). */
+  shown: boolean;
+  close: () => void;
   element: ReactNode;
 } {
   const { notify, fail } = useNotices();
@@ -42,7 +45,7 @@ export function useUtilitiesScreens(selectedIds: number[], openImportHistory: ()
     };
   }, [notify, fail]);
 
-  // The desktop menu bar's File › Utilities… (v2/desktop menu.js sends file.utilities).
+  // Other windows' "Open Utilities" (Settings, Help pages) send file.utilities.
   useEffect(() => {
     const onMenu = (e: Event) => {
       if ((e as CustomEvent<string>).detail === "file.utilities") setShown({});
@@ -77,5 +80,5 @@ export function useUtilitiesScreens(selectedIds: number[], openImportHistory: ()
       onClose={() => setShown(null)}
     />
   ) : null;
-  return { open: (start) => setShown({ start }), element };
+  return { open: (start) => setShown({ start }), shown: shown !== null, close: () => setShown(null), element };
 }

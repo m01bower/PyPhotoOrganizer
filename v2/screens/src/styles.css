@@ -26,7 +26,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .col { display: flex; flex-direction: column; gap: 4px; }
 .count { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; padding-left: 8px; }
 
-/* Menu bar */
+/* Top bar: plain tabs, each going to one place (no drop-down menus), the search, then Utilities,
+   the Settings gear and Help at the far right. */
 .menubar {
   grid-area: menu;
   display: flex;
@@ -36,10 +37,26 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
-.menus { display: flex; }
-.menu { position: relative; }
-.menu-btn { background: none; border: none; padding: 6px 8px; border-radius: 4px; }
-.menu-btn:hover, .menu-btn.open { background: var(--surface-3); }
+.top-tabs { display: flex; align-items: stretch; gap: 2px; height: 100%; }
+.top-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0 10px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.top-tab:hover { color: var(--text); background: var(--surface-3); }
+.top-tab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.top-right { align-items: center; padding-left: 8px; border-left: 1px solid var(--line); }
+.top-right .top-tab { align-self: stretch; }
+.top-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; background: none; border: none; border-radius: 4px; color: var(--text-2); }
+.top-icon:hover { color: var(--text); background: var(--surface-3); }
+/* The screens the tabs open sit under the top bar, so the tabs stay in sight and show which is open. */
+.app > .import-window, .app > .al-window, .app > .ut-window { top: 38px; }
 .menu-list { min-width: 240px; padding: 4px; }
 .menu-list ul { list-style: none; margin: 0; padding: 0; }
 .menu-item {
@@ -60,9 +77,6 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .menu-heading { padding: 6px 8px 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 .menu-subheading { padding: 6px 8px 2px; color: var(--muted); font-size: 11px; }
 .sep { border-top: 1px solid var(--line); margin: 4px 0; }
-.has-sub { position: relative; }
-.has-sub > .submenu { display: none; position: absolute; left: 100%; top: -4px; max-height: 70vh; overflow: auto; }
-.has-sub:hover > .submenu, .has-sub:focus-within > .submenu { display: block; }
 .search {
   display: flex;
   align-items: center;
@@ -338,8 +352,9 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 
 .selection-bar {
   display: flex;
+  flex-wrap: wrap; /* the photo actions (Edit, Compare, Underwater fix, Delete marked…) wrap on narrow windows */
   align-items: center;
-  gap: 14px;
+  gap: 6px 10px;
   padding: 8px 12px;
   border-top: 1px solid var(--line);
   background: var(--surface);
@@ -593,7 +608,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   }
   .sidebar, .side-resizer { display: none; }
   .details { max-height: 40vh; border-left: none; border-top: 1px solid var(--line); }
-  .menus { display: none; }
+  .top-tab { font-size: 0; gap: 0; padding: 0 8px; } /* narrow: the tabs keep their icons */
   .search { width: 100%; }
   .btn, .shortcut, .pill, .menu-item, .node-label { min-height: 40px; }
 }

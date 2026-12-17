@@ -1,18 +1,17 @@
 /**
- * Photo Review's hook into the people screens (CC-004, D-39): File › People… (Settings › People)
- * and Actions › Set owner… for the selected photos. Loading the people here also lets the filter
+ * Photo Review's hook into the people screens (CC-004, D-39): openPeople() (the Settings window's
+ * People…) and setOwner() (right-click on a photo › Set owner…) for the selected photos. Loading the people here also lets the filter
  * bar name them on "Whose photos" chips.
  */
 import { useState, type ReactNode } from "react";
-import type { MenuItem } from "../components/MenuBar";
 import { useNotices } from "../state/notices";
 import { PeopleWindow } from "./PeopleWindow";
 import { SetOwnerDialog } from "./SetOwnerDialog";
 import { usePeople } from "./people";
 
 export function usePeopleScreens(selectedIds: number[], onChanged: () => void): {
-  settingsItems: MenuItem[];
-  actionItems: MenuItem[];
+  openPeople: () => void;
+  setOwner: () => void;
   element: ReactNode;
 } {
   const { notify } = useNotices();
@@ -37,8 +36,8 @@ export function usePeopleScreens(selectedIds: number[], onChanged: () => void): 
     ) : null;
 
   return {
-    settingsItems: [{ label: "People…", run: () => setShown("people") }],
-    actionItems: [{ label: "Set owner…", run: setOwner }],
+    openPeople: () => setShown("people"),
+    setOwner,
     element,
   };
 }

@@ -1,4 +1,4 @@
-The Settings window has its pages down the left. The **Settings** menu opens it at any of them, and `Ctrl+,` opens it too. Changes are saved as you make them; there is no OK button.
+The Settings window has its pages down the left. The gear at the top right opens it, and `Ctrl+,` opens it too. Changes are saved as you make them; there is no OK button.
 
 ## Appearance
 
@@ -19,4 +19,4 @@ Your holiday calendar: the holidays the **Holidays** rule in the Filter window a
 
 The Filter window's Holidays rule has **Edit holiday calendar…**, which opens this page.
 
-**Settings › People** lists who the archive keeps photos for. See [People and whose photos](#people).
+**People…**, at the foot of the Settings pages, lists who the archive keeps photos for. See [People and whose photos](#people).

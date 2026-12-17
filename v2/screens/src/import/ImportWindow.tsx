@@ -1,11 +1,13 @@
 /**
  * The Import window (Spec 7, Import window): four views down the left (New import, Importing,
- * Waiting for approval, Import history) and × at the top right to go back to Photo Review.
+ * Waiting for approval, Import history) and × at the top right to go back to Photo Review. Below
+ * them: Checked-out photos (to check them back in) and "Move over from PyPhotoOrganizer 2.x…" (the
+ * migration). It is the top bar's Import tab.
  * It follows the import job by asking the engine every second while one runs (the web layer has
  * no push), and shows how many photos wait for approval.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Clock, Download, HardDrive, List, Play, Settings, Wrench, X } from "lucide-react";
+import { ArrowRightLeft, Clock, Download, HardDrive, List, LogIn, Play, Settings, Wrench, X } from "lucide-react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
@@ -31,9 +33,13 @@ interface Props {
   onOpenUtilities: () => void;
   /** Open the Settings window at a page (the window closes). */
   onOpenSettings?: (page: SettingsPage) => void;
+  /** Move over from PyPhotoOrganizer 2.x… (the migration window opens over this one). */
+  onOpenMigration?: () => void;
+  /** Checked-out photos: check them back in (its window opens over this one). */
+  onOpenCheckOuts?: () => void;
 }
 
-export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenUtilities, onOpenSettings }: Props) {
+export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenUtilities, onOpenSettings, onOpenMigration, onOpenCheckOuts }: Props) {
   const [view, setView] = useState<ImportView>(initial);
   const [job, setJob] = useState<JobStatus | null>(null);
   const [waiting, setWaiting] = useState<number | null>(null);
@@ -159,6 +165,23 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
             {n.badge && <span className={`iw-badge${n.amber ? " amber" : ""}`}>{n.badge}</span>}
           </button>
         ))}
+        {(onOpenCheckOuts || onOpenMigration) && <div className="iw-nav-sep" role="separator" />}
+        {onOpenCheckOuts && (
+          <button className="iw-nav-item" onClick={onOpenCheckOuts}>
+            <span className="iw-icon" aria-hidden="true">
+              <LogIn size={15} />
+            </span>
+            <span className="iw-nav-label">Checked-out photos</span>
+          </button>
+        )}
+        {onOpenMigration && (
+          <button className="iw-nav-item" onClick={onOpenMigration}>
+            <span className="iw-icon" aria-hidden="true">
+              <ArrowRightLeft size={15} />
+            </span>
+            <span className="iw-nav-label">Move over from PyPhotoOrganizer 2.x…</span>
+          </button>
+        )}
         <span className="spacer" />
         <div className="iw-utilities">
           Where the archive goes and its disks are in Settings.

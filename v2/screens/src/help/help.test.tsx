@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { KEYS } from "../components/Dialogs";
-import { DESKTOP_COMMANDS } from "../PhotoReview";
+import { COMMAND_HOMES } from "../PhotoReview";
 import { fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { pageForWindow } from "./context";
 import { PAGES, pageById } from "./pages";
@@ -103,12 +103,16 @@ describe("the pages", () => {
       expect(p.text.trim().length, p.id).toBeGreaterThan(100);
       for (const id of p.related) expect(pageById(id), `${p.id} → ${id}`).toBeDefined();
       for (const m of p.text.matchAll(/\]\(#([^)]+)\)/g)) expect(pageById(m[1]), `${p.id} links to ${m[1]}`).toBeDefined();
-      if (p.opens) expect(DESKTOP_COMMANDS[p.opens.command], p.id).toBeDefined();
+      if (p.opens) expect(COMMAND_HOMES[p.opens.command], p.id).toBeDefined();
     }
   });
 
-  it("names menu places with the five menus (D-41), never the old File, Filter, View or Actions", () => {
-    for (const p of PAGES) expect(p.text, p.id).not.toMatch(/\b(File|Filter|View|Actions) ›/);
+  it("names the places as they are now: no menus, so never a menu path such as Review › Edit or Import › Import…", () => {
+    for (const p of PAGES) {
+      expect(p.text, p.id).not.toMatch(/\b(File|Filter|View|Actions|Help|Albums|Import) ›/);
+      expect(p.text, p.id).not.toMatch(/(?<!sidebar's )\*\*Review ›/);
+      expect(p.text, p.id).not.toMatch(/\bmenu\b/i);
+    }
   });
 
   it("the key list has the board's Review and compare keys, each one a real key of its window", () => {
@@ -166,10 +170,9 @@ describe("Help in Photo Review", () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
     });
-  const helpMenu = (item: RegExp) => {
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: "Help" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: item }));
-  };
+  // The top bar's ? opens Help; the rest is inside the Help window.
+  const openHelp = () => fireEvent.click(within(screen.getByRole("navigation", { name: "Tools" })).getByRole("button", { name: "Help" }));
+  const inHelp = (name: RegExp) => fireEvent.click(within(screen.getByRole("dialog", { name: "Help" })).getAllByRole("button", { name })[0]);
 
   it("F1 on the grid opens Photo Review's page; Esc closes Help, and keys never reach the grid", async () => {
     await start();
@@ -213,9 +216,9 @@ describe("Help in Photo Review", () => {
     expect(within(screen.getByRole("dialog", { name: "Help" })).getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
   });
 
-  it("Help › Help opens the start page; search opens a page with Enter", async () => {
+  it("the top bar's ? opens the start page; search opens a page with Enter", async () => {
     await start();
-    helpMenu(/^Help/);
+    openHelp();
     const help = screen.getByRole("dialog", { name: "Help" });
     expect(within(help).getByRole("heading", { name: "How can we help?" })).toBeInTheDocument();
     // a new user lands on Getting started open, its pages listed
@@ -231,26 +234,30 @@ describe("Help in Photo Review", () => {
     expect(within(help).getByRole("heading", { level: 1 })).not.toHaveTextContent("How can we help?");
   });
 
-  it("Help › Copy or Move opens that page, and Keyboard shortcuts is one click away", async () => {
+  it("Copy or Move is in Help's contents, and Keyboard shortcuts is one click away", async () => {
     await start();
-    helpMenu(/Copy or Move/);
+    openHelp();
+    inHelp(/^Importing/);
+    inHelp(/^Copy or Move/);
     const help = screen.getByRole("dialog", { name: "Help" });
     expect(within(help).getByRole("heading", { level: 1, name: "Copy or Move: your originals" })).toBeInTheDocument();
     fireEvent.click(within(help).getByRole("button", { name: /Keyboard shortcuts/ }));
     expect(within(help).getByRole("heading", { level: 1, name: "Keyboard shortcuts" })).toBeInTheDocument();
   });
 
-  it("Help › Show log folder asks the desktop app to open it", async () => {
+  it("Help's Show log folder asks the desktop app to open it", async () => {
     const showLogFolder = vi.fn(() => Promise.resolve());
     (window as unknown as { pyphotoDesktop: unknown }).pyphotoDesktop = { showLogFolder };
     await start();
-    helpMenu(/Show log folder/);
+    openHelp();
+    inHelp(/Show log folder/);
     expect(showLogFolder).toHaveBeenCalledTimes(1);
   });
 
   it("in a browser, Show log folder explains where the messages are", async () => {
     await start();
-    helpMenu(/Show log folder/);
+    openHelp();
+    inHelp(/Show log folder/);
     expect(await screen.findByText(/The log folder opens from the desktop app/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Where things are kept" }));
     expect(within(screen.getByRole("dialog", { name: "Help" })).getByRole("heading", { level: 1, name: "Where things are kept" })).toBeInTheDocument();

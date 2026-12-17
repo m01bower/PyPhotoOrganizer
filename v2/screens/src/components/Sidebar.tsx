@@ -5,12 +5,13 @@
  * - work: Review (Needs review with its date levels, Duplicates, Similar photos, Location review,
  *   Trash), Ratings, Saved filters, Original folders.
  * Each node shows its photo count; Pinned, Library, Albums and Review start open. Clicking a node
- * shows its photos; Ctrl+click opens it in a new tab. A Review line opens the screen its Review
- * menu item opens. Features switched off in Settings › Features hide their sections and lines.
+ * shows its photos; Ctrl+click opens it in a new tab. A Review line opens its screen (the sidebar is
+ * the Review screens' only home; there are no menus). Saved filters ends with "Manage saved
+ * filters…". Features switched off in Settings › Features hide their sections and lines.
  */
 import {
   Calendar, CalendarX2, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Download, Filter, Folder, Image, Images, Info, Lock,
-  MapPin, Palette, Plus, Square, Star, Tag, Trash2, Upload, Waves, X,
+  MapPin, Palette, Plus, Settings2, Square, Star, Tag, Trash2, Upload, Waves, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
@@ -388,7 +389,7 @@ const LOADERS: Record<string, Loader> = {
   },
   saved: async () => {
     const page = await call("filters/list_saved_filters", { page_size: 500 });
-    return page.items.map((f) => ({
+    const items: Item[] = page.items.map((f) => ({
       id: `filter:${f.filter_id}`,
       label: f.name,
       hasChildren: false,
@@ -397,6 +398,8 @@ const LOADERS: Record<string, Loader> = {
       uncounted: f.is_system,
       pick: { kind: "node", ref: `filter:${f.filter_id}`, label: f.name },
     }));
+    items.push({ id: "saved:manage", label: "Manage saved filters…", hasChildren: false, icon: <Settings2 size={ICON} aria-hidden="true" />, run: menu("filters.saved") });
+    return items;
   },
   tags: async (parent) => {
     const page = await call("ratings/list_tags", { parent_path: parent, page_size: 500 });

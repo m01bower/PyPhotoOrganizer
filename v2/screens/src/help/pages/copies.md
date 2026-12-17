@@ -4,7 +4,7 @@ The same file found twice is kept once. At import, a file already in the archive
 
 ## Duplicates
 
-**Review › Duplicates** finds copies of the same picture already in the archive, such as a copy that was made smaller. They are grouped, and nothing is settled until you say so.
+The sidebar's **Review › Duplicates** finds copies of the same picture already in the archive, such as a copy that was made smaller. They are grouped, and nothing is settled until you say so.
 
 - Groups with nothing to choose between are ticked: their copies agree, or only have blanks to fill. **Settle** keeps the copy the rules choose in each, fills in its blank details from the others, and sends the other copies to Trash (the delete vault). Untick any group you want to look at yourself. One **Undo** brings everything back.
 - Groups where something really differs open one at a time in [Compare side by side](#compare): **Compare the first** (`Enter`).
@@ -20,7 +20,7 @@ The same file found twice is kept once. At import, a file already in the archive
 
 Bursts and near-copies (the same scene a moment apart, or a copy that was resized) are grouped into **stacks**. A photo in a stack shows a badge in its corner; click it to compare the stack.
 
-- **Review › Similar photos** lists the stacks, oldest first. Choose one to see its photos, each with how close it is to the suggested pick.
+- The sidebar's **Review › Similar photos** lists the stacks, oldest first. Choose one to see its photos, each with how close it is to the suggested pick.
 - **Look-alikes** searches from one photo: among shots taken around the same time, or across the whole library whatever their dates (a WhatsApp copy, a scan of a print).
 - **Find similar photos** in the Utilities window groups the whole archive, a date range or the selected photos.
 
