@@ -8,9 +8,10 @@
  * Until the album tree editor is built, settings changed here are saved at once (update_album_export).
  * Controls are never greyed out: one that cannot act says why.
  */
+import { Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
-import type { AlbumExport, AlbumExportChange, AlbumNode, CopyNamePreview, ExportPlan, GoogleAccount, JobStatus } from "../api/types";
+import type { AlbumExport, AlbumExportChange, AlbumNode, CopyNamePreview, ExportPlan, GoogleAccount, JobStatus, LeftAlone, TargetType } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
@@ -32,6 +33,97 @@ export function sinceWords(e: AlbumExport): string {
 export function planWords(p: ExportPlan): string {
   const parts = [p.add && `copy ${p.add}`, p.replace && `replace ${p.replace}`, p.remove && `remove ${p.remove}`].filter(Boolean);
   return parts.length ? parts.join(", ") : "change nothing";
+}
+
+/** The two Refresh modes, set by the stored sync_deletions setting (CC-025). */
+export const MIRROR_WORDS = {
+  label: "Keep the folder exactly like the album",
+  on: "On: Refresh puts back missing or damaged copies and removes photos that left the album and files this album didn't make. You see every file first.",
+  off: "Off: Refresh only sends copies. Files already in the folder are left as they are.",
+};
+export const COPIES_ONLY = "Copies only: files already in the folder are left as they are.";
+const WHY_LEFT: Record<LeftAlone["why"], string> = { system: "made by the computer", link: "a link, not followed", other_album: "another album's copy" };
+
+/** The Refresh preview's count lines, in plain words ("2 new", "1 missing, put back"...). */
+export function refreshLines(p: ExportPlan, target: TargetType | null): string[] {
+  const lines = [`${p.add} new`, `${p.replace} replaced`];
+  if (!p.mirror) return lines;
+  if (target !== "google_photos") lines.push(`${p.missing} missing, put back`);
+  lines.push(`${p.remove} removed (left the album)`);
+  if (target !== "google_photos") lines.push(`${p.extra_files.length} ${p.extra_files.length === 1 ? "file" : "files"} this album didn't make will be removed`);
+  return lines;
+}
+
+/** What Refresh will do, before it does it: every file it would remove is named. Nothing happens until Refresh is pressed. */
+export function RefreshPreview({ plan, target, onCancel, onConfirm }: {
+  plan: ExportPlan;
+  target: TargetType | null;
+  onCancel: () => void;
+  onConfirm: (removeFiles: string[]) => void;
+}) {
+  const google = target === "google_photos";
+  const extras = plan.mirror && !google ? plan.extra_files : [];
+  return (
+    <Modal
+      title="Refresh the copies"
+      onClose={onCancel}
+      className="ae-preview"
+      foot={
+        <>
+          <span className="spacer" />
+          <button className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => onConfirm(extras)}>
+            {extras.length ? `Refresh and remove ${extras.length} ${extras.length === 1 ? "file" : "files"}` : "Refresh"}
+          </button>
+        </>
+      }
+    >
+      <p className="ae-mode">
+        <strong>{plan.mirror ? (google ? "Keep the Google Photos album exactly like the album." : "Keep the folder exactly like the album.") : COPIES_ONLY}</strong>
+      </p>
+      <ul className="ae-lines" aria-label="What Refresh will do">
+        {refreshLines(plan, target).map((l) => (
+          <li key={l} className={l.startsWith("0 ") ? "muted" : ""}>
+            {l}
+          </li>
+        ))}
+      </ul>
+      {extras.length > 0 && (
+        <ul className="ae-files" aria-label="Files that will be removed">
+          {extras.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+      )}
+      {plan.mirror && google && (
+        <p className="muted ae-small">
+          Copies missing from the Google album are put back during the Refresh. Photos added to it some other way are left alone: Google Photos does not let the app remove them.
+        </p>
+      )}
+      {plan.mirror && !google && (
+        <>
+          <p className="muted ae-small">
+            Files the computer makes (such as .DS_Store, Thumbs.db, desktop.ini, .Trashes, System Volume Information), links and other albums' copies are left alone. Nothing outside the
+            folder is touched.
+          </p>
+          {plan.left_alone.length > 0 && (
+            <>
+              <div className="ae-small">{plan.left_alone.length} left alone</div>
+              <ul className="ae-files" aria-label="Files left alone">
+                {plan.left_alone.map((f) => (
+                  <li key={f.path}>
+                    {f.path} <span className="muted">({WHY_LEFT[f.why]})</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </Modal>
+  );
 }
 
 function day(iso: string | null): string {
@@ -97,11 +189,13 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
   const follow = async (jobId: number, what: string) => {
     try {
       const done = await waitForJob(jobId, 500, setJob);
-      const r = (done.result ?? {}) as { added?: number; replaced?: number; removed?: number; recognised?: number };
+      const r = (done.result ?? {}) as { added?: number; replaced?: number; removed?: number; recognised?: number; put_back?: number; extra_removed?: number };
       const problems = jobFailures(done);
       notify(
         `${what}: ${r.added ?? 0} copied, ${r.replaced ?? 0} replaced, ${r.removed ?? 0} removed` +
           (r.recognised ? `, ${r.recognised} already there` : "") +
+          (r.put_back ? `, ${r.put_back} put back` : "") +
+          (r.extra_removed ? `, ${r.extra_removed} other files removed` : "") +
           (problems.length ? `; ${problems.length} could not be done` : ""),
         problems.length || done.state !== "succeeded" ? "warn" : "done",
       );
@@ -122,12 +216,15 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
     }
   };
 
-  const go = async () => {
+  const go = async (removeFiles: string[] = []) => {
     if (!run || picked === null) return;
     const { kind } = run;
     setRun(null);
     try {
-      const id = await call(kind === "refresh" ? "albumexport/start_refresh_export" : "albumexport/start_rebuild_export", { album_id: picked });
+      const id =
+        kind === "refresh"
+          ? await call("albumexport/start_refresh_export", { album_id: picked, ...(removeFiles.length ? { remove_files: removeFiles } : {}) })
+          : await call("albumexport/start_rebuild_export", { album_id: picked });
       void follow(id, kind === "refresh" ? "Refresh" : "Rebuild");
     } catch (e) {
       fail(e, kind === "refresh" ? "Refresh" : "Rebuild");
@@ -187,7 +284,11 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
             onClick={() => setPicked(a.album_id)}
           >
             <span className="ae-album-name">{a.name}</span>
-            {a.export_enabled && <span title={`Exports to ${a.target_type ? TARGET_WORDS[a.target_type] : "nowhere yet"}`}>⇪</span>}
+            {a.export_enabled && (
+              <span title={`Exports to ${a.target_type ? TARGET_WORDS[a.target_type] : "nowhere yet"}`}>
+                <Upload size={13} aria-label="Exported" />
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -213,15 +314,17 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
                 </div>
                 <div className="ae-row">
                   <button className="btn primary" onClick={() => void ask("refresh")}>
-                    ⟳ Refresh
+                    <RefreshCw size={14} aria-hidden="true" /> Refresh
                   </button>
                   <button className="btn" onClick={() => void ask("rebuild")}>
                     Rebuild
                   </button>
                 </div>
                 <p className="muted ae-small">
-                  Refresh copies in new photos, replaces revised ones and, with sync deletions, removes those that left. Rebuild deletes the
-                  album's own copies and makes them again; nothing else in the folder is touched.
+                  {exp.sync_deletions
+                    ? "Refresh keeps the folder exactly like the album: it shows every file it would remove first."
+                    : "Refresh only sends copies: files already in the folder are left as they are."}{" "}
+                  Rebuild deletes the album's own copies and makes them again.
                 </p>
               </div>
             ) : (
@@ -246,9 +349,10 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
           </>
         )}
       </aside>
-      {run && (
+      {run?.kind === "refresh" && <RefreshPreview plan={run.plan} target={exp?.target_type ?? null} onCancel={() => setRun(null)} onConfirm={(files) => void go(files)} />}
+      {run?.kind === "rebuild" && (
         <Modal
-          title={run.kind === "refresh" ? "Refresh the copies" : "Rebuild the copies"}
+          title="Rebuild the copies"
           onClose={() => setRun(null)}
           foot={
             <>
@@ -257,15 +361,13 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
                 Cancel
               </button>
               <button className="btn primary" onClick={() => void go()}>
-                {run.kind === "refresh" ? "Refresh" : "Rebuild"}
+                Rebuild
               </button>
             </>
           }
         >
-          <p>
-            {run.kind === "refresh" ? "Refresh" : "Rebuild"} will {planWords(run.plan)}.
-          </p>
-          {run.kind === "rebuild" && <p className="muted">Only the files this album made are deleted; anything else in the folder stays.</p>}
+          <p>Rebuild will {planWords(run.plan)}.</p>
+          <p className="muted">Only the files this album made are deleted; anything else in the folder stays.</p>
         </Modal>
       )}
       {typing && (
@@ -316,7 +418,9 @@ function Settings({ album, exp, onSave, onChooseFolder, onTarget }: {
   return (
     <div className="ae-settings">
       <div className="ae-row">
-        <h3 className="ae-h">⇪ Export</h3>
+        <h3 className="ae-h">
+          <Upload size={14} aria-hidden="true" /> Export
+        </h3>
         <span className="spacer" />
         {exp.enabled ? (
           <button className="link" onClick={() => void onSave({ enabled: false })}>
@@ -348,7 +452,9 @@ function Settings({ album, exp, onSave, onChooseFolder, onTarget }: {
           </span>
         ) : (
           <span className="ae-row">
-            <span>🗀 {exp.target_name ?? "no folder chosen"}</span>
+            <span className="ae-row">
+              <Folder size={14} aria-hidden="true" /> {exp.target_name ?? "no folder chosen"}
+            </span>
             <button className="btn" onClick={() => void onChooseFolder(target === "meural" ? "meural" : "folder")}>
               Choose folder…
             </button>
@@ -424,11 +530,14 @@ function Settings({ album, exp, onSave, onChooseFolder, onTarget }: {
                   : "Each sub-album in its own folder"}
           </span>
         </span>
-        <span className="ae-label">Sync deletions</span>
-        <label>
-          <input type="checkbox" checked={exp.sync_deletions} onChange={(e) => void onSave({ sync_deletions: e.target.checked })} /> Refresh removes
-          copies of photos that left the album
-        </label>
+        <span className="ae-label">Other files</span>
+        <span className="ae-col">
+          <label>
+            <input type="checkbox" checked={exp.sync_deletions} onChange={(e) => void onSave({ sync_deletions: e.target.checked })} /> {MIRROR_WORDS.label}
+          </label>
+          <span className={`ae-small${exp.sync_deletions ? "" : " muted"}`}>{MIRROR_WORDS.on}</span>
+          <span className={`ae-small${exp.sync_deletions ? " muted" : ""}`}>{MIRROR_WORDS.off}</span>
+        </span>
       </div>
     </div>
   );

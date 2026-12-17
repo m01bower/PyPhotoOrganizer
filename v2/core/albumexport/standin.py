@@ -3,7 +3,8 @@
 Album 2 (Tuscany 2019) starts with export on to a folder target named
 "Frame SD card", with copies of photos 1-4 already made, so it shows 2 new.
 Export settings, the copies each album made and the Google sign-in are kept
-in module state; no files are copied and no keyring is touched.
+in module state; no files are copied and no keyring is touched, so a Refresh
+preview never finds missing copies or files the album did not make (CC-025).
 """
 from __future__ import annotations
 
@@ -189,13 +190,16 @@ def preview_refresh_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan
     with fakes.lock():
         s = _enabled(album_id)
         new, changed, gone = _counts(album_id)
-        return {"add": new, "replace": changed, "remove": gone if s["sync_deletions"] else 0}
+        mirror = bool(s["sync_deletions"])
+        return {"add": new, "replace": changed, "remove": gone if mirror else 0, "missing": 0, "extra_files": [],
+                "left_alone": [], "mirror": mirror}
 
 
 def preview_rebuild_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan:
     with fakes.lock():
         s = _enabled(album_id)
-        return {"add": len(_members(album_id)), "replace": 0, "remove": len(s["copies"])}
+        return {"add": len(_members(album_id)), "replace": 0, "remove": len(s["copies"]), "missing": 0,
+                "extra_files": [], "left_alone": [], "mirror": False}
 
 
 def _check_target(album_id: AlbumId) -> dict[str, Any]:
@@ -233,7 +237,8 @@ def _refresh(album_id: AlbumId, rebuild: bool) -> dict[str, int]:
 
 def _job(job_type: str) -> None:
     def handler(h: JobHandle) -> dict[str, Any]:
-        total = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0, "recognised": 0}
+        total = {"changed": 0, "failed": [], "added": 0, "replaced": 0, "removed": 0, "recognised": 0,
+                 "put_back": 0, "extra_removed": 0, "extra_kept": 0}
         for album_id in h.params["album_ids"]:
             try:
                 _check_target(album_id)
@@ -248,7 +253,10 @@ def _job(job_type: str) -> None:
     runtime.jobs().register(job_type, handler)
 
 
-def start_refresh_export(ctx: RequestContext, album_id: AlbumId) -> JobId:
+def start_refresh_export(ctx: RequestContext, album_id: AlbumId, remove_files: list[str] | None = None) -> JobId:
+    if remove_files is not None and (not isinstance(remove_files, list)
+                                     or not all(isinstance(f, str) and f for f in remove_files)):
+        raise invalid("remove_files", "must be a list of file paths from the Refresh preview")
     with fakes.lock():
         _check_target(album_id)
     _job("export_album")
