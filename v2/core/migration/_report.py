@@ -70,8 +70,13 @@ class Notes:
 
 # --- the final check ---------------------------------------------------------------------------
 
+MADE_HERE = {"Albums": "membership = 'filter'"}
+"""Rows the migration adds beside the copied ones (smart albums made from saved searches): not counted as copied."""
+
+
 def _count(conn: Any, table: str) -> int:
-    return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+    where = f" WHERE NOT ({MADE_HERE[table]})" if table in MADE_HERE else ""
+    return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"{where}').fetchone()[0])
 
 
 def _tables(r: "Run") -> list[dict[str, Any]]:
@@ -172,7 +177,7 @@ def build(r: "Run") -> dict[str, Any]:
     return result
 
 
-def add_archive_read(job_id: int, summary: dict[str, Any]) -> None:
+def add_archive_read(job_id: int, summary: dict[str, Any], placed: str = "") -> None:
     """Add what reading the archive's files gave (CC-014) to the end of the text report."""
     levels = ", ".join(f"level {n}: {c}" for n, c in enumerate(summary["levels"], 1))
     lines = ["", "Archive files read (only read; camera, size and dates as 3.0's import reads them):",
@@ -181,7 +186,8 @@ def add_archive_read(job_id: int, summary: dict[str, Any]) -> None:
              f"  dates scored by 3.0's rules: {levels}",
              f"  put in Needs review: {summary['to_review']} (as an import would: level 2 or worse, no date, "
              f"before 1900; {summary['filed_elsewhere']} because 3.0's date is not the date they are filed under)",
-             f"  dates the operator corrected or accepted in 2.x, kept as they are: {summary['kept_dates']}"]
+             f"  dates the operator corrected or accepted in 2.x, kept as they are: {summary['kept_dates']}",
+             f"  camera GPS put on the map, and positions suggested for the rest: {placed}"]
     path = _report_path(job_id)
     if path.exists():
         with path.open("a", encoding="utf-8") as f:
@@ -227,6 +233,10 @@ def _text(r: "Run", tables: list[dict[str, Any]], totals: dict[str, int], sample
     if orphans:
         out += ["", "References whose parent today's database no longer has (copied as they are):"]
         out += [f"  {k}: {n}" for k, n in sorted(orphans.items())]
+    searches = [n for n in notes if n["table"] == "SavedQueries"]
+    notes = [n for n in notes if n["table"] != "SavedQueries"]
+    out += ["", f"Saved searches ({len(searches)}): what became of each"]
+    out += [f"  {n['key'].removeprefix('search ')}: {n['text']}" for n in searches]
     out += ["", f"Failures ({len(failures)}): rows NOT migrated"]
     out += [f"  {f['table']} {f['key']}: {f['text']}" for f in failures]
     out += ["", f"Notes ({len(notes)}): rows migrated, with something to know"]
