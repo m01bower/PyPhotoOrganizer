@@ -200,16 +200,19 @@ class _Suggester:
 
     def _place_word(self, conn: sqlite3.Connection, pid: int) -> dict[str, Any] | None:
         fields: dict[str, str] = {}
-        for r in conn.execute("SELECT tag_name, value FROM MetadataEvidence WHERE photo_id = ? AND tag_name IN "
-                              f"({', '.join('?' * len(PLACE_FIELDS))}) AND value IS NOT NULL ORDER BY id",
+        for r in conn.execute("SELECT e.tag_name, e.value FROM MetadataEvidence e LEFT JOIN ImportStaging s "
+                              f"ON s.id = e.staging_id WHERE {_common.EVIDENCE_PHOTO} = ? AND e.tag_name IN "
+                              f"({', '.join('?' * len(PLACE_FIELDS))}) AND e.value IS NOT NULL "
+                              "ORDER BY IFNULL(s.is_kept, 0) DESC, e.id",
                               (pid, *PLACE_FIELDS)):
             fields.setdefault(PLACE_FIELDS[r[0]], r[1].strip())
         if fields.get("country"):
             reason = "City, region and country in the metadata: " + ", ".join(
                 v for v in (fields.get("city"), fields.get("region"), fields["country"]) if v)
             return _area(fields["country"], fields.get("region"), fields.get("city"), reason)
-        for kind, value in conn.execute("SELECT clue_type, value FROM EventClues WHERE photo_id = ? AND clue_type IN "
-                                        "('keyword', 'folder_word') ORDER BY clue_type DESC, id", (pid,)):
+        for kind, value in conn.execute("SELECT e.clue_type, e.value FROM EventClues e LEFT JOIN ImportStaging s "
+                                        f"ON s.id = e.staging_id WHERE {_common.EVIDENCE_PHOTO} = ? AND e.clue_type "
+                                        "IN ('keyword', 'folder_word') ORDER BY e.clue_type DESC, e.id", (pid,)):
             phrases = _WORDS.findall(value)
             # the whole value, its runs of words ("San Gimignano"), then each word alone ("Holiday Spain")
             for word in [value, *phrases, *(w for ph in phrases for w in re.split(r"[ '\-]", ph))]:
