@@ -18,7 +18,8 @@ import { DuplicateRulesPanel } from "./DuplicateRules";
 import { differWords, fillWords, keepWords, plural, tabWords } from "./words";
 import { KeyHint, ReviewPane } from "./ReviewPane";
 import { RedX } from "../components/PhotoCell";
-import { Filter } from "lucide-react";
+import { Filter, Images } from "lucide-react";
+import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
 import "./review.css";
 
 interface Props {
@@ -235,6 +236,8 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
               setToken((t) => t + 1);
             }}
           />
+        ) : groups && !groups.length ? (
+          <div className="empty-aside">Nothing to settle</div>
         ) : (
           <>
             <div className="rv-box dp-settle">
@@ -278,9 +281,7 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
         )
       }
     >
-      {groups && !groups.length && (
-        <p className="rv-empty">No duplicates to settle. Copies found at import were already kept once; the rules decide what else counts as the same picture.</p>
-      )}
+      {groups && !groups.length && <NoDuplicates onRules={() => setRules(true)} />}
       {easy.length > 0 && (
         <>
           <div className="dp-section">
@@ -316,5 +317,56 @@ function FactPair({ name, what }: { name: string; what: string }) {
       <span>{name}</span>
       <span className="muted">{what}</span>
     </>
+  );
+}
+
+/** No duplicate groups: no photos yet, or nothing left, with how many copies the imports left out. */
+function NoDuplicates({ onRules }: { onRules: () => void }) {
+  const library = useLibraryCount();
+  const [leftOut, setLeftOut] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    call("imports/list_import_sessions", { page_size: 200 })
+      .then((p) => live && setLeftOut(p.items.reduce((n, x) => n + x.totals.copies_in_import + x.totals.already_in_archive, 0)))
+      .catch(() => live && setLeftOut(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (library === 0)
+    return (
+      <EmptyState
+        icon={<Images size={30} strokeWidth={1.6} aria-hidden="true" />}
+        title="No photos yet"
+        actions={
+          <button className="btn primary" onClick={() => runMenu("file.import")}>
+            Import…
+          </button>
+        }
+      >
+        Import photos first. Copies of the same picture wait here, so you choose which one to keep.
+      </EmptyState>
+    );
+  return (
+    <EmptyState
+      title="Nothing left to check here"
+      actions={
+        <>
+          {leftOut ? (
+            <button className="btn" onClick={() => runMenu("file.import-history")}>
+              Open Import history
+            </button>
+          ) : null}
+          <button className="btn" onClick={onRules}>
+            <Filter size={13} aria-hidden="true" /> Duplicate rules
+          </button>
+        </>
+      }
+    >
+      {leftOut
+        ? `Your imports found ${plural(leftOut, "exact copy", "exact copies")} of photos already kept, the same file twice, and kept each picture once. Import history lists them. `
+        : "No two photos are copies of the same picture. "}
+      Copies saved differently, smaller or with other details, show up here under the duplicate rules.
+    </EmptyState>
   );
 }

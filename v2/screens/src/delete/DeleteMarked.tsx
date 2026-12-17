@@ -16,6 +16,7 @@ import { call, photoImage } from "../api/client";
 import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { RedX } from "../components/PhotoCell";
+import { EmptyState } from "../review/EmptyState";
 import { useNotices } from "../state/notices";
 import { MAX_BATCH, chunks, dayWords, failedWords, photoWords, sizeWords } from "./words";
 
@@ -201,7 +202,7 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
   ) : (
     <>
       <div className="dl-foot-words">
-        {progressLine ?? (
+        {progressLine ?? (photos && !photos.length ? null : (
           <>
             <div>
               <strong>{photoWords(ticked.length)}</strong> go to the delete vault
@@ -212,14 +213,20 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
               Click a photo to unmark it. Nothing is erased: the vault keeps them until you empty it, and they can be restored.
             </div>
           </>
-        )}
+        ))}
       </div>
-      <button className="btn" onClick={() => setKept(kept.size ? new Set() : new Set(photos?.map((p) => p.photo_id) ?? []))}>
-        {kept.size ? "Mark all again" : "Unmark all"}
-      </button>
-      <button className="btn dl-danger" onClick={deleteTicked}>
-        Delete {photoWords(ticked.length)} <span className="kbd">Ctrl+Del</span>
-      </button>
+      {photos && photos.length > 0 && (
+        <button className="btn" onClick={() => setKept(kept.size ? new Set() : new Set(photos.map((p) => p.photo_id)))}>
+          {kept.size ? "Mark all again" : "Unmark all"}
+        </button>
+      )}
+      {photos && !ticked.length ? (
+        <span className="dl-nothing">Nothing marked</span>
+      ) : (
+        <button className="btn dl-danger" onClick={deleteTicked}>
+          Delete {photoWords(ticked.length)} <span className="kbd">Ctrl+Del</span>
+        </button>
+      )}
     </>
   );
 
@@ -236,10 +243,18 @@ export function DeleteMarked({ offerIds, onClose, onDone }: {
           bring them back from File › Delete vault, or with Undo.
         </p>
       ) : !photos.length ? (
-        <p>
-          No photo has the red X. Press <span className="kbd">D</span> on a photo in the grid to mark it for delete, then come back here, or select photos
-          and press <span className="kbd">Delete</span>.
-        </p>
+        <EmptyState
+          icon={<Trash2 size={30} strokeWidth={1.6} aria-hidden="true" />}
+          title="Nothing is marked for delete"
+          actions={
+            <button className="btn" onClick={onClose}>
+              Back to photos
+            </button>
+          }
+        >
+          Press <span className="kbd">D</span> on a photo in Photo Review to give it the red X, or select photos and press <span className="kbd">Delete</span>. Marked
+          photos wait here for a last look before they go to the delete vault.
+        </EmptyState>
       ) : (
         GROUPS.map((g) => {
           const members = photos.filter((p) => (reasons.get(p.photo_id)?.reason ?? "marked") === g.reason);

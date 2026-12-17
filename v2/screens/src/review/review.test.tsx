@@ -300,11 +300,40 @@ describe("Needs review window", () => {
     key("Enter"); // nothing to accept: says so, never breaks
   });
 
-  it("an empty list says so", async () => {
+  it("an empty list says so in the middle, and leads to the list where photos still wait", async () => {
     reviewEngine(engine, []);
-    open({ queue: "before_1900" });
-    expect(await screen.findByText(/Nothing waits in this list/)).toBeTruthy();
+    const props = open({ queue: "before_1900" });
+    expect(await screen.findByRole("status", { name: "Nothing left to check here" })).toBeTruthy();
+    expect(screen.getByText("2 photos still wait in Needs review.")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Needs review: Before 1900" })).toBeTruthy();
+    expect(screen.getByText("Nothing to decide here")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Needs review (2)" }));
+    expect(props.onQueue).toHaveBeenCalledWith("needs_review");
+  });
+
+  it("on a first start with no photos, says so and offers Import…", async () => {
+    reviewEngine(engine, []);
+    engine.on("review/get_review_counts", () => ({ ...COUNTS, needs_review: 0, problems: 0, total: 0 }));
+    engine.on("filters/list_tree_nodes", () => page([{ node_ref: "library:all", label: "All photos", count: 0, has_children: false }]));
+    const menu = vi.fn();
+    window.addEventListener("pyphoto:menu", (e) => menu((e as CustomEvent<string>).detail));
+    open({ queue: "needs_review" });
+    expect(await screen.findByRole("status", { name: "No photos yet" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+    expect(menu).toHaveBeenCalledWith("file.import");
+  });
+
+  it("a group whose photos each have their own date offers each photo's own date, never one date for all", async () => {
+    reviewEngine(engine, [{ ...groups[0], suggested: { value: "2020-03-08", precision: "day", source: "filename" }, question: "Is 8 March 2020 right?" }]);
+    engine.on("review/list_review_photos", () =>
+      page([1, 2].map((id) => ({ photo: photo(id), current: null, will_get: { value: id === 1 ? "2020-03-08" : "2021-07-14", precision: "day", source: "filename" }, date_score: 50, date_level: 3, flags: [] }))),
+    );
+    engine.on("review/set_taken_date", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+    open({ queue: "needs_review" });
+    expect(await screen.findByText("Are these dates right?")).toBeTruthy();
+    expect(screen.queryByText("Is 8 March 2020 right?")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Use each photo's own date for 2 photos" }));
+    await waitFor(() => expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [1, 2], use_suggestion: true }));
   });
 });
 
@@ -391,13 +420,22 @@ describe("Duplicates window", () => {
     expect(props.onClose).toHaveBeenCalled();
   });
 
-  it("with nothing to settle, the button says so instead of being greyed out", async () => {
+  it("with nothing to settle, says so in the middle and how many copies the imports left out", async () => {
     engine.on("merge/list_duplicate_groups", () => page([]));
+    engine.on("filters/list_tree_nodes", () => page([{ node_ref: "library:all", label: "All photos", count: 66, has_children: false }]));
+    const totals = (copies: number, already: number) => ({ copies_in_import: copies, already_in_archive: already });
+    engine.on("imports/list_import_sessions", () => page([{ session_id: "a", totals: totals(3, 0) }, { session_id: "b", totals: totals(0, 2) }]));
+    const menu = vi.fn();
+    window.addEventListener("pyphoto:menu", (e) => menu((e as CustomEvent<string>).detail));
     open();
-    expect(await screen.findByText(/No duplicates to settle/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Settle 0 groups" }));
-    expect(await screen.findByText("No groups can be settled together right now.")).toBeTruthy();
-    expect(engine.callsTo("merge/start_settle_duplicates")).toHaveLength(0);
+    expect(await screen.findByRole("status", { name: "Nothing left to check here" })).toBeTruthy();
+    expect(await screen.findByText(/Your imports found 5 exact copies of photos already kept/)).toBeTruthy();
+    expect(screen.getByText("Nothing to settle")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Settle 0 groups" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Import history" }));
+    expect(menu).toHaveBeenCalledWith("file.import-history");
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate rules" }));
+    expect(await screen.findByRole("button", { name: /Rules/, pressed: true })).toBeTruthy();
   });
 
   it("Duplicate rules: each change is saved and the counts change with it", async () => {

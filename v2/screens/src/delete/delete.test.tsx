@@ -101,9 +101,10 @@ describe("Delete marked photos", () => {
   it("with nothing marked, says how to mark; with everything unmarked, explains instead of deleting", async () => {
     marked([]);
     shown(<DeleteMarked offerIds={[]} onClose={() => {}} onDone={() => {}} />);
-    expect(await screen.findByText(/No photo has the red X\. Press/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Delete 0 photos/ }));
-    expect(await screen.findByText(/Press D on a photo in the grid to mark it\./)).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Nothing is marked for delete" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing marked")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete 0 photos/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unmark all" })).toBeNull();
     expect(engine.callsTo("ratings/delete_red_x_photos")).toEqual([]);
   });
 
@@ -214,7 +215,7 @@ describe("in Photo Review", () => {
     await start();
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1003/ }));
     key("Delete", true);
-    expect(await screen.findByText(/No photo has the red X\. Press/)).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Nothing is marked for delete" })).toBeInTheDocument();
   });
 
   it("Review › Delete vault and Delete marked photos… open their windows", async () => {
@@ -226,7 +227,9 @@ describe("in Photo Review", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: item }));
     };
     menu("Review", /Delete vault/);
-    expect(await screen.findByText(/The delete vault is empty/)).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "The delete vault is empty" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing in the vault")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Restore 0 photos/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     menu("Review", /Delete marked photos/);
     expect(await screen.findByRole("dialog", { name: "Delete marked photos" })).toBeInTheDocument();

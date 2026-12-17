@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Edit, EditList, Touchups, UnderwaterFix } from "../api/types";
-import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { changeWords, proposed } from "./engine";
 import { depthColour, zoomStep } from "./Stage";
 
@@ -374,6 +374,10 @@ describe("Underwater fix", () => {
     fireEvent.click(cell(1));
     key("u");
     const view = await screen.findByRole("dialog", { name: "Underwater fix" });
+    // the photo stays in view behind the card that asks for the download
+    const card = await within(view).findByRole("region", { name: "One download first" });
+    expect(within(view).getByRole("img", { name: photo(1).file_name })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Not now" })).toBeInTheDocument();
     fireEvent.click(await within(view).findByRole("button", { name: "Download the depth model" }));
     await within(view).findByRole("img", { name: /with the underwater fix/ });
     expect(engine.callsTo("underwater/start_underwater_model_download")).toHaveLength(1);
