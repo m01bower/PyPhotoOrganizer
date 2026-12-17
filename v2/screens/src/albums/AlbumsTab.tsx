@@ -447,7 +447,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           {...dragAlbum(a.album_id)}
           {...dropProps(key, a.album_id)}
         >
-          <AlbumThumb photo={covers.get(a.album_id)} />
+          <AlbumThumb photo={covers.get(a.album_id)} smart={a.membership === "filter"} />
           <span className="al-li-text">
             <span className="al-li-name">{a.name}</span>
             <span className={`al-li-kind${a.membership === "filter" ? " smart" : ""}`}>
@@ -505,7 +505,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
                 </div>
               </li>
             )}
-            {albums.map((a) => listRow(a, `a${a.album_id}`, a.path.length - 1))}
+            {/* a pinned top-level album with nothing inside is listed once, under Pinned (as the mockup draws it) */}
+            {albums.filter((a) => !(a.is_pinned && a.parent_id === null && !a.has_children)).map((a) => listRow(a, `a${a.album_id}`, a.path.length - 1))}
           </ul>
           {!albums.length && !isNew && <p className="muted al-pad">Your albums will be listed here.</p>}
         </div>

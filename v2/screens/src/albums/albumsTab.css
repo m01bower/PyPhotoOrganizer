@@ -62,7 +62,7 @@ button.al-group-title { padding: 0; }
 .al-head .btn { display: inline-flex; align-items: center; gap: 5px; }
 .al-grid { flex: 1; min-height: 0; position: relative; }
 .al-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 60px 40px; max-width: 560px; margin: auto; height: 100%; }
-.al-empty h2 { margin: 6px 0 0; font-size: 20px; color: var(--heading); }
+.al-empty h2 { margin: 6px 0 0; font-size: 20px; color: var(--text); }
 .al-empty p { margin: 0; line-height: 1.5; }
 .al-empty-icons { display: flex; gap: 10px; }
 .al-empty-icon { display: inline-flex; width: 56px; height: 56px; align-items: center; justify-content: center; border-radius: 10px; background: var(--surface-3); color: var(--text); }
@@ -101,3 +101,7 @@ button.al-group-title { padding: 0; }
 .al-hold { padding: 8px 10px; border-radius: var(--radius); background: var(--surface-3); line-height: 1.45; color: var(--text-2); }
 .al-hold strong { color: var(--text); }
 .al-update { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+
+/* links on the Albums tab read as plain accent words, as in the mockup */
+.al-tab .link, .al-save .link { text-decoration: none; }
+.al-tab .link:hover, .al-save .link:hover { text-decoration: underline; }

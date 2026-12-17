@@ -21,15 +21,18 @@ async function wall(ui) {
 /** Open an album from the cover wall (covers can be dragged, so the click goes to the element). */
 async function open(ui, name) {
   await wall(ui);
-  await ui.click({ selector: '.al-cover-name', name }, { dom: true });
+  // the last match: "Venice" also starts "Venice weekend 2019", which comes first on the wall
+  await ui.click({ selector: '.al-cover-name', name, last: true }, { dom: true });
   await ui.waitFor({ selector: '.al-right' });
 }
 
-/** A rule from the filter bar's Marks drop-down, then Done. */
+/** A rule from the filter bar's Marks drop-down, then Done: the Albums tab's bar when it is open (Photos
+ * stays drawn beneath it), else the Photos bar. */
 async function marks(ui, pick, done = true) {
-  await ui.click({ selector: '.filter-bar .shortcut', name: 'Marks' });
-  await ui.click({ selector: '.popover button', name: pick });
-  if (done) await ui.click({ selector: '.popover button', name: 'Done' });
+  const bar = (await ui.has({ selector: '.al-tab .filter-bar' })) ? '.al-tab .filter-bar' : '.filter-bar';
+  await ui.click({ selector: `${bar} .shortcut`, name: 'Marks' });
+  await ui.click({ selector: `${bar} .popover button`, name: pick });
+  if (done) await ui.click({ selector: `${bar} .popover button`, name: 'Done' });
 }
 
 /** The fresh library with no albums again: what an earlier shot made goes. */

@@ -137,6 +137,8 @@ describe("the cover wall (frame 2)", () => {
     const pinned = await screen.findByRole("region", { name: "Pinned" });
     expect(within(pinned).getByText("Grandkids")).toBeInTheDocument();
     expect(within(pinned).getByText("Shared")).toBeInTheDocument();
+    // a pinned top-level album is shown once, under Pinned
+    expect(within(screen.getByRole("region", { name: "Not in a group" })).queryByText("Grandkids")).toBeNull();
     const italy = screen.getByRole("region", { name: "Italy" });
     expect(within(italy).getByText("Best of Italy")).toBeInTheDocument();
     expect(within(italy).getByText("Smart")).toBeInTheDocument();
@@ -159,7 +161,7 @@ describe("the cover wall (frame 2)", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Most photos" }));
     const loose = screen.getByRole("region", { name: "Not in a group" });
     const names = [...loose.querySelectorAll(".al-cover")].map((b) => b.textContent);
-    expect(names.map((n) => n?.replace(/^\s*(Smart|Shared)*/, ""))).toEqual(["Grandkids 2,310", "Family 1,940", "Sunsets 318"].map((x) => x));
+    expect(names.map((n) => n?.replace(/^\s*(Smart|Shared)*/, ""))).toEqual(["Family 1,940", "Sunsets 318"]);
   });
 
   it("clicking a cover opens the album; Esc and All albums come back", async () => {

@@ -46,7 +46,7 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
   for (const p of albums.filter((a) => a.has_children)) {
     groups.push({ key: `g${p.album_id}`, title: p.path.join(" › "), album: p, items: shown(albums.filter((a) => a.parent_id === p.album_id)) });
   }
-  groups.push({ key: "loose", title: "Not in a group", album: null, items: shown(albums.filter((a) => a.parent_id === null && !a.has_children)) });
+  groups.push({ key: "loose", title: "Not in a group", album: null, items: shown(albums.filter((a) => a.parent_id === null && !a.has_children && !a.is_pinned)) });
 
   const cover = (a: AlbumNode, group: string) => {
     const key = `${group}:${a.album_id}`;
@@ -54,7 +54,7 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
       <li key={key}>
         <button className={`al-cover${dropOn === key ? " drop" : ""}`} onClick={() => onOpen(a.album_id)} {...dragAlbum(a.album_id)} {...dropProps(key, a.album_id)}>
           <span className="al-cover-img">
-            <AlbumThumb photo={covers.get(a.album_id)} size="medium" big />
+            <AlbumThumb photo={covers.get(a.album_id)} size="medium" big smart={a.membership === "filter"} />
             <span className="al-cover-marks">
               {a.membership === "filter" && (
                 <span className="al-badge">

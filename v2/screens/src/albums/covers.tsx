@@ -2,7 +2,7 @@
  * Album covers: each album's first photo (albums.list_album_photos, one photo), for the cover wall
  * and the album list. An album holding only albums shows the first photo of the albums inside it.
  */
-import { PanelTop } from "lucide-react";
+import { Filter as FilterIcon, PanelTop } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import type { AlbumNode, ImageSize, PhotoSummary } from "../api/types";
@@ -32,10 +32,10 @@ export function useCovers(albums: AlbumNode[] | null): Map<number, PhotoSummary 
   return covers;
 }
 
-export function AlbumThumb({ photo, size = "small", big = false }: { photo: PhotoSummary | null | undefined; size?: ImageSize; big?: boolean }) {
+export function AlbumThumb({ photo, size = "small", big = false, smart = false }: { photo: PhotoSummary | null | undefined; size?: ImageSize; big?: boolean; smart?: boolean }) {
   return (
     <span className={`al-thumb${big ? " big" : ""}`}>
-      {photo ? <img src={photoImage(photo, size)} alt="" loading="lazy" draggable={false} /> : <PanelTop size={big ? 26 : 13} aria-hidden="true" />}
+      {photo ? <img src={photoImage(photo, size)} alt="" loading="lazy" draggable={false} /> : smart ? <FilterIcon size={big ? 26 : 13} aria-hidden="true" /> : <PanelTop size={big ? 26 : 13} aria-hidden="true" />}
     </span>
   );
 }
