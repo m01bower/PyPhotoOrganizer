@@ -5,10 +5,13 @@
  * - element: the open window, rendered once at the end of Photo Review;
  * - selectionButton: "Underwater fix U" for the selection bar (board UnderwaterStart).
  * The callbacks never change, so Photo Review's key handler can hold them.
+ * An edit screen that fails to draw never leaves a dead window: it says so, with the way back
+ * (saved changes are in the engine already), and the error goes to the app's log.
  */
 import { Waves } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { Component, useCallback, useRef, useState, type ReactNode } from "react";
 import { call } from "../api/client";
+import { BackToPhotos } from "../components/BackToPhotos";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { EditView } from "./EditView";
@@ -21,6 +24,37 @@ interface Options {
   focus: number | null;
   /** Reload the grid after photos were changed. */
   onChanged: () => void;
+}
+
+/** An edit screen that failed to draw: plain words and the way back, instead of an empty window. */
+export class EditFailed extends Component<{ onBack: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error) {
+    console.error(`The edit screen failed to draw: ${error.stack ?? error.message}`);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="ed-view" role="dialog" aria-label="Edit view">
+        <header className="ed-top">
+          <BackToPhotos onBack={this.props.onBack} esc />
+        </header>
+        <div className="ed-main">
+          <div className="ed-stage">
+            <div className="ed-message error">
+              <p>The editor hit a problem and could not show this photo. Your saved changes are kept.</p>
+              <button className="btn" onClick={this.props.onBack}>
+                Back to photos
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }
 
 type Open = { kind: "edit" | "underwater"; ids: number[]; start: number; key: number };
@@ -64,26 +98,28 @@ export function useEditScreens({ ids, focus, onChanged }: Options) {
   }, []);
 
   const element = open && (
-    open.kind === "edit" ? (
-      <EditView
-        key={open.key}
-        ids={open.ids}
-        startId={open.start}
-        onClose={finished}
-        onUnderwater={(id) => setOpen({ kind: "underwater", ids: [id], start: id, key: ++opened.current })}
-      />
-    ) : (
-      <UnderwaterView
-        key={open.key}
-        ids={open.ids}
-        startId={open.start}
-        onClose={finished}
-        onEditTools={(id, changed) => {
-          if (changed.length) now.current.onChanged();
-          setOpen({ kind: "edit", ids: open.ids.includes(id) ? open.ids : [id], start: id, key: ++opened.current });
-        }}
-      />
-    )
+    <EditFailed key={open.key} onBack={() => finished(open.ids)}>
+      {open.kind === "edit" ? (
+        <EditView
+          key={open.key}
+          ids={open.ids}
+          startId={open.start}
+          onClose={finished}
+          onUnderwater={(id) => setOpen({ kind: "underwater", ids: [id], start: id, key: ++opened.current })}
+        />
+      ) : (
+        <UnderwaterView
+          key={open.key}
+          ids={open.ids}
+          startId={open.start}
+          onClose={finished}
+          onEditTools={(id, changed) => {
+            if (changed.length) now.current.onChanged();
+            setOpen({ kind: "edit", ids: open.ids.includes(id) ? open.ids : [id], start: id, key: ++opened.current });
+          }}
+        />
+      )}
+    </EditFailed>
   );
 
   const selectionButton = (

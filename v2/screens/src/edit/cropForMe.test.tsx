@@ -256,6 +256,56 @@ describe("Crop for me in the edit view", () => {
     expect(engine.callsTo("edits/find_crop_suggestions")).toHaveLength(0);
   });
 
+  // The freeze of 17 Dec: a second Straighten for me finding the angle already saved (and a slider let go
+  // where it already was) left an empty slot in the moving settings, and drawing the screen then failed.
+  it("Turn, Straighten for me, Crop for me in another shape, Crop, then Straighten for me again keeps the editor working", async () => {
+    const eng = editsEngine();
+    engine.on("edits/update_orientation", () => ({ changed: 1, failed: [] }));
+    engine.on("edits/get_straighten_angle", () => ({ photo_id: 1, angle: 0.53, confident: true }));
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0.53, suggestions: [FACES, SQUARE], notes: [] }));
+    const view = await openEdit();
+    key("r");
+    await waitFor(() => expect(engine.callsTo("edits/update_orientation")).toHaveLength(1));
+    key("s");
+    await waitFor(() => expect(eng.edits()).toEqual([{ kind: "straighten", params: { angle: 0.53 } }]));
+    key("C", { shiftKey: true });
+    await within(view).findByText("Suggestion 1 of 2");
+    fireEvent.click(within(view).getByRole("button", { name: "Square" }));
+    expect(await within(view).findByRole("button", { name: "Puts the two faces in the centre (square)" })).toBeInTheDocument();
+    key("Enter");
+    await waitFor(() => expect(eng.edits().map((e) => e.kind)).toEqual(["straighten", "crop"]));
+    await waitFor(() => expect(view.querySelector(".ed-crop")).toBeNull());
+
+    key("s"); // the same angle again: nothing to change, and it says so
+    expect(await screen.findByText("This photo is already straightened by +0.53°.")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole("dialog", { name: "Edit view" })).toBeInTheDocument();
+    expect(within(view).getByRole("img", { name: /edited/ })).toBeInTheDocument();
+    expect(changes().filter((c) => c.fn !== "edits/add_edit")).toHaveLength(0);
+
+    // a different angle is saved over the old one, and the editor still answers
+    engine.on("edits/get_straighten_angle", () => ({ photo_id: 1, angle: -1.2, confident: true }));
+    key("s");
+    await waitFor(() => expect(eng.edits()[0]).toEqual({ kind: "straighten", params: { angle: -1.2 } }));
+    fireEvent.change(within(view).getByRole("slider", { name: "Angle" }), { target: { value: "2" } });
+    fireEvent.pointerUp(within(view).getByRole("slider", { name: "Angle" }));
+    await waitFor(() => expect(eng.edits()[0]).toEqual({ kind: "straighten", params: { angle: 2 } }));
+  });
+
+  it("a straighten slider let go where it already is, after a crop, keeps the editor working", async () => {
+    editsEngine([{ edit_id: 2, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9) }]);
+    const view = await openEdit();
+    const slider = within(view).getByRole("slider", { name: "Angle" });
+    fireEvent.change(slider, { target: { value: "3" } });
+    fireEvent.change(slider, { target: { value: "0" } });
+    fireEvent.pointerUp(slider); // back at 0 with no straighten saved: nothing to save
+    fireEvent.keyUp(slider); // a key let go on the slider saves the same value again
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.getByRole("dialog", { name: "Edit view" })).toBeInTheDocument();
+    expect(within(view).getByRole("img", { name: /edited/ })).toBeInTheDocument();
+    expect(changes()).toHaveLength(0);
+  });
+
   it("lists Shift+C with the edit view's keys in Help and Settings › Keys", () => {
     const edit = KEY_GROUPS.find((g) => g.group === "Edit view")!;
     expect(edit.items).toContainEqual({ keys: "Shift+C", words: "Crop for me: suggested crops (Edit view)" });

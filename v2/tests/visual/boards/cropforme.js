@@ -89,6 +89,25 @@ module.exports = {
     if (!(await ui.has({ selector: 'button', name: 'Show it' }))) ui.note('the corners crop was not offered');
     return cleanup(ui, id);
   },
+  // The freeze of 17 Dec: Turn, Straighten for me, Crop for me in another shape, Crop, then
+  // Straighten for me again (the same angle) must leave the editor drawn and working.
+  async StraightenAgain(ui) {
+    const id = await openEdit(ui, 'scan');
+    await ui.key('r');
+    await ui.settle(1200);
+    await ui.key('s');
+    await ui.settle(1500);
+    await cropForMe(ui);
+    await ui.click({ selector: '.ed-shapes button', name: '4 : 3' });
+    await ui.settle(1500);
+    await accept(ui);
+    await ui.key('s');
+    await ui.settle(2000);
+    if (!(await ui.has({ selector: '.ed-frame img' })) || !(await ui.has({ selector: 'button', name: 'Straighten for me' }))) {
+      ui.note('FAILED: the editor is no longer drawn');
+    }
+    return cleanup(ui, id);
+  },
   async CropForMeCornersDone(ui) {
     const id = PHOTOS.subject;
     await module.exports.CropForMeCorners(ui);

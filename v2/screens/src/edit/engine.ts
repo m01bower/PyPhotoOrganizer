@@ -57,14 +57,15 @@ export function proposed(edits: Edit[], changes: Partial<Record<EditKind, Record
       done.add(e.kind);
     } else out.push({ kind: e.kind, params: e.params });
   }
-  for (const [kind, params] of Object.entries(changes) as [EditKind, Record<string, unknown>][]) {
-    if (!done.has(kind) && !without.includes(kind) && !isNeutral(kind, params)) out.push({ kind, params });
+  for (const [kind, params] of Object.entries(changes) as [EditKind, Record<string, unknown> | undefined][]) {
+    if (params && !done.has(kind) && !without.includes(kind) && !isNeutral(kind, params)) out.push({ kind, params });
   }
   return out;
 }
 
 /** A slider at its middle adds nothing. */
-export function isNeutral(kind: EditKind, params: Record<string, unknown>): boolean {
+export function isNeutral(kind: EditKind, params: Record<string, unknown> | undefined): boolean {
+  if (!params) return true;
   if (kind === "brightness" || kind === "contrast" || kind === "saturation") return Number(params.amount ?? 0) === 0;
   if (kind === "straighten") return Number(params.angle ?? 0) === 0;
   return false;

@@ -5,6 +5,7 @@ import type { Edit, EditList, NewEdit, Touchups, UnderwaterFix } from "../api/ty
 import { detail, FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { changeWords, liveLook, proposed, turnCrop } from "./engine";
 import { depthColour, zoomStep } from "./Stage";
+import { EditFailed } from "./useEditScreens";
 
 
 let engine: FakeEngine;
@@ -97,6 +98,32 @@ describe("the preview list", () => {
     ]);
     expect(proposed(e, { saturation: { amount: 0 } })).toHaveLength(1);
     expect(proposed(e, {}, ["brightness"])).toEqual([]);
+  });
+
+  it("skips a setting that stopped moving (an empty slot) instead of failing", () => {
+    const e: Edit[] = [{ edit_id: 1, kind: "straighten", name: "Straighten", position: 1, params: { angle: 0.53 } }];
+    expect(proposed(e, { straighten: undefined })).toEqual([{ kind: "straighten", params: { angle: 0.53 } }]);
+    expect(proposed([], { straighten: undefined, brightness: undefined })).toEqual([]);
+  });
+});
+
+describe("an edit screen that fails to draw", () => {
+  it("says so with the way back, and logs the error, instead of leaving an empty window", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const back = vi.fn();
+    const Broken = () => {
+      throw new Error("drawing failed");
+    };
+    render(
+      <EditFailed onBack={back}>
+        <Broken />
+      </EditFailed>,
+    );
+    expect(screen.getByText(/The editor hit a problem.*Your saved changes are kept/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Back to photos/ })[0]);
+    expect(back).toHaveBeenCalled();
+    expect(logged.mock.calls.some((c) => String(c[0]).includes("The edit screen failed to draw"))).toBe(true);
+    logged.mockRestore();
   });
 });
 

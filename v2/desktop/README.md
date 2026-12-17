@@ -96,6 +96,11 @@ Lines are written straight to disk, so a crash cannot lose them. It rotates at a
 keeps three files (`main.log`, `.1`, `.2`; `src/log.js`). A crash of Electron itself also leaves
 a minidump in `app.getPath('crashDumps')` (never uploaded). Help › Show log folder opens it.
 
+A stuck or broken window is never silent (`src/watchdog.js`): the page's own errors, the window
+stopping and starting to respond, and the window's process going away are logged with its last
+eight engine calls. A window stuck for more than 10 s offers "Reload the window" (saved changes
+are in the engine, so only a slider still moving is lost).
+
 ## Installers (Linux)
 
 ```bash
