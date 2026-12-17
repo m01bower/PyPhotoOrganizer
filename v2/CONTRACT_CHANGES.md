@@ -678,3 +678,28 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: images (C7), checkout (L5), albumexport (L1), edits (C12, called on approval), the Export
   dialog (offering "original" needs a new choice there: not built), the Check-outs window.
 - Status: done
+
+### CC-040 · "Has edits" means the photo's edit state, so a turn alone counts
+- Asked by: the operator through the export builder, 2026-12-17 (a photo only turned in the app goes out turned when
+  exported "edited" (CC-029), but its grid badge, the Export dialog's "N of these photos have edits" and the
+  checkout preview's originals warning missed it); built by the engine builder, acting for the architect.
+- Change:
+  - `PhotoSummary.is_edited` (core/contracts/shapes.py, documentation only): true when the photo has an active edit
+    instruction, or when `images.run_get_edit_state` is not "": a turn or flip that differs from its file's own
+    orientation flag. The camera's own flag (6, never turned in the app) is not an edit; a turn turned back is not
+    either. For drawable photos this is exactly "edit state not ''"; RAW files and videos keep their badge for an
+    active instruction (their edit state is always "", as they go out as they are).
+  - Filters (C8): a summary asks images only for a photo with no instruction that was ever turned in the app
+    (ChangeLog field orientation or applied_rotation), so a listing reads no file for the rest; a file that cannot
+    be read counts as not edited. Once the write job puts the turn into the file's own flag, the photo no longer
+    counts (it shows as its file does).
+  - Checkout (L5): `preview_export` with picture "original" warns from the edit state, so a turn alone warns.
+  - No signature, schema or error change. The stand-ins already agree (the made-up library has no turns).
+- Tests: tests/modules/filters/test_edited_badge.py (turn alone, camera flag, turn undone, instruction, unreadable
+  file; the summary agrees with run_get_edit_state), tests/modules/checkout/test_edited_export.py (originals warn for
+  a turn alone, not for the camera's flag, not after turning back).
+- Who is affected: filters (C8), checkout (L5); the grid's Edited badge and the Export dialog's edited count
+  (`screens/src/export/picture.ts`, which counts `is_edited`), unchanged on screen.
+- Not changed: albums, places, similar, ratings, review and other modules that build a PhotoSummary without
+  `is_edited` (the screen reads it as false there); album export already uses the edit state (CC-029).
+- Status: done

@@ -135,15 +135,17 @@ def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[s
     if raw or video or ext not in WRITABLE:
         if _has_edits(db, pid):
             p.warnings.append("The edits cannot be drawn into this kind of file; it goes out as it is")
-    elif picture == "edited":
+    else:
         try:
-            p.edit_state = images.run_get_edit_state(ctx, pid)
+            state = images.run_get_edit_state(ctx, pid)      # has edits exactly when not "" (CC-040)
         except ServiceError as e:
             raise c.ItemFailed(e.code, e.message) from e
-        if p.edit_state:
-            p.image_action = "copy_edited"
-    elif _has_edits(db, pid):
-        p.warnings.append("The original picture goes out, without the edits made in the app")
+        if picture == "edited":
+            p.edit_state = state
+            if state:
+                p.image_action = "copy_edited"
+        elif state:
+            p.warnings.append("The original picture goes out, without the edits made in the app")
     if raw:
         p.image_action = "copy_raw_untouched"
     old_name = _base(row["file_name"] or image)
