@@ -726,6 +726,7 @@ export function PhotoReview() {
                 Colour label <strong>{staged.colour ?? "none"}</strong>
               </span>
             )}
+            {editScreens.selectionButton}
             <span className="spacer" />
             <button className="btn ghost" onClick={() => (staged.rating !== undefined || staged.colour !== undefined ? setStaged({}) : setSelection(EMPTY_SELECTION))}>
               Cancel
