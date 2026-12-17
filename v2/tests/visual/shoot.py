@@ -142,6 +142,15 @@ SCENES: dict[str, dict] = {
             ("EditStraightenEnd", "EditView", "The Straighten slider let go: the engine's straightened photo"),
         ],
     },
+    "red-x": {
+        "library": "boards",
+        "title": "The red X (D): one drawing on the grid and the large view, growing with the photo; a burst of D shows one message",
+        "shots": [  # (script in boards/marks.js, board compared, what the shot shows)
+            ("RedXGrid", "DeleteMarked", "Two photos marked with D in the grid"),
+            ("RedXLarge", "LargePhoto", "A photo marked with D, opened in the large view: the same X, thicker with the photo"),
+            ("RedXKeyBurst", "PhotoReview", "D pressed five times on one photo: one message that follows the last press"),
+        ],
+    },
     "crop-for-me": {
         "library": "boards",
         "prepare": "scene_crop:paint",
