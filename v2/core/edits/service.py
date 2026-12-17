@@ -64,6 +64,10 @@ EditKind = Literal["quick_fix", "auto_enhance", "red_eye", "straighten", "crop",
 
 RotationKind = Literal["quarter_turns", "straighten"]
 
+CropSuggestionKind = Literal["corners", "border", "framing"]
+CropShape = Literal["free", "as_taken", "square", "4:3", "3:2", "7:5", "16:9"]
+CropOrientation = Literal["wide", "tall"]
+
 
 class NewEdit(TypedDict):
     """An instruction to add, or one entry of a proposed list for preview_edit."""
@@ -107,6 +111,33 @@ class EyePosition(TypedDict):
 class StraightenAngle(TypedDict):
     angle: float                   # degrees, clockwise positive; 0.0 when the photo looks level
     confident: bool                # False: no clear horizon or edge was found
+
+
+class CropParams(TypedDict):
+    """A crop instruction's settings, ready for add_edit or update_edit (CC-028)."""
+    shape: CropShape
+    orientation: CropOrientation
+    left: float                    # fractions 0..1 of the crop tool's picture (see find_crop_suggestions)
+    top: float
+    right: float
+    bottom: float
+
+
+class CropSuggestion(TypedDict):
+    """One "Crop for me" suggestion (CC-028)."""
+    kind: CropSuggestionKind       # corners: empty corners after straightening; border: a scan's
+                                   # border; framing: a better composition
+    crop: CropParams
+    angle: float | None            # border only: set the photo's straighten to this angle (0.0: none)
+                                   # before the crop; None leaves the straighten as it is
+    reason: str                    # plain words: "Removes the scanner's white border"
+
+
+class CropSuggestions(TypedDict):
+    photo_id: PhotoId
+    angle: float                   # the straighten angle the corners and framing crops were worked out for
+    suggestions: list[CropSuggestion]   # corners first, then border, then framing (own shape first)
+    notes: list[str]               # what was looked for and not found: "No scanner border was found."
 
 
 class RotationPreview(TypedDict):
@@ -248,6 +279,32 @@ def get_straighten_angle(ctx: RequestContext, photo_id: PhotoId) -> StraightenAn
     """
     from core.edits import _look
     return _look.get_straighten_angle(ctx, photo_id)
+
+
+@contract
+def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[CropSuggestionKind] | None = None,
+                          angle: float | None = None, shape: CropShape | None = None,
+                          orientation: CropOrientation | None = None) -> CropSuggestions:
+    """Crop for me: suggested crops the operator can accept or adjust (CC-028).
+
+    Why: trimming the empty corners after straightening, a scanner's border, or framing the
+    subject well by hand is slow (operator, 2026-12-17).
+    Outcome: for one photo, suggestions of the kinds asked for (all three when kinds is None):
+    corners (offered whenever the photo is straightened: the largest crop with no empty corner,
+    in the photo's shape or the crop shape chosen; exact geometry, fast), border (a scanned
+    print's plain white, black or grey border, with the angle that squares a crooked print; none
+    on ordinary photos) and framing (the faces, else the most eye-catching part, on the thirds
+    or in the centre, never cutting a face, in the photo's own shape and 4:3, 3:2, 16:9 and
+    square). Each crop is given as fractions of the crop tool's picture: the photo upright,
+    drawn with every active instruction but its crop, straightened by angle (the photo's saved
+    straighten angle when None; a border suggestion's own angle for that suggestion). Save it as
+    the photo's crop after its straighten. shape and orientation are the crop shape chosen in
+    the crop tool (the photo's crop's shape when None). Nothing is saved; no file is written.
+    Errors: NOT_FOUND, INVALID_INPUT (a video, an unknown kind, shape or orientation, an empty
+    kinds list, angle outside -45..45), EXTERNAL_FAILED (the file cannot be read).
+    """
+    from core.edits import _autocrop
+    return _autocrop.find_crop_suggestions(ctx, photo_id, kinds, angle, shape, orientation)
 
 
 @contract

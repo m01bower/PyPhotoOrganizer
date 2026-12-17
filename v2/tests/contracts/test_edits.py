@@ -175,3 +175,49 @@ def test_run_set_underwater_params_by_photo_is_one_undo_step(impl, ctx):
         with pytest.raises(ServiceError) as e:
             edits.run_set_underwater(ctx, [5], None, params_by_photo=bad)   # type: ignore[arg-type]
         assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def _check_suggestion(ctx, photo_id, s):  # type: ignore[no-untyped-def]
+    """A suggestion's crop is a crop instruction add_edit takes as it is."""
+    assert s["kind"] in ("corners", "border", "framing") and isinstance(s["reason"], str) and s["reason"]
+    c = s["crop"]
+    assert 0 <= c["left"] < c["right"] <= 1 and 0 <= c["top"] < c["bottom"] <= 1
+    assert c["orientation"] in ("wide", "tall")
+    assert s["angle"] is None or -45 <= s["angle"] <= 45
+    assert s["angle"] is None or s["kind"] == "border"
+
+
+def test_crop_suggestions(impl, ctx):
+    """CC-028: Crop for me. Corners whenever the photo is straightened; nothing is saved."""
+    plain = edits.find_crop_suggestions(ctx, 1)
+    assert plain["photo_id"] == 1 and isinstance(plain["notes"], list)
+    assert "corners" not in [s["kind"] for s in plain["suggestions"]]
+    for s in plain["suggestions"]:
+        _check_suggestion(ctx, 1, s)
+    edits.add_edit(ctx, [1], {"kind": "straighten", "params": {"angle": 7}})
+    before = edits.get_edits(ctx, 1)
+    out = edits.find_crop_suggestions(ctx, 1, ["corners"])
+    assert out["angle"] == 7 and [s["kind"] for s in out["suggestions"]] == ["corners"]
+    corners = out["suggestions"][0]
+    _check_suggestion(ctx, 1, corners)
+    assert corners["reason"] == "Trims the empty corners left by straightening"
+    assert edits.get_edits(ctx, 1) == before                  # nothing saved
+    square = edits.find_crop_suggestions(ctx, 1, ["corners"], shape="square")["suggestions"][0]
+    assert square["crop"]["shape"] == "square"
+    assert edits.add_edit(ctx, [1], {"kind": "crop", "params": square["crop"]})["changed"] == 1
+    # the slider's angle, not yet saved
+    assert edits.find_crop_suggestions(ctx, 2, ["corners"], angle=-3.5)["suggestions"][0]["kind"] == "corners"
+    assert edits.find_crop_suggestions(ctx, 2, ["corners"])["suggestions"] == []
+
+
+def test_crop_suggestions_refuse_bad_input(impl, ctx):
+    for kwargs in ({"kinds": []}, {"kinds": ["zoom"]}, {"angle": 50}, {"shape": "5:4"}, {"orientation": "up"}):
+        with pytest.raises(ServiceError) as e:
+            edits.find_crop_suggestions(ctx, 1, **kwargs)
+        assert e.value.code is ErrorCode.INVALID_INPUT, kwargs
+    with pytest.raises(ServiceError) as e:
+        edits.find_crop_suggestions(ctx, 48)
+    assert e.value.code is ErrorCode.INVALID_INPUT
+    with pytest.raises(ServiceError) as e:
+        edits.find_crop_suggestions(ctx, 999_999)
+    assert e.value.code is ErrorCode.NOT_FOUND

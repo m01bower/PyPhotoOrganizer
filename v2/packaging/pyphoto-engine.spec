@@ -43,6 +43,8 @@ a = Analysis(
         (str(SCREENS), "screens"),
         # The holidays library's translations: holiday names in English come from its .mo files.
         *collect_data_files("holidays", includes=["locale/**/*.mo"]),
+        # Crop for me's face detector (core/edits/_framing.py): the one Haar cascade file it loads.
+        *collect_data_files("cv2", includes=["data/haarcascade_frontalface_alt2.xml"]),
     ],
     # The holidays library imports each country and market module by name when it is first asked for it.
     hiddenimports=engine_modules + collect_submodules("uvicorn") + collect_submodules("holidays"),

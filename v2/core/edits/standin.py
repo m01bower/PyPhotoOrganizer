@@ -19,8 +19,8 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, ImageSize, JobId, Page, PhotoId
-from core.edits.service import (EditList, EyePosition, NewEdit, PreviewImage, RotationKind, RotationPreview,
-                                StraightenAngle)
+from core.edits.service import (CropOrientation, CropShape, CropSuggestionKind, CropSuggestions, EditList,
+                                EyePosition, NewEdit, PreviewImage, RotationKind, RotationPreview, StraightenAngle)
 from core.shared import fakes, runtime
 
 MAX_IDS = 10_000
@@ -286,6 +286,50 @@ def get_straighten_angle(ctx: RequestContext, photo_id: PhotoId) -> StraightenAn
     if p.file_name.startswith("scan_"):
         return {"angle": -1.5, "confident": True}
     return {"angle": 0.0, "confident": photo_id % 3 != 0}
+
+
+def _crop(shape: str, orientation: str, inset_x: float, inset_y: float) -> dict[str, Any]:
+    return {"shape": shape, "orientation": orientation, "left": inset_x, "top": inset_y,
+            "right": round(1 - inset_x, 4), "bottom": round(1 - inset_y, 4)}
+
+
+def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[CropSuggestionKind] | None = None,
+                          angle: float | None = None, shape: CropShape | None = None,
+                          orientation: CropOrientation | None = None) -> CropSuggestions:
+    all_kinds = ("corners", "border", "framing")
+    if kinds is None:
+        kinds = list(all_kinds)  # type: ignore[assignment]
+    if not isinstance(kinds, list) or not kinds or any(k not in all_kinds for k in kinds):
+        raise invalid("kinds", "choose corners, border, framing or several")
+    if angle is not None and (not isinstance(angle, (int, float)) or isinstance(angle, bool) or not -45 <= angle <= 45):
+        raise invalid("angle", "must be a number from -45 to 45")
+    if shape is not None and shape not in SHAPES:
+        raise invalid("shape", "unknown crop shape")
+    if orientation is not None and orientation not in ("wide", "tall"):
+        raise invalid("orientation", "must be wide or tall")
+    p = _photo(photo_id)
+    if p.media_kind == "video":
+        raise invalid("photo_id", "videos cannot be edited")
+    if angle is None:
+        angle = sum(float(e["params"].get("angle", 0)) for e in p.edits if e["kind"] == "straighten")
+    out: list[Any] = []
+    notes: list[str] = []
+    if "corners" in kinds and angle:
+        out.append({"kind": "corners", "crop": _crop(shape or "as_taken", orientation or "wide", 0.0, 0.0),
+                    "angle": None, "reason": "Trims the empty corners left by straightening"})
+    if "border" in kinds:
+        if p.file_name.startswith("scan_"):
+            out.append({"kind": "border", "crop": _crop("free", "wide", 0.06, 0.07), "angle": -1.5,
+                        "reason": "Removes the scanner's white border and squares the crooked print"})
+        else:
+            notes.append("No scanner border was found.")
+    if "framing" in kinds:
+        out.append({"kind": "framing", "crop": {"shape": "as_taken", "orientation": "wide", "left": 0.1,
+                                                "top": 0.05, "right": 0.95, "bottom": 0.9},
+                    "angle": None, "reason": "Puts the main subject on the upper left third"})
+        out.append({"kind": "framing", "crop": _crop("square", "wide", 0.125, 0.0), "angle": None,
+                    "reason": "Centres the main subject"})
+    return {"photo_id": photo_id, "angle": float(angle), "suggestions": out, "notes": notes}
 
 
 def update_orientation(ctx: RequestContext, photo_ids: list[PhotoId], quarter_turns: int) -> BatchResult:

@@ -21,6 +21,9 @@ export type ClueKind = "tag_or_album" | "gps_nearby" | "folder" | "copies" | "pr
 export type ClueType = "folder_word" | "keyword" | "xmp_event" | "album" | "picasa_event";
 export type ColourLabel = "Red" | "Yellow" | "Green" | "Blue" | "Purple";
 export type CopyNameMode = "archive" | "template";
+export type CropOrientation = "wide" | "tall";
+export type CropShape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
+export type CropSuggestionKind = "corners" | "border" | "framing";
 export type DateFlag = "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier";
 export type DateSource = "camera" | "iptc" | "xmp" | "video" | "gps" | "sidecar" | "filename" | "folder" | "neighbours" | "os" | "operator";
 export type Decision = "keep" | "reject" | "linked_edit" | "separate";
@@ -420,6 +423,31 @@ export interface CopyName {
 export interface CopyNamePreview {
   sample: CopyName[];
   clashes: number;
+}
+
+/** A crop instruction's settings, ready for add_edit or update_edit (CC-028). */
+export interface CropParams {
+  shape: CropShape;
+  orientation: CropOrientation;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** One "Crop for me" suggestion (CC-028). */
+export interface CropSuggestion {
+  kind: CropSuggestionKind;
+  crop: CropParams;
+  angle: number | null;
+  reason: string;
+}
+
+export interface CropSuggestions {
+  photo_id: number;
+  angle: number;
+  suggestions: CropSuggestion[];
+  notes: string[];
 }
 
 /** A date the operator types: '1987', '1987-08' or '1987-08-14' at year, month or day precision. */
@@ -2424,6 +2452,8 @@ export interface ApiFunctions {
   "edits/add_edit": { params: { photo_ids: number[]; edit: NewEdit }; result: BatchResult };
   /** Back to the original: remove every instruction and quarter turn from the photos. */
   "edits/delete_edits": { params: { photo_ids: number[] }; result: BatchResult };
+  /** Crop for me: suggested crops the operator can accept or adjust (CC-028). */
+  "edits/find_crop_suggestions": { params: { photo_id: number; kinds?: CropSuggestionKind[] | null; angle?: number | null; shape?: CropShape | null; orientation?: CropOrientation | null }; result: CropSuggestions };
   /** Find red eyes in a photo automatically (the red-eye tool). */
   "edits/find_red_eyes": { params: { photo_id: number; cursor?: string | null; page_size?: number | null }; result: Page<EyePosition> };
   /** The instructions on one photo, its quarter turns, and whether Undo and Redo can act. */
