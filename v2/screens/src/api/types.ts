@@ -1385,6 +1385,7 @@ export interface PhotoGroup {
   label: string;
   level: number;
   count: number;
+  place?: string | null;
 }
 
 /** Group headings in display order (each heading followed by its own sub-headings). */

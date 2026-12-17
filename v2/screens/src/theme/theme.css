@@ -135,13 +135,6 @@ button { cursor: pointer; }
 .not { color: var(--red); }
 
 /* D-42: in Light, the large photo view follows the light skin too (light grey behind the photo,
-   light bars, dark text), so a photo never sits in a black frame inside a white app. */
-[data-theme="light"] .large-view { color: var(--text); }
-[data-theme="light"] .large-view .btn { background: var(--surface); border-color: var(--line-strong); color: var(--text); }
-[data-theme="light"] .large-view .btn.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-[data-theme="light"] .large-view .muted,
-[data-theme="light"] .large-view .star { color: var(--muted); }
-[data-theme="light"] .large-view .star.on { color: var(--amber); }
-[data-theme="light"] .large-top,
-[data-theme="light"] .large-bottom { background: var(--surface); border-color: var(--line); }
+   light bars, dark text), so a photo never sits in a black frame inside a white app.
+   The large view's own rules (styles.css) use the theme's tokens, so only the side arrows differ. */
 [data-theme="light"] .large-arrow { background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); }

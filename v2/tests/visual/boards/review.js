@@ -14,16 +14,16 @@ async function fresh(ui, first = 'No groups', then, view = 'All photos') {
   await groupBy(ui, first, then);
 }
 
-/** The grid's group picker: first level, and a second when given ('No groups' for none). */
+/** The grid's View panel: first level, and a second when given ('No groups' for none). */
 async function groupBy(ui, first, then) {
-  await ui.click({ selector: '.view-bar button', name: '▤' });
-  const item = async (name, nth) => {
-    const spec = { selector: '.group-picker [role=menuitemradio]', name, nth };
-    if (!(await ui.has(spec))) spec.name = `✓${name}`;          // the chosen one starts with its tick
-    await ui.click(spec);
-  };
-  await item(first, 0);
-  if (then) await item(then, 1);
+  await ui.click({ selector: '.view-btn' });
+  const item = (name) => (name === 'No groups' || name === 'No second level'
+    ? ui.click({ selector: '.group-picker .view-row .btn', name })
+    : ui.click({ selector: '.group-picker [role=menuitemradio]', name }));
+  await ui.click({ selector: '.group-picker [role=tab]', name: 'Group by' });
+  await item(first);
+  await ui.click({ selector: '.group-picker [role=tab]', name: 'Then by' });
+  await item(then || 'No second level');
   await ui.key('Escape');
 }
 
@@ -63,15 +63,19 @@ module.exports = {
   },
   async PhotoReviewMany(ui) {
     await fresh(ui, 'Day');
-    await ui.click(photo(4));
-    await ui.click(photo(6), { modifiers: ['shift'] });
+    await ui.click(photo(1));                            // photos 1-3: a similar stack, so each has an issue
+    await ui.click(photo(2), { modifiers: ['control'] });
+    await ui.click(photo(3), { modifiers: ['control'] });
     await ui.key('4');                                   // stars wait in the bar for Apply
   },
   async PhotoReviewGroups(ui) {
     await fresh(ui, 'Location', 'Day');
+    await ui.photo(0);
+    await ui.click({ selector: '.view-btn' });           // the View panel open, as on the board
+    await ui.click({ selector: '.group-picker [role=tab]', name: 'Group by' });
   },
   async PhotoReviewIssue(ui) {
-    await fresh(ui, 'Day', undefined, 'Problems');
+    await fresh(ui, 'Day', undefined, 'Dates that look wrong');
     await ui.click(photo(20));                           // two issues: a similar stack and an unset clock
   },
   async PhotoReviewScans(ui) {
@@ -85,7 +89,7 @@ module.exports = {
     await ui.waitFor('Large photo view');
   },
   async LargePhotoIssue(ui) {
-    await fresh(ui, 'Day', undefined, 'Problems');
+    await fresh(ui, 'Day', undefined, 'Dates that look wrong');
     await ui.click(photo(20));
     await ui.key(' ');
     await ui.waitFor('Large photo view');

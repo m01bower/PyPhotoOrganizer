@@ -5,7 +5,10 @@
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ApiCallError, call } from "./api/client";
-import { GROUP_LEVEL_WORDS, GROUP_SECTIONS, combineFilters, makeFilter } from "./api/filters";
+import { combineFilters, makeFilter } from "./api/filters";
+import { PanelLeft, PanelRight, SunMoon } from "lucide-react";
+import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
+import { useIssueNav } from "./state/useIssueNav";
 import type { ColourLabel, Filter, GroupLevel, SavedFilterInfo, ViewerTab } from "./api/types";
 import { DetailsPanel, type Staged } from "./components/DetailsPanel";
 import { KeysHelp, PhotoMenu, SavedFiltersWindow, TabsBar } from "./components/Dialogs";
@@ -97,6 +100,12 @@ export const MENU_COMMANDS: Record<string, [string, string]> = {
   "actions.duplicates": ["Review", "Duplicates"],
   "file.delete-vault": ["Review", "Delete vault"],
   "albums.editor": ["Albums", "Album editor…"],
+  "albums.new": ["Albums", "New album…"],
+  "albums.add": ["Albums", "Add to album…"],
+  "review.edit": ["Review", "Edit"],
+  "review.underwater": ["Review", "Underwater fix"],
+  "review.location": ["Review", "Location review"],
+  "review.delete": ["Review", "Delete marked photos…"],
 };
 /** The old name, still imported by src/help's test. */
 export const DESKTOP_COMMANDS = MENU_COMMANDS;
@@ -123,10 +132,15 @@ export function PhotoReview() {
   const [showSidebar, setShowSidebar] = useState(true);
   const [groupPicker, setGroupPicker] = useState(false);
   const [themePicker, setThemePicker] = useState(false);
+  const [showMarks, setShowMarks] = useState(true);
   const cols = useRef(4);
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
   const data = useGridData(filter, view.groupBy, view.newestFirst);
+  const issueNav = useIssueNav(filter, ALL_ISSUES, view.newestFirst, selection.focus, sideToken, (id) =>
+    setSelection({ ids: new Set([id]), anchor: id, focus: id }),
+  );
+
 
   const refreshPhotos = useCallback(
     async (ids: number[]) => {
@@ -453,6 +467,10 @@ export function PhotoReview() {
       else if (e.key === "?") setDialog("keys");
       else if (e.key === "e" || e.key === "E") editScreens.openEdit();
       else if (e.key === "u" || e.key === "U") editScreens.openUnderwater();
+      else if (e.key === "r" || e.key === "R") {
+        if (!ids.length) notify("Select a photo first, then press R to turn it.", "info");
+        else void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 }).then(() => refreshPhotos(ids), (err) => fail(err, "Rotate"));
+      }
       else if (e.key === "c" || e.key === "C") similar.compare();
       else if (e.key === "a" || e.key === "A") albumScreens.addToAlbum();
       else if (e.key === "m" || e.key === "M") setMapScreen("map");
@@ -500,36 +518,6 @@ export function PhotoReview() {
   }, []);
 
   // --- menus ------------------------------------------------------------------------------
-  const groupItems = (level: 0 | 1): (MenuItem | "-")[] => {
-    const current = view.groupBy[level];
-    const items: (MenuItem | "-")[] = [
-      {
-        label: level === 0 ? "No groups" : "No second level",
-        checked: !current,
-        run: () => setView((v) => ({ ...v, groupBy: v.groupBy.slice(0, level) })),
-      },
-    ];
-    for (const sec of GROUP_SECTIONS) {
-      items.push({ label: sec.title, heading: true, run: () => undefined });
-      for (const lv of sec.levels) {
-        items.push({
-          label: GROUP_LEVEL_WORDS[lv] ?? lv,
-          checked: current === lv,
-          run: () =>
-            setView((v) => {
-              if (level === 1 && !v.groupBy[0]) {
-                notify("Choose Group by first; Then by adds a second level under it.");
-                return v;
-              }
-              const g = [...v.groupBy.slice(0, level), lv].filter((x, i, a) => a.indexOf(x) === i);
-              return { ...v, groupBy: level === 0 && v.groupBy[1] && v.groupBy[1] !== lv ? [lv, v.groupBy[1]] : g };
-            }),
-        });
-      }
-    }
-    return items;
-  };
-
   // L5 export and check-out: Albums › Export… and Checked-out photos (src/export).
   const exportScreens = useExportScreens(targetIds(selection));
   // L2 Utilities window: Import › Utilities…, and the scheduler notice at start (src/utilities).
@@ -628,47 +616,19 @@ export function PhotoReview() {
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>
           <span className="spacer" />
           <div className="view-bar" role="toolbar" aria-label="View">
-            <div className="shortcut-wrap">
-              <button className="btn ghost" aria-expanded={groupPicker} onClick={() => setGroupPicker((g) => !g)}>
-                ▤ {view.groupBy.length ? `By ${view.groupBy.map((g) => (GROUP_LEVEL_WORDS[g] ?? g).toLowerCase()).join(", then ")}` : "No groups"} ⌄
-              </button>
-              {groupPicker && (
-                <Popover onClose={() => setGroupPicker(false)} className="right group-picker" label="Group by">
-                  <div className="group-cols">
-                    {([0, 1] as const).map((level) => (
-                      <ul key={level} className="menu-list-inline">
-                        <li className="menu-heading">{level === 0 ? "Group by" : "Then by"}</li>
-                        {groupItems(level).map((it, i) =>
-                          it === "-" ? null : it.heading ? (
-                            <li key={i} className="menu-subheading">
-                              {it.label}
-                            </li>
-                          ) : (
-                            <li key={i}>
-                              <button className="menu-item" aria-checked={it.checked} role="menuitemradio" onClick={it.run}>
-                                <span className="menu-check">{it.checked ? "✓" : ""}</span>
-                                {it.label}
-                              </button>
-                            </li>
-                          ),
-                        )}
-                      </ul>
-                    ))}
-                  </div>
-                  <button className="btn" onClick={() => setView((v) => ({ ...v, groupBy: ["city", "day"] }))}>
-                    Group by place then day
-                  </button>
-                </Popover>
-              )}
-            </div>
-            <div className="seg" role="group" aria-label="Order">
-              <button className={!view.newestFirst ? "on" : ""} aria-pressed={!view.newestFirst} onClick={() => setView((v) => ({ ...v, newestFirst: false }))}>
-                Oldest first
-              </button>
-              <button className={view.newestFirst ? "on" : ""} aria-pressed={view.newestFirst} onClick={() => setView((v) => ({ ...v, newestFirst: true }))}>
-                Newest first
-              </button>
-            </div>
+            <ViewPicker
+              open={groupPicker}
+              onOpen={setGroupPicker}
+              groupBy={view.groupBy}
+              newestFirst={view.newestFirst}
+              subAlbums={subAlbumsOf(view.barFilter)}
+              showMarks={showMarks}
+              onGroupBy={(g) => setView((v) => ({ ...v, groupBy: g }))}
+              onNewestFirst={(n) => setView((v) => ({ ...v, newestFirst: n }))}
+              onSubAlbums={(on) => setView((v) => (v.barFilter ? { ...v, barFilter: withSubAlbums(v.barFilter, on) } : v))}
+              onShowMarks={setShowMarks}
+              onSay={(t) => notify(t)}
+            />
             <div className="seg sizes" role="group" aria-label="Thumbnail size">
               {GRID_SIZES.map((s) => (
                 <button key={s} className={size === s ? "on" : ""} aria-pressed={size === s} aria-label={`${s} thumbnails`} title={`${s} thumbnails`} onClick={() => changeSize(s)}>
@@ -677,14 +637,14 @@ export function PhotoReview() {
               ))}
             </div>
             <button className={`btn ghost${showSidebar ? " on" : ""}`} aria-label="Show or hide the sidebar" aria-pressed={showSidebar} onClick={() => setShowSidebar((s) => !s)}>
-              ◧ Sidebar
+              <PanelLeft size={15} aria-hidden="true" />
             </button>
             <button className={`btn ghost${showDetails ? " on" : ""}`} aria-label="Show or hide the details" aria-pressed={showDetails} onClick={() => setShowDetails((s) => !s)}>
-              ◨ Details
+              <PanelRight size={15} aria-hidden="true" />
             </button>
             <div className="shortcut-wrap">
-              <button className="btn ghost" aria-expanded={themePicker} onClick={() => setThemePicker((t) => !t)}>
-                ◐ Theme ⌄
+              <button className="btn ghost" aria-expanded={themePicker} aria-label="Theme" title="Theme: Match the system, Dark or Light" onClick={() => setThemePicker((t) => !t)}>
+                <SunMoon size={15} aria-hidden="true" />
               </button>
               {themePicker && (
                 <Popover onClose={() => setThemePicker(false)} className="right" label="Theme">
@@ -731,6 +691,7 @@ export function PhotoReview() {
             data={data}
             size={size}
             selection={selection}
+            showMarks={showMarks}
             folded={folded}
             grouped={view.groupBy.length > 0}
             onPhotoClick={onPhotoClick}
@@ -792,6 +753,7 @@ export function PhotoReview() {
           onOpenLarge={(id) => openLarge(id)}
           onNextIssue={() => void nextIssue()}
           onChanged={(ids) => void refreshPhotos(ids)}
+          issueNav={issueNav}
         />
       )}
       {large && (
@@ -800,6 +762,7 @@ export function PhotoReview() {
           startId={large.start}
           marks={marks}
           onChanged={(ids) => void refreshPhotos(ids)}
+          onDelete={(id) => deleteScreens.openDeleteMarked([id])}
           onClose={(last) => {
             setLarge(null);
             setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last }));

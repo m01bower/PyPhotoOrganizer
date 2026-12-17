@@ -9,7 +9,19 @@ import type { ImageSize } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Selection } from "../state/selection";
 import type { GridData, GridGroup } from "../state/useGridData";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { PhotoCell } from "./PhotoCell";
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** A day heading's words with its weekday: "Friday 14 June 2019" (other headings as they are). */
+export function headingWords(g: GridGroup): string {
+  const key = g.keys[g.keys.length - 1] ?? "";
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(key);
+  if (!m || WEEKDAYS.some((w) => g.label.startsWith(w))) return g.label;
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  return `${WEEKDAYS[day]} ${g.label}`;
+}
 
 export type GridSize = "small" | "medium" | "large";
 export const GRID_SIZES: GridSize[] = ["small", "medium", "large"];
@@ -27,6 +39,8 @@ interface Props {
   data: GridData;
   size: GridSize;
   selection: Selection;
+  /** Marks on the photos (View › Marks: On photos or Hidden). */
+  showMarks?: boolean;
   folded: Set<string>;
   grouped: boolean;
   onPhotoClick: (id: number, e: MouseEvent) => void;
@@ -61,7 +75,7 @@ export function buildRows(groups: GridGroup[], folded: Set<string>, cols: number
 }
 
 export function PhotoGrid(props: Props) {
-  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns } = props;
+  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true } = props;
   usePhotoStoreVersion();
   const parentRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(props.initialRect?.width ?? 1000);
@@ -147,8 +161,9 @@ export function PhotoGrid(props: Props) {
             return (
               <div key={`h${g.key}`} style={style} className={`group-head level-${g.level}`} role="row">
                 <button className="group-fold" aria-expanded={!row.folded} onClick={() => onFold(g.key)}>
-                  <span className="chev">{row.folded ? "›" : "⌄"}</span>
-                  <span className="group-label">{g.label}</span>
+                  <span className="chev">{row.folded ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}</span>
+                  <span className="group-label">{headingWords(g)}</span>
+                  {g.place && <span className="group-place">{g.place}</span>}
                 </button>
                 <span className="muted">
                   {g.count} photo{g.count === 1 ? "" : "s"}
@@ -179,6 +194,7 @@ export function PhotoGrid(props: Props) {
                     size={THUMB[size]}
                     selected={selection.ids.has(id)}
                     focused={selection.focus === id}
+                    showMarks={showMarks}
                     onClick={onPhotoClick}
                     onDoubleClick={onOpen}
                     onContextMenu={onContextMenu}

@@ -332,6 +332,7 @@ def list_photo_groups(ctx: RequestContext, f: Filter | None, group_by: list[str]
             f"WHERE {where[0]} GROUP BY {names}", params + where[1])
         counts.append({tuple(r[:depth]): r[depth] for r in rows})
     labels = Labels(comp)
+    places = _day_places(made, levels, where)
     out: list[PhotoGroup] = []
 
     def walk(prefix: tuple[str, ...]) -> None:
@@ -347,7 +348,11 @@ def list_photo_groups(ctx: RequestContext, f: Filter | None, group_by: list[str]
         else:
             real.sort(key=lambda k: (shown[k].casefold(), k))
         for k in real + (["none"] if "none" in keys else []):
-            out.append({"keys": [*prefix, k], "label": shown[k], "level": depth + 1, "count": counts[depth][(*prefix, k)]})
+            group: PhotoGroup = {"keys": [*prefix, k], "label": shown[k], "level": depth + 1,
+                                 "count": counts[depth][(*prefix, k)]}
+            if name == "day":
+                group["place"] = places.get(k)
+            out.append(group)
             walk((*prefix, k))
 
     walk(())
@@ -363,6 +368,21 @@ def list_photo_groups(ctx: RequestContext, f: Filter | None, group_by: list[str]
     chunk = out[start:start + size]
     nxt = encode_cursor({"after": chunk[-1]["keys"]}) if start + size < len(out) else ""
     return {"groups": {"items": chunk, "next_cursor": nxt, "total": len(out)}, "photo_count": count(where)}
+
+
+def _day_places(made: list, levels: list[str], where: tuple[str, list]) -> dict[str, str]:
+    """Each day's most common city (CC-009), for day headings such as "Friday 14 June 2019 Venice"."""
+    if "day" not in levels or {"city", "region", "country"} & set(levels):
+        return {}                          # under a place heading the day needs no place
+    day = made[levels.index("day")].value("d")
+    city = "(SELECT g.city FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND g.status = 'approved')"
+    rows = runtime.db().query(f"SELECT {day} AS k, {city} AS c, COUNT(DISTINCT p.photo_id) AS n FROM PhotoFields p "
+                              f"WHERE {where[0]} GROUP BY k, c HAVING c IS NOT NULL AND c != '' "
+                              "ORDER BY k, n DESC, c", where[1])
+    out: dict[str, str] = {}
+    for k, c, _ in rows:
+        out.setdefault(k, c)
+    return out
 
 
 # --- One photo -------------------------------------------------------------------------------

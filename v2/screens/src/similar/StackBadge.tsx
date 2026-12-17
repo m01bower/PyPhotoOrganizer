@@ -2,6 +2,7 @@
  * The stack badge in a photo's bottom-right corner (Spec 7, Grid; Spec 3, Comparing before
  * choosing: compare also opens from the stack badge). Clicking it opens the compare view.
  */
+import { Layers } from "lucide-react";
 import { openStack, useInStack } from "./stacks";
 
 export function StackBadge({ photoId }: { photoId: number }) {
@@ -18,7 +19,7 @@ export function StackBadge({ photoId }: { photoId: number }) {
       }}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      ❐
+      <Layers size={11} aria-hidden="true" />
     </button>
   );
 }

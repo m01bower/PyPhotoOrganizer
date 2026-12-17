@@ -270,4 +270,15 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: imports (C1), archive (C5), the screens' generated types. No schema change.
 - Not done: the boards show each source's folder ("~/Scans/Dad's slides"); D-30 keeps paths from
   coming back out of the contracts, so the row shows the source's kind instead.
+
+### CC-009 · Day headings name their place
+- Asked by: the Photo Review board-parity build, 2026-12-16 (boards PhotoReview*, "Friday 14 June 2019 Venice")
+- Change: `filters.PhotoGroup` gains `place: NotRequired[str | None]`. A heading at the `day` level
+  carries the city most of its photos were taken in (approved PhotoGPS rows; ties by name), or None
+  when none of them has a city (also under a country, region or city heading, which already
+  names it). Other levels leave it out. Real module, stand-in, contract test
+  (`test_day_groups_name_their_place`) and types.ts.
+- Why: the boards show the place beside each day heading; the screens cannot work it out from
+  the photo summaries.
+- Who is affected: filters (C8), the screens' grid headings.
 - Status: done

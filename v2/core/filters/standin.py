@@ -686,8 +686,14 @@ def list_photo_groups(ctx: RequestContext, filter: Filter | None, group_by: list
     levels = _check_levels(group_by)
     ev = _Eval(ctx)
     photos = ev.photos(_check_filter(filter))
-    rows = [{"keys": keys, "label": label, "level": level, "count": len(ids)}
-            for keys, label, level, ids in _tree_of_groups(ev, photos, levels, newest_first)]
+    by_id = {p.photo_id: p for p in photos}
+    rows = []
+    for keys, label, level, ids in _tree_of_groups(ev, photos, levels, newest_first):
+        row: dict = {"keys": keys, "label": label, "level": level, "count": len(ids)}
+        if levels[level - 1] == "day" and not {"city", "region", "country"} & set(levels):  # most common city (CC-009)
+            cities = sorted(c for c in (by_id[i].place[2] if by_id[i].place else None for i in ids) if c)
+            row["place"] = max(sorted(set(cities)), key=cities.count) if cities else None
+        rows.append(row)
     return {"groups": _page(rows, cursor, page_size), "photo_count": len(photos)}
 
 
