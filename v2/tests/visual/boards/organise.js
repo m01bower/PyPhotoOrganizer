@@ -42,7 +42,7 @@ module.exports = {
     await ui.menu('Import', 'Import…');
     await ui.click({ within: { selector: '.iw-nav' }, name: 'Importing' });
     await ui.waitFor({ selector: '.iw-bar' });
-    ui.note('state not reachable: the running import is a Jobs row held at 166 of 272 (no files really importing), so "Just copied" and the eight totals are empty');
+    ui.note('the running import is held at 166 of 272 (no files really importing), so the time left and photos a second are not shown');
   },
   async ImportApprove(ui) {
     await ui.menu('Import', 'Waiting for approval');
@@ -55,13 +55,11 @@ module.exports = {
   async ImportSimilar(ui) {
     await ui.menu('Import', 'Waiting for approval');
     await ui.click({ selector: '.import-window [role=tab]', name: 'Similar shots' });
-    await ui.click({ selector: '.import-window [role=gridcell]', nth: 0 });
-    ui.note('state not reachable: the sample library has one waiting pair of similar shots, no burst, no "looks like one in the archive" group');
+    await ui.click({ selector: '.import-window [role=gridcell]', name: 'IMG_5043' });
   },
   async ImportCopies(ui) {
     await ui.menu('Import', 'Waiting for approval');
     await ui.click({ selector: '.import-window [role=tab]', name: 'Copies' });
-    ui.note('state not reachable: no waiting import in the sample library has copies or files already in the archive');
   },
 
   // -- Album tree editor --------------------------------------------------------------------

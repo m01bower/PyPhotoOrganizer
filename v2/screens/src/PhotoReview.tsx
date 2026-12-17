@@ -13,6 +13,7 @@ import { FilterBar } from "./components/FilterBar";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
 import { ImportWindow, type ImportView } from "./import/ImportWindow";
+import { InterruptedImport } from "./import/InterruptedImport";
 import { MenuBar, type MenuItem, type Menus } from "./components/MenuBar";
 import { Popover } from "./components/Popover";
 import { GRID_SIZES, PhotoGrid, type GridSize } from "./components/PhotoGrid";
@@ -827,6 +828,7 @@ export function PhotoReview() {
         />
       )}
       {dialog === "keys" && <KeysHelp onClose={() => setDialog(null)} />}
+      <InterruptedImport onShow={() => setImportView("running")} />
       {importView && (
         <ImportWindow
           key={importView}

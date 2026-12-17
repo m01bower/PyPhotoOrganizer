@@ -4,14 +4,16 @@
  * It follows the import job by asking the engine every second while one runs (the web layer has
  * no push), and shows how many photos wait for approval.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Clock, Download, List, Play, Settings, Wrench, X } from "lucide-react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
-import { POLL_MS } from "./engine";
+import { afterImport, POLL_MS, type AfterImport } from "./engine";
+import { useNotices } from "../state/notices";
 import { History } from "./History";
 import { isActive, importProgress } from "./progress";
-import { Running } from "./Running";
+import { Running, sessionFilter } from "./Running";
 import { StartImport } from "./StartImport";
 import { Waiting } from "./Waiting";
 import { sizeWords } from "./words";
@@ -81,26 +83,29 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
     return () => clearInterval(timer);
   }, [job?.job_id, running, refreshWaiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const started = (s: JobStatus) => {
+  const { notify } = useNotices();
+  const started = (s: JobStatus, after: AfterImport) => {
     setJob(s);
     setView("running");
+    void afterImport(s.job_id, after, { notify, onShowPhotos: (ids) => onShowPhotos(sessionFilter(ids), "The new photos") });
   };
 
   const pct = Math.round(importProgress(job).share * 100);
-  const nav: { key: ImportView; icon: string; label: string; badge?: string; amber?: boolean }[] = [
-    { key: "start", icon: "⤓", label: "New import" },
-    ...(running || view === "running"
-      ? [{ key: "running" as const, icon: "▷", label: !running ? "Last import" : job?.state === "paused" ? "Paused" : "Importing", badge: running ? `${pct}%` : undefined }]
-      : []),
-    { key: "waiting", icon: "◷", label: "Waiting for approval", badge: waiting ? waiting.toLocaleString() : undefined, amber: true },
-    { key: "history", icon: "☰", label: "Import history" },
+  const runningLabel = !running ? "Last import" : job?.state === "paused" ? "Paused" : job?.state === "interrupted" ? "Interrupted" : "Importing";
+  const nav: { key: ImportView; icon: ReactNode; label: string; badge?: string; amber?: boolean }[] = [
+    { key: "start", icon: <Download size={15} />, label: "New import" },
+    ...(running || view === "running" ? [{ key: "running" as const, icon: <Play size={15} />, label: runningLabel, badge: running ? `${pct}%` : undefined }] : []),
+    { key: "waiting", icon: <Clock size={15} />, label: "Waiting for approval", badge: waiting ? waiting.toLocaleString() : undefined, amber: true },
+    { key: "history", icon: <List size={15} />, label: "Import history" },
   ];
 
   return (
     <div className="import-window" role="dialog" aria-label="Import">
       <header className="iw-top">
         <BackToPhotos onBack={onClose} />
-        <strong>⤓ Import</strong>
+        <strong className="iw-head">
+          <Download size={15} aria-hidden="true" /> Import
+        </strong>
         {archive && (
           <span className="muted">
             {archive.name}
@@ -109,7 +114,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
         )}
         <span className="spacer" />
         <button className="btn ghost" aria-label="Close the Import window" onClick={onClose}>
-          ×
+          <X size={16} aria-hidden="true" />
         </button>
       </header>
       <nav className="iw-nav" aria-label="Import views">
@@ -132,12 +137,12 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
           Where the archive goes and its disks are in Settings.
           {onOpenSettings && (
             <button className="link" onClick={() => onOpenSettings("disks")}>
-              ⚙ Open Settings › Archive and disks
+              <Settings size={13} aria-hidden="true" /> Archive and disks in Settings
             </button>
           )}
           The folder layout and repair tools are in Utilities.
           <button className="link" onClick={onOpenUtilities}>
-            ✱ Open Utilities
+            <Wrench size={13} aria-hidden="true" /> Open Utilities
           </button>
         </div>
       </nav>

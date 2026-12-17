@@ -250,3 +250,24 @@ the engine-only `run_set_review_status`. Owners to build:
 - Left for later: `start_rescore` skips photos already accepted (not Pending in Needs review), so
   an auto-accepted photo keeps its old score after an upgrade until the dates contract can rescore it.
 - Status: done
+
+### CC-008 · What the Import window's boards show
+- Asked by: the Import window board-parity build (C15 screens), 2026-12-16; small, made with it
+- Change (fields added; nothing removed or renamed):
+  - `imports.SourcePreview` gains `album_folders` (folders below the source that become albums
+    inside `new_album`) and `bytes` (the size of the photos and videos to import);
+    `imports.ImportPreview` gains `bytes` (their sum), for "about 3.2 GB needed".
+  - `imports.ImportTotals` gains `dates_to_check`: kept photos of the import with a date level of
+    3 or worse (they are in Needs review).
+  - `imports.ImportFile` gains `went_to`: the folder (relative to its disk) its photo is in now,
+    the date folder once filed or the staging folder while it waits; None when not copied.
+  - `archive.WaitingPhoto` gains `staged_in` (the staging folder its copy waits in, relative to its
+    disk) and `album` (the folder-tree album it joins, "Source › Sub-album", or None).
+  Real code, stand-ins, contract tests and types.ts updated together.
+- Why: the ImportStart, ImportRunning, ImportHistory and ImportApprove boards show these (the new
+  album "with 6 folders", "about 3.2 GB needed", "Dates to check", the Went to column, "Now in"
+  and "Album" beside a waiting photo).
+- Who is affected: imports (C1), archive (C5), the screens' generated types. No schema change.
+- Not done: the boards show each source's folder ("~/Scans/Dad's slides"); D-30 keeps paths from
+  coming back out of the contracts, so the row shows the source's kind instead.
+- Status: done

@@ -147,3 +147,25 @@ def test_refile_after_a_date_fix(lib, ctx):
     assert lib.path("disk_a", "2019/06/20/2019-06-20-083000.jpg").is_file()
     assert lib.db.query_one("SELECT relative_archive_path FROM UnreliableDates WHERE photo_id = ?", (month,))[0] == \
         "2019/06/20/2019-06-20-083000.jpg"
+
+
+def test_waiting_photos_say_where_they_wait_and_which_album(lib, ctx):    # CC-008
+    sid, (s1, p1, _day), (s2, p2, _month) = _staged_session(lib, ctx)
+    src = lib.add_root("Grandma", kind="source", position=None)
+    now = "2026-12-16T00:00:00Z"
+
+    def link(c):  # type: ignore[no-untyped-def]
+        top = c.execute("INSERT INTO Albums (album_name, created_timestamp) VALUES ('Grandma''s albums', ?)", (now,)).lastrowid
+        sub = c.execute("INSERT INTO Albums (album_name, created_timestamp) VALUES ('Tuscany 1982', ?)", (now,)).lastrowid
+        d = c.execute("INSERT INTO SourceDirectories (root_id, order_index, added_date, album_id) VALUES (?, 1, ?, ?)",
+                      (src, now, top)).lastrowid
+        c.execute("INSERT INTO SourceDirectorySubAlbums (source_directory_id, parent_album_id, sub_album_id, "
+                  "relative_subdir_path, created_timestamp) VALUES (?, ?, ?, '1982/Tuscany', ?)", (d, top, sub, now))
+        c.execute("UPDATE ImportSession SET source_directories = ? WHERE session_id = ?", (f"[{src}]", sid))
+        c.execute("UPDATE ImportStaging SET source_relative_path = '1982/Tuscany/IMG_1.JPG' WHERE id = ?", (s1,))
+        c.execute("UPDATE ImportStaging SET source_relative_path = 'loose/scan.jpg' WHERE id = ?", (s2,))
+    lib.db.write(link)
+    rows = {r["photo"]["photo_id"]: r for r in archive.list_waiting_photos(ctx, sid)["items"]}
+    assert rows[p1]["album"] == "Grandma's albums › Tuscany 1982"
+    assert rows[p2]["album"] == "Grandma's albums"
+    assert rows[p1]["staged_in"] == f"_Import/{sid}/2019/06/14"

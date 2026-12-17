@@ -5,15 +5,18 @@
  * Ctrl+Z undoes. Approve all Good leaves out photos with similar shots until one is picked.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Calendar, Check, Trash } from "lucide-react";
 import { ApiCallError, call, callAll, photoImage } from "../api/client";
 import type { CopyGroup, PhotoSummary, SimilarShotGroup, WaitingImport, WaitingPhoto } from "../api/types";
 import { LargeView } from "../components/LargeView";
+import { CompareWindow } from "../similar/CompareWindow";
 import { RedX } from "../components/PhotoCell";
 import { parseAnswer, takenWords } from "../components/IssuesBox";
 import { photoStore } from "../state/photoStore";
 import { useNotices } from "../state/notices";
 import { useMarks } from "../state/useMarks";
 import { jobFailures, usePhotoSummaries, waitForJob } from "./engine";
+import { shortFolder } from "./History";
 import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
 
 type SubView = "date" | "similar" | "copies";
@@ -44,6 +47,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [large, setLarge] = useState<{ ids: number[]; start: number } | null>(null);
+  const [compare, setCompare] = useState<number | null>(null);
   const lastUndo = useRef<Undo | null>(null);
 
   const loadImports = useCallback(async () => {
@@ -313,7 +317,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keys.current;
-      if (st.large || isTyping(e.target) || document.querySelector(".modal-back, .popover")) return;
+      if (st.large || isTyping(e.target) || document.querySelector(".modal-back, .popover, .compare-view")) return;
       const k = e.key.toLowerCase();
       let handled = true;
       if ((e.ctrlKey || e.metaKey) && k === "z") void undo();
@@ -373,10 +377,12 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
             ))}
           </div>
         </div>
-        <p className="muted">
+        <p className="muted iw-lead">
           Imported {dayWords(current.started)}
-          {current.source_name ? ` from ${current.source_name}` : ""}. Every photo is already copied into staging, so the originals are safe. Nothing reaches the
-          archive until you approve it.
+          {current.source_name ? ` from ${current.source_name}` : ""}.{" "}
+          {sub === "date"
+            ? "Every photo is already copied into staging, so the originals are safe. Nothing reaches the archive until you approve it."
+            : "Copies and similar shots are grouped so you can pick the best before anything reaches the archive."}
         </p>
         <div className="row-split">
           <div className="seg" role="tablist" aria-label="Views">
@@ -441,7 +447,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
                 <div className="row-split">
                   <div>
                     <strong>{g.looks_like_archived ? "Looks like one in the archive" : `${g.members.length} similar shots`}</strong>{" "}
-                    <span className="muted">{similarWhen(g, byId)}</span>
+                    <span className="muted">{g.looks_like_archived ? archivedWords(g) : similarWhen(g, byId)}</span>
                   </div>
                   <div className="row-gap">
                     {g.looks_like_archived ? (
@@ -463,25 +469,20 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
                         </button>
                       </>
                     )}
-                    <button
-                      className="link"
-                      onClick={() => {
-                        notify("Side by side comparison is not built in the screens yet; the large view shows the shots one after another.");
-                        openLarge(g.suggested_photo_id ?? g.members[0].photo_id, g.members.map((m) => m.photo_id));
-                      }}
-                    >
+                    <button className="link" onClick={() => setCompare(g.group_id)}>
                       Side by side
                     </button>
                   </div>
                 </div>
                 <div className="iw-thumbs small" role="grid" aria-label="Shots">
-                  {g.members.map((m) => (
+                  {shotOrder(g, byId).map((m) => (
                     <Thumb
                       key={m.photo_id}
                       photo={byId.get(m.photo_id)?.photo ?? photoStore.get(m.photo_id)}
                       photoId={m.photo_id}
                       selected={selected.has(m.photo_id)}
-                      tag={m.in_archive ? "Archive" : m.photo_id === g.suggested_photo_id ? "Sharpest" : undefined}
+                      tag={m.in_archive ? "Archive" : m.photo_id === g.suggested_photo_id && !g.looks_like_archived ? "Sharpest" : undefined}
+                      noLevel
                       onClick={click}
                       onOpen={(id) => openLarge(id, g.members.map((x) => x.photo_id))}
                     />
@@ -508,8 +509,8 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
                           <div className="iw-thumb">{photoStore.get(g.photo_id) && <img src={photoImage(photoStore.get(g.photo_id)!, "small")} alt="" />}</div>
                           <div className="col">
                             <strong>{m.file_name}</strong>
-                            <span className="muted small">
-                              {m.original_folder}
+                            <span className="muted small" title={m.original_folder}>
+                              {shortFolder(m.original_folder)}
                               {m.file_size ? ` · ${sizeWords(m.file_size)}` : ""}
                             </span>
                             {m.is_kept ? (
@@ -541,7 +542,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
                     const mine = g.members.find((m) => m.session_id === tab) ?? g.members[0];
                     return (
                       <div key={g.photo_id} className="iw-archived">
-                        <Thumb photo={p} photoId={g.photo_id} selected={false} onClick={() => undefined} onOpen={(id) => openLarge(id, [id])} />
+                        <Thumb photo={p} photoId={g.photo_id} selected={false} noLevel onClick={() => undefined} onOpen={(id) => openLarge(id, [id])} />
                         <div className="small">{mine?.file_name}</div>
                         <div className="muted small">{p?.taken ? `In ${takenWords(p.taken)}` : "In the archive"}</div>
                       </div>
@@ -562,6 +563,8 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
         <Chosen
           ids={selectedIds}
           waiting={byId}
+          groups={openGroups}
+          onShowSimilar={() => setSub("similar")}
           correcting={correcting}
           onCorrect={() => (waitingSelected.length ? setCorrecting(true) : notify("Photos in the archive are corrected from Photo Review."))}
           onCorrected={(text) => void correctDate(waitingSelected, text)}
@@ -571,6 +574,18 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
           onOpen={(id) => openLarge(id)}
         />
       </aside>
+      {compare !== null && (
+        <CompareWindow
+          targetId={compare}
+          subtitle="Similar shots in this import"
+          onClose={() => setCompare(null)}
+          onFinished={() => {
+            setCompare(null);
+            void reload();
+          }}
+          onOpenLarge={(ids, start) => setLarge({ ids, start })}
+        />
+      )}
       {large && (
         <LargeView
           ids={large.ids}
@@ -601,13 +616,31 @@ function groupByFolder(photos: WaitingPhoto[]): [string, WaitingPhoto[]][] {
   return [...m.entries()].sort(([a], [b]) => (a.startsWith("0000") ? 1 : 0) - (b.startsWith("0000") ? 1 : 0) || a.localeCompare(b));
 }
 
-function similarWhen(g: SimilarShotGroup, byId: Map<number, WaitingPhoto>): string {
+/** A group's shots in the order they were taken; a photo already in the archive first. */
+function shotOrder(g: SimilarShotGroup, byId: Map<number, WaitingPhoto>): SimilarShotGroup["members"] {
+  const when = (id: number) => byId.get(id)?.photo.taken?.value ?? photoStore.get(id)?.taken?.value ?? "";
+  return [...g.members].sort((a, b) => Number(b.in_archive) - Number(a.in_archive) || when(a.photo_id).localeCompare(when(b.photo_id)) || a.photo_id - b.photo_id);
+}
+
+/** "13 Dec 2026, 16:40:02 to 16:40:09 · a burst", or "…, within 6 seconds" for shots further apart. */
+export function similarWhen(g: SimilarShotGroup, byId: Map<number, WaitingPhoto>): string {
   const times = g.members.map((m) => byId.get(m.photo_id)?.photo.taken?.value).filter((t): t is string => !!t).sort();
   if (!times.length) return "";
   const first = takenWords({ value: times[0], precision: "time", source: "camera" });
   if (times.length === 1 || times[0] === times[times.length - 1]) return first;
   const secs = Math.round((new Date(times[times.length - 1]).getTime() - new Date(times[0]).getTime()) / 1000);
-  return Number.isFinite(secs) && secs >= 0 ? `${first}, within ${plural(secs, "second")}` : first;
+  if (!Number.isFinite(secs) || secs < 0) return first;
+  if (times.length >= 5 && secs <= times.length * 2) {
+    const day = takenWords({ value: times[0].slice(0, 10), precision: "day", source: "camera" });
+    return `${day}, ${times[0].slice(11, 19)} to ${times[times.length - 1].slice(11, 19)} · a burst`;
+  }
+  return `${first}, within ${plural(secs, "second")}`;
+}
+
+/** "A smaller copy of IMG_4410.HEIC, probably sent by a phone": a re-sent copy of an archived photo. */
+function archivedWords(g: SimilarShotGroup): string {
+  const old = g.members.find((m) => m.in_archive);
+  return old ? `A smaller copy of ${old.file_name}, probably sent on by a phone or a messaging app` : "";
 }
 
 function Thumb({
@@ -616,6 +649,7 @@ function Thumb({
   selected,
   similar,
   tag,
+  noLevel = false,
   onClick,
   onOpen,
 }: {
@@ -624,6 +658,8 @@ function Thumb({
   selected: boolean;
   similar?: number;
   tag?: string;
+  /** Leave out the date level (the Similar shots view picks by sharpness, not date). */
+  noLevel?: boolean;
   onClick: (id: number, e: MouseEvent) => void;
   onOpen: (id: number) => void;
 }) {
@@ -640,7 +676,7 @@ function Thumb({
     >
       {photo && <img src={photoImage(photo, "small")} alt="" loading="lazy" draggable={false} />}
       {photo?.red_x && <RedX />}
-      {level ? <span className={`iw-level corner-tl l${level}`}>{level}</span> : null}
+      {level && !noLevel ? <span className={`iw-level corner-tl l${level}`}>{level}</span> : null}
       {tag && <span className="badge iw-tag">{tag}</span>}
       {similar && similar > 1 ? <span className="badge iw-corner">Similar ×{similar}</span> : null}
     </div>
@@ -650,6 +686,8 @@ function Thumb({
 function Chosen({
   ids,
   waiting,
+  groups,
+  onShowSimilar,
   correcting,
   onCorrect,
   onCorrected,
@@ -660,6 +698,8 @@ function Chosen({
 }: {
   ids: number[];
   waiting: Map<number, WaitingPhoto>;
+  groups: SimilarShotGroup[];
+  onShowSimilar: () => void;
   correcting: boolean;
   onCorrect: () => void;
   onCorrected: (text: string) => void;
@@ -716,13 +756,24 @@ function Chosen({
             <span className="muted">{levelWords(p.date_level)}</span>
           </div>
           {one?.reason && <p className="small">{one.reason}</p>}
+          {one && shotWords(p.photo_id, groups, waiting) && (
+            <button className="link small left" onClick={onShowSimilar}>
+              {shotWords(p.photo_id, groups, waiting)}
+            </button>
+          )}
           <dl className="facts">
+            {one && (
+              <>
+                <dt>Now in</dt>
+                <dd>{one.staged_in}</dd>
+              </>
+            )}
             <dt>Goes to</dt>
             <dd>{one ? `${one.date_folder} in the archive` : "Already in the archive"}</dd>
-            {one?.has_similar && (
+            {one && (
               <>
-                <dt>Similar</dt>
-                <dd>Has similar shots: pick in Similar shots</dd>
+                <dt>Album</dt>
+                <dd>{one.album ?? "No album"}</dd>
               </>
             )}
           </dl>
@@ -735,14 +786,14 @@ function Chosen({
       ) : (
         <>
           <button className="btn primary wide" onClick={onApprove}>
-            ✓ Approve{ids.length > 1 ? ` ${plural(n, "photo")}` : ""} <span className="kbd">A</span>
+            <Check size={15} aria-hidden="true" /> Approve{ids.length > 1 ? ` ${plural(n, "photo")}` : ""} <span className="kbd">A</span>
           </button>
           <div className="row-gap iw-two">
             <button className="btn" onClick={onCorrect}>
-              ▦ Correct date <span className="kbd">C</span>
+              <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">C</span>
             </button>
             <button className="btn danger" onClick={onReject}>
-              ✕ Reject <span className="kbd">D</span>
+              <Trash size={14} aria-hidden="true" /> Reject <span className="kbd">D</span>
             </button>
           </div>
           {correcting && (
@@ -771,4 +822,14 @@ function Chosen({
       )}
     </div>
   );
+}
+
+/** "Similar shot 6 of 10, the sharpest": where a waiting photo sits in its group of similar shots. */
+export function shotWords(id: number, groups: SimilarShotGroup[], waiting: Map<number, WaitingPhoto>): string {
+  const g = groups.find((x) => x.members.some((m) => m.photo_id === id));
+  if (!g) return "";
+  if (g.looks_like_archived) return "Looks like one in the archive: decide in Similar shots";
+  const order = shotOrder(g, waiting);
+  const at = order.findIndex((m) => m.photo_id === id) + 1;
+  return `Similar shot ${at} of ${order.length}${g.suggested_photo_id === id ? ", the sharpest" : ""}`;
 }

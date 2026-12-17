@@ -286,7 +286,8 @@ def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
     root = location(root_id)
     assert root is not None
     seen = seen_places(root_id)
-    c = {"photos": 0, "videos": 0, "sidecars": 0, "unpaired": 0, "skipped": 0, "already": 0, "tree": False}
+    c = {"photos": 0, "videos": 0, "sidecars": 0, "unpaired": 0, "skipped": 0, "already": 0, "bytes": 0}
+    folders: set[Path] = set()
     for f in _scan.walk(root, opts):
         if f.status == "Unpaired":
             c["unpaired"] += 1
@@ -296,9 +297,21 @@ def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
             c["already"] += 1
         else:
             c["photos" if f.media_kind == "photo" else "videos"] += 1
-            c["tree"] = c["tree"] or f.path.parent != root
+            c["bytes"] += _size(f.path)
+            if f.path.parent != root:
+                folders.add(f.path.parent)
         c["sidecars"] += len(f.sidecars)
+    # Every folder below the source that holds new photos, and the folders between: each is an album.
+    tree = {p for f in folders for p in [f, *f.parents] if p != root and _inside(p, root)}
+    c["tree"], c["folders"] = bool(tree), len(tree)
     return c
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
 
 
 def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
@@ -316,9 +329,11 @@ def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
                     "already_imported": c["already"],
                     "straight_to_archive": 0 if choice["review_first"] else to_import,
                     "waiting_for_approval": to_import if choice["review_first"] else 0,
-                    "new_album": row["name"] if c["tree"] else None})
+                    "new_album": row["name"] if c["tree"] else None, "album_folders": c["folders"],
+                    "bytes": c["bytes"]})
     return {"sources": per, "straight_to_archive": sum(s["straight_to_archive"] for s in per),
             "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
             "already_imported": sum(s["already_imported"] for s in per),
             "skipped": sum(s["skipped"] for s in per),
-            "to_import": sum(s["photos"] + s["videos"] for s in per)}
+            "to_import": sum(s["photos"] + s["videos"] for s in per),
+            "bytes": sum(s["bytes"] for s in per)}
