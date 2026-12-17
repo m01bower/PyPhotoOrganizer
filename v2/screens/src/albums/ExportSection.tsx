@@ -11,7 +11,7 @@ import { Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { AlbumExport, AlbumExportChange, CopyNamePreview, ExportPlan, JobStatus } from "../api/types";
-import { GoogleBox, MIRROR_WORDS, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords } from "../albumexport/ExportWindow";
+import { GoogleBox, MIRROR_WORDS, NoRulesWarning, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords } from "../albumexport/ExportWindow";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 
@@ -39,7 +39,7 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   const [typing, setTyping] = useState<Target | null>(null);
   const [folder, setFolder] = useState("");
   const [names, setNames] = useState<CopyNamePreview | null>(null);
-  const [rebuild, setRebuild] = useState<string | null>(null);
+  const [rebuild, setRebuild] = useState<ExportPlan | null>(null);
   /** Refresh's preview (CC-025): nothing is copied or removed until it is confirmed. */
   const [preview, setPreview] = useState<ExportPlan | null>(null);
   const [job, setJob] = useState<JobStatus | null>(null);
@@ -147,7 +147,7 @@ export function ExportSection({ albumId, albumName, onChanged }: {
     if (!exp?.enabled) return notify(`Choose where ${albumName} is copied to first.`);
     try {
       const plan = await call("albumexport/preview_rebuild_export", { album_id: exp.album_id });
-      setRebuild(planWords(plan));
+      setRebuild(plan);
     } catch (e) {
       fail(e, "Rebuild");
     }
@@ -198,6 +198,7 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   return (
     <div className="al-section al-export">
       {head}
+      <NoRulesWarning noRules={exp.no_rules} />
       <div className="seg al-targets" role="radiogroup" aria-label="Export to">
         {(Object.keys(TARGET_WORDS) as Target[]).map((t) => (
           <button key={t} role="radio" aria-checked={target === t} className={target === t ? "on" : ""} onClick={() => void setTarget(t)}>
@@ -299,13 +300,14 @@ export function ExportSection({ albumId, albumName, onChanged }: {
           </div>
           {rebuild ? (
             <div className="al-row-gap al-amber">
-              <span>Rebuild will {rebuild}. Only this album's own copies are deleted.</span>
+              <span>Rebuild will {planWords(rebuild)}. Only this album's own copies are deleted.</span>
               <button className="btn" onClick={() => void doRebuild()}>
                 Rebuild now
               </button>
               <button className="link" onClick={() => setRebuild(null)}>
                 Keep the copies
               </button>
+              <NoRulesWarning noRules={rebuild.no_rules} />
             </div>
           ) : job ? (
             <span className="muted small" aria-live="polite">

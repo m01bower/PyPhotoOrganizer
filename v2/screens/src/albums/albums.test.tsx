@@ -234,14 +234,12 @@ describe("a smart album (frames 3 and 4)", () => {
     expect(engine.callsTo("filters/update_saved_filter")).toEqual([]);
   });
 
-  it("Cancel puts the rules back; with no rules Save rules says one is needed; the filter window has no Save", async () => {
+  it("Cancel puts the rules back; the filter window has no Save", async () => {
     tab({ kind: "album", id: 3 });
     await screen.findByText("4 stars or more");
     fireEvent.click(screen.getByRole("button", { name: "Remove this filter" }));
     expect(await screen.findByText(/Nothing changes until you save/)).toBeInTheDocument();
     expect(screen.getByText("No rules yet")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Save rules/ }));
-    expect(await screen.findByText(/needs at least one rule/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByText("4 stars or more")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing changes until you save/)).toBeNull();
@@ -250,6 +248,19 @@ describe("a smart album (frames 3 and 4)", () => {
     expect(within(win).queryByRole("button", { name: "Save as smart album" })).toBeNull();
     expect(within(win).getByRole("button", { name: "Use these rules" })).toBeInTheDocument();
     expect(engine.callsTo("albums/update_album")).toEqual([]);
+  });
+
+  it("taking every rule away and saving keeps a smart album that holds every photo (D-47)", async () => {
+    engine.on("albums/update_album", (p) => {
+      rules.set(3, (p.changes as { rules: Filter }).rules);
+      return detailOf({ ...albums[2], photo_count: 24 });
+    });
+    tab({ kind: "album", id: 3 });
+    await screen.findByText("4 stars or more");
+    fireEvent.click(screen.getByRole("button", { name: "Remove this filter" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Save rules/ }));
+    await waitFor(() => expect(engine.callsTo("albums/update_album")).toEqual([{ album_id: 3, changes: { rules: makeFilter() } }]));
+    expect(await screen.findByText("No rules yet: this album holds all 24 photos. Add a rule above to narrow it.")).toBeInTheDocument();
   });
 
   it("Esc with unsaved rules says to save or cancel first", async () => {
@@ -272,6 +283,20 @@ describe("a smart album (frames 3 and 4)", () => {
     await waitFor(() => expect(engine.callsTo("albums/set_album_membership")).toEqual([{ album_id: 3, membership: "hand_picked" }]));
   });
 
+  it("with no rules it shows every photo, as All photos does, and says so above them (D-47)", async () => {
+    rules.set(5, makeFilter());
+    const props = tab({ kind: "album", id: 5 });
+    expect(await screen.findByText("No rules yet: this album holds all 24 photos. Add a rule above to narrow it.")).toBeInTheDocument();
+    expect(screen.getByText("No rules yet")).toBeInTheDocument();               // the bar above
+    expect(screen.queryByText(/Pick what it holds/)).toBeNull();
+    // the grid asks for All photos: no rule, photos still in review included
+    await waitFor(() => expect(engine.callsTo("filters/list_photos").some((p) => JSON.stringify(p.filter) === JSON.stringify({ ...makeFilter(), include_in_review: true }))).toBe(true));
+    await waitFor(() => expect(document.querySelectorAll(".al-grid [data-photo-id]").length).toBeGreaterThan(0));
+    expect(screen.getByText(/^24 photos/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Open in Photos/ }));
+    expect(props.onOpenInPhotos).toHaveBeenCalledWith(expect.objectContaining({ album_id: 5 }), { ...makeFilter(), include_in_review: true });
+  });
+
   it("Open in Photos hands over the album and its rules", async () => {
     const props = tab({ kind: "album", id: 3 });
     fireEvent.click(await screen.findByRole("button", { name: /Open in Photos/ }));
@@ -280,7 +305,13 @@ describe("a smart album (frames 3 and 4)", () => {
 });
 
 describe("a new smart album (frames 5 and 6)", () => {
-  it("starts with an empty bar, the hint and the Name empty with focus", async () => {
+  it("starts with an empty bar holding every photo, and the Name empty with focus; Create makes it with no rules (D-47)", async () => {
+    engine.on("albums/create_album", () => {
+      const a = album(9, "Beach days", null, { membership: "filter", photo_count: 24 });
+      albums = [...albums, a];
+      rules.set(9, makeFilter());
+      return detailOf(a);
+    });
     tab({ kind: "new", smart: true });
     const panel = await screen.findByLabelText("Album settings");
     const name = within(panel).getByLabelText("Name");
@@ -288,9 +319,11 @@ describe("a new smart album (frames 5 and 6)", () => {
     expect(name).toHaveValue("");
     expect(screen.getByText("No rules yet")).toBeInTheDocument();
     expect(screen.getByText(/Click a word in the row above/)).toBeInTheDocument();
-    expect(screen.getByText("Pick what it holds")).toBeInTheDocument();
-    // no rules yet holds no photos: nothing is asked of the engine, and no error is shown
-    expect(engine.callsTo("filters/list_photos").filter((p) => JSON.stringify(p.filter).includes("photo_ids"))).toEqual([]);
+    expect(screen.queryByText(/Pick what it holds/)).toBeNull();
+    // no rules yet holds every photo: the grid is All photos, with its count
+    expect(await screen.findByText(/24 photos: every photo\./)).toBeInTheDocument();
+    expect(screen.getByText(/new smart album · 24 photos/)).toBeInTheDocument();
+    expect(engine.callsTo("filters/list_photos").some((p) => JSON.stringify(p.filter) === JSON.stringify({ ...makeFilter(), include_in_review: true }))).toBe(true);
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
     expect(screen.getAllByText("Untitled smart album").length).toBeGreaterThan(0);
     expect(within(panel).getByLabelText("Inside")).toHaveValue("");
@@ -299,8 +332,12 @@ describe("a new smart album (frames 5 and 6)", () => {
     expect(await screen.findByText(/Type a name for the smart album first/)).toBeInTheDocument();
     fireEvent.change(name, { target: { value: "Beach days" } });
     fireEvent.click(screen.getByRole("button", { name: /Create smart album/ }));
-    expect(await screen.findByText(/Pick what it holds first/)).toBeInTheDocument();
-    expect(engine.callsTo("albums/create_album")).toEqual([]);
+    await waitFor(() =>
+      expect(engine.callsTo("albums/create_album")).toEqual([
+        { album: { name: "Beach days", parent_id: null, membership: "filter", rules: makeFilter(), group_by: [], is_protected: false, is_pinned: false } },
+      ]),
+    );
+    expect(await screen.findByText(/Made the smart album Beach days with 24 photos/)).toBeInTheDocument();
   });
 
   it("shows live results as rules are added, and Create makes it with its own rules and the people", async () => {
@@ -404,6 +441,45 @@ describe("the right panel's Export (CC-025)", () => {
     expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([]);
     fireEvent.click(within(preview).getByRole("button", { name: "Refresh and remove 1 file" }));
     await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 4, remove_files: ["notes.txt"] }]));
+  });
+});
+
+describe("export of a smart album with no rules (D-47, CC-042)", () => {
+  it("says plainly it holds every photo when export is set up, by the sync setting, and in the Refresh preview; it still goes ahead", async () => {
+    rules.set(5, makeFilter());
+    const all = { photos: 80, bytes: 3 * 1024 ** 3 };
+    let enabled = false;
+    const exp = () => ({
+      album_id: 5, enabled, target_type: enabled ? "folder" : null, target_name: enabled ? "Frame SD card" : null, shape: "one_folder", copy_name_mode: "archive",
+      copy_name_template: null, sync_deletions: true, new: enabled ? 80 : 0, changed: 0, gone: 0, exported_count: 0, last_refresh: null, last_rebuild: null, no_rules: all,
+    });
+    engine.on("albumexport/get_album_export", exp);
+    engine.on("albumexport/update_album_export", () => {
+      enabled = true;
+      return exp();
+    });
+    engine.on("albumexport/preview_copy_names", () => ({ sample: [], clashes: 0 }));
+    engine.on("albumexport/preview_refresh_export", () => ({ add: 80, replace: 0, remove: 0, missing: 0, extra_files: [], left_alone: [], mirror: true, no_rules: all }));
+    engine.on("albumexport/start_refresh_export", () => 11);
+    engine.on("jobs/get_job", () => ({ job_id: 11, type: "export_album", state: "succeeded", progress_done: 80, progress_total: null, message: null,
+      result: { added: 80, replaced: 0, removed: 0 }, errors: [], created: "", started: "", finished: "" }));
+    const words = "This smart album has no rules, so it holds all 80 photos (3.0 GB). Add a rule first if you only want some.";
+    tab({ kind: "album", id: 5 });
+    const panel = await screen.findByLabelText("Album settings");
+    fireEvent.click(await within(panel).findByRole("button", { name: /Set up export/ }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Set up export/ }).length).toBe(2));
+    fireEvent.click(screen.getAllByRole("button", { name: /Set up export/ })[1]);
+    expect(await screen.findByText(words)).toBeInTheDocument();               // starting the export
+    fireEvent.click(screen.getByRole("radio", { name: "Google Photos album" }));
+    expect(await screen.findByLabelText("Keep the folder exactly like the album")).toBeInTheDocument();
+    expect(screen.getByText(words)).toBeInTheDocument();                      // beside the sync setting
+    fireEvent.click(screen.getByRole("button", { name: /^Refresh$/ }));
+    const preview = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(preview).getByText(words)).toBeInTheDocument();
+    const go = within(preview).getByRole("button", { name: "Refresh" });
+    expect(go).not.toBeDisabled();                                            // a warning, never a block
+    fireEvent.click(go);
+    await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 5 }]));
   });
 });
 

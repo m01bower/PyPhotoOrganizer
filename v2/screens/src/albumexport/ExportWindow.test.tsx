@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AlbumExport, AlbumNode, ExportPlan, GoogleAccount } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
-import { COPIES_ONLY, ExportWindow, MIRROR_WORDS, NUMBERED_TEMPLATE, planWords, refreshLines, sinceWords } from "./ExportWindow";
+import { COPIES_ONLY, ExportWindow, MIRROR_WORDS, noRulesWords, NUMBERED_TEMPLATE, planWords, refreshLines, sinceWords } from "./ExportWindow";
 
-const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({ add: 0, replace: 0, remove: 0, missing: 0, extra_files: [], left_alone: [], mirror: true, ...p });
+const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({ add: 0, replace: 0, remove: 0, missing: 0, extra_files: [], left_alone: [], mirror: true, no_rules: null, ...p });
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
 function node(album_id: number, name: string, extra: Partial<AlbumNode> = {}): AlbumNode {
@@ -24,7 +24,7 @@ beforeEach(() => {
   state = {
     album_id: 2, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
     copy_name_template: null, sync_deletions: true, new: 2, changed: 1, gone: 0, exported_count: 4,
-    last_refresh: "2026-12-02T20:14:00Z", last_rebuild: null,
+    last_refresh: "2026-12-02T20:14:00Z", last_rebuild: null, no_rules: null,
   };
   account = { signed_in: false, email: null, expires: null, needs_sign_in_again: false };
   engine = fakeEngine(3);
@@ -204,5 +204,40 @@ describe("Export to a photo frame", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish signing in" }));
     expect(await screen.findByText(/Signed in as me@example.com/)).toBeTruthy();
     openWindow.mockRestore();
+  });
+});
+
+describe("a smart album with no rules (D-47, CC-042)", () => {
+  const all = { photos: 2310, bytes: Math.round(9.4 * 1024 ** 3) };
+  const words = "This smart album has no rules, so it holds all 2,310 photos (9.4 GB). Add a rule first if you only want some.";
+
+  it("says plainly what it holds", () => {
+    expect(noRulesWords(all)).toBe(words);
+    expect(noRulesWords({ photos: 1, bytes: 2 * 1024 ** 2 })).toBe("This smart album has no rules, so it holds all 1 photo (2.0 MB). Add a rule first if you only want some.");
+  });
+
+  it("warns by the settings, in the Refresh preview and before Rebuild, and both still go ahead", async () => {
+    state = { ...state, no_rules: all };
+    engine.on("albumexport/preview_refresh_export", () => plan({ add: 2310, no_rules: all }));
+    engine.on("albumexport/preview_rebuild_export", () => plan({ add: 2310, mirror: false, no_rules: all }));
+    engine.on("albumexport/start_rebuild_export", () => 11);
+    open();
+    expect(await screen.findByText(words)).toBeTruthy();                        // by the target and the sync setting
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(dialog).getByText(words)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 2 }]));
+    fireEvent.click(screen.getByRole("button", { name: "Rebuild" }));
+    const rebuild = await screen.findByRole("dialog", { name: "Rebuild the copies" });
+    expect(within(rebuild).getByText(words)).toBeTruthy();
+    fireEvent.click(within(rebuild).getByRole("button", { name: "Rebuild" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/start_rebuild_export")).toEqual([{ album_id: 2 }]));
+  });
+
+  it("says nothing for an album with rules", async () => {
+    open();
+    await screen.findByText("2 new, 1 changed");
+    expect(screen.queryByText(/has no rules/)).toBeNull();
   });
 });

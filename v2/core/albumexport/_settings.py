@@ -40,6 +40,31 @@ def _target_name(s: _plan.Settings) -> str | None:
     return row[0] if row else None
 
 
+def _archive_bytes(ids: list[int]) -> int:
+    """The photos' archive files' total size: the newest revision, or the copy waiting in review."""
+    total = 0
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        row = runtime.db().query_one(
+            "SELECT SUM(COALESCE("
+            "(SELECT u.file_size FROM UniquePhotos u WHERE u.photo_id = p.photo_id ORDER BY u.rowid DESC LIMIT 1), "
+            "(SELECT s.file_size FROM ImportStaging s WHERE s.photo_id = p.photo_id AND s.status = 'Queued' "
+            "ORDER BY s.id DESC LIMIT 1), 0)) "
+            f"FROM PhotoIds p WHERE p.photo_id IN ({', '.join('?' * len(part))})", part)
+        total += int(row[0] or 0)
+    return total
+
+
+def no_rules(ctx: RequestContext, album_id: int) -> dict[str, int] | None:
+    """A smart album with no rules holds every photo (D-47): how many, and their size, so the export
+    can say so before it copies them (CC-042). None for any other album."""
+    a = albums.get_album(ctx, album_id)
+    if a["membership"] != "filter" or ((a["rules"] or {}).get("root") or {}).get("items"):
+        return None
+    ids = _plan.photos(ctx, album_id, below=False)
+    return {"photos": len(ids), "bytes": _archive_bytes(ids)}
+
+
 def shape(ctx: RequestContext, album_id: int) -> dict[str, Any]:
     s = _plan.settings(ctx, album_id)
     new = changed = gone = 0
@@ -54,7 +79,7 @@ def shape(ctx: RequestContext, album_id: int) -> dict[str, Any]:
             "shape": s.shape, "copy_name_mode": s.copy_name_mode, "copy_name_template": s.copy_name_template,
             "sync_deletions": s.sync_deletions, "new": new, "changed": changed, "gone": gone,
             "exported_count": exported, "last_refresh": refreshed or s.last_refresh_column,
-            "last_rebuild": rebuilt or (column[0] if column else None)}
+            "last_rebuild": rebuilt or (column[0] if column else None), "no_rules": no_rules(ctx, album_id)}
 
 
 # --- export roots -----------------------------------------------------------------------------
@@ -192,7 +217,7 @@ def preview(ctx: RequestContext, album_id: int, rebuild: bool) -> dict[str, Any]
     _run.check_enabled(s)
     mirror = s.sync_deletions and not rebuild
     out: dict[str, Any] = {"add": 0, "replace": 0, "remove": 0, "missing": 0, "extra_files": [], "left_alone": [],
-                           "mirror": mirror}
+                           "mirror": mirror, "no_rules": no_rules(ctx, album_id)}
     if s.target_type is None or s.bucket is None:
         return out
     p = _plan.plan(ctx, s)

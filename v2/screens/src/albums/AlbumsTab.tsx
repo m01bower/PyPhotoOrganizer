@@ -6,8 +6,9 @@
  *   album onto another to put it inside), the photos in the middle and the album's settings on the
  *   right (AlbumPanel). A smart album's rules are THE filter bar Photos uses, above its photos;
  *   changing a rule shows "N will match, M more than now" with Save rules and Cancel.
- * - New smart album starts with an empty bar and shows the matching photos as rules are added; New
- *   album starts a hand-picked album. Both are named in the right panel and made by Create.
+ * - New smart album starts with an empty bar: with no rules a smart album holds every photo, exactly
+ *   as All photos (D-47), and says so above its photos; each rule added narrows it. New album
+ *   starts a hand-picked album. Both are named in the right panel and made by Create.
  * - Esc or "All albums" goes back to the cover wall.
  * Album changes save at once (no Write step); what reaches the photo files is still decided by
  * Settings › Features › Write into files, as everywhere else.
@@ -29,7 +30,7 @@ import { CoverWall, EmptyAlbums } from "./CoverWall";
 import { AlbumThumb, useCovers } from "./covers";
 import { KIND_WORDS } from "./icons";
 import { nameProblem } from "./NewAlbumDialog";
-import { SORTS, albumPhotosFilter, loadAlbums, photoWords, sortChoice } from "./tree";
+import { SORTS, albumPhotosFilter, allPhotosFilter, hasRules, loadAlbums, photoWords, sortChoice } from "./tree";
 import "./albumsTab.css";
 
 export type AlbumsStart = { kind: "wall" } | { kind: "album"; id: number } | { kind: "new"; smart: boolean };
@@ -38,7 +39,7 @@ export type AlbumsStart = { kind: "wall" } | { kind: "album"; id: number } | { k
 export const DRAG_ALBUM = "application/x-pyphoto-album";
 export const DRAG_PHOTOS = "application/x-pyphoto-photos";
 
-/** A filter that matches no photo: the grid of a smart album with no rules yet. */
+/** A filter that matches no photo: the cover wall, and a new hand-picked album. */
 const NOTHING: Filter = makeFilter([{ type: "rule", kind: "photo_ids", photo_ids: [] }]);
 
 function isTyping(t: EventTarget | null): boolean {
@@ -47,7 +48,8 @@ function isTyping(t: EventTarget | null): boolean {
 }
 
 const same = (a: Filter | null, b: Filter | null) => JSON.stringify(a?.root.items ?? []) === JSON.stringify(b?.root.items ?? []);
-const hasRules = (f: Filter | null) => !!f && f.root.items.length > 0;
+/** A smart album with no rules holds every photo (D-47): its grid is All photos. */
+const ALL_PHOTOS: Filter = allPhotosFilter();
 
 export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, onOpenInPhotos, photosFilter = null, tools }: {
   start?: AlbumsStart;
@@ -128,11 +130,11 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const changed = !isNew && !converting && smart && !same(draft, detail?.rules ?? null);
   const sort = sortChoice(sortKey ? SORTS.find((s) => s.key === sortKey)?.sort : detail?.sort, smart);
   const gridFilter = useMemo<Filter>(() => {
-    if (smart) return hasRules(draft) ? draft! : NOTHING;
+    if (smart) return hasRules(draft) ? draft : ALL_PHOTOS;
     if (isNew || !detail) return NOTHING;
-    return albumPhotosFilter(detail, null) ?? NOTHING;
+    return albumPhotosFilter(detail, null);
   }, [smart, draft, isNew, detail]);
-  // No rules yet (or no album open) means no photos: an empty view, not a question for the engine.
+  // The cover wall and a new hand-picked album show no photos: nothing to ask the engine.
   const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
   const covers = useCovers(albums);
 
@@ -245,9 +247,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   // --- saving -------------------------------------------------------------------------------
   const saveRules = async () => {
     if (!detail) return;
-    if (!hasRules(draft)) return notify(`A smart album needs at least one rule. Click a word in the row above, or change ${detail.name} to hand-picked below.`);
     try {
-      const d = await call("albums/update_album", { album_id: detail.album_id, changes: { rules: draft! } });
+      const d = await call("albums/update_album", { album_id: detail.album_id, changes: { rules: draft ?? makeFilter() } });
       setDetail(d);
       setDraft(d.rules);
       notify(`Saved the rules of ${d.name}: it holds ${photoWords(d.photo_count)} now.`, "done");
@@ -281,14 +282,13 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       nameRef.current?.focus();
       return notify(problem.replace("the album", mode.smart ? "the smart album" : "the album") + " The name goes at the top right.", "warn");
     }
-    if (mode.smart && !hasRules(draft)) return notify("Pick what it holds first: click a word in the row above, such as Date, Tags or Rating.");
     try {
       let a = await call("albums/create_album", {
         album: {
           name: form.name.trim(),
           parent_id: form.parent,
           membership: mode.smart ? "filter" : "hand_picked",
-          ...(mode.smart ? { rules: draft!, group_by: form.groupBy as GroupLevel[] } : {}),
+          ...(mode.smart ? { rules: draft ?? makeFilter(), group_by: form.groupBy as GroupLevel[] } : {}),
           is_protected: form.protect,
           is_pinned: form.pin,
         },
@@ -348,9 +348,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
 
   const headWords = isNew
     ? smart
-      ? hasRules(draft)
-        ? `new smart album · ${total === null ? "…" : photoWords(total)}`
-        : "no photos yet"
+      ? `new smart album · ${total === null ? "…" : photoWords(total)}`
       : "new album · no photos yet"
     : changed
       ? total === null
@@ -368,7 +366,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           </span>
         ) : (
           <span>
-            <strong>Pick what it holds:</strong> a date, a place, a tag, a rating… Click a word in the row above.
+            <strong>{total === null ? "…" : `${photoWords(total)}: every photo.`}</strong> Click a word in the row above, such as Date or Rating, to narrow it.
             {photosFilter && hasRules(photosFilter) && (
               <button className="link al-from-photos" onClick={() => setDraft(photosFilter)}>
                 Start from the search in Photos
@@ -433,6 +431,13 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           Cancel
         </button>
       </div>
+    );
+  } else if (smart && !converting && !hasRules(draft)) {
+    // A smart album with no rules holds every photo (D-47): say so quietly, near its rules.
+    strip = (
+      <p className="al-norules muted" role="note">
+        No rules yet: this album holds all {total === null ? "…" : total.toLocaleString()} photos. Add a rule above to narrow it.
+      </p>
     );
   }
 
@@ -529,9 +534,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           <span className="spacer" />
           {!isNew && detail && (
             <button className="btn ghost small" onClick={() => {
-                const f = smart ? (hasRules(draft) ? draft : null) : albumPhotosFilter(detail, null);
-                if (!f) return notify(`${detail.name} has no rules yet, so it holds no photos. Pick what it holds on the bar above first.`);
-                onOpenInPhotos(detail, f);
+                onOpenInPhotos(detail, smart ? (hasRules(draft) ? draft : ALL_PHOTOS) : albumPhotosFilter(detail, null));
               }} title="Show these photos in the Photos grid">
               <ImagePlus size={13} aria-hidden="true" /> Open in Photos
             </button>
@@ -625,13 +628,11 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
 
 function AlbumEmpty({ smart, isNew, rules }: { smart: boolean; isNew: boolean; rules: boolean }) {
   if (smart && !rules) {
+    // No rules holds every photo (D-47): empty only while the archive has none.
     return (
       <div className="al-empty">
-        <span className="al-empty-icon">
-          <FilterIcon size={22} aria-hidden="true" />
-        </span>
-        <strong>Pick what it holds</strong>
-        <p className="muted">A date, a place, a tag, a rating… Choose from the row above and the matching photos show up here as you go.</p>
+        <strong>No photos in the archive yet</strong>
+        <p className="muted">With no rules this album holds every photo. Import some and they show up here.</p>
       </div>
     );
   }

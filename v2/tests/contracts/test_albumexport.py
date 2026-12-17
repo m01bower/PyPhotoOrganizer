@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from core.albumexport import service as albumexport
+from core.albums import service as albums
 from core.contracts.errors import ErrorCode, ServiceError
 from core.jobs import service as jobs
 from core.settings import service as settings
@@ -43,7 +44,7 @@ def test_unknown_album_is_not_found(impl, ctx):
 def test_refresh_preview_then_job_brings_copies_up_to_date(impl, ctx):
     plan = albumexport.preview_refresh_export(ctx, 2)
     assert plan == {"add": 2, "replace": 0, "remove": 0, "missing": 0, "extra_files": [], "left_alone": [],
-                    "mirror": True}
+                    "mirror": True, "no_rules": None}
     job = _run(ctx, albumexport.start_refresh_export(ctx, 2))
     assert job["state"] == "succeeded" and job["result"]["added"] == 2 and job["result"]["recognised"] == 0
     after = albumexport.get_album_export(ctx, 2)
@@ -52,7 +53,7 @@ def test_refresh_preview_then_job_brings_copies_up_to_date(impl, ctx):
 
 def test_rebuild_removes_every_copy_and_exports_again(impl, ctx):
     assert albumexport.preview_rebuild_export(ctx, 2) == {"add": 6, "replace": 0, "remove": 4, "missing": 0,
-                                                          "extra_files": [], "left_alone": [], "mirror": False}
+                                                          "extra_files": [], "left_alone": [], "mirror": False, "no_rules": None}
     job = _run(ctx, albumexport.start_rebuild_export(ctx, 2))
     assert job["state"] == "succeeded"
     assert albumexport.get_album_export(ctx, 2)["last_rebuild"]
@@ -132,3 +133,21 @@ def test_remove_files_must_be_a_list_of_paths(impl, ctx):
     with pytest.raises(ServiceError) as e:
         albumexport.start_refresh_export(ctx, 2, remove_files="notes.txt")  # type: ignore[arg-type]
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_a_smart_album_with_no_rules_warns_it_holds_every_photo(impl, ctx, tmp_path):
+    # CC-042 (D-47): a smart album with no rules holds every photo; its export says so, and still goes ahead.
+    assert albumexport.get_album_export(ctx, 2)["no_rules"] is None              # hand-picked: no warning
+    empty = {"version": 1, "include_in_review": False, "root": {"type": "group", "negate": False, "items": []}}
+    a = albums.create_album(ctx, {"name": "Everything", "parent_id": None, "membership": "filter", "rules": empty})
+    e = albumexport.update_album_export(ctx, a["album_id"], {"enabled": True, "target_type": "folder",
+                                                              "folder": str(tmp_path / "frame")})
+    held = albums.get_album(ctx, a["album_id"])["photo_count"]
+    assert held > 0 and e["no_rules"]["photos"] == held and e["no_rules"]["bytes"] > 0
+    assert albumexport.preview_refresh_export(ctx, a["album_id"])["no_rules"] == e["no_rules"]
+    assert albumexport.preview_rebuild_export(ctx, a["album_id"])["no_rules"] == e["no_rules"]
+    four_up = {"type": "rule", "kind": "rating", "number_ranges": [{"min": 4, "max": None}]}
+    albums.update_album(ctx, a["album_id"], {"rules": {**empty, "root": {**empty["root"], "items": [
+        {"join": "and", "node": four_up}]}}})
+    assert albumexport.get_album_export(ctx, a["album_id"])["no_rules"] is None
+    assert albumexport.preview_refresh_export(ctx, a["album_id"])["no_rules"] is None

@@ -158,7 +158,10 @@ def _members(ctx: RequestContext, album_id: AlbumId) -> list[int]:
         return []
     _busy.ids = busy | {album_id}
     try:
-        return _filter_ids(ctx, a["rules"])
+        rules = a["rules"]
+        if not (rules and rules["root"].get("items")):     # no rules yet: every photo, as All photos (D-47)
+            rules = filters.get_node_filter(ctx, "library:all")
+        return _filter_ids(ctx, rules)
     finally:
         _busy.ids = busy
 
@@ -199,7 +202,10 @@ def _detail(ctx: RequestContext, a: dict[str, Any]) -> AlbumDetail:
 
 
 def _sorted(ids: list[int], sort: list[SortKey]) -> list[int]:
-    photos = [fakes.library().photos[i] for i in ids]
+    """Photos still waiting in review (the archive stand-in's, not in the sample library) come last."""
+    lib = fakes.library().photos
+    waiting = [i for i in ids if i not in lib]
+    photos = [lib[i] for i in ids if i in lib]
     for key in reversed(sort):
         getter = {
             "date_taken": lambda p: p.taken or "", "date_added": lambda p: p.photo_id,
@@ -209,7 +215,7 @@ def _sorted(ids: list[int], sort: list[SortKey]) -> list[int]:
             "original_folder": lambda p: p.folder.lower(),
         }[key["field"]]
         photos.sort(key=getter, reverse=key.get("descending", False))
-    return [p.photo_id for p in photos]
+    return [p.photo_id for p in photos] + waiting
 
 
 # --- Checks ----------------------------------------------------------------------------------
@@ -409,7 +415,12 @@ def list_album_photos(ctx: RequestContext, album_id: AlbumId, include_sub_albums
     if keys or _membership(a) == "filter":
         ids = _sorted(_sorted(ids, [{"field": "date_taken", "descending": False}]), keys)
     lib = fakes.library().photos
-    return _page([fakes.summary(lib[i]) for i in ids], cursor, page_size)
+    waiting = [i for i in ids if i not in lib]      # photos still in review, held by a smart album with no rules
+    other = {p["photo_id"]: p for p in filters.list_photos(ctx, {
+        "version": filters.FILTER_VERSION, "include_in_review": True, "root": {"type": "group", "negate": False, "items": [
+            {"join": "and", "node": {"type": "rule", "kind": "photo_ids", "photo_ids": waiting}}]}},
+        page_size=1000)["items"]} if waiting else {}
+    return _page([fakes.summary(lib[i]) if i in lib else other[i] for i in ids], cursor, page_size)
 
 
 def _album_filter(album_id: AlbumId) -> Filter:

@@ -25,6 +25,7 @@ other area after the first import, then marking, and importing a second time. tr
 fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
 "module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028).
+empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -60,6 +61,16 @@ SCENES: dict[str, dict] = {
             ("FreshAlbumsSmartMade", "AlbumsPicasa", "A smart album made from Favourite: Yes, named and created"),
             ("FreshAlbumsHandPicked", "AlbumsHandPicked", "New album: a hand-picked album, named and created, nothing in it yet"),
             ("FreshSaveSmartAlbum", "SaveSmartAlbum", "Photos: Favourite on the bar, then Save as smart album (frame 8)"),
+        ],
+    },
+    "empty-smart-album": {
+        "library": "fresh",
+        "title": "A smart album with no rules holds every photo (D-47), and its export says so first (CC-042)",
+        "shots": [  # (script in boards/norules.js, design compared, what the shot shows); in this order
+            ("NoRulesNewSmart", "AlbumsNewSmartEmpty", "New smart album, no rules yet: every photo, as All photos shows"),
+            ("NoRulesAlbum", "AlbumsPicasa", "Named and created with no rules: every photo, the quiet line above them"),
+            ("NoRulesExportSetUp", "AlbumExport", "Its export set up to a folder: the warning by the settings"),
+            ("NoRulesExportRefresh", "AlbumExport", "Refresh: the preview says it holds every photo; Refresh still goes ahead"),
         ],
     },
     "albums": {

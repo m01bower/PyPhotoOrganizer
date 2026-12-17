@@ -130,7 +130,7 @@ def test_sync_off_sends_copies_and_ignores_the_rest(engine, ctx):
     (frame / _name(db, 3)).write_bytes(b"cut short")
     plan = albumexport.preview_refresh_export(ctx, 2)
     assert plan == {"add": 2, "replace": 0, "remove": 0, "missing": 0, "extra_files": [], "left_alone": [],
-                    "mirror": False}
+                    "mirror": False, "no_rules": None}
     job = _run(ctx, albumexport.start_refresh_export(ctx, 2, remove_files=["notes.txt"]))
     r = job["result"]
     assert (r["added"], r["put_back"], r["extra_removed"], r["removed"]) == (2, 0, 0, 0)

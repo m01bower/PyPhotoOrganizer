@@ -67,6 +67,12 @@ TargetType = Literal["folder", "meural", "google_photos"]
 CopyNameMode = Literal["archive", "template"]
 
 
+class AllPhotos(TypedDict):
+    """A smart album with no rules holds every photo (D-47): what its export would copy (CC-042)."""
+    photos: int                    # the album's photos: every photo, as Photos › All photos counts them
+    bytes: int                     # their archive files' total size
+
+
 class AlbumExport(TypedDict):
     album_id: AlbumId
     enabled: bool
@@ -82,6 +88,7 @@ class AlbumExport(TypedDict):
     exported_count: int            # copies the album made
     last_refresh: str | None
     last_rebuild: str | None
+    no_rules: AllPhotos | None     # set for a smart album with no rules: it holds every photo; a warning, never a block (CC-042)
 
 
 class AlbumExportChange(TypedDict, total=False):
@@ -121,6 +128,7 @@ class ExportPlan(TypedDict):
     extra_files: list[str]         # Refresh with sync deletions: files in the folder the album did not make, removed once confirmed (CC-025)
     left_alone: list[LeftAlone]    # Refresh with sync deletions: files seen and left as they are (CC-025)
     mirror: bool                   # Refresh keeps the folder exactly like the album (sync deletions on); false for Rebuild (CC-025)
+    no_rules: AllPhotos | None     # set for a smart album with no rules: it holds every photo (CC-042)
 
 
 class GoogleAccount(TypedDict):

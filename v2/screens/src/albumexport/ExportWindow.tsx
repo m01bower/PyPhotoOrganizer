@@ -8,10 +8,11 @@
  * Until the album tree editor is built, settings changed here are saved at once (update_album_export).
  * Controls are never greyed out: one that cannot act says why.
  */
-import { Folder, RefreshCw, Upload } from "lucide-react";
+import { AlertTriangle, Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
-import type { AlbumExport, AlbumExportChange, AlbumNode, CopyNamePreview, ExportPlan, GoogleAccount, JobStatus, LeftAlone, TargetType } from "../api/types";
+import type { AlbumExport, AlbumExportChange, AlbumNode, AllPhotos, CopyNamePreview, ExportPlan, GoogleAccount, JobStatus, LeftAlone, TargetType } from "../api/types";
+import { sizeWords } from "../import/words";
 import { Modal } from "../components/Dialogs";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
@@ -33,6 +34,21 @@ export function sinceWords(e: AlbumExport): string {
 export function planWords(p: ExportPlan): string {
   const parts = [p.add && `copy ${p.add}`, p.replace && `replace ${p.replace}`, p.remove && `remove ${p.remove}`].filter(Boolean);
   return parts.length ? parts.join(", ") : "change nothing";
+}
+
+/** A smart album with no rules holds every photo (D-47, CC-042): said plainly before it is exported. */
+export function noRulesWords(n: AllPhotos): string {
+  return `This smart album has no rules, so it holds all ${n.photos.toLocaleString()} ${n.photos === 1 ? "photo" : "photos"} (${sizeWords(n.bytes)}). Add a rule first if you only want some.`;
+}
+
+/** The no-rules warning: a warning only, the export still goes ahead. */
+export function NoRulesWarning({ noRules }: { noRules: AllPhotos | null | undefined }) {
+  if (!noRules) return null;
+  return (
+    <p className="ae-norules" role="note">
+      <AlertTriangle size={14} aria-hidden="true" /> <span>{noRulesWords(noRules)}</span>
+    </p>
+  );
 }
 
 /** The two Refresh modes, set by the stored sync_deletions setting (CC-025). */
@@ -80,6 +96,7 @@ export function RefreshPreview({ plan, target, onCancel, onConfirm }: {
         </>
       }
     >
+      <NoRulesWarning noRules={plan.no_rules} />
       <p className="ae-mode">
         <strong>{plan.mirror ? (google ? "Keep the Google Photos album exactly like the album." : "Keep the folder exactly like the album.") : COPIES_ONLY}</strong>
       </p>
@@ -366,6 +383,7 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
             </>
           }
         >
+          <NoRulesWarning noRules={run.plan.no_rules} />
           <p>Rebuild will {planWords(run.plan)}.</p>
           <p className="muted">Only the files this album made are deleted; anything else in the folder stays.</p>
         </Modal>
@@ -434,6 +452,7 @@ function Settings({ album, exp, onSave, onChooseFolder, onTarget }: {
           )
         )}
       </div>
+      <NoRulesWarning noRules={exp.no_rules} />
       <div className="seg ae-targets" role="radiogroup" aria-label="Target">
         {(Object.keys(TARGET_WORDS) as Target[]).map((t) => (
           <button key={t} role="radio" aria-checked={target === t} className={target === t ? "on" : ""} onClick={() => void onTarget(t)}>

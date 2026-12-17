@@ -132,7 +132,7 @@ def settings(ctx: RequestContext, album_id: int) -> Settings:
 
 # --- what the album should hold ---------------------------------------------------------------
 
-def _photos(ctx: RequestContext, album_id: int, below: bool) -> list[int]:
+def photos(ctx: RequestContext, album_id: int, below: bool) -> list[int]:
     out: list[int] = []
     cursor: str | None = None
     while True:
@@ -155,7 +155,7 @@ def _children(ctx: RequestContext, album_id: int) -> list[tuple[int, str]]:
 
 
 def _tree(ctx: RequestContext, album_id: int, folder: str) -> list[tuple[str, list[int]]]:
-    out = [(folder, _photos(ctx, album_id, below=False))]
+    out = [(folder, photos(ctx, album_id, below=False))]
     for child_id, child_name in _children(ctx, album_id):
         out += _tree(ctx, child_id, f"{folder}/{safe_name(child_name)}".lstrip("/"))
     return out
@@ -164,14 +164,14 @@ def _tree(ctx: RequestContext, album_id: int, folder: str) -> list[tuple[str, li
 def layout(ctx: RequestContext, s: Settings) -> list[tuple[str, list[int]]]:
     """(folder, photo IDs in album order) for every folder the album fills at its target."""
     if s.target_type == "google_photos" or (s.shape == "one_folder" and s.target_type != "meural"):
-        return [("", _photos(ctx, s.album_id, below=True))]
+        return [("", photos(ctx, s.album_id, below=True))]
     if s.target_type == "meural":
         if s.shape == "one_folder":
-            return [(MEURAL_FOLDERS[0], _photos(ctx, s.album_id, below=True))]
-        groups = [(MEURAL_FOLDERS[0], _photos(ctx, s.album_id, below=False))]
+            return [(MEURAL_FOLDERS[0], photos(ctx, s.album_id, below=True))]
+        groups = [(MEURAL_FOLDERS[0], photos(ctx, s.album_id, below=False))]
         for i, (child_id, _name) in enumerate(_children(ctx, s.album_id)):
             folder = MEURAL_FOLDERS[min(i + 1, 3)]
-            groups.append((folder, _photos(ctx, child_id, below=True)))
+            groups.append((folder, photos(ctx, child_id, below=True)))
         return groups
     return _tree(ctx, s.album_id, "")
 
