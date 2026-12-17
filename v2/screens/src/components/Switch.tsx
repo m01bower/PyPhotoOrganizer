@@ -6,9 +6,11 @@
  */
 import type { ReactNode } from "react";
 
-export function Switch({ on, label, note, onToggle, className }: {
+export function Switch({ on, label, icon, note, onToggle, className }: {
   on: boolean;
   label: ReactNode;
+  /** A small line icon before the label (the album editor's lock and pin). */
+  icon?: ReactNode;
   note?: ReactNode;
   onToggle: () => void;
   className?: string;
@@ -26,7 +28,10 @@ export function Switch({ on, label, note, onToggle, className }: {
         <span className="switch-knob" />
       </button>
       <span className="switch-text">
-        <span className="switch-label">{label}</span>
+        <span className="switch-label">
+          {icon}
+          {label}
+        </span>
         {note && <span className="muted small">{note}</span>}
       </span>
     </div>

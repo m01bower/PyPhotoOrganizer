@@ -16,6 +16,10 @@ export interface EdNode {
   filterId: number | null;
   scope: Scope | null;
   writeTags: boolean;
+  /** Group into sub-albums: up to 3 levels (filter albums). */
+  groupBy: string[];
+  /** The suggestion filter (hand-picked albums); undefined when the tree list does not say (get_album does). */
+  suggestFilterId?: number | null;
   isProtected: boolean;
   isPinned: boolean;
   exportEnabled: boolean;
@@ -41,6 +45,7 @@ export function fromNode(a: AlbumNode, order: number): EdNode {
     filterId: a.filter_id,
     scope: a.scope,
     writeTags: a.write_tags,
+    groupBy: a.group_by ?? [],
     isProtected: a.is_protected,
     isPinned: a.is_pinned,
     exportEnabled: a.export_enabled,
@@ -97,6 +102,8 @@ export function applyDraft(base: EdNode[], changes: DraftChange[]): EdNode[] {
           filterId: (p.filter_id as number) ?? null,
           scope: (p.scope as Scope) ?? null,
           writeTags: (p.membership ?? "hand_picked") === "hand_picked" || !!p.write_tags,
+          groupBy: (p.group_by as string[]) ?? [],
+          suggestFilterId: (p.suggest_filter_id as number) ?? null,
           isProtected: false,
           isPinned: false,
           exportEnabled: false,
@@ -138,6 +145,7 @@ export function applyDraft(base: EdNode[], changes: DraftChange[]): EdNode[] {
           n.filterId = (p.filter_id as number) ?? null;
           n.scope = (p.scope as Scope) ?? null;
           if (n.membership === "hand_picked") n.writeTags = true;
+          if (n.membership !== "filter") n.groupBy = [];
         });
         break;
       case "set_settings":
@@ -146,6 +154,8 @@ export function applyDraft(base: EdNode[], changes: DraftChange[]): EdNode[] {
           if ("filter_id" in p) n.filterId = p.filter_id as number;
           if ("scope" in p) n.scope = p.scope as Scope;
           if ("write_tags" in p) n.writeTags = !!p.write_tags;
+          if ("group_by" in p) n.groupBy = (p.group_by as string[]) ?? [];
+          if ("suggest_filter_id" in p) n.suggestFilterId = (p.suggest_filter_id as number | null) ?? null;
         });
         break;
       default:

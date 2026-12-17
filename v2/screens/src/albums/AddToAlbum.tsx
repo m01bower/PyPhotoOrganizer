@@ -4,16 +4,19 @@
  * left out, because a filter decides what they hold. Picking an album that only holds other albums
  * offers to make a new album inside it. Adding offers Undo (the photos that were not in before).
  */
+import { Lock, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../api/client";
 import { combineFilters, makeFilter } from "../api/filters";
 import type { AlbumDetail, AlbumNode } from "../api/types";
-import { Modal } from "../components/Dialogs";
 import { useNotices } from "../state/notices";
+import { AlbumIcon } from "./icons";
 import { NewAlbumDialog } from "./NewAlbumDialog";
 import { loadAlbums, photoWords } from "./tree";
 
 const MAX_CHECK = 1000;
+/** Up to this many photos, every album row says how many of them it holds ("All 3 in", "1 of 3 in"). */
+const MAX_ROWS_CHECK = 100;
 
 function depthOf(a: AlbumNode): number {
   return Math.max(0, a.path.length - 1);
@@ -29,6 +32,35 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
   const [alreadyIn, setAlreadyIn] = useState<number[] | null>(null);
   const [making, setMaking] = useState<{ parent: number | null } | null>(null);
   const [token, setToken] = useState(0);
+  const [held, setHeld] = useState<Map<number, number>>(new Map());
+
+  // How many of the photos each hand-picked album holds already, for every row.
+  useEffect(() => {
+    let live = true;
+    if (ids.length > MAX_ROWS_CHECK) return;
+    Promise.all(ids.map((id) => call("albums/list_photo_albums", { photo_id: id }).catch(() => [])))
+      .then((all) => {
+        const m = new Map<number, number>();
+        for (const list of all) for (const a of list) if (a.membership === "hand_picked") m.set(a.album_id, (m.get(a.album_id) ?? 0) + 1);
+        if (live) setHeld(m);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [ids, token]);
+
+  // Esc closes the picker.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !making) {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [onClose, making]);
 
   useEffect(() => {
     loadAlbums(false)
@@ -122,13 +154,14 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
 
   const row = (a: AlbumNode, key: string, depth: number, label = a.name) => {
     const on = picked?.album_id === a.album_id;
-    const inWords =
-      on && alreadyIn && alreadyIn.length ? (alreadyIn.length === ids.length ? `All ${ids.length} in` : `${alreadyIn.length} of ${ids.length} in`) : a.membership === "none" ? "Holds albums" : "";
+    const n = on && alreadyIn ? alreadyIn.length : (held.get(a.album_id) ?? 0);
+    const inWords = n ? (n === ids.length ? `All ${ids.length} in` : `${n} of ${ids.length} in`) : a.membership === "none" ? "Holds albums" : "";
     return (
       <li key={key}>
         <button className={`al-pick${on ? " on" : ""}`} style={{ paddingLeft: 10 + depth * 16 }} aria-pressed={on} onClick={() => setPicked(a)}>
+          <AlbumIcon membership={a.membership} />
           <span className="al-pick-name">{label}</span>
-          {a.is_protected && <span className="muted small">Protected</span>}
+          {a.is_protected && <Lock size={11} className="al-mark" aria-label="Protected" />}
           <span className={`small ${inWords.startsWith("All") ? "al-green" : "muted"}`}>{inWords}</span>
         </button>
       </li>
@@ -156,47 +189,58 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
       ? `Make a new album inside ${picked.name}`
       : `Add ${photoWords(toAdd)} to ${picked.name}`;
 
+  const words = ids.length === 1 ? "1 photo" : `${ids.length.toLocaleString()} photos`;
   return (
-    <Modal
-      title={`Add ${selectedWords.replace(" selected", "")} to an album`}
-      onClose={onClose}
-      className="al-dialog"
-      foot={
-        <>
-          <button className="btn ghost" onClick={() => setMaking({ parent: picked?.membership === "none" ? picked.album_id : null })}>
-            + New album
-          </button>
+    <div className="al-pop-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="al-pop" role="dialog" aria-label={`Add ${words} to an album`} aria-modal="true">
+        <div className="al-pop-head">
+          <strong>Add {selectedWords} to an album</strong>
           <span className="spacer" />
-          <button className="btn ghost" onClick={onClose}>
-            Cancel
+          <button className="btn ghost" aria-label="Close" onClick={onClose}>
+            <X size={14} />
           </button>
-          <button className="btn primary" onClick={() => (picked?.membership === "none" ? setMaking({ parent: picked.album_id }) : void add())}>
-            {button}
-          </button>
-        </>
-      }
-    >
-      <input className="input wide" autoFocus aria-label="Find an album" placeholder="Find an album" value={text} onChange={(e) => setText(e.target.value)} />
-      {!found && recentRows.length > 0 && (
-        <>
-          <div className="al-label">Recent</div>
-          <ul className="al-picks" aria-label="Recent albums">
-            {recentRows.map((a) => row(a, `r${a.album_id}`, 0, a.path.join(" › ")))}
-          </ul>
-        </>
-      )}
-      {albums === null ? (
-        <p className="muted">Loading…</p>
-      ) : !list.length ? (
-        <p className="muted">{found ? "No album has that name." : "No albums yet. + New album makes one."}</p>
-      ) : (
-        <ul className="al-picks" aria-label="Albums">
-          {list.map((a) => row(a, `a${a.album_id}`, found ? 0 : depthOf(a), found ? a.path.join(" › ") : a.name))}
-        </ul>
-      )}
-      <p className="muted small">Filter albums aren't listed: a filter decides what they hold.</p>
-      {picked && picked.membership === "hand_picked" && <p className="muted small">Writes the tag Albums › {picked.path.join(" › ")}</p>}
-      {picked && picked.membership === "none" && <p className="al-amber small">{picked.name} holds other albums only. Make a new album inside it for these photos.</p>}
-    </Modal>
+        </div>
+        <label className="al-search al-pop-find">
+          <Search size={14} aria-hidden="true" />
+          <input className="input" autoFocus aria-label="Find an album" placeholder="Find an album" value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <div className="al-pop-list">
+          {!found && recentRows.length > 0 && (
+            <>
+              <div className="al-label">Recent</div>
+              <ul className="al-picks al-recent" aria-label="Recent albums">
+                {recentRows.map((a) => row(a, `r${a.album_id}`, 0, a.path.join(" › ")))}
+              </ul>
+            </>
+          )}
+          {albums === null ? (
+            <p className="muted al-pad">Loading…</p>
+          ) : !list.length ? (
+            <p className="muted al-pad">{found ? "No album has that name." : "No albums yet. + New album makes one."}</p>
+          ) : (
+            <ul className="al-picks" aria-label="Albums">
+              {list.map((a) => row(a, `a${a.album_id}`, found ? 0 : depthOf(a), found ? a.path.join(" › ") : a.name))}
+            </ul>
+          )}
+        </div>
+        <p className="muted small al-pop-note">Filter albums aren't listed: a filter decides what they hold.</p>
+        <div className="al-pop-foot">
+          {picked && picked.membership === "hand_picked" && <p className="muted small">Writes the tag Albums › {picked.path.join(" › ")}</p>}
+          {picked && picked.membership === "none" && <p className="al-amber small">{picked.name} holds other albums only. Make a new album inside it for these photos.</p>}
+          <div className="al-row-gap">
+            <button className="link al-add" onClick={() => setMaking({ parent: picked?.membership === "none" ? picked.album_id : null })}>
+              <Plus size={13} /> New album
+            </button>
+            <span className="spacer" />
+            <button className="btn ghost" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn primary" onClick={() => (picked?.membership === "none" ? setMaking({ parent: picked.album_id }) : void add())}>
+              {button}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

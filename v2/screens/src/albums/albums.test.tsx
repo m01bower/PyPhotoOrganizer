@@ -239,7 +239,7 @@ describe("Album editor", () => {
     const changed = vi.fn();
     const tree = await openEditor(changed);
     fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(screen.getByRole("button", { name: "+ Album" }));
+    fireEvent.click(screen.getByRole("button", { name: "New album" }));
     await waitFor(() => expect(within(tree).getByText("New album")).toBeInTheDocument());
     expect(engine.callsTo("albums/add_album_draft_change")[0]).toEqual({
       draft_id: "d1",
@@ -260,7 +260,7 @@ describe("Album editor", () => {
   it("refuses to delete or move out of a protected album, and says why", async () => {
     const tree = await openEditor();
     fireEvent.click(within(tree).getByText("Birthday dinner"));
-    fireEvent.click(screen.getByRole("button", { name: "Delete Birthday dinner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete album" }));
     expect(await screen.findByText(/Events is protected, so it cannot be deleted/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "top" } });
     expect(await screen.findByText(/Events is protected, so nothing can be moved out of it/)).toBeInTheDocument();
@@ -282,8 +282,8 @@ describe("Album editor", () => {
     const tree = await openEditor();
     fireEvent.click(within(tree).getByText("Rome"));
     fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
-    expect(await screen.findByRole("button", { name: /Choose where "Rome" looks to write/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Choose where "Rome" looks to write/ }));
+    expect(await screen.findByRole("button", { name: /Choose where “Rome” looks to write/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Choose where “Rome” looks to write/ }));
     expect(await screen.findByText(/before writing/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Saved filter"), { target: { value: "7" } });
     expect(await screen.findByLabelText("Within the parent count")).toHaveTextContent("4");
@@ -340,10 +340,96 @@ describe("Album editor", () => {
     });
     const tree = await openEditor();
     fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(screen.getByRole("button", { name: "+ Album" }));
+    fireEvent.click(screen.getByRole("button", { name: "New album" }));
     await waitFor(() => expect(screen.getByText("1 change not written yet")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /Write 1 change/ }));
     expect(await screen.findByText(/the name is taken/)).toBeInTheDocument();
+  });
+});
+
+describe("Album editor, as on the boards", () => {
+  async function openEditor() {
+    shown(<AlbumEditor onClose={vi.fn()} onChanged={vi.fn()} onOpenLarge={vi.fn()} />);
+    const tree = await screen.findByRole("tree", { name: "Album tree" });
+    await waitFor(() => expect(engine.callsTo("albums/create_album_draft")).toHaveLength(1));
+    return tree;
+  }
+
+  it("groups a filter album into sub-albums and says so in the changes", async () => {
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Best of"));
+    expect(await screen.findByText("Not grouped")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Add a level/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Location" }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "set_settings", album_ref: "5", payload: { group_by: ["city"] } }));
+    expect(await screen.findByText("Group “Best of” by Location")).toBeInTheDocument();
+  });
+
+  it("shows generated sub-albums in italics and makes a separate album from one", async () => {
+    albums[4] = { ...albums[4], group_by: ["year"] };
+    engine.on("albums/list_generated_sub_albums", () => page([{ keys: ["2019"], label: "2019", count: 3, has_children: false }]));
+    engine.on("filters/list_photos", () => page([photo(1)]));
+    engine.on("albums/create_album_from_generated", () => ({ ...albums[4], album_id: 9, name: "Best of, 2019", path: ["Italy", "Best of, 2019"], photo_count: 3 }));
+    const tree = await openEditor();
+    const gen = await within(tree).findByText("2019");
+    expect(gen.closest(".al-row")).toHaveClass("al-gen");
+    fireEvent.click(gen);
+    fireEvent.click(await screen.findByRole("button", { name: "Make a separate album from this" }));
+    await waitFor(() => expect(engine.callsTo("albums/create_album_from_generated")).toEqual([{ album_id: 5, keys: ["2019"] }]));
+    expect(await screen.findByText(/Made the album Italy › Best of, 2019/)).toBeInTheDocument();
+  });
+
+  it("a hand-picked album suggests photos from a filter, and ticked ones join through the draft", async () => {
+    engine.on("albums/get_album", (p) => ({ ...albums.find((a) => a.album_id === p.album_id), suggest_filter_id: 7, photo_count_with_sub_albums: 3 }));
+    engine.on("filters/list_photos", () => page([photo(3), photo(4)]));
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Rome"));
+    expect(await screen.findByText("Tags it writes")).toBeInTheDocument();
+    expect(await screen.findByText(/2 suggestions from “4 stars or more”/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tick all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 photos" }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "add_photos", album_ref: "4", payload: { photo_ids: [3, 4] } }));
+    expect(await screen.findByText("Add 2 photos to “Rome”")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Suggest photos" }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "set_settings", album_ref: "4", payload: { suggest_filter_id: null } }));
+  });
+
+  it("finds photos to add", async () => {
+    engine.on("filters/list_photos", () => page([photo(5)]));
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Rome"));
+    fireEvent.click(await screen.findByRole("tab", { name: "Find photos to add" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Tick photo 5" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 photo to Rome" }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "add_photos", album_ref: "4", payload: { photo_ids: [5] } }));
+  });
+
+  it("sets up export inside the album's settings", async () => {
+    const exp = { album_id: 4, enabled: false, target_type: null, target_name: null, shape: "one_folder", copy_name_mode: "archive", copy_name_template: null, sync_deletions: true, new: 0, changed: 0, gone: 0, exported_count: 0, last_refresh: null, last_rebuild: null };
+    engine.on("albumexport/get_album_export", () => exp);
+    engine.on("albumexport/update_album_export", (p) => ({ ...exp, ...(p.changes as object), enabled: true, target_type: "google_photos", target_name: "Rome" }));
+    engine.on("albumexport/preview_copy_names", () => ({ sample: [{ photo_id: 1, copy_name: "0001_IMG_1001.jpg" }], clashes: 0 }));
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Rome"));
+    fireEvent.click(await screen.findByRole("button", { name: "Set up export…" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Google Photos album" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toEqual([{ album_id: 4, changes: { target_type: "google_photos", enabled: true } }]));
+    expect(await screen.findByText(/Since the last Refresh/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop exporting" })).toBeInTheDocument();
+  });
+
+  it("a new filter album reads as one line until where it looks is chosen", async () => {
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Rome"));
+    fireEvent.click(screen.getByRole("button", { name: "New album" }));
+    await screen.findByText(/New album “New album” in Italy › Rome/);
+    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
+    fireEvent.change(await screen.findByLabelText("Saved filter"), { target: { value: "7" } });
+    expect(await screen.findByText("Choose where its filter looks")).toBeInTheDocument();
+    expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Within the parent/ }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "convert", album_ref: "new:1", payload: { membership: "filter", filter_id: 7, scope: "parent" } }));
+    expect(await screen.findByText("1 change not written yet")).toBeInTheDocument();
   });
 });
 
