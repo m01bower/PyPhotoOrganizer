@@ -91,7 +91,7 @@ beforeEach(() => {
   });
   engine.on("albums/add_album_draft_change", (p) => {
     const c = p.change as DraftChange;
-    draftChanges = [...draftChanges, { ...c, seq: draftChanges.length + 1, created: "now" }];
+    draftChanges = [...draftChanges, { ...c, seq: Math.max(0, ...draftChanges.map((d) => d.seq)) + 1, created: "now" }];
     return { draft_id: "d1", changes: draftChanges, created: "now" };
   });
   engine.on("albums/remove_album_draft_change", (p) => {
@@ -428,8 +428,25 @@ describe("Album editor, as on the boards", () => {
     expect(await screen.findByText("Choose where its filter looks")).toBeInTheDocument();
     expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: /Within the parent/ }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "convert", album_ref: "new:1", payload: { membership: "filter", filter_id: 7, scope: "parent" } }));
+    await waitFor(() => expect(engine.callsTo("albums/remove_album_draft_change")).toEqual([{ draft_id: "d1", seq: 1 }]));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "create", album_ref: null, payload: { name: "New album", parent_ref: "4", membership: "filter", filter_id: 7, scope: "parent" } }));
     expect(await screen.findByText("1 change not written yet")).toBeInTheDocument();
+  });
+
+  it("a new album inside a protected album switches to Filter and shows the saved filter choice", async () => {
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Events"));
+    fireEvent.click(screen.getByRole("button", { name: "New album" }));
+    await screen.findByText(/New album “New album” in Events/);
+    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
+    expect(screen.getByRole("radio", { name: /^Filter/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByText(/is protected/)).toBeNull();
+    fireEvent.change(await screen.findByLabelText("Saved filter"), { target: { value: "7" } });
+    fireEvent.click(await screen.findByRole("radio", { name: /Within the parent/ }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change").at(-1)?.change).toEqual({ change_type: "create", album_ref: null, payload: { name: "New album", parent_ref: "1", membership: "filter", filter_id: 7, scope: "parent" } }));
+    expect(within(tree).getByText("New album")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^Filter/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
   });
 });
 

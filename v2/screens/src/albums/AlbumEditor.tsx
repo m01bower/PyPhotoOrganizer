@@ -278,6 +278,35 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     return true;
   };
 
+  /** The create change of an album made in this draft, when no later change uses that album. */
+  const freshCreate = (n: EdNode | undefined) => {
+    if (!draft || !n?.ref.startsWith("new:")) return undefined;
+    const seq = Number(n.ref.slice(4));
+    const used = draft.changes.some(
+      (c) => c.seq !== seq && [c.album_ref, c.payload.parent_ref, c.payload.into_ref].includes(n.ref),
+    );
+    return used ? undefined : draft.changes.find((c) => c.seq === seq && c.change_type === "create");
+  };
+
+  /** Change an album made in this draft by making it again with the new settings. The engine
+   *  checks a new album only against its parent's kind (a later convert inside a protected album
+   *  is refused), so a new album inside a protected one can still become a filter album. */
+  const remake = async (n: EdNode, settings: { membership: Membership; filter_id?: number; scope?: Scope }) => {
+    const made = freshCreate(n);
+    if (!draft || !made) return false;
+    const { name, parent_ref } = made.payload;
+    try {
+      await call("albums/remove_album_draft_change", { draft_id: draft.draft_id, seq: made.seq });
+    } catch (e) {
+      fail(e, "Album change");
+      return false;
+    }
+    const d = await addChange({ change_type: "create", album_ref: null, payload: { name, parent_ref, ...settings } });
+    const seq = d?.changes.at(-1)?.seq;
+    if (seq !== undefined) setSelected(`new:${seq}`);
+    return !!d;
+  };
+
   const newAlbum = async (membership: Membership = "hand_picked") => {
     let parentRef: string | null = node && !node.deleted ? node.ref : null;
     if (node?.membership === "filter") parentRef = node.parentRef; // nothing hand-picked goes inside a filter album
@@ -313,7 +342,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const setMembership = async (m: Membership) => {
     if (!node) return;
     if (m === shownMembership) return;
-    if (guardProtected(node.ref, "how it gets its photos cannot change")) return;
+    const fresh = !!freshCreate(node);
+    if (!fresh && guardProtected(node.ref, "how it gets its photos cannot change")) return;
     if (m === "filter") {
       if (childrenOf(nodes, node.ref).some((c) => !c.deleted && c.membership !== "filter")) {
         notify(`${node.name} holds albums that are not filter albums, and nothing hand-picked can go inside a filter album. Move them out first.`, "warn");
@@ -328,6 +358,10 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     }
     setPending(null);
     if (m === node.membership) return;
+    if (fresh) {
+      await remake(node, { membership: m });
+      return;
+    }
     await addChange({ change_type: "convert", album_ref: node.ref, payload: { membership: m } });
     if (node.membership === "hand_picked") notify(`${node.name} will lose its hand-picked photos when this is written (they stay in the archive).`, "warn");
   };
@@ -337,13 +371,18 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       setPending(p);
       return;
     }
-    const d = await addChange({ change_type: "convert", album_ref: p.ref, payload: { membership: "filter", filter_id: p.filterId, scope: p.scope } });
-    if (d) setPending(null);
+    const n = findNode(nodes, p.ref);
+    const settings = { membership: "filter" as const, filter_id: p.filterId, scope: p.scope };
+    const done = n && freshCreate(n)
+      ? await remake(n, settings)
+      : !!(await addChange({ change_type: "convert", album_ref: p.ref, payload: settings }));
+    if (done) setPending(null);
   };
 
   const chooseFilter = async (id: number) => {
     if (!node) return;
     if (pend) return finishPending({ ...pend, filterId: id });
+    if (freshCreate(node) && node.scope && id !== node.filterId) return void (await remake(node, { membership: "filter", filter_id: id, scope: node.scope }));
     if (guardProtected(node.ref, "its filter cannot change")) return;
     if (id !== node.filterId) await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { filter_id: id } });
   };
@@ -351,6 +390,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const chooseScope = async (s: Scope) => {
     if (!node) return;
     if (pend) return finishPending({ ...pend, scope: s });
+    if (freshCreate(node) && node.filterId !== null && s !== node.scope) return void (await remake(node, { membership: "filter", filter_id: node.filterId, scope: s }));
     if (guardProtected(node.ref, "where it looks cannot change")) return;
     if (s !== node.scope) await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { scope: s } });
   };
@@ -721,9 +761,9 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
               {kids ? isOpen ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} /> : null}
             </button>
             <button className="al-row-label" onClick={() => choose(n.ref)}>
-              <AlbumIcon membership={n.membership} />
+              <AlbumIcon membership={pending?.ref === n.ref ? "filter" : n.membership} />
               <span className="al-name">{n.name}</span>
-              {n.changed && <span className={`al-dot${n.isNew ? " new" : ""}`} aria-label={n.isNew ? "new, not written yet" : "changed, not written yet"} />}
+              {n.changed && <span className={`al-dot${n.isNew && pending?.ref !== n.ref ? " new" : ""}`} aria-label={n.isNew ? "new, not written yet" : "changed, not written yet"} />}
               {n.deleted && <span className="al-red small">deleted</span>}
               <span className="spacer" />
               {n.isPinned && <Pin size={12} className="al-mark" aria-label="Pinned" />}
@@ -1036,7 +1076,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                 const problem = fx?.problem ?? (finishing ? effects.get(finishing.seq)?.problem : null);
                 return (
                   <li key={c.seq} className={problem ? "al-red" : ""}>
-                    <span className={`al-dot${c.change_type === "create" ? " new" : ""}`} />
+                    <span className={`al-dot${c.change_type === "create" && !waiting ? " new" : ""}`} />
                     <span>{words.title}</span>
                     {waiting ? <span className="al-amber">{pendWords}</span> : <span className="muted">{effect || words.fallback}</span>}
                     {fx?.knock_on.map((k) => (
