@@ -8,7 +8,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import { plainDate } from "../api/filters";
-import type { GroupStatus, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
+import type { GroupStatus, PhotoSummary, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
+import { Images } from "lucide-react";
+import { EmptyState, runMenu, useLibraryCount } from "../review/EmptyState";
 import { useNotices } from "../state/notices";
 import { closenessWords } from "./words";
 import "./similar.css";
@@ -77,6 +79,8 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
   const [cursor, setCursor] = useState("");
   const [total, setTotal] = useState<number | null>(null);
   const [chosen, setChosen] = useState<SimilarGroupDetail | null>(null);
+  const [strips, setStrips] = useState<Record<number, PhotoSummary[]>>({});
+  const library = useLibraryCount();
 
   const load = useCallback(
     async (more: string | null) => {
@@ -99,13 +103,41 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
     void load(null);
   }, [load, refreshToken]);
 
-  const choose = async (id: number) => {
-    try {
-      setChosen(await call("similar/get_similar_group", { group_id: id }));
-    } catch (e) {
-      fail(e, "Opening the stack");
-    }
-  };
+  const choose = useCallback(
+    async (id: number) => {
+      try {
+        setChosen(await call("similar/get_similar_group", { group_id: id }));
+      } catch (e) {
+        fail(e, "Opening the stack");
+      }
+    },
+    [fail],
+  );
+
+  // The first stack is open from the start, so its photos show at once.
+  const first = groups?.[0]?.group_id ?? null;
+  useEffect(() => {
+    if (first !== null) void choose(first);
+  }, [first, choose]);
+
+  // A few photos of each stack in the list (the first 40 stacks), to see which is which.
+  const listKey = (groups ?? []).slice(0, 40).map((g) => g.group_id).join(",");
+  useEffect(() => {
+    const need = (groups ?? []).slice(0, 40).filter((g) => !strips[g.group_id]);
+    if (!need.length) return;
+    let live = true;
+    Promise.all(
+      need.map((g) =>
+        call("similar/get_similar_group", { group_id: g.group_id })
+          .then((d) => [g.group_id, d.members.slice(0, 3).map((m) => m.photo)] as const)
+          .catch(() => [g.group_id, [] as PhotoSummary[]] as const),
+      ),
+    ).then((got) => live && setStrips((x) => ({ ...x, ...Object.fromEntries(got) })));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listKey]);
 
   return (
     <div className="similar-split">
@@ -120,18 +152,21 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
         {groups === null ? (
           <p className="muted">Loading…</p>
         ) : groups.length === 0 ? (
-          <p className="muted">
-            {status === "open"
-              ? "No stacks to look at. Find similar photos (Utilities, Archive maintenance) groups bursts and near-copies."
-              : "None yet."}
-          </p>
+          <p className="muted small">{status === "open" ? "No stacks to look at." : status === "kept_all" ? "No stack kept whole yet." : "No stack settled yet."}</p>
         ) : (
           <ul className="stack-rows">
             {groups.map((g) => (
               <li key={g.group_id}>
                 <button className={`stack-row${chosen?.group_id === g.group_id ? " on" : ""}`} onClick={() => void choose(g.group_id)} onDoubleClick={() => onCompare(g.group_id)}>
-                  <strong>{g.count} photos</strong>
-                  <span className="muted">{g.first_taken ? plainDate(g.first_taken) : "No date"}</span>
+                  <span className="stack-strip">
+                    {(strips[g.group_id] ?? []).map((p) => (
+                      <img key={p.photo_id} alt="" src={photoImage(p, "small")} />
+                    ))}
+                  </span>
+                  <span className="stack-words">
+                    <strong>{g.count} photos</strong>
+                    <span className="muted">{g.first_taken ? plainDate(g.first_taken) : "No date"}</span>
+                  </span>
                 </button>
               </li>
             ))}
@@ -144,8 +179,43 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
         )}
       </div>
       <div className="similar-detail">
-        {!chosen ? (
-          <p className="muted">Choose a stack to see its photos. Double-click or Compare opens them side by side.</p>
+        {groups !== null && groups.length === 0 ? (
+          library === 0 ? (
+            <EmptyState
+              icon={<Images size={30} strokeWidth={1.6} aria-hidden="true" />}
+              title="No photos yet"
+              actions={
+                <button className="btn primary" onClick={() => runMenu("file.import")}>
+                  Import…
+                </button>
+              }
+            >
+              Import photos first. Shots taken seconds apart are stacked here, so you keep the best.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title={status === "open" ? "Nothing left to check here" : status === "kept_all" ? "No stack kept whole yet" : "No stack settled yet"}
+              actions={
+                status === "open" ? (
+                  <button className="btn" onClick={() => runMenu("file.utilities")}>
+                    Open Utilities
+                  </button>
+                ) : (
+                  <button className="btn" onClick={() => setStatus("open")}>
+                    Show the stacks to look at
+                  </button>
+                )
+              }
+            >
+              {status === "open"
+                ? "Every stack has been looked at. Find similar photos, in Utilities, looks through the whole archive for bursts and near-copies again."
+                : status === "kept_all"
+                  ? "A stack where you keep every photo shows up here."
+                  : "A stack where you chose the photos to keep shows up here."}
+            </EmptyState>
+          )
+        ) : !chosen ? (
+          <p className="muted">Loading the stack…</p>
         ) : (
           <>
             <div className="row-split">
@@ -163,8 +233,7 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
                     <img src={photoImage(m.photo, "small")} alt={m.photo.file_name} />
                   </button>
                   <figcaption>
-                    <strong>{String.fromCharCode(65 + i)}</strong> {m.photo.photo_id === chosen.pick_photo_id ? "Sharpest · " : ""}
-                    <span className="muted">{m.photo.photo_id === chosen.pick_photo_id ? "" : closenessWords(m.closeness_bits)}</span>
+                    <strong>{String.fromCharCode(65 + i)}</strong> {m.photo.photo_id === chosen.pick_photo_id ? "Sharpest" : <span className="muted">{closenessWords(m.closeness_bits)}</span>}
                     {m.decision && <span className="muted"> · {m.decision === "reject" ? "Trash" : m.decision.replace("_", " ")}</span>}
                   </figcaption>
                 </figure>

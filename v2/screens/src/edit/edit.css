@@ -103,3 +103,10 @@
 .uw-tile-line { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; }
 .uw-check { color: var(--amber); }
 .link.ed-back { color: var(--accent); }
+/* the underwater fix before its depth model is on this computer: the photo, dimmed, behind a card */
+.uw-first { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.uw-first-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.35; }
+.uw-first-card { position: relative; max-width: 460px; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.uw-first-card strong { font-size: 15px; }
+.uw-first-card p { margin: 0; color: var(--text-2); line-height: 17px; }
+.uw-first-buttons { display: flex; gap: 8px; justify-content: flex-end; }

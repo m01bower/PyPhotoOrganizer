@@ -1,0 +1,9 @@
+/* The finished empty state (canvas ReviewFolders: "Nothing left to check here"), shared by the
+   review, similar, edit and delete screens. In a flex column it sits in the middle of the space. */
+.empty-state { margin: auto; padding: 24px; max-width: 460px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--text); }
+.empty-icon { display: inline-flex; color: var(--muted); }
+.empty-icon.done { color: var(--green); }
+.empty-title { margin: 0; font-size: 14px; font-weight: 600; }
+.empty-note { margin: 0; color: var(--text-2); line-height: 17px; }
+.empty-actions { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; justify-content: center; }
+.empty-aside { margin: auto; text-align: center; color: var(--text-2); padding: 24px 12px; }

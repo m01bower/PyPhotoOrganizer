@@ -276,6 +276,10 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
     r.kept_own ? `${plural(r.kept_own, "photo")} you touched up yourself ${r.kept_own === 1 ? "keeps its" : "keep their"} own settings.` : null;
 
   const needFixOn = (): boolean => {
+    if (phase.kind === "model") {
+      notify("Download the depth model first, with the button over the photo; it is needed once on this computer.", "info");
+      return false;
+    }
     if (phase.kind !== "ready") {
       notify("The fix is still starting. Try again in a moment.", "info");
       return false;
@@ -466,14 +470,23 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
       );
     if (phase.kind === "model")
       return (
-        <div className="ed-message">
-          <p>
-            The underwater fix needs its depth model on this computer, once: {phase.model.name}, about {Math.round(phase.model.size_bytes / 1_000_000)} MB, free to use (
-            {phase.model.licence} licence). It works out how far away things are in each photo, so far things get their colour back too.
-          </p>
-          <button className="btn primary" onClick={() => void download()}>
-            Download the depth model
-          </button>
+        <div className="uw-first">
+          {summary && <img className="uw-first-photo" src={photoImage(summary, "large")} alt={name} />}
+          <div className="uw-first-card" role="region" aria-label="One download first">
+            <strong>One download first</strong>
+            <p>
+              The underwater fix needs its depth model on this computer, once: {phase.model.name}, about {Math.round(phase.model.size_bytes / 1_000_000)} MB, free to use (
+              {phase.model.licence} licence). It works out how far away things are in each photo, so far things get their colour back too.
+            </p>
+            <div className="uw-first-buttons">
+              <button className="btn" onClick={() => onEditTools(photoId, [...changed.current])}>
+                Not now
+              </button>
+              <button className="btn primary" onClick={() => void download()}>
+                Download the depth model
+              </button>
+            </div>
+          </div>
         </div>
       );
     if (phase.kind === "progress") {

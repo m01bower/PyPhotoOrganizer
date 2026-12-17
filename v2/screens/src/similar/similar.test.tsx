@@ -227,14 +227,40 @@ describe("stacks in the grid", () => {
         <NoticeArea />
       </NoticeProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /3 photos/ }));
+    // the first stack is open from the start, and its row shows a few of its photos
     expect(await screen.findByText(/Sharpest/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("button", { name: /3 photos/ }).querySelectorAll("img")).toHaveLength(3));
     fireEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
     expect(compare).toHaveBeenCalledWith(10);
     fireEvent.click(screen.getByRole("button", { name: "Look-alikes" }));
     expect(await screen.findByText(/Almost identical/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Shots taken around the same time" }));
     expect(await screen.findByText(/Nothing looks like this photo/)).toBeTruthy();
+  });
+});
+
+describe("the stacks window with nothing to look at", () => {
+  it("says so in the middle and leads to Find similar photos; on a library with no photos, to Import…", async () => {
+    engine.on("similar/list_similar_groups", () => page([]));
+    const menu = vi.fn();
+    const onMenu = (e: Event) => menu((e as CustomEvent<string>).detail);
+    window.addEventListener("pyphoto:menu", onMenu);
+    const shown = () =>
+      render(
+        <NoticeProvider>
+          <SimilarWindow photoId={null} onCompare={() => undefined} onOpenLarge={() => undefined} onClose={() => undefined} />
+        </NoticeProvider>,
+      );
+    const first = shown();
+    expect(await screen.findByRole("status", { name: "Nothing left to check here" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Utilities" }));
+    expect(menu).toHaveBeenCalledWith("file.utilities");
+    first.unmount();
+    engine.on("filters/list_tree_nodes", () => page([{ node_ref: "library:all", label: "All photos", count: 0, has_children: false }]));
+    shown();
+    fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
+    expect(menu).toHaveBeenCalledWith("file.import");
+    window.removeEventListener("pyphoto:menu", onMenu);
   });
 });
 

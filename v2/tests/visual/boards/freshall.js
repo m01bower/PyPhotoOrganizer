@@ -60,7 +60,11 @@ module.exports = {
   async FreshNeedsReviewDates(ui) {
     await ui.menu('Review', 'Needs review');
     for (const name of ['3Needs review', '3 Needs review', 'Level 3 dates']) {
-      if (await ui.has(side(name))) { await ui.click(side(name)); return; }
+      if (await ui.has(side(name))) {
+        await ui.click(side(name));
+        await ui.click({ selector: '.rv-thumb img', nth: 2 });   // the photo dated by its file name
+        return;
+      }
     }
     ui.note('state not reachable: no Level 3 list in the sidebar');
   },
