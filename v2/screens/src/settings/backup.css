@@ -1,0 +1,75 @@
+/* Settings › Backup (CC-030): the status box, refusal, problems, the first backup's estimate, Restore…. */
+.bk-status { display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px; border: 1.5px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.bk-status-icon { flex: none; padding-top: 1px; color: var(--text-2); }
+.bk-status-words { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-status-words > strong { font-size: 15px; }
+.bk-status-line { font-size: 14px; }
+.bk-status > .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.bk-ok { border-color: var(--green); background: var(--green-soft); }
+.bk-ok .bk-status-icon { color: var(--green); }
+.bk-warn { border-color: var(--amber); background: var(--amber-soft); }
+.bk-warn .bk-status-icon { color: var(--amber); }
+.bk-bad { border-color: var(--red); background: var(--red-soft); }
+.bk-bad .bk-status-icon { color: var(--red); }
+.bk-busy { border-color: var(--accent); background: var(--accent-soft); }
+.bk-busy .bk-status-icon { color: var(--accent); }
+.bk-idle { border-style: dashed; }
+.bk-spin { animation: bk-spin 1.4s linear infinite; }
+@keyframes bk-spin { to { transform: rotate(360deg); } }
+.bk-progress { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.bk-progress progress { width: 100%; max-width: 520px; height: 10px; accent-color: var(--accent); }
+
+.bk-warnings { list-style: none; margin: -12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.bk-warnings li { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+
+.bk-box { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1.5px solid var(--red); border-radius: var(--radius); background: var(--red-soft); }
+.bk-box > svg { flex: none; color: var(--red); margin-top: 2px; }
+.bk-box-words { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-confirm { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.bk-confirm p { margin: 0; }
+.bk-buttons { display: flex; gap: 8px; }
+
+.bk-problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bk-problem { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--amber); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); }
+.bk-problem > svg { flex: none; color: var(--amber); align-self: flex-start; margin-top: 2px; }
+.bk-problem.bad { border-color: var(--red); }
+.bk-problem.bad > svg { color: var(--red); }
+.bk-problem > .btn, .bk-chooser > .btn, .st-row-control > .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.bk-problem .small { font-size: 12px; }
+
+.bk-folder { word-break: break-all; }
+.bk-chooser { display: flex; gap: 8px; align-items: center; }
+.bk-chooser .input { flex: 1; max-width: 520px; }
+.bk-due { color: var(--amber); font-weight: 600; }
+.bk-estimate-words { margin: 0; font-weight: 600; }
+.bk-facts { grid-template-columns: 120px minmax(0, 1fr); }
+.bk-wontfit { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-soft); color: var(--red); }
+.bk-wontfit > svg { flex: none; margin-top: 2px; }
+
+/* Restore… */
+.modal.bk-restore { width: min(920px, 94vw); }
+.bk-restore .modal-body { display: flex; flex-direction: column; gap: 10px; }
+.bk-snapshots { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.bk-snapshots table { width: 100%; border-collapse: collapse; }
+.bk-snapshots th { position: sticky; top: 0; background: var(--surface); text-align: left; color: var(--text-2); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.bk-snapshots td { padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bk-badges { display: flex; gap: 6px; }
+.bk-badge { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--green); color: var(--green); }
+.bk-badge.latest { border-color: var(--accent); color: var(--accent); }
+.bk-restore .st-place { flex-direction: row; gap: 8px; align-items: center; }
+.bk-restore .st-place .input { flex: 1; }
+.bk-restore .st-place .btn { display: inline-flex; align-items: center; gap: 6px; }
+.bk-proof { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1.5px solid var(--green); border-radius: var(--radius); background: var(--green-soft); }
+.bk-proof.bad { border-color: var(--red); background: var(--red-soft); }
+.bk-proof > strong { display: flex; align-items: center; gap: 6px; }
+.bk-ticks, .bk-renamed { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.bk-ticks li { display: flex; align-items: center; gap: 6px; }
+.bk-ticks li.ok > svg { color: var(--green); }
+.bk-ticks li.bad > svg { color: var(--red); }
+.bk-renamed { padding-left: 12px; font-size: 13px; }
+
+/* The reminder in the main window. */
+.bk-reminder { display: flex; align-items: center; gap: 10px; margin: 0 12px 6px; padding: 6px 10px; border: 1px solid var(--amber); border-radius: var(--radius); background: var(--amber-soft); }
+.bk-reminder > svg { flex: none; color: var(--amber); }
+.bk-reminder > span { flex: 1; min-width: 0; }
+.bk-reminder .btn { flex: none; }

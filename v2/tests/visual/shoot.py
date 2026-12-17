@@ -23,6 +23,7 @@ library, frame by frame of the approved album mockup (designs AlbumsCoverWall...
 fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-start: the first start, area by area. fresh-all: every
 other area after the first import, then marking, and importing a second time. fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (tests/visual/scene_vault.py) makes its state on its copy.
+backup, backup-problem, backup-refused: Settings › Backup (CC-030), made with the real engine by tests/visual/scene_backup.py.
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -157,6 +158,38 @@ SCENES: dict[str, dict] = {
             ("VaultUnpluggedDone", "DeleteMarked", "Use this place: the photos moved into the new vault"),
         ],
     },
+    "backup": {
+        "library": "fresh",
+        "prepare": "scene_backup:share",
+        "pick_folder": "Home server/photos-backup",
+        "title": "Settings › Backup (CC-030): not set up, the folder chosen, the first backup running, all good, Restore…",
+        "shots": [  # (script in boards/backup.js, board compared, what the shot shows); in this order
+            ("BackupNotSetUp", "SettingsAppearance", "Settings › Backup on a library with no backup folder (no board)"),
+            ("BackupNeverRun", "SettingsAppearance", "Choose…: the home server's folder chosen, the first backup's estimate (no board)"),
+            ("BackupRunning", "SettingsAppearance", "Back up now: the first backup running, its progress (no board)"),
+            ("BackupAllGood", "SettingsAppearance", "Backed up twice and the whole backup checked: all good (no board)"),
+            ("BackupRestorePicker", "SettingsAppearance", "Restore…: the backups in the folder, the latest picked (no board)"),
+            ("BackupRestoreDone", "SettingsAppearance", "Restore… of the older backup into an empty folder: its proof (no board)"),
+        ],
+    },
+    "backup-problem": {
+        "library": "fresh",
+        "prepare": "scene_backup:problem",
+        "title": "Settings › Backup with problems: a photo damaged on this computer, a disk that is not connected",
+        "shots": [
+            ("BackupProblem", "SettingsAppearance", "A damaged photo with Restore this file from the backup, and a disk not connected (no board)"),
+            ("BackupProblemRestored", "SettingsAppearance", "Restore this file from the backup clicked: the good copy back (no board)"),
+        ],
+    },
+    "backup-refused": {
+        "library": "fresh",
+        "prepare": "scene_backup:refused",
+        "title": "Settings › Backup refused: an older copy of the database put back",
+        "shots": [
+            ("BackupRefused", "SettingsAppearance", "Backups stopped: this database is older than the backup (no board)"),
+            ("BackupRefusedConfirm", "SettingsAppearance", "Start a separate line of backups: the question first (no board)"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",
@@ -244,10 +277,11 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
         os.environ.update(env)
         prepare = SCENES.get(scene, {}).get("prepare")
         if prepare:                            # the scene's own state, on this copy of the library
-            from tests.visual import scene_vault
-            getattr(scene_vault, prepare)(db, folder)
+            import importlib                   # "module:function" (tests/visual/<module>.py), or scene_vault's
+            module, _, fn = prepare.rpartition(":")
+            getattr(importlib.import_module(f"tests.visual.{module or 'scene_vault'}"), fn)(db, folder)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
-               "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
+               "out": str(out), "boards": group, "pick_folder": str(folder / SCENES.get(scene, {}).get("pick_folder", "card2")),
                "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}
         cfg_path = work / "config.json"
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")

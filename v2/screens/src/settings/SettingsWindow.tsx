@@ -15,7 +15,8 @@ import { useHolidaysOn } from "./holidaysFeature";
 import { ImportPage } from "./ImportPage";
 import { capture } from "./keyBindings";
 import { KeysPage } from "./KeysPage";
-import { AccountsPage, AdvancedPage, BackupPage, MapPage } from "./MorePages";
+import { AccountsPage, AdvancedPage, MapPage } from "./MorePages";
+import { BackupPage } from "./BackupPage";
 import "./settings.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 
@@ -118,7 +119,7 @@ export function SettingsWindow({ page, onPage, theme, marks, onPeople, onClose }
           ) : page === "accounts" ? (
             <AccountsPage onPage={onPage} />
           ) : page === "backup" ? (
-            <BackupPage onPage={onPage} />
+            <BackupPage />
           ) : (
             <AdvancedPage />
           )}

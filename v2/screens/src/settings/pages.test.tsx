@@ -59,17 +59,6 @@ describe("a fresh library: pages that point somewhere say so and go there", () =
     expect(onPage).toHaveBeenCalledWith("features");
   });
 
-  it("Backup: no backup disk is a finished empty state whose button opens Archive and disks", async () => {
-    engine.on("storage/list_storage_roots", () => ({ items: [], next_cursor: "", total: 0 }));
-    engine.on("utilities/list_utilities", () => ({ items: [], next_cursor: "", total: 0 }));
-    engine.on("utilities/list_schedules", () => ({ items: [], next_cursor: "", total: 0 }));
-    const onPage = vi.fn();
-    open("backup", undefined, onPage);
-    expect(await screen.findByText("No backup disk yet")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "+ Add a backup disk…" }));
-    expect(onPage).toHaveBeenCalledWith("disks");
-  });
-
   it("Advanced: the change history reminder in plain words, nothing old yet", () => {
     expect(reminderWords({ years: 2, changes: 0, older_than: "2024-12-16T00:00:00Z" } as AuditReminder)).toBe("Nothing is older than 16 December 2024 yet");
     expect(reminderWords({ years: 2, changes: 1204, older_than: "2024-12-16" } as AuditReminder)).toBe("1,204 changes are older than 16 December 2024");
