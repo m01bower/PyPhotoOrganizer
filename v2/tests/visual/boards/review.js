@@ -27,7 +27,8 @@ async function groupBy(ui, first, then) {
   await ui.key('Escape');
 }
 
-const side = (name) => ({ selector: '.node-label', name });
+/** A sidebar line; All photos is the plain line at the very top, not a tree node. */
+const side = (name) => (name === 'All photos' ? { selector: '.side-all .box-toggle', name } : { selector: '.node-label', name });
 const photo = (id) => ({ selector: `[data-photo-id="${id}"]` });
 const shortcut = (name) => ({ selector: '.shortcut', name });
 
