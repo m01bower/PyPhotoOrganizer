@@ -70,8 +70,13 @@ class Notes:
 
 # --- the final check ---------------------------------------------------------------------------
 
+MADE_HERE = {"Albums": "membership = 'filter'"}
+"""Rows the migration adds beside the copied ones (smart albums made from saved searches): not counted as copied."""
+
+
 def _count(conn: Any, table: str) -> int:
-    return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+    where = f" WHERE NOT ({MADE_HERE[table]})" if table in MADE_HERE else ""
+    return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"{where}').fetchone()[0])
 
 
 def _tables(r: "Run") -> list[dict[str, Any]]:
@@ -228,6 +233,10 @@ def _text(r: "Run", tables: list[dict[str, Any]], totals: dict[str, int], sample
     if orphans:
         out += ["", "References whose parent today's database no longer has (copied as they are):"]
         out += [f"  {k}: {n}" for k, n in sorted(orphans.items())]
+    searches = [n for n in notes if n["table"] == "SavedQueries"]
+    notes = [n for n in notes if n["table"] != "SavedQueries"]
+    out += ["", f"Saved searches ({len(searches)}): what became of each"]
+    out += [f"  {n['key'].removeprefix('search ')}: {n['text']}" for n in searches]
     out += ["", f"Failures ({len(failures)}): rows NOT migrated"]
     out += [f"  {f['table']} {f['key']}: {f['text']}" for f in failures]
     out += ["", f"Notes ({len(notes)}): rows migrated, with something to know"]

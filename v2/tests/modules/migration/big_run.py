@@ -150,11 +150,12 @@ def _q(sql: str, args: tuple = ()) -> list[sqlite3.Row]:
 
 COPIED = ("UniquePhotos", "Albums", "AlbumPhotos", "SourceDirectories", "SourceDirectorySubAlbums",
           "UnreliableDates", "DeletedFiles", "TriageActions", "FileProcessingLog", "DuplicateMapping",
-          "FileRenameHistory", "MetadataUpgradeHistory", "ImportSession", "SavedQueries", "QuickBackups",
+          "FileRenameHistory", "MetadataUpgradeHistory", "ImportSession", "QuickBackups",
           "CloudSyncStatus", "FileLocations", "AuditRetentionSettings")
 
 
-MIGRATED = {"UnreliableDates": "id <= {old_max}", "ImportSession": "session_id NOT LIKE 'migration-%'"}
+MIGRATED = {"UnreliableDates": "id <= {old_max}", "ImportSession": "session_id NOT LIKE 'migration-%'",
+            "Albums": "membership = 'hand_picked'"}
 """Rows the copy made: the archive read adds its own session and Needs review rows after it."""
 
 
@@ -288,9 +289,11 @@ def check(ctx: RequestContext, big: Big, job: dict[str, Any], report: dict[str, 
 
     # albums: every album, its parent, every membership, every copy
     old_albums = {r["id"]: r for r in old.execute("SELECT * FROM Albums")}
-    new_albums = {r["id"]: r for r in _q("SELECT * FROM Albums")}
+    every_album = {r["id"]: r for r in _q("SELECT * FROM Albums")}
+    new_albums = {k: v for k, v in every_album.items() if v["membership"] != "filter"}
     if set(old_albums) != set(new_albums):
         p.append("albums lost or added")
+    p += _check_searches(ctx, big, old, every_album)
     parent = {r[0]: r[1] for r in old.execute("SELECT sub_album_id, parent_album_id FROM SourceDirectorySubAlbums")}
     for aid, a in new_albums.items():
         if a["parent_id"] != parent.get(aid):
@@ -331,6 +334,52 @@ def check(ctx: RequestContext, big: Big, job: dict[str, Any], report: dict[str, 
     return p, seen
 
 
+def _check_searches(ctx: RequestContext, big: Big, old: sqlite3.Connection, albums: dict[int, Any]) -> list[str]:
+    """Each 2.x saved search: a working smart album with the same dates, or named in the report with a reason."""
+    import json
+
+    from core.filters import service as filters
+    from core.migration import _queries
+    p: list[str] = []
+    smart = {a["album_name"]: a for a in albums.values() if a["membership"] == "filter"}
+    names = [a["album_name"].lower() for a in albums.values()]
+    if len(names) != len(set(names)):
+        p.append("two albums share a name (case ignored)")
+    job = runtime.db().query_one("SELECT result FROM Jobs WHERE type = 'migration' ORDER BY id DESC")
+    text = (Path(runtime.db().path).parent / json.loads(job[0])["report_file"]).read_text(encoding="utf-8")
+    section = text.split("\nSaved searches (")[1].split("\nFailures (")[0]
+    archive = [str(big.place("archive")), str(big.place("videos"))]
+    made = 0
+    for r in old.execute("SELECT * FROM SavedQueries"):
+        rules, why = _queries.convert(r["query_json"], archive)
+        line = next((x for x in section.splitlines() if x.strip().startswith(repr(r["name"]) + ":")), None)
+        if line is None:
+            p.append(f"saved search {r['name']!r} is not in the report")
+        elif _queries.builtin(dict(r)) or rules is None:
+            if "became the smart album" in line:
+                p.append(f"saved search {r['name']!r} should not have become an album")
+        else:
+            name = line.split("became the smart album ", 1)[-1].strip().strip("'\"")
+            a = smart.get(name)
+            if a is None or json.loads(a["rules_json"]) != rules or a["parent_id"] is not None:
+                p.append(f"saved search {r['name']!r}: smart album {name!r} missing or wrong")
+                continue
+            made += 1
+            q = json.loads(r["query_json"])
+            if "creation_date_from" in q and set(q) <= {"creation_date_from", "creation_date_to"}:
+                lo, hi = q["creation_date_from"], q.get("creation_date_to", "9999-12-31")
+                want = runtime.db().query_one(
+                    "SELECT COUNT(*) FROM PhotoFields f WHERE substr(f.taken_local, 1, 10) BETWEEN ? AND ? AND "
+                    "f.photo_id NOT IN (SELECT photo_id FROM DeletedFiles WHERE is_restored = 0 AND photo_id IS NOT NULL)",
+                    (lo, hi))[0]
+                got = filters.preview_filter(ctx, {**rules, "include_in_review": True})["count"]
+                if got != want:
+                    p.append(f"smart album {name!r} finds {got} photos, {want} were taken then")
+    if made != len(smart):
+        p.append(f"{len(smart)} smart albums for {made} convertible searches")
+    return p
+
+
 # --- comparing two runs ----------------------------------------------------------------------
 
 STATE = {
@@ -341,7 +390,9 @@ STATE = {
     "PhotoIssues": "SELECT photo_id, issue, detail FROM PhotoIssues ORDER BY 1, 2",
     "PhotoGPS": "SELECT photo_id, latitude, longitude, precision, status, method, country, region, city "
                 "FROM PhotoGPS ORDER BY 1, 2, 3, 5",
-    "Albums": "SELECT * FROM Albums ORDER BY id",
+    "Albums": "SELECT id, album_name, album_description, storage_root_id, created_timestamp, sync_deletions, sort_order, "
+              "parent_id, membership, rules_json, write_tags, export_enabled, target_type, target_ref "
+              "FROM Albums ORDER BY id",          # not the counts albums cache when they are first read
     "AlbumPhotos": "SELECT * FROM AlbumPhotos ORDER BY id",
     "StorageRoots": "SELECT id, kind, name, position FROM StorageRoots ORDER BY id",
     "UnreliableDates": "SELECT file_hash, photo_id, root_id, flag_reason, original_date, corrected_date, review_status, "
@@ -363,7 +414,9 @@ def differences(a: dict[str, list[tuple]], b: dict[str, list[tuple]]) -> list[st
     for t in a:
         if a[t] != b[t]:
             n = sum(1 for x, y in zip(a[t], b[t]) if x != y) + abs(len(a[t]) - len(b[t]))
-            out.append(f"{t}: {n} rows differ")
+            x = next(((u, v) for u, v in zip(a[t], b[t]) if u != v), None)
+            cols = [i for i in range(len(x[0])) if x[0][i] != x[1][i]] if x else []
+            out.append(f"{t}: {n} rows differ, first in columns {cols}: {[(x[0][i], x[1][i]) for i in cols]}")
     return out
 
 

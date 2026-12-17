@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-COPY = {"SourceDirectorySubAlbums", "FileRenameHistory", "SavedQueries", "AuditQueue", "QuickBackups",
+COPY = {"SourceDirectorySubAlbums", "FileRenameHistory", "AuditQueue", "QuickBackups",
         "MetadataUpgradeHistory", "ImportSession", "FileProcessingLog", "DuplicateMapping",
         "AuditRetentionSettings", "ProcessedFiles", "ImportRuns", "TriageActions", "CloudSyncStatus",
         "FileLocations"}
@@ -22,7 +22,9 @@ REBUILT = {"ThumbnailCache": "thumbnails are made again",
            "HashCache": "import progress state; rebuilt",
            "ProgressSessions": "import progress state; rebuilt",
            "ScannedDirectories": "import progress state; rebuilt",
-           "ProcessingCheckpoints": "import progress state; rebuilt"}
+           "ProcessingCheckpoints": "import progress state; rebuilt",
+           "SavedQueries": "2.x saved searches: each one 3.0 can read becomes a smart album; the others are listed "
+                           "under Saved searches with the reason"}
 NOT_CARRIED = {"FavoritesArchive": "not carried (D-19): an exported filter album does the favourites copy"}
 NOT_COPIED = ("rebuilt", "dropped", "must_be_empty")
 """Actions that copy no rows: the report counts 0 new rows for them."""
@@ -37,7 +39,7 @@ AUTOIMPORT_FILE = ".autoimport_state.db"
 AUTOIMPORT_TABLES = ("ProcessedFiles", "ImportRuns")
 
 # Copy order: parents before children, so the report fills in a sensible order.
-ORDER = ["Albums", "SourceDirectories", "SourceDirectorySubAlbums", "SavedQueries", "ImportSession",
+ORDER = ["Albums", "SourceDirectories", "SourceDirectorySubAlbums", "ImportSession",
          "UniquePhotos", "AlbumPhotos", "UnreliableDates", "DeletedFiles", "TriageActions", "FileProcessingLog",
          "DuplicateMapping", "FileRenameHistory", "MetadataUpgradeHistory", "AuditQueue", "AuditRetentionSettings",
          "QuickBackups", "CloudSyncStatus", "FileLocations", "ProcessedFiles", "ImportRuns"]
@@ -70,8 +72,9 @@ VIDEO_ENDINGS = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm", ".mts"
 NO_DATE_YEAR = "1000"
 """Today's app files a photo with no date under 1000-01-01 (constants.INVALID_DATE_YEAR)."""
 
-UNIQUE_NAMES = {"Albums": "album_name", "SavedQueries": "name"}
-"""Names that version 2 keeps unique ignoring case (D-23, saved filter names); today they differ by case only."""
+UNIQUE_NAMES = {"Albums": "album_name"}
+"""Names that version 2 keeps unique ignoring case (D-23); today they differ by case only. Smart albums made from
+saved searches take theirs in _searches."""
 
 
 @dataclass(frozen=True)

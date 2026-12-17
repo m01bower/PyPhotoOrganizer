@@ -32,7 +32,7 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import BATCH_SIZE, utc_now
-from core.migration import _archive_read, _chains, _old, _plan, _report, _rows
+from core.migration import _archive_read, _chains, _old, _plan, _queries, _report, _rows
 from core.migration._plan import Source
 from core.shared import audit_route, features, runtime, storage
 from core.shared.jobs import JobHandle
@@ -299,8 +299,11 @@ class Run:
 
     # step: derived ------------------------------------------------------------------------------
     def derived(self) -> None:
-        """PhotoFields (kind and taken date), the original folder and the no-date issue, per photo."""
+        """2.x saved searches as smart albums (first), then PhotoFields (kind and taken date), the original folder
+        and the no-date issue, per photo."""
         after = self.cp["after"]
+        if after == 0:
+            self.searches()
         for t in ("PhotoFields", "PhotoFolders", "PhotoIssues"):
             self.db.write(lambda c, t=t: c.execute(f"DELETE FROM {t} WHERE photo_id > ?", (after,)))
         while True:
@@ -314,6 +317,45 @@ class Run:
             if self.stopped():
                 return
         self.save(step="check", after=0)
+
+    def searches(self) -> None:
+        """Each 2.x saved search 3.0 can read becomes a top-level smart album that owns its rules, named as the
+        schema 3 upgrade names them (CC-020: "<name> (smart)" when taken), last at the top level, Write as tags
+        off; 2.x's own built-in searches and the ones that cannot be converted are listed with the reason.
+        Repeatable: the migration makes no other smart album, so they are removed first."""
+        import core.filters.service as filters
+        if "SavedQueries" not in self._tables():
+            return
+        archive = [self.cp["roots"]["locations"][str(rid)] for kind, rid in self.cp["roots"]["kinds"].items()
+                   if kind in ("archive", "video")]
+        rows = [dict(r) for r in self.snap.main.execute("SELECT rowid AS _rowid_, * FROM SavedQueries ORDER BY rowid")]
+        self.db.write(lambda c: c.execute("DELETE FROM Albums WHERE membership = 'filter'"))
+        self.notes.forget("SavedQueries", 0)
+        taken = {r[0].lower() for r in self.db.query("SELECT album_name FROM Albums")}
+        order = self.db.query_one("SELECT COALESCE(MAX(sort_order), -1) FROM Albums WHERE parent_id IS NULL")[0]
+        made: list[tuple[str, str, str]] = []
+        for row in rows:
+            key = f"search {row['name']!r}"
+            if _queries.builtin(row):
+                self.notes.add("SavedQueries", row["_rowid_"], "a search 2.x made itself; 3.0 has its own", key)
+                continue
+            rules, why = _queries.convert(row.get("query_json"), archive)
+            if rules is not None:
+                try:
+                    filters.preview_filter(self.h.ctx, rules)      # checked as 3.0 checks any rules
+                except ServiceError as exc:
+                    rules, why = None, f"3.0 refused its rules ({exc.message})"
+            if rules is None:
+                self.notes.add("SavedQueries", row["_rowid_"], f"not converted: {why}", key)
+                continue
+            name = _queries.smart_name(row["name"], taken)
+            taken.add(name.lower())
+            made.append((name, json.dumps(rules), row.get("created_date") or utc_now()))   # when it was saved
+            self.notes.add("SavedQueries", row["_rowid_"], f"became the smart album {name!r}", key)
+        self.db.write(lambda c: c.executemany(
+            "INSERT INTO Albums (album_name, created_timestamp, parent_id, owner_id, membership, rules_json, "
+            "write_tags, sort_order) VALUES (?, ?, NULL, 1, 'filter', ?, 0, ?)",
+            [(name, created, rules, order + 1 + i) for i, (name, rules, created) in enumerate(made)]))
 
     # step: check --------------------------------------------------------------------------------
     def check(self) -> dict[str, Any]:

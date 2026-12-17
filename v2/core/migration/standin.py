@@ -24,7 +24,7 @@ TABLES: list[tuple[str, int, str]] = [
     ("Albums", 14, "convert_paths"), ("SourceDirectories", 9, "convert_paths"),
     ("UnreliableDates", 1_877, "convert_paths"), ("DeletedFiles", 312, "convert_paths"),
     ("DatabaseMetadata", 1, "convert_paths"), ("ImportSession", 61, "copy"),
-    ("FileProcessingLog", 52_008, "copy"), ("DuplicateMapping", 4_410, "copy"), ("SavedQueries", 6, "copy"),
+    ("FileProcessingLog", 52_008, "copy"), ("DuplicateMapping", 4_410, "copy"), ("SavedQueries", 6, "rebuilt"),
     ("TriageActions", 230, "copy"), ("FileRenameHistory", 812, "copy"), ("PendingOperations", 0, "must_be_empty"),
     ("CloudUploadQueue", 0, "must_be_empty"), ("ThumbnailCache", 38_000, "rebuilt"), ("HashCache", 51_220, "rebuilt"),
     ("FavoritesArchive", 1, "dropped"),
