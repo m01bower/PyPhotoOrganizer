@@ -186,3 +186,25 @@ describe("large view", () => {
     expect(within(large).queryByRole("button", { name: "Open large" })).toBeNull();
   });
 });
+
+describe("selection bar", () => {
+  it("offers the selection's actions, and Correct date sets one date for all of them", async () => {
+    engine.on("review/set_taken_date", () => ({ changed: 2, failed: [] }));
+    render(<App />);
+    await screen.findByRole("gridcell", { name: /IMG_1001/ });
+    fireEvent.click(cell(1));
+    fireEvent.click(cell(2), { ctrlKey: true });
+    const bar = await screen.findByRole("region", { name: "Selection" });
+    for (const name of [/Favourite/, /Red X/, /Underwater fix/, /Correct date/, /Add to album/, /More/, /Deselect/]) {
+      expect(within(bar).getByRole("button", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(within(bar).getByRole("button", { name: /Correct date/ }));
+    const pop = screen.getByRole("dialog", { name: "Correct date" });
+    fireEvent.click(within(pop).getByRole("button", { name: "Month" }));
+    fireEvent.change(within(pop).getByLabelText("The date"), { target: { value: "2019-06" } });
+    fireEvent.click(within(pop).getByRole("button", { name: "Use June 2019 for 2 photos" }));
+    await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [1, 2], date: { value: "2019-06", precision: "month" } }]));
+    const details = screen.getByRole("complementary", { name: "Details" });
+    expect(within(details).getByRole("button", { name: /Underwater fix/ })).toBeInTheDocument();
+  });
+});

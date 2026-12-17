@@ -5,7 +5,7 @@
  * Several photos selected: a short version; stars and colours wait for Apply (the selection bar),
  * Favourite and Red X happen at once.
  */
-import { Eye, ExternalLink, Heart, Maximize2, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate } from "../api/filters";
@@ -136,12 +136,25 @@ function ManyDates({ ids }: { ids: number[] }) {
   }, [key]);
   const days = [...new Set(ids.map((id) => photoStore.get(id)?.taken?.value.slice(0, 10) ?? ""))].sort();
   const dated = days.filter(Boolean);
+  const toCheck = ids.filter((id) => {
+    const p = photoStore.get(id);
+    return !!p && (!!waitingLevel(p) || !p.taken);
+  }).length;
   const words =
     days.length === 1 ? (days[0] ? plainDate(days[0]) : "No date") : dated.length ? `${plainDate(dated[0])} to ${plainDate(dated[dated.length - 1])}` : "No date";
   return (
     <Section id="d.dates" title="Dates" summary={`${ids.length} photos`}>
       <div className="big">{words}</div>
       {place && <div className="muted">{place}</div>}
+      {toCheck === 0 ? (
+        <div className="dates-check ok">
+          <Check size={14} aria-hidden="true" /> No dates to check
+        </div>
+      ) : (
+        <div className="dates-check">
+          {toCheck} date{toCheck === 1 ? "" : "s"} to check
+        </div>
+      )}
     </Section>
   );
 }
@@ -549,6 +562,9 @@ function QuickEdits({ count, onClick }: { count: number; onClick: (what: string)
           </button>
         ))}
       </div>
+      <button className="quick-row" onClick={() => runMenu("review.underwater")} title="Fix the colours of underwater photos">
+        <Waves size={15} aria-hidden="true" /> <span className="grow">Underwater fix</span> <span className="kbd">U</span>
+      </button>
     </Section>
   );
 }

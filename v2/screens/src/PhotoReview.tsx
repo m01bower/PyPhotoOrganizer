@@ -8,6 +8,7 @@ import { ApiCallError, call } from "./api/client";
 import { combineFilters, makeFilter } from "./api/filters";
 import { PanelLeft, PanelRight, SunMoon } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
+import { SelectionBar } from "./components/SelectionBar";
 import { useIssueNav } from "./state/useIssueNav";
 import type { ColourLabel, Filter, GroupLevel, SavedFilterInfo, ViewerTab } from "./api/types";
 import { DetailsPanel, type Staged } from "./components/DetailsPanel";
@@ -714,34 +715,19 @@ export function PhotoReview() {
           />
         </div>
         {selection.ids.size >= 2 && (
-          <div className="selection-bar" role="region" aria-label="Selection">
-            <strong className="accent">{selection.ids.size} selected</strong>
-            {staged.rating !== undefined && (
-              <span>
-                Change to <strong>{staged.rating ? `${staged.rating} stars` : "no stars"}</strong>
-              </span>
-            )}
-            {staged.colour !== undefined && (
-              <span>
-                Colour label <strong>{staged.colour ?? "none"}</strong>
-              </span>
-            )}
-            {editScreens.selectionButton}
-            <span className="spacer" />
-            <button className="btn ghost" onClick={() => (staged.rating !== undefined || staged.colour !== undefined ? setStaged({}) : setSelection(EMPTY_SELECTION))}>
-              Cancel
-            </button>
-            <button
-              className="btn primary"
-              onClick={() =>
-                staged.rating === undefined && staged.colour === undefined
-                  ? notify("Choose stars (1–5) or a colour label first; they wait here for Apply.")
-                  : void applyStaged()
-              }
-            >
-              Apply to {selection.ids.size} photos
-            </button>
-          </div>
+          <SelectionBar
+            ids={selectedIds}
+            staged={staged}
+            extra={editScreens.selectionButton}
+            onFavourite={() => void marks.toggleFavourite(selectedIds)}
+            onRedX={() => void marks.toggleRedX(selectedIds)}
+            onAddToAlbum={albumScreens.addToAlbum}
+            onMore={(x, y) => setMenu({ x, y })}
+            onDeselect={() => setSelection(EMPTY_SELECTION)}
+            onCancelStaged={() => setStaged({})}
+            onApply={() => void applyStaged()}
+            onChanged={(ids) => void refreshPhotos(ids)}
+          />
         )}
       </main>
       {showDetails && (

@@ -101,7 +101,7 @@ export function enteredAnswer(unit: Unit, value: string): DateAnswer | null {
   return /^\d{4}-\d\d-\d\d$/.test(value) ? { value, precision: "day" } : null;
 }
 
-function EnterDate({ unit, value, onUnit, onValue }: { unit: Unit; value: string; onUnit: (u: Unit) => void; onValue: (v: string) => void }) {
+export function EnterDate({ unit, value, onUnit, onValue }: { unit: Unit; value: string; onUnit: (u: Unit) => void; onValue: (v: string) => void }) {
   return (
     <div className="enter-date">
       <div className="seg" role="group" aria-label="Day, month or year">
