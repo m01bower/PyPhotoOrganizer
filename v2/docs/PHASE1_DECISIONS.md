@@ -265,3 +265,15 @@ grid. This replaces Spec 7's Menu bar table; keys are unchanged.
 behind photos (grid cells, previews, compare, large view) is a very light grey (#f4f5f7), and the
 large view's bars and controls are light too. A black frame around photos in a white app looked
 like cropping. Dark keeps its dark grey. Replaces Spec 7's "behind photos stays dark grey" choice.
+
+**D-43 · Tabs, not menus; the sidebar by use (operator, 2026-12-17).** Replaces D-41. For Picasa-like
+simplicity and consistency the main window has no drop-down menus. The top bar is plain tabs that
+each go to one place: **Photos** (the grid), **Albums** (the album screen), **Import** (which also
+holds Waiting for approval, Import history, Checked-out photos and the move over from 2.x), and at
+the far right **Utilities**, a gear for Settings and **?** for Help. Everything else lives in one
+place each: the left sidebar (Pinned, Library, Folders, Albums, Map, Tags, then Review with Needs
+review, Duplicates, Similar photos, Location review and Trash, then Ratings, Saved filters, Original
+folders), the right-click menu and the selection bar for photo actions, and their keys. The sidebar
+can be resized and hidden (Ctrl+B). The map's photo panel can be resized and browsed in place.
+Albums and saved filters are to merge into hand-picked and smart albums; that screen is still being
+designed from mockups.
