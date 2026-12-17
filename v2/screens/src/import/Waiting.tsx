@@ -18,6 +18,7 @@ import { useMarks } from "../state/useMarks";
 import { jobFailures, usePhotoSummaries, waitForJob } from "./engine";
 import { shortFolder } from "./History";
 import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
+import { reasonsWords } from "../state/failureWords";
 
 type SubView = "date" | "similar" | "copies";
 
@@ -208,7 +209,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
       try {
         const r = await call("review/set_taken_date", { photo_ids: ids, date: answer });
         if (!r.changed && r.failed.length) notify(`The date was not changed: ${r.failed[0].reason}`, "warn");
-        else if (r.failed.length) notify(`${plural(r.changed, "photo")} moved to the new date; ${plural(r.failed.length, "photo")} not: ${r.failed[0].reason}`, "warn");
+        else if (r.failed.length) notify(`${plural(r.changed, "photo")} moved to the new date; ${plural(r.failed.length, "photo")} not: ${reasonsWords(r.failed)}`, "warn");
         else notify(`${plural(r.changed, "photo")} moved to ${takenWords({ value: answer.value, precision: answer.precision, source: "operator" })}.`, "done", { label: "Undo", run: () => void undo() });
         if (r.changed) {
           lastUndo.current = {

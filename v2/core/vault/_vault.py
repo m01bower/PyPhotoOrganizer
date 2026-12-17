@@ -74,12 +74,11 @@ def _disk_error(exc: OSError) -> ServiceError:
 
 
 # -- sending photos in --------------------------------------------------------------------
-def _vault_root(db: Any) -> int:
-    row = db.query_one("SELECT id FROM StorageRoots WHERE kind = 'delete_vault' AND status = 'active' "
-                       "ORDER BY position, id LIMIT 1")
-    if row is None:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no delete vault has been set up")
-    return int(row[0])
+def _vault_root(ctx: RequestContext) -> int:
+    """The delete vault in use, made beside the archive folder when there is none (CC-026).
+    PRECONDITION_FAILED (needs choose_folder or locate) when it cannot be made or used."""
+    import core.storage.service as storage_roots      # here: storage imports archive, which imports this module's callers
+    return int(storage_roots.get_root_in_use(ctx, "delete_vault")["root"]["root_id"])
 
 
 def _free_place(db: Any, root_id: int, rel: str) -> str:
@@ -97,7 +96,7 @@ def send(ctx: RequestContext, photo_ids: list[int], reason: str) -> BatchResult:
     if reason not in REASONS:
         raise invalid("reason", f"must be one of {', '.join(REASONS)}")
     db = runtime.db()
-    vault_id = _vault_root(db)
+    vault_id = _vault_root(ctx)
     changed, failed = 0, []
     for pid in ids:
         cur = db.query_one("SELECT * FROM UniquePhotos u WHERE photo_id = ? AND NOT EXISTS "

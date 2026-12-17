@@ -21,7 +21,8 @@ real import of made-up photos (no albums, saved filters or marks of the operator
 the very first start (a new database, no archive disk). albums: the Albums tab on the boards'
 library, frame by frame of the approved album mockup (designs AlbumsCoverWall... in docs/v2/screens).
 fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-start: the first start, area by area. fresh-all: every
-other area after the first import, then marking, and importing a second time.
+other area after the first import, then marking, and importing a second time. fresh-delete, vault-by-hand, vault-unplugged:
+Delete always has a delete vault (CC-026); a scene's "prepare" (tests/visual/scene_vault.py) makes its state on its copy.
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -112,6 +113,38 @@ SCENES: dict[str, dict] = {
             ("SidebarHidden", "PhotoReview", "The sidebar hidden with Ctrl+B (no board)"),
         ],
     },
+    "fresh-delete": {
+        "library": "fresh",
+        "title": "Delete on a library with an archive but no delete vault yet (CC-026): the vault is made beside the archive",
+        "shots": [  # (script in boards/vault.js, board compared, what the shot shows); in this order
+            ("FreshDeleteKey", "DeleteMarked", "Two photos selected, the Delete key: the window offers to mark and delete them"),
+            ("FreshDeleteMoved", "DeleteMarked", "Mark these 2 photos and delete: the vault made beside the archive, the photos moved"),
+            ("FreshDeleteInVault", "DeleteVault", "Review › Delete vault: the two photos are in it"),
+            ("FreshDeleteDisks", "SettingsAppearance", "Settings › Archive and disks: the delete vault made beside the archive"),
+            ("FreshRotateApplied", "UtilRunning", "A photo turned with R, then Utilities › Apply rotations run: needs prior revisions"),
+            ("FreshPriorDisks", "SettingsAppearance", "Settings › Archive and disks: prior revisions made beside the archive"),
+        ],
+    },
+    "vault-by-hand": {
+        "library": "fresh",
+        "prepare": "by_hand",
+        "title": "A delete vault added by hand before CC-026: its year folders among the operator's own files, then tidied",
+        "shots": [
+            ("VaultByHandDelete", "DeleteMarked", "Delete two photos: the one-line notice offers to tidy the vault"),
+            ("VaultByHandTidy", "SettingsAppearance", "Settings › Archive and disks › Delete vault: what tidying moves, first"),
+            ("VaultByHandTidied", "SettingsAppearance", "Tidy the delete vault into its own folder: done"),
+        ],
+    },
+    "vault-unplugged": {
+        "library": "fresh",
+        "prepare": "unplugged",
+        "title": "The delete vault's folder is gone (a USB stick): Delete asks where deleted photos go",
+        "shots": [
+            ("VaultUnpluggedDelete", "DeleteMarked", "Mark these 2 photos and delete: the vault cannot be used, choose a place"),
+            ("VaultUnpluggedChoose", "DeleteMarked", "Choose where deleted photos go…: the full folder shown before saving"),
+            ("VaultUnpluggedDone", "DeleteMarked", "Use this place: the photos moved into the new vault"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",
@@ -182,7 +215,7 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
     runs: dict[tuple[str, str, str], list[dict[str, str]]] = {}
     for s in shots:
         runs.setdefault((s["library"], s["scene"], s["theme"]), []).append(s)
-    for (lib, _scene, _theme), group in runs.items():
+    for (lib, scene, _theme), group in runs.items():
         folder, snapshot = work / lib, work / f"{lib}-as-built"
         if lib not in built:
             if lib == "boards":
@@ -197,6 +230,10 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
             shutil.copytree(snapshot, folder, symlinks=True)
         db, env = built[lib]
         os.environ.update(env)
+        prepare = SCENES.get(scene, {}).get("prepare")
+        if prepare:                            # the scene's own state, on this copy of the library
+            from tests.visual import scene_vault
+            getattr(scene_vault, prepare)(db, folder)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
                "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
                "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}

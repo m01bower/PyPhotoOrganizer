@@ -130,7 +130,8 @@ def run_send_to_vault(ctx: RequestContext, photo_ids: list[PhotoId], reason: Vau
     history kept; restorable until purged). Called by ratings (Delete marked photos), merge and archive.
 
     Engine-only (CC-003). A photo already in the vault is neither changed nor failed. Errors: INVALID_INPUT
-    (empty list, unknown reason), PRECONDITION_FAILED (no delete vault storage); per photo NOT_FOUND (not in
+    (empty list, unknown reason), PRECONDITION_FAILED (no delete vault and none can be made
+    beside the archive, CC-026: details needs choose_folder or locate); per photo NOT_FOUND (not in
     the archive) or EXTERNAL_FAILED (the move failed) in failed.
     """
     return _vault.send(ctx, photo_ids, reason)

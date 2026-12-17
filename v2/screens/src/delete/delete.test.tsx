@@ -251,3 +251,50 @@ describe("in Photo Review", () => {
     expect(await screen.findByRole("button", { name: "Mark this photo and delete" })).toBeInTheDocument();
   });
 });
+
+describe("Delete with no delete vault yet (CC-026)", () => {
+  it("makes the vault beside the archive, says where once, and moves the photos", async () => {
+    marked([]);
+    engine.on("storage/get_root_in_use", () => ({
+      root: { root_id: 7, kind: "delete_vault", name: "Delete vault", position: null, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 0, first_year: null, last_year: null },
+      created: true, folder_name: "Photos - Delete vault", untidy: false,
+    }));
+    engine.on("ratings/delete_red_x_photos", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+    shown(<DeleteMarked offerIds={[1, 2]} onClose={() => {}} onDone={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark these 2 photos and delete" }));
+    expect(await screen.findByText(/Deleted photos now go to a new folder named “Photos - Delete vault”, beside your archive folder/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change it in Settings › Archive and disks" })).toBeInTheDocument();
+    await waitFor(() => expect(engine.callsTo("ratings/delete_red_x_photos")).toEqual([{ photo_ids: [1, 2] }]));
+    expect(await screen.findByText(/2 photos moved to the delete vault/)).toBeInTheDocument();
+  });
+
+  it("when it cannot be made, asks where deleted photos go, shows the folder, then carries on", async () => {
+    marked([]);
+    let placed = false;
+    engine.on("storage/get_root_in_use", () => {
+      if (placed) return { root: { root_id: 8, kind: "delete_vault", name: "Delete vault", position: null, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 0, first_year: null, last_year: null }, created: false, folder_name: null, untidy: false };
+      throw new FakeError(412, "PRECONDITION_FAILED", "the folder Photos - Delete vault could not be made beside the archive folder (Permission denied)", { needs: "choose_folder", kind: "delete_vault" });
+    });
+    engine.on("storage/preview_root_place", (p) => `${p.location}/Delete vault`);
+    engine.on("storage/set_root_place", () => ({
+      ...((placed = true) && {}),
+      root: { root_id: 8, kind: "delete_vault", name: "Delete vault", position: null, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 0, first_year: null, last_year: null },
+      created: true, folder_name: null, untidy: false,
+    }));
+    engine.on("ratings/delete_red_x_photos", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+    shown(<DeleteMarked offerIds={[1, 2]} onClose={() => {}} onDone={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark these 2 photos and delete" }));
+    expect(await screen.findByText("Deleted photos need a place to go before they can be moved.")).toBeInTheDocument();
+    expect(screen.getByText(/could not be made beside the archive folder \(Permission denied\)\. Nothing has been moved or marked yet\./)).toBeInTheDocument();
+    expect(engine.callsTo("ratings/toggle_red_x")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Choose where deleted photos go…" }));
+    expect(await screen.findByText(/Type the full path of a folder first/)).toBeInTheDocument();     // never greyed out: it says why
+    fireEvent.change(screen.getByLabelText("Folder on this computer"), { target: { value: "/media/usb" } });
+    fireEvent.click(screen.getByRole("button", { name: "Choose where deleted photos go…" }));
+    expect(await screen.findByText("/media/usb/Delete vault")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use this place" }));
+    await waitFor(() => expect(engine.callsTo("storage/set_root_place")).toEqual([{ kind: "delete_vault", location: "/media/usb" }]));
+    expect(await screen.findByText(/Deleted photos now go to \/media\/usb\/Delete vault/)).toBeInTheDocument();
+    await waitFor(() => expect(engine.callsTo("ratings/delete_red_x_photos")).toEqual([{ photo_ids: [1, 2] }]));
+  });
+});

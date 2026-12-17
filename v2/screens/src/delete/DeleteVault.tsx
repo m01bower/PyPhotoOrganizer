@@ -116,7 +116,7 @@ export function DeleteVault({ onClose, onChanged }: { onClose: () => void; onCha
       const back = rs.reduce((n, r) => n + r.changed, 0);
       const failed = rs.flatMap((r) => r.failed);
       notify(
-        `${photoWords(back)} brought back to their date folders, with their albums, tags and marks.${failedWords(failed, "brought back")}`,
+        `${photoWords(back)} brought back to their date folders, with their albums, tags and marks.${failedWords(failed, "brought back", ids.length)}`,
         failed.length ? "warn" : "done",
       );
       reload();

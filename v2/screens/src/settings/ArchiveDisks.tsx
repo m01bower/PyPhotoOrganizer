@@ -4,13 +4,20 @@
  * space, fill limit and status. The chosen disk, or the new disk being added, is in the panel on
  * the right. Changes are saved as they are made. A disk's folder is given once per computer
  * (storage.set_root_location) and is never shown back, so the list says only whether it is found.
+ *
+ * The delete vault and prior revisions (CC-026) are made beside the first archive disk's folder when
+ * it is added; their panel shows where they are kept, moves them to another place from now on
+ * (PlaceChooser: the app's own named folder inside the place chosen), and tidies a delete vault whose
+ * year folders sit straight in a folder chosen before (storage.preview_vault_own_folder, then
+ * storage.set_vault_own_folder).
  */
 import { useCallback, useEffect, useState } from "react";
 import { ApiCallError, call, callAll } from "../api/client";
-import type { RootKind, StorageRoot, StorageRootChanges } from "../api/types";
+import type { RootKind, SpecialKind, StorageRoot, StorageRootChanges, TidyPreview } from "../api/types";
 import { desktopFolderPicker } from "../import/engine";
 import { useNotices } from "../state/notices";
-import { ADDABLE, KIND_WORDS, isFilled, spaceWords, statusWords, whereWords, yearsWords } from "./words";
+import { PlaceChooser } from "./PlaceChooser";
+import { ADDABLE, KIND_WORDS, folderName, isFilled, isSpecial, spaceWords, statusWords, whereWords, yearsWords } from "./words";
 
 const plain = (e: unknown): string => (e instanceof ApiCallError ? e.plain : e instanceof Error ? e.message : String(e));
 const sentence = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -23,12 +30,15 @@ export function ArchiveDisks() {
   const [chosen, setChosen] = useState<Chosen>(null);
   const [refused, setRefused] = useState<{ rootId: number; folder: string; message: string } | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<StorageRoot[]> => {
     try {
-      setRoots(await callAll<"storage/list_storage_roots", StorageRoot>("storage/list_storage_roots", { page_size: 200 }));
+      const list = await callAll<"storage/list_storage_roots", StorageRoot>("storage/list_storage_roots", { page_size: 200 });
+      setRoots(list);
+      return list;
     } catch (e) {
       setRoots([]);
       fail(e, "Loading the disks");
+      return [];
     }
   }, [fail]);
 
@@ -113,8 +123,20 @@ export function ArchiveDisks() {
               setRoots((list) => [...(list ?? []), r]);
               setRefused(message ? { rootId: r.root_id, folder, message } : null);
               setChosen({ kind: "disk", rootId: r.root_id });
-              if (!message) notify(`${r.name} is ready.${r.kind === "archive" ? " Imports go to it." : ""}`, "done");
-              void load();
+              const firstOne = !hasArchive && r.kind === "archive";
+              void load().then((list) => {
+                if (message || isSpecial(r.kind)) return;
+                const made = firstOne && list.some((x) => x.kind === "delete_vault") && list.some((x) => x.kind === "prior_revision");
+                const base = folderName(folder);
+                notify(
+                  `${r.name} is ready.${r.kind === "archive" ? " Imports go to it." : ""}${
+                    made && base
+                      ? ` Deleted photos go to “${base} - Delete vault” and prior revisions to “${base} - Prior revisions”, two folders beside it on the same disk. They are listed here.`
+                      : ""
+                  }`,
+                  "done",
+                );
+              });
             }}
           />
         ) : disk ? (
@@ -123,7 +145,11 @@ export function ArchiveDisks() {
             disk={disk}
             refused={refused?.rootId === disk.root_id ? refused : null}
             onChanged={replace}
-            onReload={load}
+            onReload={async () => {
+              const list = await load();
+              const now = list.find((x) => x.kind === disk.kind && x.status === "active" && x.root_id !== disk.root_id);
+              if (isSpecial(disk.kind) && disk.status === "active" && now) setChosen({ kind: "disk", rootId: now.root_id });
+            }}
           />
         ) : (
           <p className="muted">Click a disk to change its name, fill limit or order, or to say where it is on this computer.</p>
@@ -170,6 +196,7 @@ function AddDisk({ firstArchive, onAdded }: {
   onAdded: (r: StorageRoot, folder: string, message: string | null) => void;
 }) {
   const [kind, setKind] = useState<RootKind>("archive");
+  const { notify } = useNotices();
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
   const [fill, setFill] = useState("90");
@@ -226,14 +253,34 @@ function AddDisk({ firstArchive, onAdded }: {
           ))}
         </div>
       </fieldset>
-      <label className="st-field">
-        <span>Name</span>
-        <input className="input wide" aria-label="Disk name" placeholder="Photos A" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <div className="st-field">
-        <span>Folder on this computer</span>
-        <FolderField value={folder} onChange={setFolder} label="Folder on this computer" title="Choose the folder for this disk" />
-      </div>
+      {isSpecial(kind) ? (
+        <div className="st-field">
+          <span>Where on this computer</span>
+          <p className="muted small">
+            Choose a place: the app keeps its own “{KIND_WORDS[kind].name}” folder inside it, so nothing else there gets mixed in. This replaces the one in
+            use now; what it already holds stays where it is.
+          </p>
+          <PlaceChooser
+            kind={kind}
+            label="Choose a place…"
+            onDone={(r, place) => {
+              notify(`${KIND_WORDS[kind].name} is now ${place}.`, "done");
+              onAdded(r.root, "", null);
+            }}
+          />
+        </div>
+      ) : (
+        <>
+          <label className="st-field">
+            <span>Name</span>
+            <input className="input wide" aria-label="Disk name" placeholder="Photos A" value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="st-field">
+            <span>Folder on this computer</span>
+            <FolderField value={folder} onChange={setFolder} label="Folder on this computer" title="Choose the folder for this disk" />
+          </div>
+        </>
+      )}
       {isFilled(kind) && (
         <label className="st-field">
           <span>Fill up to (%)</span>
@@ -245,9 +292,11 @@ function AddDisk({ firstArchive, onAdded }: {
           {error}
         </p>
       )}
-      <button className="btn primary" onClick={() => void add()}>
-        Add the disk
-      </button>
+      {!isSpecial(kind) && (
+        <button className="btn primary" onClick={() => void add()}>
+          Add the disk
+        </button>
+      )}
     </div>
   );
 }
@@ -379,6 +428,7 @@ function DiskPanel({ disk, refused, onChanged, onReload }: {
           {error}
         </p>
       )}
+      {isSpecial(disk.kind) && disk.status === "active" && <SpecialPlace disk={disk} kind={disk.kind as SpecialKind} onReload={onReload} />}
       {made && (
         <div className="st-locate">
           <div className="st-label">{disk.located_here ? "Moved it? Say where it is now" : "Where is this disk on this computer?"}</div>
@@ -394,5 +444,81 @@ function DiskPanel({ disk, refused, onChanged, onReload }: {
         </div>
       )}
     </div>
+  );
+}
+
+/** The delete vault or prior revisions: where they are kept, moving them on, and tidying a vault into its own folder. */
+function SpecialPlace({ disk, kind, onReload }: { disk: StorageRoot; kind: SpecialKind; onReload: () => Promise<void> }) {
+  const { notify } = useNotices();
+  const [tidy, setTidy] = useState<TidyPreview | null>(null);
+  const [tidyError, setTidyError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (kind !== "delete_vault" || !disk.located_here) return;
+    let live = true;
+    call("storage/preview_vault_own_folder", { root_id: disk.root_id })
+      .then((p) => live && setTidy(p))
+      .catch(() => live && setTidy(null));
+    return () => {
+      live = false;
+    };
+  }, [kind, disk.root_id, disk.located_here]);
+
+  const runTidy = async () => {
+    if (!tidy || busy) return;
+    setBusy(true);
+    setTidyError(null);
+    try {
+      const done = await call("storage/set_vault_own_folder", { root_id: disk.root_id });
+      notify(`${done.files.toLocaleString()} file${done.files === 1 ? "" : "s"} moved into ${done.folder}. Nothing else was touched.`, "done");
+      setTidy({ ...done, needed: false });
+      await onReload();
+    } catch (e) {
+      setTidyError(`${sentence(plain(e))}.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const things = kind === "delete_vault" ? "Photos already in the vault stay where they are and can still be brought back." : "Prior revisions already kept stay where they are.";
+  return (
+    <>
+      {tidy && (
+        <p className="st-folder-line small">
+          Its folder: <span className="mono">{tidy.place}</span>
+        </p>
+      )}
+      {tidy?.needed && (
+        <div className="st-tidy" role="group" aria-label="Tidy the delete vault">
+          <div className="st-label">Its files sit straight in the folder chosen for it</div>
+          <p>
+            {tidy.files.toLocaleString()} file{tidy.files === 1 ? "" : "s"} will move into <span className="mono">{tidy.folder}</span>. Nothing else in{" "}
+            <span className="mono">{tidy.place}</span> is touched.
+            {tidy.missing ? ` ${tidy.missing.toLocaleString()} recorded file${tidy.missing === 1 ? " is" : "s are"} not there and stay as they are.` : ""}
+          </p>
+          <button className="btn primary" onClick={() => void runTidy()}>
+            {busy ? "Tidying…" : "Tidy the delete vault into its own folder"}
+          </button>
+          {tidyError && (
+            <p className="st-error" role="alert">
+              {tidyError}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="st-locate">
+        <div className="st-label">Keep {kind === "delete_vault" ? "deleted photos" : "prior revisions"} somewhere else from now on</div>
+        <p className="muted small">The app makes its own “{KIND_WORDS[kind].name}” folder in the place you choose. {things}</p>
+        <PlaceChooser
+          kind={kind}
+          label="Choose another place…"
+          onDone={(_r, place) => {
+            notify(`${KIND_WORDS[kind].name} is now ${place}.`, "done");
+            void onReload();
+          }}
+        />
+      </div>
+    </>
   );
 }

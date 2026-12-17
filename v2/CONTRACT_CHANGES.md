@@ -560,3 +560,46 @@ the engine-only `run_set_review_status`. Owners to build:
   `RefreshPreview` from albumexport/ExportWindow.tsx and pass `remove_files`, and name the setting with
   `MIRROR_WORDS`).
 - Status: done
+
+### CC-026 · Every archive has a delete vault and prior revisions; a place chosen by hand gets its own folder
+- Asked by: the operator, 2026-12-17 (on an empty-start install, Delete answered "No photo was moved to the delete
+  vault. 2 could not be moved: no delete vault has been set up (and others)"; then "it did not create a top layered
+  name, so i got all the years there vs. a DELETE Vault/YYYY"); built by the delete-vault builder, acting for the
+  architect.
+- Change, in `core/storage/service.py` (real module and stand-in):
+  - New shapes `SpecialKind` ("delete_vault" | "prior_revision"), `EnsuredRoot` {root, created, folder_name,
+    untidy} and `TidyPreview` {root_id, needed, files, missing, place, folder}.
+  - `get_root_in_use(ctx, kind) -> EnsuredRoot`: the first active root of the kind this computer can write to; with
+    no active root of the kind, a new one in "<archive folder> - Delete vault" or "<archive folder> - Prior
+    revisions" beside the first archive disk's folder, on the same disk (never inside the archive folder, never on
+    another disk). PRECONDITION_FAILED with details `needs` "choose_folder" (cannot be made there, or the root in
+    use is missing or read-only) or "locate" (this computer does not know where it is; `root_id`).
+  - `set_root_place(ctx, kind, location) -> EnsuredRoot`: the place chosen by hand gets the app's own "Delete
+    vault" or "Prior revisions" folder inside it (the place itself when it is empty and already has that name, any
+    case); it becomes the root in use and the kind's other active roots are retired (their files stay; restore
+    works from them). INVALID_INPUT inside an archive or video disk.
+  - `preview_root_place(ctx, kind, location) -> str`: the full folder set_root_place would use, shown before saving.
+  - `preview_vault_own_folder(ctx, root_id) -> TidyPreview` and `set_vault_own_folder(ctx, root_id) -> TidyPreview`:
+    a delete vault whose folder is not its own (its name does not end in "Delete vault") moves only the files it
+    recorded (DeletedFiles rows still in the vault, not erased) into "<folder>/Delete vault/" with the same relative
+    paths, points the root there, removes year folders it emptied, and puts every file back when anything fails
+    (EXTERNAL_FAILED). CONFLICT when already tidy. Each move is recorded (field `vault_tidied` on the photo) and the
+    location change on the root.
+  - `set_root_location` on an archive disk also makes the delete vault and prior revisions defaults when the kind
+    has no active root (silently left for get_root_in_use when they cannot be made).
+  - D-30 exception, asked by the operator: `TidyPreview.place`/`folder` and `preview_root_place` return folders the
+    operator chose, to show them on screen.
+- Engine: `vault` (send) and `archive` (run_add_revision: applied rotations, better copies, check-ins) ask
+  `storage.get_root_in_use` instead of failing with "no ... has been set up". The audit purge's "no backup storage"
+  message now says where to add one (a backup disk is the operator's choice: never made silently).
+  Decided not to make by default: backup disks (a backup on the archive's own disk protects nothing), video disks
+  (only when videos are kept apart), album and export folders (chosen per album or export).
+- Tests: contract tests `test_root_in_use_and_the_default_beside_the_archive`, `test_a_chosen_place_gets_its_own_folder`,
+  `test_a_vault_is_tidied_into_its_own_folder_once` in `tests/contracts/test_storage.py`; module tests
+  `tests/modules/storage/test_defaults.py`; archive, edits, ratings and storage module tests updated (storage is real
+  where a revision or a delete needs it); Vitest `screens/src/settings/place.test.tsx`, `screens/src/state/failureWords.test.ts`
+  and the CC-026 block in `screens/src/delete/delete.test.tsx`; types in `screens/src/api/types.ts`.
+- Who is affected: storage (L7), vault, archive (C5), Delete marked photos (asks for a place when the vault cannot be
+  made), Settings › Archive and disks (shows the defaults, moves them, tidies a vault), every screen that said
+  "(and others)" or showed only the first failure's reason (state/failureWords.ts).
+- Status: done

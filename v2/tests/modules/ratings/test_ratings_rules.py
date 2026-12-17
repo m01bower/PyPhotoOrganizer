@@ -274,7 +274,7 @@ def test_label_names(lib, ctx):
 # -- Delete marked photos (the real vault moves the files) ---------------------------------------
 @pytest.fixture
 def lib_vault(tmp_path, monkeypatch):
-    yield start(tmp_path, {"ratings", "vault"}, monkeypatch)
+    yield start(tmp_path, {"ratings", "vault", "storage"}, monkeypatch)   # the vault asks storage for its root (CC-026)
     runtime.stop_engine()
 
 
@@ -312,7 +312,9 @@ def test_delete_without_file_or_vault_fails_per_photo(lib_vault, ctx):
     lib.path("archive", "2019/06/a.jpg").unlink()
     r = ratings.delete_red_x_photos(ctx, [a])
     assert r["failed"][0]["code"] == "EXTERNAL_FAILED"
-    lib.db.write(lambda c: c.execute("UPDATE StorageRoots SET status = 'retired' WHERE kind = 'delete_vault'"))
+    # A vault this computer does not know the place of is never replaced silently (CC-026).
+    lib.db.write(lambda c: c.execute("DELETE FROM RootLocations WHERE root_id IN "
+                                     "(SELECT id FROM StorageRoots WHERE kind = 'delete_vault')"))
     assert ratings.delete_red_x_photos(ctx, [b])["failed"][0]["code"] == "PRECONDITION_FAILED"
     assert lib.path("archive", "2019/06/b.jpg").exists()
     assert lib.db.query_one("SELECT 1 FROM DeletedFiles") is None

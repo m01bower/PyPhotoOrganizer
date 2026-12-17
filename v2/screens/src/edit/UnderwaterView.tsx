@@ -21,6 +21,7 @@ import { DEPTH_LEGEND, FitPicture, ZoomButtons, useColouredDepth, zoomStep } fro
 import { Slider } from "./Slider";
 import { usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { reasonsWords } from "../state/failureWords";
 
 type Phase =
   | { kind: "checking" }
@@ -51,8 +52,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 function failedWords(r: BatchResult): string | null {
   if (!r.failed.length) return null;
-  const first = r.failed[0].reason;
-  return r.failed.length === 1 ? first : `${r.failed.length} photos could not be changed, such as: ${first}`;
+  const why = reasonsWords(r.failed);
+  return r.failed.length === 1 ? why : `${r.failed.length} photos could not be changed: ${why}`;
 }
 
 interface Props {

@@ -1,0 +1,10 @@
+/* PlaceChooser (CC-026): choose a place, see the full folder it will use, then save. Used in Settings and in Delete marked photos. */
+.st-place { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.st-place .input.wide { width: 100%; }
+.st-place-confirm { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.st-place-confirm p { margin: 0; }
+.st-place .mono, .st-tidy .mono { word-break: break-all; }
+.st-place .st-error { color: var(--red); margin: 0; }
+.st-tidy { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border: 1px solid var(--amber); border-radius: 6px; padding: 10px 12px; }
+.st-tidy p { margin: 0; }
+.st-folder-line { margin: 0; word-break: break-all; color: var(--text-2); }

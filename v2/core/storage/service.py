@@ -30,6 +30,9 @@ Rules every function here follows:
 - Every change is recorded through the audit route (target storage_root or
   setting); setting a value a root already has is not a change.
 - Storage is core: no Features page switch.
+- Every archive has a delete vault and a prior revisions folder (CC-026): locating the first
+  archive disk makes both beside its folder on the same disk, and get_root_in_use makes one when
+  an older database lacks it. A place chosen by hand gets its own named folder inside it.
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
@@ -41,7 +44,7 @@ from typing import Literal, NotRequired, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, RootId
 from core.shared.runtime import contract
-from core.storage import _layout, _roots
+from core.storage import _defaults, _layout, _roots
 
 RootKind = Literal["archive", "video", "prior_revision", "delete_vault", "album", "export", "source", "backup"]
 RootStatus = Literal["active", "full", "retired"]
@@ -78,6 +81,29 @@ class StorageRootChanges(TypedDict, total=False):
     position: int
     fill_limit_pct: int
     status: RootStatus
+
+
+SpecialKind = Literal["delete_vault", "prior_revision"]
+"""The kinds a core action needs and get_root_in_use keeps ready (CC-026)."""
+
+
+class EnsuredRoot(TypedDict):
+    """The root of a kind in use on this machine (CC-026)."""
+    root: StorageRoot
+    created: bool                  # made by this call
+    folder_name: str | None        # the default's folder name beside the archive folder, when this call made it
+    untidy: bool                   # a delete vault whose year folders sit straight in a folder chosen by hand
+
+
+class TidyPreview(TypedDict):
+    """Tidying a delete vault into its own folder (CC-026). place and folder are shown to the operator,
+    who chose the place (an exception to D-30 the operator asked for)."""
+    root_id: RootId
+    needed: bool                   # false: the vault already has its own folder
+    files: int                     # the vault's recorded files that move
+    missing: int                   # recorded files not found there (left as they are)
+    place: str                     # the folder the vault is in now
+    folder: str                    # its own folder the files move into, inside place
 
 
 class LayoutMove(TypedDict):
@@ -150,11 +176,83 @@ def set_root_location(ctx: RequestContext, root_id: RootId, location: str) -> St
     Why: the same disk is D:\\Archive on one computer and /srv/photos/archive
     on another; each machine is asked once.
     Outcome: the location is checked (an absolute folder that exists and can
-    be read) and stored for this machine only; located_here becomes true.
+    be read) and stored for this machine only; located_here becomes true. An
+    archive disk located while there is no delete vault or prior revisions root
+    also gets them beside its folder (CC-026, as get_root_in_use; one that cannot be
+    made is left for get_root_in_use to ask about).
     Errors: NOT_FOUND (no such root), INVALID_INPUT (not an absolute path),
     EXTERNAL_FAILED (the folder does not exist or cannot be read).
     """
-    return _roots.set_location(ctx, root_id, location)
+    root = _roots.set_location(ctx, root_id, location)
+    if root["kind"] == "archive":
+        _defaults.make_missing(ctx)
+    return root
+
+
+@contract
+def get_root_in_use(ctx: RequestContext, kind: SpecialKind) -> EnsuredRoot:
+    """The delete vault or prior revisions root in use on this machine, made when there is none (CC-026).
+
+    Why: Delete needs the delete vault and every new revision needs the prior revisions folder;
+    a fresh install sets up only the archive.
+    Outcome: the first active root of the kind this computer can write to; when the kind has no
+    active root, a new one in a folder beside the first archive disk's folder on the same disk, named
+    "<archive folder> - Delete vault" or "<archive folder> - Prior revisions" (created true,
+    folder_name set).
+    Errors: INVALID_INPUT (another kind), PRECONDITION_FAILED with details needs "choose_folder" (the
+    default cannot be made beside the archive: no archive folder here, the top of a disk, another
+    disk, read-only; or the root in use is missing or read-only, with its root_id) or "locate" (this
+    computer does not know where the kind's root is: set_root_location for details root_id).
+    """
+    return _defaults.ensure(ctx, kind)
+
+
+@contract
+def set_root_place(ctx: RequestContext, kind: SpecialKind, location: str) -> EnsuredRoot:
+    """Use a place chosen by hand for the delete vault or prior revisions from now on (CC-026).
+
+    Outcome: the app's own folder inside the place, "Delete vault" or "Prior revisions" (the place
+    itself when it is empty and already has that name, in any case), is made and becomes the root in
+    use; the kind's other active roots are retired and their files stay where they are. Choosing the
+    folder already in use changes nothing (created false).
+    Errors: INVALID_INPUT (another kind; not an absolute folder, a file, a network share, or inside an
+    archive or video disk), EXTERNAL_FAILED (the place cannot be found or written to).
+    """
+    return _defaults.choose(ctx, kind, location)
+
+
+@contract
+def preview_root_place(ctx: RequestContext, kind: SpecialKind, location: str) -> str:
+    """The full folder set_root_place would use, to show before saving (CC-026).
+
+    Errors: as set_root_place, but nothing is made.
+    """
+    return _defaults.folder_for(kind, location)
+
+
+@contract
+def preview_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
+    """Whether a delete vault's files sit straight in the folder chosen for it, and what tidying moves (CC-026).
+
+    Errors: NOT_FOUND, INVALID_INPUT (not a delete vault), PRECONDITION_FAILED (not located here).
+    """
+    return _defaults.tidy_preview(root_id)
+
+
+@contract
+def set_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
+    """Move a delete vault's recorded files into its own "Delete vault" folder inside the chosen one (CC-026).
+
+    Why: a vault set up by hand before CC-026 put its year folders among whatever the folder held.
+    Outcome: only the files the vault recorded (still in it, not erased) move, keeping their relative
+    paths; the root then points at the new folder; each move and the location are recorded through
+    the audit route; year folders it emptied are removed, nothing else is touched. Restore keeps
+    working. Returns the plan that was carried out.
+    Errors: NOT_FOUND, INVALID_INPUT (not a delete vault), PRECONDITION_FAILED (not located here),
+    CONFLICT (already in its own folder), EXTERNAL_FAILED (a move or the record failed: every file
+    moved was put back).
+    """
+    return _defaults.tidy(ctx, root_id)
 
 
 @contract

@@ -77,11 +77,12 @@ def test_list_order_paging_space_and_years(db, ctx, tmp_path):
     backup = storage.create_storage_root(ctx, {"kind": "backup", "name": "Backup"})
     b = storage.create_storage_root(ctx, {"kind": "archive", "name": "B", "position": 2})
     a = storage.create_storage_root(ctx, {"kind": "archive", "name": "A", "position": 1})
-    storage.set_root_location(ctx, a["root_id"], str(tmp_path))
+    storage.set_root_location(ctx, a["root_id"], str(tmp_path))    # also makes the delete vault and prior revisions
     first = storage.list_storage_roots(ctx, page_size=2)
-    assert [r["name"] for r in first["items"]] == ["A", "B"] and first["total"] == 3
-    rest = storage.list_storage_roots(ctx, cursor=first["next_cursor"], page_size=2)
-    assert [r["root_id"] for r in rest["items"]] == [backup["root_id"]] and rest["next_cursor"] == ""
+    assert [r["name"] for r in first["items"]] == ["A", "B"] and first["total"] == 5
+    rest = storage.list_storage_roots(ctx, cursor=first["next_cursor"], page_size=3)
+    assert [r["kind"] for r in rest["items"]] == ["prior_revision", "delete_vault", "backup"]
+    assert rest["items"][2]["root_id"] == backup["root_id"] and rest["next_cursor"] == ""
     assert _code(storage.list_storage_roots, ctx, None, "rubbish!") is ErrorCode.INVALID_INPUT
     here = storage.get_storage_root(ctx, a["root_id"])
     assert here["used_bytes"] > 0 and here["free_bytes"] > 0
@@ -108,11 +109,12 @@ def test_location_checks(db, ctx, tmp_path):
     r = storage.set_root_location(ctx, rid, str(tmp_path) + "/./")
     assert r["located_here"] and shared_storage.root_location(db, rid) == tmp_path
     storage.set_root_location(ctx, rid, str(tmp_path))                 # the same folder again: no change
-    assert len(_changes(db, "location")) == 1
+    mine = lambda: [c for c in _changes(db, "location") if c["target_id"] == str(rid)]  # noqa: E731
+    assert len(mine()) == 1
     other = tmp_path / "other"
     other.mkdir()
     storage.set_root_location(ctx, rid, str(other))
-    assert len(_changes(db, "location")) == 2 and shared_storage.root_location(db, rid) == other
+    assert len(mine()) == 2 and shared_storage.root_location(db, rid) == other
 
 
 def test_location_on_another_volume_is_refused(db, ctx, tmp_path, monkeypatch):

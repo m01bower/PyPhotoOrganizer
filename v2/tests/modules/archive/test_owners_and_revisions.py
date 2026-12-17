@@ -149,10 +149,22 @@ def test_revision_refusals(lib, ctx, prior):
     assert _code(archive.run_add_revision, ctx, waiting, out, rel, "check_in") is ErrorCode.CONFLICT
 
 
-def test_revision_without_prior_archive_changes_nothing(lib, ctx):
+def test_revision_without_prior_archive_makes_one_beside_the_archive(lib, ctx):
+    """CC-026: no prior revisions root yet, so the first revision makes one beside the archive folder."""
+    pid = _archived(lib, ctx)
+    first = _current(lib, pid)
+    _, rel = _returned(lib, "edited.jpg", "edited")
+    archive.run_add_revision(ctx, pid, lib.roots["out"], rel, "check_in")
+    old = lib.db.query_one("SELECT * FROM UniquePhotos WHERE file_hash = ?", (first["file_hash"],))
+    made = lib.tmp / "disk_a - Prior revisions"
+    assert (made / old["relative_path"]).is_file() and old["storage_type"] == "prior_revision"
+
+
+def test_revision_with_an_unreachable_prior_archive_changes_nothing(lib, ctx, prior):
     pid = _archived(lib, ctx)
     before = _current(lib, pid)
     _, rel = _returned(lib, "edited.jpg", "edited")
+    lib.db.write(lambda c: c.execute("DELETE FROM RootLocations WHERE root_id = ?", (prior,)))
     assert _code(archive.run_add_revision, ctx, pid, lib.roots["out"], rel, "check_in") is \
         ErrorCode.PRECONDITION_FAILED
     assert sha(lib.path("disk_a", before["relative_path"])) == before["file_hash"]
