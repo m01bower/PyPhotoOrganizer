@@ -761,4 +761,27 @@ the engine-only `run_set_review_status`. Owners to build:
   Export window and the album's right panel.
 - Who is affected: albumexport (L1), albums (C9), filters (C8, the compiler's album rule), the Albums tab and both
   export screens.
+
+### CC-043 · A photo brought back from the delete vault rejoins its similar stack undecided
+- Asked by: the operator through the compare builder, 2026-12-17 (photos removed by a Similar decision and brought
+  back from Trash showed again, but Compare side by side refused them: their stack stayed settled, so the screen
+  found no open stack and sent no compare request); built by the compare builder, acting for the architect.
+- Change:
+  - Similar (L4), `list_similar_groups` and `get_similar_group` (documentation of the first): before answering, a
+    settled similar group with a member whose decision is `reject` and that is no longer in the delete vault opens
+    again. Every member's decision is cleared, members still in the vault leave the group (they are deleted photos;
+    Find similar may group them again once they are back), and the pick is cleared if it left. A group left with
+    fewer than two photos stays as it was. PhotoIssues `similar_stack` is put in step, so the grid's stack badge
+    shows again. Each restored photo gets one ChangeLog entry (target photo, field `similar_group`, old
+    settled/reject, new open), written in the same transaction.
+  - Why in L4 and not in the vault: SimilarGroups belong to L4, and the vault module is not changed; L4 puts its own
+    groups in step whenever they are listed or opened, which every way into compare does first.
+  - No signature, schema, shape or error change; types.ts regenerated (the doc line only). The similar stand-in has
+    no vault and is unchanged.
+- Tests: tests/modules/similar/test_rejoin_restored.py (decide a stack, restore from the vault: open again, decisions
+  cleared, compare opens, badge issue back, audited, decided again; members still in the vault leave; a stack kept
+  whole is left alone). Contract tests unchanged: the stand-ins do not model the vault.
+- Who is affected: similar (L4) only; merge's `undo_merge` of the first decision afterwards answers CONFLICT for the
+  photos already brought back, as it did before.
+- Not changed: duplicate groups (kind duplicate, decided through Duplicates); the vault.
 - Status: done

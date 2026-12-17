@@ -12,12 +12,18 @@ export function letters(list: string[]): string {
   return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
 
-/** What happens to each column: kept, going to Trash (chosen, or not kept once one is kept), or undecided. */
-export function outcome(col: MergeColumn, decisions: Record<number, Decision>, keptCount: number): "keep" | "trash" | null {
+/**
+ * What happens to each column (D-48): its own mark; else, once any photo is marked to delete, the
+ * photos not marked are kept; while only keepers are marked, the others go to Trash; else undecided.
+ */
+export function outcome(col: MergeColumn, decisions: Record<number, Decision>): "keep" | "trash" | null {
   const id = col.photo?.photo_id;
   if (id === undefined) return null;
-  if (decisions[id] === "keep") return "keep";
-  if (decisions[id] === "trash" || keptCount > 0) return "trash";
+  const own = decisions[id];
+  if (own) return own;
+  const marks = Object.values(decisions);
+  if (marks.includes("trash")) return "keep";
+  if (marks.includes("keep")) return "trash";
   return null;
 }
 
@@ -33,7 +39,10 @@ export function finishWords(view: MergeView | null, keptLetters: string[], trash
     return `Choose ${view.choices_needed} detail${view.choices_needed === 1 ? "" : "s"} above to finish`;
   }
   if (!trashLetters.length) return keptLetters.length > 1 ? `Keep all ${keptLetters.length}` : `Keep ${keptLetters[0]}`;
-  return `Keep ${letters(keptLetters)}, move ${letters(trashLetters)} to Trash`;
+  // many photos: counts, so the button stays one line
+  const kept = keptLetters.length > 4 ? `${keptLetters.length} photos` : letters(keptLetters);
+  const gone = trashLetters.length > 4 ? `${trashLetters.length} photos` : letters(trashLetters);
+  return `Keep ${kept}, move ${gone} to Trash`;
 }
 
 export function titleWords(count: number): string {
