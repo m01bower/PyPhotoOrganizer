@@ -524,3 +524,29 @@ def test_a_disk_that_is_not_connected_keeps_its_files(setup):
     inv.check()
     converge(lib, server, inv)
 
+
+
+def test_a_folder_that_ignores_renames_never_hangs_on_an_old_lock(setup):
+    """A crashed run's lock is set aside by a rename; where renames do not happen the run stops (it
+    once looped for ever)."""
+    lib, server, inv = setup
+    assert _run.run(lib.env(server))["outcome"] == "checked"
+    root = server / _layout.FOLDER_NAME
+    (root / "lock.json").write_text('{"machine_id": "%s", "pid": "gone"}' % lib.env(server).machine_id)
+    fs = FaultyFS(server)
+    fs.rename_noop = True
+    t = time.monotonic()
+    result = _run.run(lib.env(server, fs))
+    assert result["outcome"] == "stopped" and time.monotonic() - t < 30
+    assert "folder_unsafe" in {p["kind"] for p in lib.journal().problems()}
+    inv.check()
+    converge(lib, server, inv)
+
+
+def test_a_lock_that_cannot_be_written_is_not_left_behind(setup):
+    lib, server, inv = setup
+    fs = FaultyFS(server)
+    fs.write_errno = errno.EIO
+    assert _run.run(lib.env(server, fs))["outcome"] == "stopped"
+    assert not (server / _layout.FOLDER_NAME / "lock.json").exists()
+    assert _run.run(lib.env(server))["outcome"] == "checked"          # no wait for a stale lock of its own

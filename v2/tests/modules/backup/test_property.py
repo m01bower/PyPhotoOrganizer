@@ -10,12 +10,13 @@ from __future__ import annotations
 import errno
 import os
 import random
+import time
 
 import pytest
 
 from core.backup import _check, _fs, _layout, _run
 from tests.modules.backup.faults import FaultyFS, Invariants, Killed, crash, flip_byte, kill_at
-from tests.modules.backup.library import ARCHIVE, Lib, populate
+from tests.modules.backup.library import ARCHIVE, FAST_LOCK, Lib, populate
 from tests.modules.backup.test_faults import converge
 
 SLOW = bool(os.environ.get("PYPHOTO_SLOW_TESTS"))
@@ -89,7 +90,12 @@ def scenario(tmp_path, seed: int, steps: int) -> None:  # type: ignore[no-untype
                 objs = sorted(p for p in (root / "objects").rglob("*") if p.is_file() and p.name in here)
                 if objs:
                     flip_byte(rng.choice(objs))
-                    _check.run(lib.env(server))      # found and copied again before anything else
+                    # Found and copied again by the next check. A lock left by an earlier crash is waited
+                    # out first (it is taken over when stale), as the app's next attempts would.
+                    for _ in range(3):
+                        if _check.run(lib.env(server))["outcome"] != "stopped":
+                            break
+                        time.sleep(FAST_LOCK["stale"] + 0.1)
             elif op == "check":
                 _check.run(lib.env(server))
             else:

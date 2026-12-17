@@ -102,15 +102,24 @@ class Lock:
     def acquire(self) -> None:
         deadline = time.monotonic() + self.wait
         first = self._read()
+        tries = 0
         while True:
+            tries += 1
+            if tries > 50:                   # a folder where creating or moving the lock never takes effect
+                raise TargetError("unsafe", "The backup folder does not keep its lock file as written (creating or "
+                                            "renaming it did not take effect), so it cannot be used safely.")
             raw = self._read()
             if raw is None:
                 if self._create():
                     return
+                time.sleep(0.01 * tries)
                 continue
             holder = self._parse(raw)
             if self._mine_dead(holder) or self._stale(raw):
                 self._set_aside(raw)
+                if self._read() == raw:
+                    raise TargetError("unsafe", "A file renamed in the backup folder is not there afterwards (the "
+                                                "old lock file): this folder does not keep renames safely.")
                 continue
             if raw != first or time.monotonic() >= deadline:
                 host = (holder or {}).get("host") or "another computer"
@@ -124,14 +133,24 @@ class Lock:
 
     def _create(self) -> bool:
         try:
-            with self.fs.create_new(self.path) as f:
-                self.fs.write(f, self._content())
-                self.fs.fsync(f)
+            f = self.fs.create_new(self.path)
         except FileExistsError:
             return False
         except OSError as exc:
             if exc.errno == errno.EEXIST:
                 return False
+            raise target_error(exc, "lock.json") from exc
+        try:
+            with f:
+                self.fs.write(f, self._content())
+                self.fs.fsync(f)
+        except OSError as exc:
+            # This process made the file a moment ago and nobody else may write it: a half-written lock
+            # of ours is removed, so it does not look like another computer's for the stale time.
+            try:
+                self.fs.unlink(self.path)
+            except OSError:
+                pass
             raise target_error(exc, "lock.json") from exc
         if not self._is_mine():          # a share whose "create only if new" is not reliable
             return False
