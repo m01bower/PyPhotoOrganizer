@@ -18,8 +18,8 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import FilterId, Page, PhotoDetail, PhotoId, PhotoSummary
-from core.filters.service import (DEFAULT_SHORTCUTS, FILTER_VERSION, Filter, FilterBarShortcuts, FilterDefaults,
-                                  FilterDefaultsChange, FilterPreview, FilterRule, FilterUsage, FoundPhotos,
+from core.filters.service import (DATE_FLAGS, DEFAULT_SHORTCUTS, FILTER_VERSION, Filter, FilterBarShortcuts,
+                                  FilterDefaults, FilterDefaultsChange, FilterPreview, FilterRule, FilterUsage, FoundPhotos,
                                   GroupLevel, Holiday, HolidayChange, HolidayDate, IssueKind, LibraryHoliday,
                                   NewHoliday, NewViewerTab, PhotoGroups, RuleKind, SavedFilter, SavedFilterInfo,
                                   SavedFilterSaved, SearchChip, SearchSuggestion, SortField, SortKey, TreeName,
@@ -45,6 +45,18 @@ SESSIONS = {   # original folder -> import session, for the sample library
     "E:/Scans/Lake house 1987": "2024-01-05T10:00:00_scans",
     "F:/Old laptop/Pictures": "2025-11-30T20:00:00_laptop",
 }
+
+
+LIBRARIES = {"D:/Cards": 11, "Phone/": 12}   # original folder start -> source root; the rest came from 13
+FOLDER_RELIABILITY: dict[str, int] = {}     # original folder -> reliability in per cent; the sample has none
+
+
+def _library(p: fakes.FakePhoto) -> int:
+    return next((rid for start, rid in LIBRARIES.items() if p.folder.startswith(start)), 13)
+
+
+def _in_ranges(v: int, ranges: list[dict[str, Any]]) -> bool:
+    return any((rg.get("min") is None or v >= rg["min"]) and (rg.get("max") is None or v <= rg["max"]) for rg in ranges)
 
 
 def _rule(kind: str, **kw: Any) -> FilterRule:
@@ -254,6 +266,20 @@ def _check_rule(r: Any, node: str) -> None:
     elif kind == "text":
         if not isinstance(r.get("text"), str) or not r["text"].strip():
             raise _bad(node, "type some words")
+    elif kind == "library":
+        ids = r.get("root_ids")
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, int) or isinstance(i, bool) for i in ids):
+            raise _bad(node, "at least one library is needed")
+    elif kind == "date_flag":
+        _list_of(r.get("issues"), node, "date flag", set(DATE_FLAGS))
+    elif kind == "folder_reliability":
+        _ranges_ok(r.get("number_ranges"), 0, 100, node)
+    elif kind == "folder_photos":
+        _ranges_ok(r.get("number_ranges"), 0, 10_000_000, node)
+    elif kind in ("accepted_by", "status_keyword"):
+        words = r.get("words")
+        if not isinstance(words, list) or not words or any(not isinstance(w, str) or not w.strip() for w in words):
+            raise _bad(node, "give at least one word")
     elif kind in ("owner", "photo_ids"):
         key = "person_ids" if kind == "owner" else "photo_ids"
         ids = r.get(key)
@@ -512,6 +538,24 @@ class _Eval:
             return p.owner_id in r["person_ids"]
         if k == "photo_ids":
             return p.photo_id in r["photo_ids"]
+        if k == "library":
+            return _library(p) in r["root_ids"]
+        if k == "date_conflict":
+            return p.date_level == 4 or "dates_disagree" in _issues(p)
+        if k == "date_flag":
+            return bool(set(_issues(p)) & set(r["issues"]))
+        if k == "folder_reliability":
+            pct = FOLDER_RELIABILITY.get(p.folder)
+            return pct is not None and _in_ranges(pct, r["number_ranges"])
+        if k == "folder_photos":
+            n = sum(1 for q in fakes.library().photos.values() if q.folder == p.folder and q.taken)
+            return n > 0 and _in_ranges(n, r["number_ranges"])
+        if k == "accepted_by":
+            return fakes.summary(p)["taken"] is not None and \
+                fakes.summary(p)["taken"]["source"] in {w.strip().lower() for w in r["words"]}  # type: ignore[index]
+        if k == "status_keyword":
+            words = {w.strip().lower() for w in r["words"]}
+            return any(t.lower() in words or t.split("|")[-1].lower() in words for t in p.tags)
         return False
 
     def group(self, g: dict[str, Any], p: fakes.FakePhoto) -> bool:
@@ -764,8 +808,11 @@ def _describe_rule(r: dict[str, Any]) -> str:
         return "No red X" if neg else "Red X"
     if k == "gps_area" and r["area"]["shape"] == "place":
         return f"{no}in {r['area']['place_name']}"
-    if k == "issue":
-        return f"{no}with issue {' or '.join(i.replace('_', ' ') for i in r['issues'])}"
+    if k in ("issue", "date_flag"):
+        what = "issue" if k == "issue" else "date flag"
+        return f"{no}with {what} {' or '.join(i.replace('_', ' ') for i in r['issues'])}"
+    if k == "date_conflict":
+        return "Dates agree" if neg else "Dates disagree"
     if k == "in_album":
         return f"{no}in no album" if not r["album_ids"] else f"{no}in album {', '.join(map(str, r['album_ids']))}"
     if k == "owner":

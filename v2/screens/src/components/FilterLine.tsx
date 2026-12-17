@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Pin } from "lucide-react";
 import { call } from "../api/client";
-import { COLOURS, RULE_WORDS, ruleValue } from "../api/filters";
+import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS, ruleValue } from "../api/filters";
 import type { DateRange, FilterRule, RuleKind } from "../api/types";
 import { RuleEditor } from "./RuleEditor";
 
@@ -53,6 +53,8 @@ function ratingPick(label: string, min: number, max: number | null): Pick {
   return { label, on: same, apply: (r) => (same(r) ? null : rule("rating", { number_ranges: [{ min, max }] }, r)) };
 }
 
+const YES_NO: RuleKind[] = ["favourite", "red_x", "date_conflict"];
+
 function yesNo(kind: RuleKind): Pick[] {
   return [false, true].map((no) => ({
     label: no ? "No" : "Yes",
@@ -88,12 +90,26 @@ async function loadOptions(kind: RuleKind): Promise<Option<string | number>[]> {
       return byCount((await call("ratings/list_tags", { page_size: 200 })).items).map((t) => ({ value: t.tag_path, label: t.name }));
     case "in_album":
       return (await call("albums/list_albums", { include_filter_albums: true, page_size: 200 })).items.map((a) => ({ value: a.album_id, label: a.name }));
+    case "library": {
+      const sources = (await call("imports/list_import_sources", { page_size: 200 })).items;
+      sources.forEach((x) => LIBRARY_NAMES.set(x.root_id, x.name));
+      return sources.map((x) => ({ value: x.root_id, label: x.name }));
+    }
     default:
       return [];
   }
 }
 
-const LISTED: RuleKind[] = ["holidays", "gps_area", "original_folder", "camera", "import_session", "tag", "in_album"];
+const LISTED: RuleKind[] = ["holidays", "gps_area", "original_folder", "camera", "library", "import_session", "tag", "in_album"];
+
+/** A pick that sets one number range (folder reliability, photos in the folder). */
+function rangePick(kind: RuleKind, label: string, min: number | null, max: number | null): Pick {
+  const same = (r?: FilterRule) => r?.number_ranges?.length === 1 && (r.number_ranges[0].min ?? null) === min && (r.number_ranges[0].max ?? null) === max;
+  return { label, on: same, apply: (r) => (same(r) ? null : rule(kind, { number_ranges: [{ min, max }] }, r)) };
+}
+
+/** Status keywords the old app's catalogues used (Spec 3); any other is typed under Set. */
+export const STATUS_KEYWORDS = ["Wrong Dates", "To Be Indexed", "Import Files"];
 
 /** The line's common choices and how many options it has in all (null: no list). */
 export function useLinePicks(kind: RuleKind): { picks: Pick[]; total: number | null } {
@@ -131,6 +147,7 @@ export function useLinePicks(kind: RuleKind): { picks: Pick[]; total: number | n
     case "favourite":
     case "red_x":
       return { picks: yesNo(kind), total: null };
+
     case "holidays":
       return { picks: options.slice(0, SHOWN - 1).map((o) => listPick(kind, "holiday_ids", o)), total: options.length };
     case "gps_area":
@@ -159,6 +176,26 @@ export function useLinePicks(kind: RuleKind): { picks: Pick[]; total: number | n
       return { picks: options.slice(0, SHOWN).map((o) => listPick(kind, "tag_paths", o, { include_below: true })), total: options.length };
     case "in_album":
       return { picks: options.slice(0, SHOWN).map((o) => listPick(kind, "album_ids", o, { include_sub_albums: true })), total: options.length };
+    case "library":
+      return { picks: options.slice(0, SHOWN).map((o) => listPick(kind, "root_ids", o)), total: options.length };
+    case "date_conflict":
+      return { picks: yesNo(kind), total: null };
+    case "date_flag":
+      return {
+        picks: (["midnight", "lone_date", "unset_clock"] as const).map((f) => listPick(kind, "issues", { value: f, label: ISSUE_WORDS[f] })),
+        total: DATE_FLAGS.length,
+      };
+    case "folder_reliability":
+      return { picks: [rangePick(kind, "90% or more", 90, null), rangePick(kind, "50% or more", 50, null), rangePick(kind, "Under 50%", 0, 49)], total: null };
+    case "folder_photos":
+      return { picks: [rangePick(kind, "20 or more", 20, null), rangePick(kind, "5 or more", 5, null), rangePick(kind, "Fewer than 5", 0, 4)], total: null };
+    case "accepted_by":
+      return {
+        picks: (["camera", "filename", "folder"] as const).map((w) => listPick(kind, "words", { value: w, label: w[0].toUpperCase() + w.slice(1) })),
+        total: null,
+      };
+    case "status_keyword":
+      return { picks: STATUS_KEYWORDS.map((w) => listPick(kind, "words", { value: w, label: w })), total: null };
     default:
       return { picks: [], total: null };
   }
@@ -172,16 +209,29 @@ interface Props {
   onToggle: () => void;
   /** The same filter set in another group of the filter (filter window): shown lit, outlined. */
   elsewhere?: FilterRule;
+  /**
+   * Further rules of this kind in the same group (filter window, Date only): their editors follow the
+   * first, and "Add another date rule" starts one, added once it has a value.
+   */
+  more?: { rules: FilterRule[]; onChangeAt: (i: number, r: FilterRule | null) => void; onAdd: (r: FilterRule) => void };
   /** The pin at the right end (filter window only): whether it is on the bar, and the click. */
   pin?: { on: boolean; toggle: () => void };
 }
 
-export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle, pin }: Props) {
+export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle, more, pin }: Props) {
+  // While a further rule is being started: how many there were then. It ends when the parent's list
+  // has grown (the new rule's editor keeps its place and state), not before.
+  const [addingAt, setAddingAt] = useState<number | null>(null);
+  const extra = more?.rules.length ?? 0;
+  const adding = addingAt !== null && extra === addingAt;
+  useEffect(() => {
+    if (addingAt !== null && extra > addingAt) setAddingAt(null);
+  }, [addingAt, extra]);
   const { picks, total } = useLinePicks(kind);
   const name = RULE_WORDS[kind];
   const shown = r ?? elsewhere;
   const anyOn = picks.some((p) => p.on(shown));
-  const more = total !== null && total > picks.length ? `All ${total}` : "Set";
+  const moreWord = total !== null && total > picks.length ? `All ${total}` : "Set";
   return (
     <div className={`line${open ? " open" : ""}`}>
       <div className="line-head">
@@ -191,8 +241,8 @@ export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle,
         <span className="line-picks">
           {picks.map((p) => {
             const on = p.on(shown);
-            // Favourite and Red X say No themselves; for the rest "is not" turns a chosen value red.
-            const not = on && !!shown?.negate && kind !== "favourite" && kind !== "red_x";
+            // Yes/No lines say No themselves; for the rest "is not" turns a chosen value red.
+            const not = on && !!shown?.negate && !YES_NO.includes(kind);
             return (
               <button
                 key={p.label}
@@ -208,8 +258,8 @@ export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle,
           })}
           {shown && !anyOn && <span className={`line-value${shown.negate ? " not" : ""}`}>{shown.negate ? "is not " : ""}{ruleValue(shown)}</span>}
         </span>
-        <button className="line-more" aria-label={`${open ? "Close" : more} ${name}`} onClick={onToggle}>
-          {open ? "Close" : more} <ChevronDown size={12} aria-hidden="true" />
+        <button className="line-more" aria-label={`${open ? "Close" : moreWord} ${name}`} onClick={onToggle}>
+          {open ? "Close" : moreWord} <ChevronDown size={12} aria-hidden="true" />
         </button>
         {pin && (
           <button className={`pin${pin.on ? " on" : ""}`} title="Show on bar" aria-label={`Show ${name} on bar`} aria-pressed={pin.on} onClick={pin.toggle}>
@@ -217,7 +267,21 @@ export function FilterLine({ kind, rule: r, elsewhere, onChange, open, onToggle,
           </button>
         )}
       </div>
-      {open && <RuleEditor kind={kind} rule={r} onChange={onChange} />}
+      {open && <RuleEditor key="first" kind={kind} rule={r} onChange={onChange} onAddAnother={more && r && !adding ? () => setAddingAt(extra) : undefined} />}
+      {open &&
+        more &&
+        // One list, keyed by place: the editor being added keeps its state when its rule joins the list.
+        [...more.rules, ...(adding ? [undefined] : [])].map((x, i) => (
+          <RuleEditor
+            key={`more-${i}`}
+            kind={kind}
+            rule={x}
+            onChange={(n) => {
+              if (x) more.onChangeAt(i, n);
+              else if (n) more.onAdd(n);
+            }}
+          />
+        ))}
     </div>
   );
 }

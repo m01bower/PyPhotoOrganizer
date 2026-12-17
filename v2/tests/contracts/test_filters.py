@@ -298,3 +298,27 @@ def test_summary_badges(impl, ctx):
     assert has_issue is False and is_edited is False and stack_id is None
     assert _summary_fields(filters.get_photo(ctx, 19)["summary"])[2] is not None       # the Venice burst
     assert "similar_stack" in filters.get_photo(ctx, 19)["issues"]
+
+
+def test_library_and_date_quality_rules(impl, ctx):
+    # CC-011: the filter window's Library line and its Date quality lines
+    every = filters.list_photos(ctx, flt(group(), include_in_review=True), page_size=500)["total"]
+
+    def found(r, review=True):
+        return ids(filters.list_photos(ctx, flt(group(r), include_in_review=review), page_size=500))
+
+    assert found(rule("library", root_ids=[11])) == list(range(1, 19)) + [48]          # the Canon card
+    assert found(rule("status_keyword", words=["FAMILY"])) == list(range(33, 43))       # tags, any case
+    assert set(range(1, 19)) <= set(found(rule("accepted_by", words=["camera"])))
+    assert set(range(1, 8)) <= set(found(rule("folder_photos", number_ranges=[{"min": 5, "max": None}])))
+    for r in (rule("date_conflict"), rule("date_flag", issues=["unset_clock", "midnight"]),
+              rule("folder_reliability", number_ranges=[{"min": 50, "max": 100}]),
+              rule("folder_photos", number_ranges=[{"min": 0, "max": 3}])):
+        yes, no = found(r), found({**r, "negate": True})
+        assert not set(yes) & set(no) and len(yes) + len(no) == every
+        assert filters.preview_filter(ctx, flt(group(r)))["description"]
+    for r in (rule("date_flag", issues=["no_date"]), rule("library", root_ids=[]),
+              rule("folder_reliability", number_ranges=[{"min": 0, "max": 101}]), rule("accepted_by", words=[" "])):
+        with pytest.raises(ServiceError) as e:
+            filters.list_photos(ctx, flt(group(r)))
+        assert e.value.code == ErrorCode.INVALID_INPUT

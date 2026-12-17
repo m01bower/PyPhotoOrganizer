@@ -8,8 +8,8 @@ from typing import Any, get_args
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page
-from core.filters.service import (FILTER_VERSION, Filter, FilterRule, GroupLevel, IssueKind, RuleKind, SortField,
-                                  SortKey)
+from core.filters.service import (DATE_FLAGS, FILTER_VERSION, Filter, FilterRule, GroupLevel, IssueKind, RuleKind,
+                                  SortField, SortKey)
 from core.shared import features, runtime
 
 COLOURS = ("Red", "Yellow", "Green", "Blue", "Purple")
@@ -173,6 +173,18 @@ def check_rule(r: dict[str, Any], node: str) -> None:
         _list_of(r.get("person_ids"), node, "person", of=int)
     elif kind == "photo_ids":
         _list_of(r.get("photo_ids"), node, "photo ID", of=int)
+    elif kind == "library":
+        _list_of(r.get("root_ids"), node, "library", of=int)
+    elif kind == "date_flag":
+        _list_of(r.get("issues"), node, "date flag", set(DATE_FLAGS))
+    elif kind == "folder_reliability":
+        _int_ranges(r.get("number_ranges"), 0, 100, node)
+    elif kind == "folder_photos":
+        _int_ranges(r.get("number_ranges"), 0, 10_000_000, node)
+    elif kind in ("accepted_by", "status_keyword"):
+        words = r.get("words")
+        if not isinstance(words, list) or not words or any(not isinstance(w, str) or not w.strip() for w in words):
+            raise bad(node, "give at least one word")
 
 
 def _check_group(g: Any, node: str, depth: int) -> None:
