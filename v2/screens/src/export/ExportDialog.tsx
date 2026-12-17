@@ -4,13 +4,16 @@
  * photo, with the warnings, asked of the engine whenever a choice changes.
  * The folder comes from the desktop's folder picker (or is typed in a browser) and goes to the
  * engine once; afterwards only the folder's name is shown (D-30).
+ * The picture (CC-029): as the app shows it, every edit drawn (the default), or the original file;
+ * the last choice is kept in this browser. RAW files and videos always go out as they are.
  */
 import { useEffect, useState } from "react";
 import { call } from "../api/client";
-import type { ExportMode, ExportPreview } from "../api/types";
+import type { ExportMode, ExportPicture, ExportPreview } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
+import { PICTURE_WORDS, countKinds, keepPicture, readPicture, type SelectionKinds } from "./picture";
 import { FORMATS, FORMAT_WORDS, IMAGE_WORDS, SIDECAR_WORDS, plural } from "./words";
 import "./export.css";
 
@@ -24,6 +27,8 @@ interface Props {
 export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const { notify, fail } = useNotices();
   const [mode, setMode] = useState<ExportMode>("enriched");
+  const [picture, setPictureState] = useState<ExportPicture>(readPicture);
+  const [kinds, setKinds] = useState<SelectionKinds | null>(null);
   const [checkOut, setCheckOut] = useState(true);
   const [formats, setFormats] = useState<string[] | null>(null);
   const [folder, setFolder] = useState("");
@@ -35,7 +40,21 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
     call("checkout/get_sidecar_formats", {}).then(setFormats).catch(() => setFormats(["xmp"]));
   }, []);
 
-  const key = `${photoIds.join(",")}|${mode}|${formats?.join(",")}`;
+  useEffect(() => {
+    let live = true;
+    setKinds(null);
+    if (photoIds.length) countKinds(photoIds).then((k) => live && setKinds(k)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [photoIds]);
+
+  const setPicture = (p: ExportPicture) => {
+    setPictureState(p);
+    keepPicture(p);
+  };
+
+  const key = `${photoIds.join(",")}|${mode}|${picture}|${formats?.join(",")}`;
   useEffect(() => {
     if (!photoIds.length || !formats) return;
     if (!formats.length) {
@@ -43,7 +62,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       return;
     }
     let live = true;
-    call("checkout/preview_export", { photo_ids: photoIds, mode, sidecar_formats: formats })
+    call("checkout/preview_export", { photo_ids: photoIds, mode, sidecar_formats: formats, picture })
       .then((p) => live && setPreview(p))
       .catch((e) => live && fail(e, "Working out what the export writes"));
     return () => {
@@ -101,7 +120,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
     setBusy(`${doing} ${plural(photoIds.length, "photo")}.`);
     try {
       const jobId = await call("checkout/start_export", {
-        photo_ids: photoIds, destination: folder.trim(), mode, check_out: checkOut, sidecar_formats: formats,
+        photo_ids: photoIds, destination: folder.trim(), mode, check_out: checkOut, sidecar_formats: formats, picture,
       });
       const end = await waitForJob(jobId);
       const done = Number(end.result?.changed ?? 0);
@@ -160,8 +179,23 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
             </div>
           </label>
 
+          <div className="col" role="radiogroup" aria-label="The pictures">
+            The pictures
+            {(["edited", "original"] as const).map((p) => (
+              <label key={p} className="row-gap">
+                <input type="radio" name="ex-picture" checked={picture === p} onChange={() => setPicture(p)} />
+                {PICTURE_WORDS[p]}
+              </label>
+            ))}
+            <span className="muted small">
+              {picture === "edited"
+                ? "Crops, turns, straightening and colour fixes made in the app are drawn into each copy, at full size."
+                : "Each photo goes out exactly as it is in the archive. Edits made in the app stay in the app."}
+            </span>
+          </div>
+
           <div className="col">
-            What goes out
+            Dates, keywords and ratings
             <div className="seg" role="radiogroup" aria-label="Export mode">
               {(["enriched", "original"] as const).map((m) => (
                 <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
@@ -206,6 +240,18 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
               <p>
                 <strong>{plural(preview.photos, "photo")}</strong>, {plural(preview.files, "file")} in all
               </p>
+              {picture === "original" && editedCount(kinds, preview) > 0 && (
+                <p className="ex-warning" role="note">
+                  {editedWords(kinds, preview)}
+                </p>
+              )}
+              {kinds && kinds.asIs > 0 && (
+                <p className="ex-asis" role="note">
+                  {kinds.asIs === photoIds.length
+                    ? `${kinds.asIs === 1 ? "This is a RAW file or video. It always goes" : "These are RAW files or videos. They always go"} out as they are, without edits drawn in.`
+                    : `${plural(kinds.asIs, "photo")} ${kinds.asIs === 1 ? "is a RAW file or video" : "are RAW files or videos"}. They always go out as they are, without edits drawn in.`}
+                </p>
+              )}
               {preview.warnings.map((w) => (
                 <p key={w} className="ex-warning" role="note">
                   {w}
@@ -239,4 +285,18 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       </div>
     </Modal>
   );
+}
+
+const ORIGINAL_WARNING = "The original picture goes out, without the edits made in the app";
+
+/** How many photos lose their edits with the originals: counted over the whole selection, else over the sample. */
+function editedCount(kinds: SelectionKinds | null, preview: ExportPreview): number {
+  return kinds ? kinds.edited : preview.sample.filter((it) => it.warnings.includes(ORIGINAL_WARNING)).length;
+}
+
+function editedWords(kinds: SelectionKinds | null, preview: ExportPreview): string {
+  const n = editedCount(kinds, preview);
+  const who = n === 1 ? "1 of these photos has edits" : `${n.toLocaleString()} of these photos have edits`;
+  const partial = !kinds && preview.photos > preview.sample.length ? ` (counted in the first ${preview.sample.length})` : "";
+  return `${who}${partial}. The original files go out without them: what you see in the app is not what goes out.`;
 }

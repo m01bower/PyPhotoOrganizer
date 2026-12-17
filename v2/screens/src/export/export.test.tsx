@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheckOut, ExportPreview } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
+import { kindsOf } from "./picture";
 import { CheckOutsWindow } from "./CheckOutsWindow";
 import { ExportDialog } from "./ExportDialog";
 
@@ -24,6 +25,7 @@ function checkOut(id: number, status: CheckOut["status"], extra: Partial<CheckOu
 
 let engine: FakeEngine;
 beforeEach(() => {
+  localStorage.clear();
   engine = fakeEngine(3);
   engine.on("checkout/get_sidecar_formats", () => ["xmp"]);
   engine.on("checkout/preview_export", () => PREVIEW);
@@ -51,7 +53,7 @@ describe("export dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check out 1 photo" }));
     await waitFor(() => expect(shown).toBe(true));
     expect(engine.callsTo("checkout/start_export")).toEqual([
-      { photo_ids: [1], destination: "/media/Photos/Lightroom in", mode: "enriched", check_out: true, sidecar_formats: ["xmp"] },
+      { photo_ids: [1], destination: "/media/Photos/Lightroom in", mode: "enriched", check_out: true, sidecar_formats: ["xmp"], picture: "edited" },
     ]);
   });
 
@@ -64,6 +66,72 @@ describe("export dialog", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Check out 0 photos" }));
     expect(await screen.findByText(/Select the photos to export first/)).toBeInTheDocument();
+  });
+});
+
+describe("export dialog: the pictures (CC-029)", () => {
+  const ORIGINAL = "The original picture goes out, without the edits made in the app";
+  const selection = [
+    photo(1, { is_edited: true }),
+    photo(2, { is_edited: true }),
+    photo(3),
+    photo(4, { file_name: "IMG_4.CR2", is_edited: true }),
+    photo(5, { file_name: "clip.mp4", media_kind: "video" }),
+  ];
+  beforeEach(() => {
+    engine.on("filters/list_photos", () => page(selection));
+    engine.on("checkout/preview_export", (p) => ({
+      ...PREVIEW,
+      photos: 5,
+      sample: [1, 2].map((id) => ({ photo_id: id, image_action: p.picture === "original" ? "copy" : "copy_edited", sidecars: [],
+        warnings: p.picture === "original" ? [ORIGINAL] : [] })),
+    }));
+  });
+
+  const open = () =>
+    render(
+      <NoticeProvider>
+        <ExportDialog photoIds={[1, 2, 3, 4, 5]} onClose={() => undefined} onShowCheckOuts={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+
+  it("sends the photos as you see them by default, and says RAW files and videos go as they are", async () => {
+    open();
+    const edited = await screen.findByRole("radio", { name: "Photos as you see them (with your edits)" });
+    expect(edited).toBeChecked();
+    expect(screen.getByRole("radio", { name: "The original files, without edits" })).not.toBeChecked();
+    expect(await screen.findByText("2 photos are RAW files or videos. They always go out as they are, without edits drawn in.")).toBeInTheDocument();
+    await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.picture).toBe("edited"));
+    expect(screen.queryByText(/have edits/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/media/out" } });
+    engine.on("checkout/start_export", () => 41);
+    engine.on("jobs/get_job", () => ({ job_id: 41, type: "export_photos", state: "succeeded", progress_done: 1, progress_total: 1,
+      message: null, result: { changed: 5, failed: [], files: 5 }, errors: [], created: "", started: null, finished: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Check out 5 photos" }));
+    await waitFor(() => expect(engine.callsTo("checkout/start_export")[0]?.picture).toBe("edited"));
+  });
+
+  it("sends the originals when chosen, warns how many have edits, and remembers the choice", async () => {
+    const first = open();
+    fireEvent.click(await screen.findByRole("radio", { name: "The original files, without edits" }));
+    expect(await screen.findByText(/^2 of these photos have edits\. The original files go out without them/)).toBeInTheDocument();
+    await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.picture).toBe("original"));
+    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/media/out" } });
+    engine.on("checkout/start_export", () => 41);
+    engine.on("jobs/get_job", () => ({ job_id: 41, type: "export_photos", state: "succeeded", progress_done: 1, progress_total: 1,
+      message: null, result: { changed: 5, failed: [], files: 5 }, errors: [], created: "", started: null, finished: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Check out 5 photos" }));
+    await waitFor(() => expect(engine.callsTo("checkout/start_export")[0]?.picture).toBe("original"));
+    first.unmount();
+
+    open();
+    expect(await screen.findByRole("radio", { name: "The original files, without edits" })).toBeChecked();
+    await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.picture).toBe("original"));
+  });
+
+  it("counts edited photos apart from RAW files and videos", () => {
+    expect(kindsOf(selection)).toEqual({ edited: 2, asIs: 2 });
   });
 });
 

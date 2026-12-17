@@ -105,6 +105,18 @@ SCENES: dict[str, dict] = {
             ("ExportRefreshCopiesOnly", "AlbumExport", "Copies only: files already in the folder are left as they are"),
         ],
     },
+    "export-picture": {
+        "library": "boards",
+        "prepare": "state_export.one_video",
+        "title": "Export: the pictures as you see them (with your edits) or the original files (CC-029); five photos "
+                 "selected, two with a Quick Fix, one marked a video (made up)",
+        "shots": [  # (script in boards/export.js, board compared, what the shot shows)
+            ("ExportPictureEdited", "AlbumExport",
+             "The default, photos as you see them: the video goes as it is (no board for this dialog)"),
+            ("ExportPictureOriginal", "AlbumExport",
+             "The original files chosen: 2 of the photos have edits, which stay behind (no board for this dialog)"),
+        ],
+    },
     "edit-turn": {
         "library": "boards",
         "title": "The Edit view: Turn, a crop that turns with the photo, and the Straighten slider dragged",
@@ -244,8 +256,9 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
         os.environ.update(env)
         prepare = SCENES.get(scene, {}).get("prepare")
         if prepare:                            # the scene's own state, on this copy of the library
-            from tests.visual import scene_vault
-            getattr(scene_vault, prepare)(db, folder)
+            import importlib
+            module, _, fn = prepare.rpartition(".")
+            getattr(importlib.import_module(f"tests.visual.{module or 'scene_vault'}"), fn)(db, folder)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
                "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
                "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}
