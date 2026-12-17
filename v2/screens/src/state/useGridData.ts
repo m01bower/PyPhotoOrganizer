@@ -52,7 +52,7 @@ export function sortFor(newestFirst: boolean): SortKey[] | null {
 }
 
 /** sort, when given, is used instead of the date order newestFirst picks (the Albums tab's Sort). */
-/** `none`: the view holds no photos by definition (a smart album with no rules yet, the cover wall):
+/** `none`: the view holds no photos by definition (a new hand-picked album, the cover wall):
  * nothing is asked of the engine and the grid is empty. */
 export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newestFirst: boolean, sort: SortKey[] | null = null, none = false): GridData {
   const [groups, setGroups] = useState<GridGroup[]>([]);

@@ -230,6 +230,8 @@ class Compiler:
             return (f"({among('SELECT photo_id FROM AlbumMembers WHERE album_id = ?')} "
                     f"OR {among('SELECT photo_id FROM AlbumPhotos WHERE album_id = ?')})", [album_id, album_id])
         f = stored_filter(a["rules_json"])            # a smart album's own rules (CC-018)
+        if not f["root"].get("items"):                # no rules yet: every photo, as All photos shows (D-47)
+            return base(True, self.counting), []
         self._stack.append(album_id)
         try:
             parts = [self.group(f["root"])]  # type: ignore[arg-type]

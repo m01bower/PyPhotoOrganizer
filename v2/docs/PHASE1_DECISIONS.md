@@ -290,7 +290,7 @@ Saved filters section is removed; the system lists stay inside the engine for Ne
 bar's checklist ("Review lists"). Contract changes CC-018 to CC-021. An album's count is the photos its
 view shows (photos still in review included); an album that holds albums counts every distinct photo inside
 it, on the covers, the group headings and the list. A smart album with no rules yet holds no photos (not an
-error), and rules that are on or off read in plain words (Red X not marked, Favourite marked).
+error; amended by D-47: it holds every photo), and rules that are on or off read in plain words (Red X not marked, Favourite marked).
 - **The Albums tab** opens on a cover wall grouped by what each album is in (Pinned first, "Not in
   a group" last), with Smart and Shared marks, New album, New smart album, All / Hand-picked /
   Smart and Sort. A cover opens the album view: the album list on the left (cover, kind, count),
@@ -321,3 +321,22 @@ error), and rules that are on or off read in plain words (Red X not marked, Favo
   export, album export and Photo Review's "Use the filter from Photo Review".
 Replaces Spec 7's Album tree editor and Saved filters boards; the screenshot tool shoots the
 mockup's frames (scenes "albums" and "fresh-albums", designs Albums*.jpg and SaveSmartAlbum.jpg).
+
+**D-47 · A smart album with no rules holds every photo (operator, 2026-12-17, after building a new
+smart album that showed nothing).** Amends D-44, which had a smart album with no rules hold no
+photos. A smart album with no rules holds every photo, exactly as Photos with no filter shows every
+photo (All photos, photos still in Needs review included); each rule added narrows it. This keeps
+the two the same.
+- **Engine:** a smart album whose rules hold no rule is worked out from All photos' own filter
+  (filters.get_node_filter "library:all"), everywhere its photos are read: its count on the covers,
+  the album list and the sub-album counts (photo_count_with_sub_albums), its grid, an Albums rule
+  naming it, its generated sub-albums, Write as tags, album export (folder, Meural, Google Photos)
+  and slideshows. A sub-album split off from it starts from All photos too.
+- **Albums tab:** an empty smart album shows every photo with its count, and under its rules a
+  quiet line: "No rules yet: this album holds all N photos. Add a rule above to narrow it." The
+  "Pick what it holds" empty state is gone; a new smart album can be created with no rules, and
+  taking every rule away and saving is allowed. Open in Photos opens All photos.
+- **Export safety (CC-042):** for a smart album with no rules, album export says plainly, when the
+  export is set up, beside the "Keep the folder exactly like the album" setting, and in the Refresh
+  and Rebuild previews: "This smart album has no rules, so it holds all N photos (X GB). Add a rule
+  first if you only want some." It is a warning only; Refresh and Rebuild still go ahead.

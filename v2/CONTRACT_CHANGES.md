@@ -703,3 +703,27 @@ the engine-only `run_set_review_status`. Owners to build:
 - Not changed: albums, places, similar, ratings, review and other modules that build a PhotoSummary without
   `is_edited` (the screen reads it as false there); album export already uses the edit state (CC-029).
 - Status: done
+
+### CC-042 · Album export says when a smart album with no rules holds every photo
+- Asked by: the operator through the albums builder, 2026-12-17 (D-47: a smart album with no rules now holds
+  every photo, so exporting one by mistake would copy the whole archive to a photo frame); built by the albums
+  builder, acting for the architect.
+- Change:
+  - `core/albumexport/service.py` (real module and stand-in): new shape `AllPhotos` {`photos`: int, `bytes`: int}.
+    `AlbumExport` and `ExportPlan` gain `no_rules: AllPhotos | None`: set for a smart album with no rules (its
+    rules' root holds no item), with its photo count and its archive files' total size (the newest revision,
+    or the copy waiting in review); None for every other album. A warning only: nothing is refused.
+  - Behaviour, documentation only (`core/albums/service.py`): a smart album with no rules holds every photo,
+    exactly filters.get_node_filter("library:all") (D-47). The real albums module works its photos out from that
+    filter, and the filter compiler (C8) treats an Albums rule naming such an album as every photo, so counts,
+    grids, sub-album counts, tags and exports agree. The albums stand-in does the same, and lists photos still in
+    review (not in the sample library) after the others.
+- Tests: contract tests `test_a_smart_album_with_no_rules_warns_it_holds_every_photo`
+  (tests/contracts/test_albumexport.py) and `test_a_smart_album_with_no_rules_holds_every_photo`
+  (tests/contracts/test_albums.py); module tests tests/modules/albums/test_empty_smart_album.py. Types in
+  `screens/src/api/types.ts` (regenerated); the warning's words in `screens/src/albumexport/ExportWindow.tsx`
+  (`noRulesWords`, `NoRulesWarning`), shown by the export settings, the Refresh preview and Rebuild in both the
+  Export window and the album's right panel.
+- Who is affected: albumexport (L1), albums (C9), filters (C8, the compiler's album rule), the Albums tab and both
+  export screens.
+- Status: done

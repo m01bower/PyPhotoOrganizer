@@ -57,6 +57,8 @@ button.al-group-title { padding: 0; }
 .al-hand-line { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .al-strip { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--line); }
 .al-strip .btn { display: inline-flex; align-items: center; gap: 5px; }
+/* A smart album with no rules holds every photo (D-47): a quiet line under its rules. */
+.al-norules { margin: 0; padding: 6px 12px; font-size: 12.5px; border-bottom: 1px solid var(--line); }
 .al-from-photos { margin-left: 10px; }
 .al-head { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .al-head .btn { display: inline-flex; align-items: center; gap: 5px; }

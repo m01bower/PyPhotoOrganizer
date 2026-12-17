@@ -165,6 +165,7 @@ export interface AlbumExport {
   exported_count: number;
   last_refresh: string | null;
   last_rebuild: string | null;
+  no_rules: AllPhotos | null;
 }
 
 /** Any subset; keys left out are not changed. */
@@ -239,6 +240,12 @@ export interface AlbumsMade {
   created: number[];
   updated: number[];
   photos_added: number;
+}
+
+/** A smart album with no rules holds every photo (D-47): what its export would copy (CC-042). */
+export interface AllPhotos {
+  photos: number;
+  bytes: number;
 }
 
 /** What reading the archive's files after the copy gave 3.0 (CC-014). */
@@ -709,6 +716,7 @@ export interface ExportPlan {
   extra_files: string[];
   left_alone: LeftAlone[];
   mirror: boolean;
+  no_rules: AllPhotos | null;
 }
 
 export interface ExportPreview {

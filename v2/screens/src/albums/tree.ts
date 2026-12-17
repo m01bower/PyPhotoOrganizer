@@ -58,10 +58,20 @@ export function isWithin(albums: AlbumNode[], id: number | null, ancestor: numbe
   return false;
 }
 
-/** The photos an album view shows: a smart album's rules; a hand-picked album's own photos, or the
- * photos of the albums inside it when it holds only albums. */
-export function albumPhotosFilter(a: { album_id: number; membership: string; photo_count: number; has_children: boolean }, rules: Filter | null): Filter | null {
-  if (a.membership === "filter") return rules;
+/** Photos › All photos: every photo, those still in Needs review too (CC-010). The engine's
+ * filters.get_node_filter("library:all"). */
+export function allPhotosFilter(): Filter {
+  return { ...makeFilter(), include_in_review: true };
+}
+
+/** Does a smart album's filter hold at least one rule? */
+export const hasRules = (f: Filter | null | undefined): f is Filter => !!f && f.root.items.length > 0;
+
+/** The photos an album view shows: a smart album's rules (with no rules yet, every photo, exactly as
+ * All photos, D-47); a hand-picked album's own photos, or the photos of the albums inside it when it
+ * holds only albums. */
+export function albumPhotosFilter(a: { album_id: number; membership: string; photo_count: number; has_children: boolean }, rules: Filter | null): Filter {
+  if (a.membership === "filter") return hasRules(rules) ? rules : allPhotosFilter();
   // Photos still in review are in the album too: the view shows them, as its count does (CC-021).
   return { ...makeFilter([{ type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: a.photo_count === 0 && a.has_children }]), include_in_review: true };
 }
