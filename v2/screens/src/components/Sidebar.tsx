@@ -34,6 +34,8 @@ interface Item {
   divider?: boolean;
   /** A plain action instead of a pick (Albums: New album). */
   run?: () => void;
+  /** Listed but left out of the section heading's count (Saved filters: the system filters). */
+  uncounted?: boolean;
 }
 
 type Loader = (parent: string | null) => Promise<Item[]>;
@@ -283,6 +285,7 @@ const LOADERS: Record<string, Loader> = {
       hasChildren: false,
       icon: <Filter size={ICON} aria-hidden="true" />,
       extra: f.is_system ? <span className="muted small">system</span> : undefined,
+      uncounted: f.is_system,
       pick: { kind: "node", ref: `filter:${f.filter_id}`, label: f.name },
     }));
   },
@@ -304,7 +307,7 @@ function headingCount(key: string, items: Item[]): number | undefined {
   if (key === "needs_review") {
     return items.filter((it) => /^(Quick review|Needs review|Problems|No idea)$/.test(it.label)).reduce((n, it) => n + (it.count ?? 0), 0);
   }
-  if (key === "albums" || key === "saved" || key === "tags") return items.filter((it) => !it.run).length;
+  if (key === "albums" || key === "saved" || key === "tags") return items.filter((it) => !it.run && !it.uncounted).length;
   return undefined;
 }
 

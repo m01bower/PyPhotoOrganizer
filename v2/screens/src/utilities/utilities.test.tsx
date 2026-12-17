@@ -257,6 +257,10 @@ describe("a fresh library", () => {
     fireEvent.click(screen.getByRole("button", { name: /Schedule…/ }));
     expect(await screen.findByText(/Import runs from the Import window/)).toBeInTheDocument();
     expect(screen.queryByText("No archive disk yet")).not.toBeInTheDocument();
+    // Spec 7's list has no Import utility: it is not listed (only reachable when opened on it, as here).
+    const list = screen.getByRole("navigation", { name: "Utilities list" });
+    expect(within(list).queryByRole("button", { name: /^Import$/ })).toBeNull();
+    expect(within(list).getByRole("button", { name: /Import logs/ })).toBeInTheDocument();
   });
 
   it("Rename says there is nothing to rename when every name already follows the template", async () => {

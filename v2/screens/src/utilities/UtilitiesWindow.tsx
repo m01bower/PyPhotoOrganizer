@@ -25,6 +25,8 @@ export const NEEDS_ARCHIVE: UtilityKey[] = [
   "import", "check_archive", "find_similar", "rename_archive_files", "apply_rotations", "rebuild_thumbnails",
   "refresh_filter_albums", "write_to_files", "location_suggestions",
 ];
+/** Utilities the engine has that Spec 7's Utilities list does not show. */
+const NOT_LISTED: UtilityKey[] = ["import"];
 export const NO_ARCHIVE_WORDS =
   "There is no archive disk yet, so there are no photos for this to work on. Add an archive disk under Settings, Archive and disks, then import photos.";
 
@@ -67,7 +69,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
       ]);
       setUtilities(u.items);
       setSchedules(s.items);
-      setChosen((c) => c ?? u.items[0]?.utility ?? "schedules");
+      setChosen((c) => c ?? u.items.find((x) => !NOT_LISTED.includes(x.utility))?.utility ?? "schedules");
       const ids = u.items.map((x) => x.last_job_id).filter((x): x is number => x != null);
       const got = await Promise.all(ids.map((id) => call("jobs/get_job", { job_id: id }).catch(() => null)));
       setJobs((old) => ({ ...old, ...Object.fromEntries(got.filter((j): j is JobStatus => j != null).map((j) => [j.job_id, j])) }));
@@ -131,7 +133,8 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
         <nav className="ut-list" aria-label="Utilities list">
           {utilities === null && <p className="muted ut-pad">Loading…</p>}
           {GROUPS.map((g) => {
-            const items = (utilities ?? []).filter((x) => x.group === g);
+            // Spec 7's list: Import is started from the Import window (its overnight schedules still show under Schedules).
+            const items = (utilities ?? []).filter((x) => x.group === g && !NOT_LISTED.includes(x.utility));
             if (!items.length) return null;
             return (
               <div key={g} className="ut-group">

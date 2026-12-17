@@ -101,19 +101,22 @@ def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None,
 
 
 def _sessions(only: list[str] | None) -> list[TreeNode]:
-    """Import sessions with photos, newest first. A session counts every photo its filter shows: those of any of
-    its revisions, those still in Needs review and those waiting for approval (CC-015)."""
-    if only is not None and not only:
-        return []
+    """Import sessions with photos, newest first. A session counts every photo its filter shows (_session_filter,
+    the import_session rule of _query.py): those of any of its revisions, those still in Needs review and those
+    waiting for approval (CC-015). One grouped query for every session."""
+    where, params = "", []
+    if only is not None:
+        if not only:
+            return []
+        where, params = f"AND m.sid IN ({', '.join('?' * len(only))})", list(only)
+    members = ("SELECT import_session_id AS sid, photo_id FROM UniquePhotos WHERE import_session_id IS NOT NULL "
+               "AND photo_id IS NOT NULL UNION SELECT session_id, photo_id FROM ImportStaging "
+               "WHERE status = 'Queued' AND session_id IS NOT NULL AND photo_id IS NOT NULL")
+    counts = dict(runtime.db().query(
+        f"SELECT m.sid, COUNT(DISTINCT p.photo_id) FROM PhotoFields p JOIN ({members}) m ON m.photo_id = p.photo_id "
+        f"WHERE {q.base(True, counting=True)} {where} GROUP BY m.sid", params))
     order = runtime.db().query("SELECT session_id FROM ImportSession ORDER BY start_timestamp DESC, session_id DESC")
-    rows = []
-    for (sid,) in order:
-        if only is not None and sid not in only:
-            continue
-        n = count_filter(_session_filter(sid))
-        if n:
-            rows.append(_node(f"session:{sid}", session_label(sid), n, False))
-    return rows
+    return [_node(f"session:{sid}", session_label(sid), counts[sid], False) for (sid,) in order if counts.get(sid)]
 
 
 def _session_filter(sid: str) -> Filter:

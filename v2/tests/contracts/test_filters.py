@@ -214,8 +214,11 @@ def test_filter_bar_shortcuts_and_defaults(impl, ctx):
             filters.set_filter_bar_shortcuts(ctx, bad)
         assert e.value.code is ErrorCode.INVALID_INPUT
     assert filters.set_filter_bar_shortcuts(ctx, None)["is_default"]
+    assert filters.get_filter_defaults(ctx)["default_group_by"] == ["day"]     # CC-016: the boards' By day
     d = filters.set_filter_defaults(ctx, {"default_radius_m": 250})
     assert d["default_radius_m"] == 250 and d["immediate_write_limit"] == 200
+    assert filters.set_filter_defaults(ctx, {"default_group_by": []})["default_group_by"] == []   # chosen: kept
+    assert filters.get_filter_defaults(ctx)["default_group_by"] == []
     with pytest.raises(ServiceError) as e:
         filters.set_filter_defaults(ctx, {"immediate_write_limit": -1})
     assert e.value.code is ErrorCode.INVALID_INPUT
