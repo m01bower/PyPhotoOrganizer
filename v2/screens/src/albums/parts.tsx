@@ -3,7 +3,7 @@
  * (there is no default), "Put it in" (where in the tree) and the saved filter picker.
  */
 import { ChevronDown, Filter as FilterIcon, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
 import type { Filter, SavedFilterInfo, Scope } from "../api/types";
 import { scopeCounts, scopeOptions } from "./tree";
@@ -91,15 +91,29 @@ export function loadSavedFilters(fresh = false): Promise<SavedFilterInfo[]> {
   return savedCache;
 }
 
-export function SavedFilterPicker({ value, onChange, onBuild, label = "Saved filter", choose = "Choose a saved filter" }: {
+export function SavedFilterPicker({
+  value,
+  onChange,
+  onBuild,
+  onUseReview,
+  label = "Saved filter",
+  choose = "Choose a saved filter",
+  version = 0,
+}: {
   value: number | null;
   onChange: (id: number) => void;
-  /** Build or change the filter right here (the album editor); without it, Saved filters is named. */
+  /** Build a new filter, or change this one, right here (the album editor); without it, Saved filters is named. */
   onBuild?: () => void;
+  /** Photo Review had a filter applied when the album editor opened: offer it. */
+  onUseReview?: () => void;
   label?: string;
   choose?: string;
+  /** Bumped when a filter was saved, so the list is read again. */
+  version?: number;
 }) {
   const [list, setList] = useState<SavedFilterInfo[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
     loadSavedFilters(true)
@@ -108,9 +122,42 @@ export function SavedFilterPicker({ value, onChange, onBuild, label = "Saved fil
     return () => {
       live = false;
     };
-  }, [value]);
+  }, [value, version]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
   const chosen = list?.find((f) => f.filter_id === value);
-  const used = chosen?.used_in_count ?? 0;
+  const usedWords = (n: number) => (n ? `Used in ${n} album${n === 1 ? "" : "s"}` : "Not used yet");
+  const system = (list ?? []).filter((f) => f.is_system);
+  const own = (list ?? []).filter((f) => !f.is_system);
+  const pick = (id: number) => {
+    setOpen(false);
+    onChange(id);
+  };
+  const option = (f: SavedFilterInfo) => (
+    <button
+      key={f.filter_id}
+      role="option"
+      aria-selected={f.filter_id === value}
+      className={`al-fp-opt${f.filter_id === value ? " on" : ""}`}
+      onClick={() => pick(f.filter_id)}
+    >
+      <span className="al-fp-name">{f.name}</span>
+      <span className="muted">{usedWords(f.used_in_count)}</span>
+    </button>
+  );
   return (
     <div className="al-section">
       {label && (
@@ -119,32 +166,50 @@ export function SavedFilterPicker({ value, onChange, onBuild, label = "Saved fil
           {value === null && <span className="al-amber">Choose one</span>}
         </div>
       )}
-      <label className="al-filter-pick">
-        <FilterIcon size={14} aria-hidden="true" />
-        <select aria-label={label || choose} value={value ?? ""} onChange={(e) => e.target.value && onChange(Number(e.target.value))}>
-          <option value="">{list === null ? "Loading…" : list.length ? choose : "No saved filters yet"}</option>
-          {(list ?? []).map((f) => (
-            <option key={f.filter_id} value={f.filter_id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
-        {chosen && <span className="muted">{used ? `Used in ${used} album${used === 1 ? "" : "s"}` : "Not used by an album"}</span>}
-        <ChevronDown size={14} aria-hidden="true" />
-      </label>
-      {onBuild ? (
-        <button className="link al-add" onClick={onBuild}>
-          {value === null ? (
-            <>
-              <Plus size={13} /> Build its filter here…
-            </>
-          ) : (
-            "Edit this filter…"
-          )}
+      <div className="al-fp" ref={box}>
+        <button className="al-filter-pick" aria-label={label || choose} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <FilterIcon size={14} aria-hidden="true" />
+          <span className={`al-fp-name${chosen ? "" : " muted"}`}>{chosen ? chosen.name : list === null ? "Loading…" : choose}</span>
+          {chosen && <span className="muted">{usedWords(chosen.used_in_count)}</span>}
+          <ChevronDown size={14} aria-hidden="true" />
         </button>
-      ) : (
-        label && <p className="muted small">Saved filters are made and changed in Review › Saved filters….</p>
-      )}
+        {open && (
+          <div className="al-fp-list" role="listbox" aria-label={label || choose}>
+            {list === null && <div className="al-fp-note">Loading…</div>}
+            {system.length > 0 && <div className="al-fp-group">Come with the app</div>}
+            {system.map(option)}
+            <div className="al-fp-group">Yours</div>
+            {own.length ? own.map(option) : <div className="al-fp-note">None yet. A filter you build here is kept for other albums and Photo Review too.</div>}
+            <div className="al-fp-foot">
+              {onUseReview && (
+                <button role="option" aria-selected={false} className="al-fp-opt al-fp-act" onClick={() => (setOpen(false), onUseReview())}>
+                  <span className="al-fp-name">Use the filter from Photo Review</span>
+                </button>
+              )}
+              {onBuild ? (
+                <button role="option" aria-selected={false} className="al-fp-opt al-fp-act" onClick={() => (setOpen(false), onBuild())}>
+                  <span className="al-fp-name">+ Build a new filter here…</span>
+                </button>
+              ) : (
+                <div className="al-fp-note">New filters are made in Photo Review or the Saved filters window.</div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      {onBuild &&
+        (value === null ? (
+          <div className="al-fp-help">
+            <span className="muted">The filter decides which photos are in the album. Choose one above, or</span>
+            <button className="link al-add" onClick={onBuild}>
+              <Plus size={13} aria-hidden="true" /> Build a new filter here…
+            </button>
+          </div>
+        ) : (
+          <button className="link al-add" onClick={onBuild}>
+            Edit this filter…
+          </button>
+        ))}
     </div>
   );
 }

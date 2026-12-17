@@ -50,6 +50,12 @@ function treeOf(): AlbumNode[] {
   return [events, birthday, italy, rome, best, family];
 }
 
+/** The Saved filter box: open its list, choose a filter by name. */
+async function chooseSaved(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Saved filter" }));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+}
+
 function shown(ui: JSX.Element) {
   return render(
     <NoticeProvider>
@@ -183,7 +189,7 @@ describe("New album", () => {
     fireEvent.change(screen.getByLabelText("Album name"), { target: { value: "Sunsets" } });
     fireEvent.click(await screen.findByRole("radio", { name: "Italy" }));
     fireEvent.click(screen.getByRole("radio", { name: /Filter/ }));
-    fireEvent.change(await screen.findByLabelText("Saved filter"), { target: { value: "7" } });
+    await chooseSaved("4 stars or more");
     expect(await screen.findByLabelText("Within the parent count")).toHaveTextContent("4");
     expect(screen.getByLabelText("The whole archive count")).toHaveTextContent("9");
     fireEvent.click(screen.getByRole("button", { name: "Choose where its filter looks" }));
@@ -235,7 +241,7 @@ describe("Album editor", () => {
     return tree;
   }
 
-  it("keeps a new album and a rename in the draft, then writes them (Ctrl+S)", async () => {
+  it("keeps a new album, named before Write, in the draft, then writes it (Ctrl+S)", async () => {
     const changed = vi.fn();
     const tree = await openEditor(changed);
     fireEvent.click(within(tree).getByText("Rome"));
@@ -249,11 +255,16 @@ describe("Album editor", () => {
     fireEvent.change(name, { target: { value: "Trastevere" } });
     fireEvent.blur(name);
     await waitFor(() => expect(within(tree).getByText("Trastevere")).toBeInTheDocument());
-    expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "rename", album_ref: "new:1", payload: { name: "Trastevere" } });
-    expect(screen.getByText("2 changes not written yet")).toBeInTheDocument();
+    // A name given before Write is the new album's own (its "New album" line), not a rename.
+    expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({
+      change_type: "create",
+      album_ref: null,
+      payload: { name: "Trastevere", membership: "hand_picked", parent_ref: "4" },
+    });
+    expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
     ctrlKey("s");
     await waitFor(() => expect(engine.callsTo("albums/update_albums_from_draft")).toEqual([{ draft_id: "d1" }]));
-    expect(await screen.findByText(/Written: 2 albums changed/)).toBeInTheDocument();
+    expect(await screen.findByText(/Written: 1 album changed/)).toBeInTheDocument();
     expect(changed).toHaveBeenCalled();
   });
 
@@ -296,7 +307,7 @@ describe("Album editor", () => {
     expect(await screen.findByRole("button", { name: /Choose where “Rome” looks to write/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Choose where “Rome” looks to write/ }));
     expect(await screen.findByText(/before writing/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Saved filter"), { target: { value: "7" } });
+    await chooseSaved("4 stars or more");
     expect(await screen.findByLabelText("Within the parent count")).toHaveTextContent("4");
     fireEvent.click(screen.getByRole("radio", { name: /The whole archive/ }));
     await waitFor(() =>
@@ -435,7 +446,7 @@ describe("Album editor, as on the boards", () => {
     fireEvent.click(screen.getByRole("button", { name: "New album" }));
     await screen.findByText(/New album “New album” in Italy › Rome/);
     fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
-    fireEvent.change(await screen.findByLabelText("Saved filter"), { target: { value: "7" } });
+    await chooseSaved("4 stars or more");
     expect(await screen.findByText("Choose where its filter looks")).toBeInTheDocument();
     expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: /Within the parent/ }));
@@ -452,7 +463,7 @@ describe("Album editor, as on the boards", () => {
     fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
     expect(screen.getByRole("radio", { name: /^Filter/ })).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByText(/is protected/)).toBeNull();
-    fireEvent.change(await screen.findByLabelText("Saved filter"), { target: { value: "7" } });
+    await chooseSaved("4 stars or more");
     fireEvent.click(await screen.findByRole("radio", { name: /Within the parent/ }));
     await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change").at(-1)?.change).toEqual({ change_type: "create", album_ref: null, payload: { name: "New album", parent_ref: "1", membership: "filter", filter_id: 7, scope: "parent" } }));
     expect(within(tree).getByText("New album")).toBeInTheDocument();

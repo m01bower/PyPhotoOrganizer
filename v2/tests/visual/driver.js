@@ -196,6 +196,12 @@ function ui(win, notes) {
     async photo(n, modifiers = []) {
       await api.click({ selector: '[role=gridcell]', nth: n }, { modifiers });
     },
+    /** Call the engine as the page does (a scene's clean-up after its shot): returns the result. */
+    async post(fn, params) {
+      return js(`fetch('/api/v1/' + ${q(fn)}, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(${q(params)}) })
+        .then((r) => r.json())`);
+    },
     async scroll(selector, top) {
       await js(`(() => { const e = document.querySelector(${q(selector)}); if (e) e.scrollTop = ${top}; })()`);
       await api.settle();

@@ -4,6 +4,7 @@
  * Filter › Save as album…. After a change the grid and the sidebar's Albums section are reloaded.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { isEmptyFilter } from "../api/filters";
 import type { Filter } from "../api/types";
 import { useNotices } from "../state/notices";
 import { AddToAlbum } from "./AddToAlbum";
@@ -12,7 +13,7 @@ import { NewAlbumDialog } from "./NewAlbumDialog";
 import { SaveAsAlbum } from "./SaveAsAlbum";
 import "./albums.css";
 
-type Shown = null | { kind: "editor" } | { kind: "new" } | { kind: "add"; ids: number[] } | { kind: "save"; filter: Filter };
+type Shown = null | { kind: "editor"; filter: Filter | null } | { kind: "new" } | { kind: "add"; ids: number[] } | { kind: "save"; filter: Filter };
 
 export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge }: {
   selectedIds: number[];
@@ -32,7 +33,8 @@ export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge }:
   const latest = useRef({ selectedIds, filter });
   latest.current = { selectedIds, filter };
 
-  const editor = useCallback(() => setShown({ kind: "editor" }), []);
+  // Photo Review's filter is offered for a filter album only when it has rules (All photos has none).
+  const editor = useCallback(() => setShown({ kind: "editor", filter: isEmptyFilter(latest.current.filter) ? null : latest.current.filter }), []);
   const newAlbum = useCallback(() => setShown({ kind: "new" }), []);
   const addToAlbum = useCallback(() => {
     const ids = latest.current.selectedIds;
@@ -63,7 +65,7 @@ export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge }:
   const close = () => setShown(null);
   const element =
     shown?.kind === "editor" ? (
-      <AlbumEditor onClose={close} onChanged={onChanged} onOpenLarge={onOpenLarge} />
+      <AlbumEditor onClose={close} onChanged={onChanged} onOpenLarge={onOpenLarge} reviewFilter={shown.filter} />
     ) : shown?.kind === "new" ? (
       <NewAlbumDialog onClose={close} onMade={onChanged} />
     ) : shown?.kind === "add" ? (

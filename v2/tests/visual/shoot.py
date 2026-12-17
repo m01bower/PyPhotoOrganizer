@@ -2,6 +2,7 @@
 
 Usage (from v2/):
     python -m tests.visual.shoot [--board NAME ...] [--theme dark|light] [--out DIR]
+    python -m tests.visual.shoot --scene fresh-albums [--theme dark|light] [--out DIR]
 
 What: builds a fresh database and archive from the sample library with made-up photos
 (tests/visual/library.py), builds the screens when screens/dist is older than screens/src,
@@ -13,6 +14,10 @@ side by side, with what could not be reached.
 Boards: every board of the Board list but Tablet and Phone (not built). Without --theme, all
 of them dark plus the "Light mode" boards light; --theme picks one theme for all given boards.
 --board takes a board name (PhotoReview, PhotoReviewLight...).
+--scene takes a scene (SCENES): shots that are not boards, on another library, each beside the
+board it is compared with. fresh-albums: a fresh library (tests/visual/fresh.py: an empty
+database and a real import, no albums, no saved filters of the operator's own), the album
+editor from empty to a written filter album; shot dark and light unless --theme is given.
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -36,6 +41,64 @@ REPO = V2.parent
 SPEC7 = REPO / "docs" / "v2" / "Spec 7 - Screen design.md"
 DESIGNS = REPO / "docs" / "v2" / "screens"
 NOT_BUILT = ("Tablet", "Phone")
+
+
+SCENES: dict[str, dict] = {
+    "fresh-albums": {
+        "library": "fresh",
+        "title": "Albums from a fresh library: imported photos, no albums, no saved filters of the operator's own",
+        "shots": [  # (script in boards/fresh.js, board compared, what the shot shows)
+            ("FreshAlbumsEmpty", "AlbumTree", "Albums opened with no albums yet"),
+            ("FreshAlbumsHandPicked", "AlbumHandPicked", "+ Album: a new hand-picked album, nothing in it yet"),
+            ("FreshAlbumsNone", "AlbumTree", "+ Album, then None: an album that holds albums"),
+            ("FreshAlbumsFilter", "AlbumNew", "+ Album, then Filter: no saved filter chosen yet"),
+            ("FreshAlbumsFilterList", "AlbumNew", "The Saved filter list, ending with + Build a new filter here…"),
+            ("FreshAlbumsBuild", "FilterFinalWindow", "+ Build a new filter here…: the filter builder with a live count"),
+            ("FreshAlbumsScope", "AlbumNew", "The new filter chosen; where it looks still to choose"),
+            ("FreshAlbumsWritten", "AlbumTree", "Where it looks chosen and written: the album shows its photos"),
+        ],
+    },
+}
+
+
+def scene_plan(names: list[str], theme: str | None) -> list[dict[str, str]]:
+    shots = []
+    for name in names:
+        for script, board, what in SCENES[name]["shots"]:
+            for t in ([theme] if theme else ["dark", "light"]):
+                shots.append({"name": script, "base": script, "theme": t, "file": script + ("-light" if t == "light" else ""),
+                              "board": board, "what": what, "scene": name})
+    return shots
+
+
+def write_scene_index(out: Path, shots: list[dict[str, str]], results: list[dict]) -> Path:
+    by_file = {r["file"]: r for r in results}
+    designs = out / "designs"
+    designs.mkdir(exist_ok=True)
+    e = html.escape
+    rows = []
+    for s in shots:
+        design_name = s["board"] + ("Light" if s["theme"] == "light" and (DESIGNS / f"{s['board']}Light.jpg").exists() else "")
+        jpg = DESIGNS / f"{design_name}.jpg"
+        if jpg.exists():
+            shutil.copyfile(jpg, designs / jpg.name)
+        notes = by_file.get(s["file"] + ".png", {"notes": ["no screenshot: the shooter stopped before this shot"]})["notes"]
+        note_html = "".join(f"<li>{e(n)}</li>" for n in notes)
+        rows.append(f'<section id="{e(s["file"])}"><h2>{e(s["what"])} <small>{e(s["file"])} beside {e(design_name)}</small></h2>'
+                    f'{f"<ul class=notes>{note_html}</ul>" if note_html else ""}'
+                    f'<div class=pair><figure><img src="designs/{e(jpg.name)}" alt="design"><figcaption>Design board {e(design_name)}'
+                    f'</figcaption></figure><figure><img src="{e(s["file"])}.png" alt="screenshot"><figcaption>The app ({e(s["theme"])})'
+                    f'</figcaption></figure></div></section>')
+    titles = "; ".join(SCENES[n]["title"] for n in dict.fromkeys(s["scene"] for s in shots))
+    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scenes and the boards</title><style>
+body{{font:14px system-ui,sans-serif;margin:16px;background:#f4f4f6;color:#111}}
+.pair{{display:grid;grid-template-columns:1fr 1fr;gap:12px}} figure{{margin:0}} img{{width:100%;border:1px solid #bbb}}
+figcaption{{color:#555;font-size:12px}} section{{margin-bottom:36px}} h2{{font-size:16px}} small{{color:#777;font-weight:normal}}
+.notes{{background:#fff3cd;border:1px solid #e0c060;padding:6px 6px 6px 24px}}
+</style></head><body><h1>{e(titles)}</h1><p>Built {time.strftime('%Y-%m-%d %H:%M')}, 1600 x 1000.</p>{''.join(rows)}</body></html>"""
+    index = out / "index.html"
+    index.write_text(page, encoding="utf-8")
+    return index
 
 
 def board_list() -> list[dict[str, str]]:
@@ -167,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m tests.visual.shoot", description=__doc__.split("\n\n")[0])
     p.add_argument("--board", action="append", default=[], help="a board name (repeat for more); default all")
     p.add_argument("--theme", choices=["dark", "light"], help="one theme for every board; default dark, Light boards light")
+    p.add_argument("--scene", action="append", default=[], choices=sorted(SCENES), help="a scene instead of boards (repeat for more)")
     p.add_argument("--out", type=Path, default=None, help="output folder (default $CLAUDE_SCRATCH/pyphoto-boards)")
     p.add_argument("--timeout", type=int, default=600, help="seconds before the shooter is stopped")
     args = p.parse_args(argv)
@@ -178,15 +242,21 @@ def main(argv: list[str] | None = None) -> int:
     unknown = [n for n in args.board if n not in names]
     if unknown:
         sys.exit(f"unknown board(s): {', '.join(unknown)}")
-    shots = plan(boards, args.board, args.theme)
+    if args.scene and args.board:
+        sys.exit("give boards or scenes, not both (they use different libraries)")
+    shots = scene_plan(args.scene, args.theme) if args.scene else plan(boards, args.board, args.theme)
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         old.unlink()
     started = time.time()
     work = Path(tempfile.mkdtemp(prefix="pyphoto-boards-"))
     try:
-        from tests.visual import library
-        db, env = library.build(work / "library")
+        if args.scene:
+            from tests.visual import fresh
+            db, env = fresh.build(work / "library")
+        else:
+            from tests.visual import library
+            db, env = library.build(work / "library")
         print(f"library ready ({time.time() - started:.0f} s)", flush=True)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
                "out": str(out), "boards": shots}
@@ -199,9 +269,9 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(work, ignore_errors=True)
     results_file = out / "results.json"
     results = json.loads(results_file.read_text(encoding="utf-8")) if results_file.exists() else []
-    index = write_index(out, boards, shots, results)
+    index = write_scene_index(out, shots, results) if args.scene else write_index(out, boards, shots, results)
     gaps = [r for r in results if r["notes"]]
-    print(f"\n{len(results)} of {len(shots)} boards shot in {time.time() - started:.0f} s; "
+    print(f"\n{len(results)} of {len(shots)} {'shots' if args.scene else 'boards'} shot in {time.time() - started:.0f} s; "
           f"{len(gaps)} with notes. Open {index}")
     return code
 

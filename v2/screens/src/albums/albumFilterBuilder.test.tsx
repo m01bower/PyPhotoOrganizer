@@ -88,7 +88,7 @@ describe("building a filter album's filter in the album editor", () => {
     editor();
     await pick("Rome");
     fireEvent.click(screen.getByRole("radio", { name: /Filter/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Build its filter here/ }));
+    fireEvent.click((await screen.findAllByRole("button", { name: /Build a new filter here/ }))[0]);
     const dialog = await screen.findByRole("dialog", { name: "Filter for Rome" });
     expect(within(dialog).getByLabelText("Start from")).toHaveValue("");
     expect(await within(dialog).findByText(/6 photos match in the whole archive/)).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("building a filter album's filter in the album editor", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filter for Rome" })).toBeNull());
 
     // The new filter is the album's; where it looks is still to choose, then it waits in the draft.
-    await waitFor(() => expect(screen.getByLabelText("Saved filter")).toHaveValue(String(made && saved.at(-1)!.filter_id)));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Saved filter" })).toHaveTextContent("Rome"));
     fireEvent.click(screen.getByRole("radio", { name: /The whole archive/ }));
     await waitFor(() =>
       expect(engine.callsTo("albums/add_album_draft_change")).toEqual([
@@ -126,7 +126,7 @@ describe("building a filter album's filter in the album editor", () => {
     editor();
     await pick("Rome");
     fireEvent.click(screen.getByRole("radio", { name: /Filter/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Build its filter here/ }));
+    fireEvent.click((await screen.findAllByRole("button", { name: /Build a new filter here/ }))[0]);
     const dialog = await screen.findByRole("dialog", { name: "Filter for Rome" });
     fireEvent.change(await within(dialog).findByLabelText("Start from"), { target: { value: "7" } });
     expect(await within(within(dialog).getByLabelText("Your filter")).findByText("Rating")).toBeInTheDocument();
@@ -163,5 +163,82 @@ describe("building a filter album's filter in the album editor", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filter for Best of" })).toBeNull());
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it("in a library with no saved filters, + Build a new filter here… makes one, chosen for the new album; Discard takes it back", async () => {
+    engine.on("albums/list_albums", () => page([]));
+    saved.length = 0;
+    saved.push({ filter_id: 1, name: "Needs a date", is_system: true, used_in_count: 0, filter: makeFilter([rating4]) });
+    engine.on("filters/delete_saved_filter", (p) => {
+      saved = saved.filter((f) => f.filter_id !== p.filter_id);
+      return null;
+    });
+    engine.on("albums/remove_album_draft_change", (p) => {
+      draftChanges = draftChanges.filter((c) => c.seq !== p.seq);
+      return { draft_id: "d1", changes: draftChanges, created: "now" };
+    });
+    engine.on("albums/delete_album_draft", () => {
+      draftChanges = [];
+      return null;
+    });
+    editor();
+    expect(await screen.findByText("No albums yet")).toBeInTheDocument();
+    expect(screen.getByText("Make your first album")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Filter album/ }));
+    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")).toHaveLength(1));
+    expect(await screen.findByText("Choose its saved filter")).toBeInTheDocument();
+
+    // The list: the system filters, none of the operator's own yet, and the way to build one.
+    fireEvent.click(screen.getByRole("button", { name: "Saved filter" }));
+    const list = await screen.findByRole("listbox", { name: "Saved filter" });
+    expect(within(list).getByRole("option", { name: /Needs a date/ })).toBeInTheDocument();
+    expect(within(list).getByText(/None yet/)).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("option", { name: "+ Build a new filter here…" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Filter for New album" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Favourite" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes" }));
+    // The name is the album's, can be changed, and must not be a saved filter's name in any case.
+    expect(within(dialog).getByLabelText("Saved as")).toHaveValue("New album");
+    fireEvent.change(within(dialog).getByLabelText("Saved as"), { target: { value: "needs A DATE" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use for New album" }));
+    expect(await screen.findByText(/already called “Needs a date”/)).toBeInTheDocument();
+    expect(engine.callsTo("filters/create_saved_filter")).toEqual([]);
+    fireEvent.change(within(dialog).getByLabelText("Saved as"), { target: { value: "Favourites" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use for New album" }));
+    await waitFor(() => expect(engine.callsTo("filters/create_saved_filter").map((c) => c.name)).toEqual(["Favourites"]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Saved filter" })).toHaveTextContent("Favourites"));
+    expect(await screen.findByText("Choose where it looks")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /The whole archive/ }));
+    await waitFor(() =>
+      expect(engine.callsTo("albums/add_album_draft_change").at(-1)?.change).toEqual({
+        change_type: "create",
+        album_ref: null,
+        payload: { name: "New album", parent_ref: null, membership: "filter", filter_id: saved.at(-1)!.filter_id, scope: "archive" },
+      }),
+    );
+    const made = saved.at(-1)!.filter_id;
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(engine.callsTo("filters/delete_saved_filter")).toEqual([{ filter_id: made }]));
+    expect(await screen.findByText(/Discarded 1 change and the filter “Favourites” built for them/)).toBeInTheDocument();
+    expect(saved.map((f) => f.name)).toEqual(["Needs a date"]);
+  });
+
+  it("offers the filter from Photo Review, starting the builder from it", async () => {
+    render(
+      <NoticeProvider>
+        <AlbumEditor onClose={vi.fn()} onChanged={vi.fn()} onOpenLarge={vi.fn()} reviewFilter={makeFilter([rating4])} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    await pick("Rome");
+    fireEvent.click(screen.getByRole("radio", { name: /Filter/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Saved filter" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Use the filter from Photo Review" }));
+    const dialog = await screen.findByRole("dialog", { name: "Filter for Rome" });
+    expect(await within(within(dialog).getByLabelText("Your filter")).findByText("Rating")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Start from")).toHaveValue("");
+    expect(within(dialog).getByText("The filter from Photo Review")).toBeInTheDocument();
   });
 });
