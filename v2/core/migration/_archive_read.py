@@ -186,6 +186,7 @@ def _place(h: JobHandle, total: int) -> str | None:
             except ServiceError:
                 pass
         time.sleep(PLACES_POLL_S)
+    h.progress(total, total, LABELS["places"])
     if job is None:
         return f"job {job_id} was removed before it finished"
     if job["state"] == "succeeded":

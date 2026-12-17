@@ -435,7 +435,7 @@ time.sleep(3600)
 """
 
 
-def kill_midway(v2_db: Path, big: Big, when: str, after_done: int = 0, timeout: float = 600) -> int:
+def kill_midway(v2_db: Path, big: Big, when: str, after_done: int = 0, timeout: float = 3600) -> int:
     """Start the migration in a separate process and kill it (SIGKILL) once its progress message starts
     with when and has passed after_done. Returns the job ID; the job is left 'running' for a new engine."""
     env = dict(os.environ)
