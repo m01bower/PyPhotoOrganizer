@@ -351,8 +351,11 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .badge.check { padding: 2px 3px; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .red-x { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.15s; }
-.red-x line { stroke: #f06a5c; stroke-width: 2.2; vector-effect: non-scaling-stroke; stroke-width: 4px; }
-.cell:hover .red-x, .large-photo:hover .red-x, .strip-cell:hover .red-x { opacity: 0.25; }
+/* The stroke width comes from RedX (a share of the photo's shorter side), so it grows with the photo. */
+.red-x line { stroke: #d23a45; stroke-linecap: round; }
+.red-x g { opacity: 0.78; } /* see-through as one shape: no darker spot where the lines cross */
+/* The grid's X fades when pointed at; the large view's stays (the pointer rests on the photo there). */
+.cell:hover .red-x, .strip-cell:hover .red-x { opacity: 0.45; }
 
 .selection-bar {
   display: flex;
