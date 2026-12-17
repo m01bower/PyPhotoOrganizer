@@ -133,10 +133,10 @@ def test_library_windows(engine_db, ctx):
     assert d["Christmas 2024"] == ("2024-12-24T00:00:00", "2024-12-26T23:59:59")
     assert d["New Year 2024"] == ("2023-12-31T18:00:00", "2024-01-01T23:59:59")
     assert d["Easter 2024"] == ("2024-03-29T00:00:00", "2024-04-01T23:59:59")
-    assert d["Thanksgiving 2024"] == ("2024-11-28T00:00:00", "2024-12-01T23:59:59")
+    assert d["Thanksgiving Day 2024"] == ("2024-11-28T00:00:00", "2024-12-01T23:59:59")    # Thursday to Sunday
     assert code(lambda: filters.add_holiday_from_library(ctx, "no_such")) is ErrorCode.NOT_FOUND
     assert code(lambda: filters.list_holiday_dates(ctx, 1700)) is ErrorCode.INVALID_INPUT
-    assert [h["library_key"] for h in filters.find_library_holidays(ctx, "orthodox")["items"]] == ["orthodox_easter"]
+    assert filters.find_library_holidays(ctx, "orthodox easter")["items"][0]["library_key"] == "Orthodox:Orthodox Easter"
 
 
 def test_personal_dates_since_a_year_and_leap_days(photos_db, ctx):

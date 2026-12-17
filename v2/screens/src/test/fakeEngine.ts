@@ -19,6 +19,7 @@ export class FakeError {
     public status: number,
     public code: string,
     public message: string,
+    public details: Record<string, unknown> = {},
   ) {}
 }
 
@@ -137,7 +138,7 @@ export function fakeEngine(n = 9): FakeEngine {
       return new Response(JSON.stringify(h(params) ?? null), { status: 200 });
     } catch (e) {
       if (e instanceof FakeError) {
-        return new Response(JSON.stringify({ code: e.code, message: e.message, details: {} }), { status: e.status });
+        return new Response(JSON.stringify({ code: e.code, message: e.message, details: e.details }), { status: e.status });
       }
       throw e;
     }

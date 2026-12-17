@@ -1,5 +1,5 @@
-"""The holiday calendar: a built-in catalogue, the operator's holidays (Holidays) and their dates per year
-(HolidayDates), which the holidays rule and the holiday grouping read."""
+"""The holiday calendar: the operator's holidays (Holidays), picked from the catalogue (_catalogue) or their own,
+and their dates per year (HolidayDates), which the holidays rule and the holiday grouping read."""
 from __future__ import annotations
 
 import calendar
@@ -12,102 +12,17 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import Page
+from core.filters import _catalogue
 from core.filters._check import HHMM, check_text, require, small_page, walk_rules
 from core.filters._query import stored_filter
-from core.filters.service import Holiday, HolidayChange, HolidayDate, LibraryHoliday, NewHoliday
+from core.filters.service import (CalendarHolidaysAdded, Holiday, HolidayCalendar, HolidayChange, HolidayDate,
+                                  LibraryHoliday, NewHoliday)
 from core.shared import runtime
 from core.shared.audit_route import record_change
 
 
-# --- The catalogue ---------------------------------------------------------------------------
-# The spec's source is the open-source "holidays" library, which is not installed yet; until it is, this
-# catalogue covers the common Christian, public and family holidays with their default windows.
-
-def easter(y: int) -> date:
-    a, b, c = y % 19, y // 100, y % 100
-    d, e = b // 4, b % 4
-    f = (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i, k = c // 4, c % 4
-    l_ = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l_) // 451
-    month = (h + l_ - 7 * m + 114) // 31
-    return date(y, month, (h + l_ - 7 * m + 114) % 31 + 1)
-
-
-def orthodox_easter(y: int) -> date:
-    a, b, c = y % 4, y % 7, y % 19
-    d = (19 * c + 15) % 30
-    e = (2 * a + 4 * b - d + 34) % 7
-    month = (d + e + 114) // 31
-    julian = date(y, month, (d + e + 114) % 31 + 1)
-    return julian + timedelta(days=y // 100 - y // 400 - 2)
-
-
-def nth_weekday(y: int, month: int, weekday: int, n: int) -> date:
-    """The n-th weekday (Monday 0) of a month; n = -1 is the last one."""
-    if n < 0:
-        d = date(y, month, calendar.monthrange(y, month)[1])
-        return d - timedelta(days=(d.weekday() - weekday) % 7)
-    d = date(y, month, 1)
-    return d + timedelta(days=(weekday - d.weekday()) % 7, weeks=n - 1)
-
-
-def _fixed(month: int, day: int) -> Callable[[int], date]:
-    return lambda y: date(y, month, day)
-
-
-def _from_easter(days: int) -> Callable[[int], date]:
-    return lambda y: easter(y) + timedelta(days=days)
-
-
-def _entry(name: str, day: Callable[[int], date], country: str | None = None, category: str = "public",
-           religion: str | None = None, before: int = 0, after: int = 0, start: str | None = None) -> dict[str, Any]:
-    return {"name": name, "day": day, "country": country, "category": category, "religion": religion,
-            "days_before": before, "days_after": after, "start_time": start}
-
-
-LIBRARY: dict[str, dict[str, Any]] = {
-    "christmas": _entry("Christmas", _fixed(12, 25), category="religious", religion="Christian", before=1, after=1),
-    "new_year": _entry("New Year", _fixed(1, 1), before=1, start="18:00"),
-    "easter": _entry("Easter", easter, category="religious", religion="Christian", before=2, after=1),
-    "good_friday": _entry("Good Friday", _from_easter(-2), category="religious", religion="Christian"),
-    "ash_wednesday": _entry("Ash Wednesday", _from_easter(-46), category="religious", religion="Christian"),
-    "carnival": _entry("Carnival", _from_easter(-47), category="optional", religion="Christian"),
-    "ascension": _entry("Ascension Day", _from_easter(39), category="religious", religion="Christian"),
-    "pentecost": _entry("Pentecost", _from_easter(49), category="religious", religion="Christian", after=1),
-    "orthodox_easter": _entry("Orthodox Easter", orthodox_easter, category="religious", religion="Orthodox",
-                              before=2, after=1),
-    "epiphany": _entry("Epiphany", _fixed(1, 6), category="religious", religion="Christian"),
-    "all_saints": _entry("All Saints' Day", _fixed(11, 1), category="religious", religion="Catholic"),
-    "assumption": _entry("Assumption of Mary", _fixed(8, 15), category="religious", religion="Catholic"),
-    "valentines": _entry("Valentine's Day", _fixed(2, 14), category="optional"),
-    "halloween": _entry("Halloween", _fixed(10, 31), category="optional"),
-    "thanksgiving_us": _entry("Thanksgiving", lambda y: nth_weekday(y, 11, 3, 4), country="US", after=3),
-    "independence_day_us": _entry("Independence Day", _fixed(7, 4), country="US"),
-    "memorial_day_us": _entry("Memorial Day", lambda y: nth_weekday(y, 5, 0, -1), country="US", before=2),
-    "labor_day_us": _entry("Labor Day", lambda y: nth_weekday(y, 9, 0, 1), country="US", before=2),
-    "mothers_day_us": _entry("Mother's Day", lambda y: nth_weekday(y, 5, 6, 2), country="US", category="optional"),
-    "fathers_day_us": _entry("Father's Day", lambda y: nth_weekday(y, 6, 6, 3), country="US", category="optional"),
-    "thanksgiving_ca": _entry("Thanksgiving", lambda y: nth_weekday(y, 10, 0, 2), country="CA", before=2),
-    "canada_day": _entry("Canada Day", _fixed(7, 1), country="CA"),
-    "mothering_sunday_gb": _entry("Mothering Sunday", _from_easter(-21), country="GB", category="optional"),
-    "bonfire_night_gb": _entry("Bonfire Night", _fixed(11, 5), country="GB", category="optional"),
-    "st_patricks_ie": _entry("St Patrick's Day", _fixed(3, 17), country="IE"),
-    "midsommar_se": _entry("Midsommar", lambda y: date(y, 6, 19) + timedelta(days=(4 - date(y, 6, 19).weekday()) % 7),
-                           country="SE", after=1),
-    "bastille_day_fr": _entry("Bastille Day", _fixed(7, 14), country="FR"),
-    "kings_day_nl": _entry("King's Day", _fixed(4, 27), country="NL"),
-    "german_unity_de": _entry("German Unity Day", _fixed(10, 3), country="DE"),
-    "ferragosto_it": _entry("Ferragosto", _fixed(8, 15), country="IT"),
-    "festa_della_repubblica_it": _entry("Festa della Repubblica", _fixed(6, 2), country="IT"),
-    "australia_day": _entry("Australia Day", _fixed(1, 26), country="AU"),
-    "anzac_day": _entry("Anzac Day", _fixed(4, 25), country="AU"),
-}
-COUNTRY_NAMES = {"US": "United States", "CA": "Canada", "GB": "United Kingdom", "IE": "Ireland", "SE": "Sweden",
-                 "FR": "France", "NL": "Netherlands", "DE": "Germany", "IT": "Italy", "AU": "Australia"}
-STARTER = ("christmas", "new_year", "easter")
+# The catalogue (every country, religion and market of the holidays library, plus a few extras) is in _catalogue.
+STARTER = ("Christian:Christmas", "World:New Year", "Christian:Easter")
 """The holidays a new calendar starts with."""
 
 
@@ -136,10 +51,10 @@ def _row(holiday_id: Any, conn: sqlite3.Connection | None = None) -> Any:
 def window(h: Holiday, year: int) -> tuple[str, str] | None:
     """The holiday's window in one year, camera local time, both ends included; None when it has none."""
     if h["source"] == "library":
-        entry = LIBRARY.get(h["library_key"] or "")
-        if entry is None:
+        key = _catalogue.resolve(h["library_key"])
+        base = _catalogue.day(key, year) if key else None
+        if base is None:
             return None
-        base = entry["day"](year)
     else:
         if h["since_year"] and year < h["since_year"]:
             return None
@@ -183,21 +98,43 @@ def _store_dates(conn: sqlite3.Connection, h: Holiday, years: list[int]) -> int:
     return added
 
 
-def _insert(ctx: RequestContext, conn: sqlite3.Connection, values: dict[str, Any]) -> Holiday:
+def _insert(ctx: RequestContext, conn: sqlite3.Connection, values: dict[str, Any],
+            years: list[int] | None = None) -> Holiday:
     cols = list(values)
     cur = conn.execute(f"INSERT INTO Holidays ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                        [values[c] for c in cols])
     h = _shape(_row(cur.lastrowid, conn))
     record_change(ctx, conn, "holiday", h["holiday_id"], "holiday", None, h)
-    _store_dates(conn, h, holiday_years())
+    _store_dates(conn, h, holiday_years() if years is None else years)
     return h
 
 
 def _library_values(key: str) -> dict[str, Any]:
-    e = LIBRARY[key]
+    e = _catalogue.catalogue()[key]
+    before, after, start = _catalogue.default_window(key)
     return {"name": e["name"], "source": "library", "library_key": key, "country": e["country"],
-            "category": e["category"], "religion": e["religion"], "days_before": e["days_before"],
-            "days_after": e["days_after"], "start_time": e["start_time"]}
+            "category": e["category"], "religion": e["religion"], "days_before": before, "days_after": after,
+            "start_time": start}
+
+
+def _migrate_old_keys(ctx: RequestContext) -> None:
+    """Holidays added with the first catalogue's keys ("thanksgiving_us") take today's ("US:Thanksgiving Day");
+    their names and windows stay as the operator has them. A key whose new one is already in the calendar stays
+    old: resolve() still finds its dates."""
+    old = list(_catalogue.ALIASES)
+    marks = ", ".join("?" * len(old))
+    if not _db().query_one(f"SELECT 1 FROM Holidays WHERE source = 'library' AND library_key IN ({marks})", old):
+        return
+
+    def migrate(conn: sqlite3.Connection) -> None:
+        for r in conn.execute(f"SELECT id, library_key FROM Holidays WHERE source = 'library' "
+                              f"AND library_key IN ({marks})", old).fetchall():
+            new = _catalogue.ALIASES[r["library_key"]]
+            if conn.execute("SELECT 1 FROM Holidays WHERE source = 'library' AND library_key = ?",
+                            (new,)).fetchone() is None:
+                conn.execute("UPDATE Holidays SET library_key = ? WHERE id = ?", (new, r["id"]))
+                record_change(ctx, conn, "holiday", r["id"], "library_key", r["library_key"], new)
+    _db().write(migrate)
 
 
 def ensure_calendar(ctx: RequestContext) -> None:
@@ -209,14 +146,16 @@ def ensure_calendar(ctx: RequestContext) -> None:
 
     def seed(conn: sqlite3.Connection) -> None:
         if conn.execute("SELECT 1 FROM Holidays LIMIT 1").fetchone() is None:
+            years = holiday_years()
             for key in STARTER:
-                _insert(ctx, conn, _library_values(key))
+                _insert(ctx, conn, _library_values(key), years)
     _db().write(seed)
 
 
 def _ready(ctx: RequestContext) -> None:
     require("holidays")
     ensure_calendar(ctx)
+    _migrate_old_keys(ctx)
 
 
 # --- Checks ----------------------------------------------------------------------------------
@@ -258,19 +197,52 @@ def _name(value: Any) -> str:
 
 # --- Calls -----------------------------------------------------------------------------------
 
+def _in_calendar() -> set[str]:
+    """The catalogue keys of the operator's library holidays (old keys read as today's)."""
+    return {k for r in _db().query("SELECT library_key FROM Holidays WHERE source = 'library'")
+            if (k := _catalogue.resolve(r[0]))}
+
+
+def _library_shape(e: dict[str, Any], in_cal: set[str]) -> LibraryHoliday:
+    return {"library_key": e["key"], "name": e["name"], "country": e["country"], "category": e["category"],
+            "religion": e["religion"], "in_calendar": e["key"] in in_cal}
+
+
 def find_library_holidays(ctx: RequestContext, text: str, cursor: str | None,
                           page_size: int | None) -> Page[LibraryHoliday]:
     _ready(ctx)
-    t = check_text(text, why="type a name, country or religion").casefold()
-    in_cal = {r[0] for r in _db().query("SELECT library_key FROM Holidays WHERE source = 'library'")}
-    rows = []
-    for key, e in sorted(LIBRARY.items(), key=lambda kv: (kv[1]["name"], kv[0])):
-        hay = " ".join(filter(None, [e["name"], e["country"], COUNTRY_NAMES.get(e["country"] or ""),
-                                     e["religion"], e["category"]])).casefold()
-        if t in hay:
-            rows.append({"library_key": key, "name": e["name"], "country": e["country"], "category": e["category"],
-                         "religion": e["religion"], "in_calendar": key in in_cal})
+    t = check_text(text, why="type a name, country or religion")
+    in_cal = _in_calendar()
+    mine = {k.split(":", 1)[0] for k in in_cal}
+    rows = [_library_shape(e, in_cal) for e in _catalogue.search(t, mine)]
     return small_page(rows, cursor, page_size)
+
+
+def list_holiday_calendars(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[HolidayCalendar]:
+    _ready(ctx)
+    mine: dict[str, int] = {}
+    for k in _in_calendar():
+        mine[k.split(":", 1)[0]] = mine.get(k.split(":", 1)[0], 0) + 1
+    rows: list[HolidayCalendar] = [{**c, "in_calendar": mine.get(c["calendar"], 0)}  # type: ignore[typeddict-item]
+                                   for c in _catalogue.calendar_list()]
+    return small_page(rows, cursor, page_size)
+
+
+def add_calendar_holidays(ctx: RequestContext, calendar_code: str, include_optional: bool) -> CalendarHolidaysAdded:
+    _ready(ctx)
+    if not isinstance(calendar_code, str) or not _catalogue.entries_of(calendar_code):
+        raise not_found("holiday calendar", calendar_code)
+    if not isinstance(include_optional, bool):
+        raise invalid("include_optional", "true or false")
+    wanted = [e for e in _catalogue.entries_of(calendar_code) if include_optional or e["category"] != "optional"]
+
+    def add(conn: sqlite3.Connection) -> CalendarHolidaysAdded:
+        have = {k for r in conn.execute("SELECT library_key FROM Holidays WHERE source = 'library'").fetchall()
+                if (k := _catalogue.resolve(r[0]))}
+        years = holiday_years()
+        added = [_insert(ctx, conn, _library_values(e["key"]), years) for e in wanted if e["key"] not in have]
+        return {"added": added, "already": len(wanted) - len(added)}
+    return _db().write(add)
 
 
 def list_holidays(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[Holiday]:
@@ -281,15 +253,16 @@ def list_holidays(ctx: RequestContext, cursor: str | None, page_size: int | None
 
 def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
     _ready(ctx)
-    if not isinstance(library_key, str) or library_key not in LIBRARY:
+    key = _catalogue.resolve(library_key)
+    if key is None:
         raise not_found("library holiday", library_key)
 
     def add(conn: sqlite3.Connection) -> Holiday:
-        if conn.execute("SELECT 1 FROM Holidays WHERE source = 'library' AND library_key = ?",
-                        (library_key,)).fetchone():
-            raise ServiceError(ErrorCode.CONFLICT, "that holiday is already in the calendar",
-                               {"library_key": library_key})
-        return _insert(ctx, conn, _library_values(library_key))
+        old = [o for o, new in _catalogue.ALIASES.items() if new == key]
+        if conn.execute(f"SELECT 1 FROM Holidays WHERE source = 'library' AND library_key IN "
+                        f"({', '.join('?' * (len(old) + 1))})", (key, *old)).fetchone():
+            raise ServiceError(ErrorCode.CONFLICT, "that holiday is already in the calendar", {"library_key": key})
+        return _insert(ctx, conn, _library_values(key))
     return _db().write(add)
 
 

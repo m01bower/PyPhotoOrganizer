@@ -99,3 +99,21 @@
 /* Large text: the whole page a size up. */
 :root[data-text-size="large"] body { zoom: 1.125; }
 .st-section-body > .switch-row.st-switch .switch-label { font-weight: 400; }
+
+/* Holidays: the calendar as rows like the Features page's (words left, controls and the switch right). */
+.hd-item { border-bottom: 1px solid var(--line); }
+.hd-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+.hd-found { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.hd-name { font-weight: 600; }
+.hd-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 0 10px; }
+.hd-confirm > span { flex: 1; min-width: 240px; color: var(--text-2); }
+.hd-edit { display: flex; flex-direction: column; gap: 10px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.hd-buttons { display: flex; gap: 8px; }
+.hd-search { display: flex; gap: 8px; align-items: center; }
+.hd-find { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 420px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); }
+.hd-find .find { flex: 1; background: none; border: none; outline: none; padding: 5px 0; color: var(--text); min-width: 0; }
+.hd-more { align-self: flex-start; margin-top: 6px; }
+.hd-pick { max-width: 280px; }
+.hd-day { width: 64px; }
+.st-section-body > .check-line { display: flex; gap: 6px; align-items: center; }
+.st-window.st-over { z-index: 70; }   /* over the Filter window, opened from its Holidays rule */

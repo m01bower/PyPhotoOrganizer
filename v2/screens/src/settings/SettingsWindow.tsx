@@ -4,12 +4,14 @@
  * there is no OK button. Help opens the page about the page shown (F1 does the same).
  */
 import { CircleHelp, Settings as SettingsIcon, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ThemeChoice } from "../theme/useTheme";
 import { AppearancePage } from "./AppearancePage";
 import { ArchiveDisks } from "./ArchiveDisks";
 import { FeaturesPage } from "./FeaturesPage";
 import { GeneralPage } from "./GeneralPage";
+import { HolidaysPage } from "./HolidaysPage";
+import { useHolidaysOn } from "./holidaysFeature";
 import { ImportPage } from "./ImportPage";
 import { capture } from "./keyBindings";
 import { KeysPage } from "./KeysPage";
@@ -18,7 +20,7 @@ import "./settings.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 
 export type SettingsPage =
-  | "general" | "appearance" | "disks" | "import" | "map" | "features" | "keys" | "accounts" | "backup" | "advanced";
+  | "general" | "appearance" | "disks" | "import" | "map" | "holidays" | "features" | "keys" | "accounts" | "backup" | "advanced";
 
 /** The pages, in order; Photo Review's Settings menu opens each one (D-41). */
 export const SETTINGS_PAGES: { key: SettingsPage; label: string }[] = [
@@ -27,12 +29,18 @@ export const SETTINGS_PAGES: { key: SettingsPage; label: string }[] = [
   { key: "disks", label: "Archive and disks" },
   { key: "import", label: "Import" },
   { key: "map", label: "Map storage" },
+  { key: "holidays", label: "Holidays" },
   { key: "features", label: "Features" },
   { key: "keys", label: "Keys" },
   { key: "accounts", label: "Accounts" },
   { key: "backup", label: "Backup" },
   { key: "advanced", label: "Advanced" },
 ];
+
+/** The pages shown: Holidays only while the Holidays feature is on. */
+export function visiblePages(holidaysOn: boolean): { key: SettingsPage; label: string }[] {
+  return SETTINGS_PAGES.filter((p) => p.key !== "holidays" || holidaysOn);
+}
 
 interface Props {
   page: SettingsPage;
@@ -44,19 +52,23 @@ interface Props {
 }
 
 export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
+  const holidaysOn = useHolidaysOn();
+  // Opened from the Filter window ("Edit holiday calendar…"): shown over it, and Esc comes back to it.
+  const [over] = useState(() => !!document.querySelector(".filter-window"));
   useEffect(() => {
+    const blocking = over ? ".st-window .modal-back, .st-window .pp-window" : ".modal-back, .pp-window";
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !capture.on && !document.querySelector(".modal-back, .pp-window")) {
+      if (e.key === "Escape" && !capture.on && !document.querySelector(blocking)) {
         e.stopPropagation();
         onClose();
       }
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [onClose]);
+  }, [onClose, over]);
 
   return (
-    <div className="st-window" role="dialog" aria-label="Settings">
+    <div className={`st-window${over ? " st-over" : ""}`} role="dialog" aria-label="Settings">
       <header className="st-head">
         <BackToPhotos onBack={onClose} escHint />
         <strong className="st-title-words">
@@ -73,7 +85,7 @@ export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
       </header>
       <div className="st-body">
         <nav className="st-nav" aria-label="Settings pages">
-          {SETTINGS_PAGES.map((p) => (
+          {visiblePages(holidaysOn).map((p) => (
             <button key={p.key} className={`st-nav-item${page === p.key ? " on" : ""}`} aria-current={page === p.key ? "page" : undefined} onClick={() => onPage(p.key)}>
               {p.label}
             </button>
@@ -90,6 +102,8 @@ export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
             <ImportPage />
           ) : page === "map" ? (
             <MapPage />
+          ) : page === "holidays" ? (
+            <HolidaysPage onFeatures={() => onPage("features")} />
           ) : page === "features" ? (
             <FeaturesPage />
           ) : page === "keys" ? (

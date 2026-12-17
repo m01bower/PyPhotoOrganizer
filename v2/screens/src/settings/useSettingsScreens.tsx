@@ -10,7 +10,8 @@ import type { ThemeChoice } from "../theme/useTheme";
 import { applyAppearance, saveShowMarks } from "./appearance";
 import { aliases, passOn } from "./keyBindings";
 import { KEYS_CHANGED } from "./KeysPage";
-import { SettingsWindow, type SettingsPage } from "./SettingsWindow";
+import { useHolidaysOn } from "./holidaysFeature";
+import { SettingsWindow, visiblePages, type SettingsPage } from "./SettingsWindow";
 
 export function useSettingsScreens(
   theme: { choice: ThemeChoice; setChoice: (c: ThemeChoice) => void },
@@ -18,9 +19,12 @@ export function useSettingsScreens(
 ): {
   open: (page?: SettingsPage) => void;
   element: ReactNode;
+  /** The Settings menu's pages: Holidays only while the Holidays feature is on. */
+  pages: { key: SettingsPage; label: string }[];
 } {
   const [page, setPage] = useState<SettingsPage | null>(null);
   const open = useCallback((p: SettingsPage = "appearance") => setPage(p), []);
+  const holidaysOn = useHolidaysOn();
 
   useEffect(() => applyAppearance(), []);
   const marksOn = marks?.on;
@@ -46,5 +50,5 @@ export function useSettingsScreens(
   }, []);
 
   const element = page ? <SettingsWindow page={page} onPage={setPage} theme={theme} marks={marks} onClose={() => setPage(null)} /> : null;
-  return { open, element };
+  return { open, element, pages: visiblePages(holidaysOn) };
 }

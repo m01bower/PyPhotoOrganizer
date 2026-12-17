@@ -415,3 +415,24 @@ the engine-only `run_set_review_status`. Owners to build:
 - Why: the first open of All photos must look as the boards do.
 - Who is affected: filters (C8), the screens' first tab.
 - Status: done
+
+### CC-017 · Holidays from any country or religion, and a whole country at once
+- Asked by: the operator, 2026-12-17 ("where is Thanksgiving and all the other US holidays? We should be able to
+  select which ones ... other country holidays should be addable too"); built by the holidays-page builder.
+- Change: two new calls in `core/filters/service.py`, real module and stand-in:
+  `list_holiday_calendars(cursor, page_size) -> Page[HolidayCalendar]` (Everywhere, the religions, every country and
+  stock market of the catalogue, with how many holidays each offers and how many are in the calendar) and
+  `add_calendar_holidays(calendar, include_optional=False) -> CalendarHolidaysAdded` (every public and religious
+  holiday of one calendar not in the calendar yet; optional days too when asked). New shapes `HolidayCalendar` and
+  `CalendarHolidaysAdded`. The catalogue behind `find_library_holidays` is now the open-source `holidays` library
+  (pinned 0.111 in `pyproject.toml`, bundled by `packaging/pyphoto-engine.spec`), as Spec 3 says: library keys are
+  `"<calendar>:<name>"` ("US:Thanksgiving Day", "Jewish:Hanukkah"); each year's date is looked up in the library for
+  that year. The first catalogue's keys ("thanksgiving_us", "christmas") are still taken, and stored ones are moved
+  to the new keys on first use (audited, names kept). No schema change. Contract tests
+  `test_holidays_calendar_and_rule` (new key form, old key still taken) and
+  `test_holiday_calendars_and_adding_a_whole_calendar` in `tests/contracts/test_filters.py`; types in
+  `screens/src/api/types.ts`.
+- Why: the catalogue was a short hand-written stand-in (no MLK Day, Juneteenth, Hanukkah, Eid, Diwali), and adding
+  a country's holidays one by one is slow; the product may be used worldwide.
+- Who is affected: filters (C8), the screens (Settings › Holidays, the Filter window's Holidays rule).
+- Status: done
