@@ -79,7 +79,7 @@ export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilte
       .then(async (p) => {
         if (!live) return;
         setList(p.items);
-        setChosen((c) => c ?? p.items.find((f) => !f.is_system)?.filter_id ?? p.items[0]?.filter_id ?? null);
+        setChosen((c) => c ?? p.items.find((f) => !f.is_system)?.filter_id ?? null);
         const found = await Promise.all(
           p.items.map((f) =>
             call("filters/get_saved_filter", { filter_id: f.filter_id })
@@ -87,7 +87,11 @@ export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilte
               .then((r) => [f.filter_id, r.count] as const, () => null),
           ),
         );
-        if (live) setCounts(new Map(found.filter((x): x is readonly [number, number] => x !== null)));
+        if (!live) return;
+        const known = new Map(found.filter((x): x is readonly [number, number] => x !== null));
+        setCounts(known);
+        // None of the operator's own yet: open on a list that has photos rather than an empty one.
+        setChosen((c) => c ?? p.items.find((f) => (known.get(f.filter_id) ?? 0) > 0)?.filter_id ?? p.items[0]?.filter_id ?? null);
       })
       .catch((e) => {
         fail(e, "Saved filters");
@@ -372,7 +376,18 @@ export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilte
             <div className="al-label">Your filters</div>
             <ul className="sf-rows" aria-label="Your filters">
               {own.map(listRow)}
-              {!own.length && <li className="muted small al-pad">{words ? "None of yours has that name." : "None yet: + New, or Save as filter in Photo Review."}</li>}
+              {!own.length && (
+                <li className="sf-none">
+                  {words ? (
+                    "None of yours has that name."
+                  ) : (
+                    <>
+                      <strong>None yet</strong>
+                      <span>Set a filter on Photo Review's bar, then Save, or start one here with + New.</span>
+                    </>
+                  )}
+                </li>
+              )}
             </ul>
           </div>
         )}
@@ -521,6 +536,7 @@ export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilte
                 {matches?.photos.map((p) => (
                   <PhotoCell key={p.photo_id} photo={p} photoId={p.photo_id} size="small" selected={false} focused={false} showMarks={false} />
                 ))}
+                {matches && matches.count === 0 && <p className="sf-no-match muted">No photo matches it now.{saved?.is_system ? " Photos join this list when an import or a check finds them." : ""}</p>}
                 {matches && matches.count > matches.photos.length && <div className="sf-more">+{(matches.count - matches.photos.length).toLocaleString()}</div>}
               </div>
             </section>

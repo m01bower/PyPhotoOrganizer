@@ -5,7 +5,7 @@
  * Several photos selected: a short version; stars and colours wait for Apply (the selection bar),
  * Favourite and Red X happen at once.
  */
-import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate } from "../api/filters";
@@ -217,7 +217,12 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   if (single === null && ids.length === 0) {
     return (
       <aside className="details" aria-label="Details">
-        <div className="details-empty muted">Click a photo to see its details here.</div>
+        <section className="details-none" aria-label="No photo chosen">
+          <MousePointerClick size={22} aria-hidden="true" />
+          <strong>No photo chosen</strong>
+          <p className="muted">Click a photo to see its date, marks, place, tags and albums here, and to fix them.</p>
+          <p className="muted small">Ctrl+click adds a photo, Shift+click a run of photos. Space opens the large view.</p>
+        </section>
       </aside>
     );
   }

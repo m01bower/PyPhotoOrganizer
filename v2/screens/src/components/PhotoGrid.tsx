@@ -4,7 +4,7 @@
  * whole group with their tick box. Three sizes: small, medium (default), large.
  */
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ImageSize } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Selection } from "../state/selection";
@@ -51,6 +51,8 @@ interface Props {
   onColumns?: (cols: number) => void;
   /** Width and height to assume before the grid is measured (tests). */
   initialRect?: { width: number; height: number };
+  /** What the grid shows when the view has no photo (a fresh start, a view with none). */
+  emptyState?: ReactNode;
 }
 
 export function buildRows(groups: GridGroup[], folded: Set<string>, cols: number, grouped: boolean): Row[] {
@@ -75,7 +77,7 @@ export function buildRows(groups: GridGroup[], folded: Set<string>, cols: number
 }
 
 export function PhotoGrid(props: Props) {
-  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true } = props;
+  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true, emptyState } = props;
   usePhotoStoreVersion();
   const parentRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(props.initialRect?.width ?? 1000);
@@ -138,18 +140,19 @@ export function PhotoGrid(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection.focus]);
 
+  const none = !data.groups.length || data.total === 0 || data.groups.every((g) => g.count === 0);
   const empty =
-    data.loading && !data.groups.length
+    data.loading && none
       ? "Loading photos…"
-      : !data.groups.length
+      : none
         ? data.error
           ? "The photos could not be loaded."
-          : "No photos match this filter."
+          : (emptyState ?? "No photos match this filter.")
         : null;
 
   return (
     <div ref={parentRef} className="grid-scroll" role="grid" aria-label="Photos" aria-rowcount={rows.length}>
-      {empty && <div className="grid-empty muted">{empty}</div>}
+      {empty && (typeof empty === "string" ? <div className="grid-empty muted">{empty}</div> : empty)}
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {items.map((v) => {
           const row = rows[v.index];

@@ -6,7 +6,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ApiCallError, call } from "./api/client";
 import { combineFilters, makeFilter } from "./api/filters";
-import { PanelLeft, PanelRight, SunMoon } from "lucide-react";
+import { Check, PanelLeft, PanelRight, SunMoon } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { SelectionBar } from "./components/SelectionBar";
 import { useIssueNav } from "./state/useIssueNav";
@@ -20,6 +20,7 @@ import { ImportWindow, type ImportView } from "./import/ImportWindow";
 import { InterruptedImport } from "./import/InterruptedImport";
 import { MenuBar, type MenuItem, type Menus } from "./components/MenuBar";
 import { Popover } from "./components/Popover";
+import { GridEmpty } from "./components/GridEmpty";
 import { GRID_SIZES, PhotoGrid, type GridSize } from "./components/PhotoGrid";
 import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
 import { NoticeArea, useNotices } from "./state/notices";
@@ -675,7 +676,7 @@ export function PhotoReview() {
                             setThemePicker(false);
                           }}
                         >
-                          <span className="menu-check">{theme.choice === choice ? "✓" : ""}</span>
+                          <span className="menu-check">{theme.choice === choice ? <Check size={13} aria-hidden="true" /> : null}</span>
                           {label}
                         </button>
                       </li>
@@ -720,6 +721,18 @@ export function PhotoReview() {
             }
             onSelectGroup={(g, on) => void onSelectGroup(g, on)}
             onColumns={(c) => (cols.current = c)}
+            emptyState={
+              <GridEmpty
+                filtered={!!view.barFilter}
+                narrowed={!!view.nodeRef && view.nodeRef !== "library:all"}
+                title={view.title}
+                onDisks={() => settingsScreens.open("disks")}
+                onImport={() => setImportView("start")}
+                onHelp={() => help.open("getting-started")}
+                onClearFilter={() => setView((v) => ({ ...v, barFilter: null }))}
+                onAllPhotos={() => void onPick({ kind: "node", ref: "library:all", label: "All photos" }, false)}
+              />
+            }
           />
         </div>
         {selection.ids.size >= 2 && (

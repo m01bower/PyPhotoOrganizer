@@ -172,6 +172,9 @@
 .sf-value { text-align: left; color: var(--text); }
 .sf-matches { display: grid; grid-template-columns: repeat(auto-fill, 92px); gap: 5px; }
 .sf-more { display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: var(--radius); color: var(--text-2); min-height: 69px; }
+.sf-no-match { grid-column: 1 / -1; margin: 0; padding: 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius); text-align: center; }
+.sf-none { list-style: none; margin: 4px 10px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius); display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.sf-none strong { color: var(--text); }
 .sf-use { display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
 .sf-use .al-icon { align-self: flex-start; margin-top: 3px; }
 .sf-foot { position: sticky; bottom: 0; margin: auto -22px 0; display: flex; align-items: center; gap: 10px; padding: 10px 22px; border-top: 1px solid var(--line); background: var(--surface); }

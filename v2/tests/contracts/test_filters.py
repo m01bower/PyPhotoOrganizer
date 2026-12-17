@@ -106,6 +106,17 @@ def test_all_photos_includes_photos_in_review(impl, ctx):
     assert {20, 33} <= set(ids(shown))
 
 
+def test_recent_imports_include_photos_in_review(impl, ctx):
+    # CC-015: Recent imports and each import session show every photo the import brought in, those whose
+    # dates still wait in Needs review too, and each node's count is the photos its filter shows
+    recent = filters.get_node_filter(ctx, "library:recent")
+    assert recent["include_in_review"] is True
+    for node in filters.list_tree_nodes(ctx, "library", "library:recent")["items"]:
+        f = filters.get_node_filter(ctx, node["node_ref"])
+        assert f["include_in_review"] is True
+        assert node["count"] == filters.list_photos(ctx, f, page_size=1)["total"]
+
+
 def test_day_groups_name_their_place(impl, ctx):
     # CC-009: a day heading carries the city most of its photos were taken in; other levels have none
     days = filters.list_photo_groups(ctx, flt(group(rule("years", years=[2019]))), ["year", "day"])["groups"]["items"]

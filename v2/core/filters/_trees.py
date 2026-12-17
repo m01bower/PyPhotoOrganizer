@@ -101,16 +101,23 @@ def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None,
 
 
 def _sessions(only: list[str] | None) -> list[TreeNode]:
-    """Import sessions with photos, newest first. A photo counts in the session of any of its revisions."""
-    where, params = "1", []
-    if only is not None:
-        if not only:
-            return []
-        where, params = f"u.import_session_id IN ({', '.join('?' * len(only))})", list(only)
-    counts = {r[0]: r[1] for r in _grouped("u.import_session_id", "JOIN UniquePhotos u ON u.photo_id = p.photo_id",
-                                           where, params, "u.import_session_id") if r[0] is not None}
+    """Import sessions with photos, newest first. A session counts every photo its filter shows: those of any of
+    its revisions, those still in Needs review and those waiting for approval (CC-015)."""
+    if only is not None and not only:
+        return []
     order = runtime.db().query("SELECT session_id FROM ImportSession ORDER BY start_timestamp DESC, session_id DESC")
-    return [_node(f"session:{sid}", session_label(sid), counts[sid], False) for (sid,) in order if sid in counts]
+    rows = []
+    for (sid,) in order:
+        if only is not None and sid not in only:
+            continue
+        n = count_filter(_session_filter(sid))
+        if n:
+            rows.append(_node(f"session:{sid}", session_label(sid), n, False))
+    return rows
+
+
+def _session_filter(sid: str) -> Filter:
+    return make_filter(rule("import_session", session_ids=[sid]), include_in_review=True)   # CC-015
 
 
 def _dates(parent_ref: str | None) -> list[TreeNode]:
@@ -207,7 +214,7 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
             sessions = recent_sessions()
             if not sessions:
                 return make_filter(rule("in_album", album_ids=[0]))   # nothing yet: a filter that finds no photo
-            return make_filter(rule("import_session", session_ids=sessions))
+            return make_filter(rule("import_session", session_ids=sessions), include_in_review=True)   # CC-015
         return make_filter(include_in_review=True)   # All photos: those still in Needs review too (CC-010)
     if kind == "filter" and value.isdigit():
         return get_saved_filter(ctx, int(value))["filter"]
@@ -234,7 +241,7 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
     if kind == "session" and value:
         if runtime.db().query_one("SELECT 1 FROM ImportSession WHERE session_id = ?", (value,)) is None:
             raise not_found("import session", value)
-        return make_filter(rule("import_session", session_ids=[value]))
+        return _session_filter(value)
     if kind == "album" and value.isdigit():
         if runtime.db().query_one("SELECT 1 FROM Albums WHERE id = ?", (int(value),)) is None:
             raise not_found("album", value)
