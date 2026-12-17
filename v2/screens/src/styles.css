@@ -178,6 +178,10 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .level-chip.level-4 { background: #e5705a; }
 .level-chip.level-5 { background: #9aa0a8; }
 .side-link .box-toggle { background: var(--heading); width: 100%; }
+/* The All photos line, chosen when nothing narrower is. */
+.side-all.active .box-head { background: var(--accent-soft); }
+.side-all.active .box-toggle { background: none; }
+.side-all.active .box-title { color: var(--accent); }
 /* The thin line between the sidebar's two groups: finding photos above, work below. */
 .side-divider { flex-shrink: 0; border-top: 1px solid var(--line-strong); margin: 2px 6px; }
 .box-toggle .chev { display: inline-flex; }
