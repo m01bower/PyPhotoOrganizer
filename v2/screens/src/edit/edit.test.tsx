@@ -85,7 +85,14 @@ function editsEngine() {
     turns = (turns + (p.quarter_turns as number)) % 4;
     return { changed: 1, failed: [] };
   });
-  return { edits: () => edits };
+  return {
+    edits: () => edits,
+    clear: () => {
+      keep();
+      edits = [];
+      turns = 0;
+    },
+  };
 }
 
 describe("the preview list", () => {
@@ -254,7 +261,51 @@ describe("Edit view", () => {
     await within(view).findByRole("img", { name: "IMG_1001.jpg, original" });
     await within(view).findByRole("img", { name: "IMG_1001.jpg, edited" });
     expect(within(view).getByText("Original", { selector: ".ed-badge" })).toBeInTheDocument();
-    expect(within(view).getByText("Edited", { selector: ".ed-badge" })).toBeInTheDocument();
+    expect(within(view).getByText("With changes", { selector: ".ed-badge" })).toBeInTheDocument();
+  });
+
+  it("says plainly when a photo has no changes: the switch, the state label and the original", async () => {
+    editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    expect(within(view).getByText("Show:")).toBeInTheDocument();
+    expect(within(view).getByRole("button", { name: "No changes yet" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(view).getByText("Not edited", { selector: ".ed-state" })).toBeInTheDocument();
+    // Original and Side by side still work, and say the picture is the same
+    fireEvent.click(within(view).getByRole("button", { name: "Original" }));
+    await within(view).findByRole("img", { name: "IMG_1001.jpg, original" });
+    expect(within(view).getByText("This photo has no changes")).toBeInTheDocument();
+    fireEvent.click(within(view).getByRole("button", { name: "Side by side" }));
+    await within(view).findByRole("img", { name: "IMG_1001.jpg, edited" });
+    expect(within(view).getAllByText("This photo has no changes")).toHaveLength(1);
+  });
+
+  it("the state label and the switch follow every change, Undo and Back to the original", async () => {
+    const eng = editsEngine();
+    engine.on("edits/delete_edits", () => {
+      eng.clear();
+      return { changed: 1, failed: [] };
+    });
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByText("Not edited", { selector: ".ed-state" });
+    key("q");
+    expect(await within(view).findByText("Edited", { selector: ".ed-state" })).toBeInTheDocument();
+    expect(within(view).getByRole("button", { name: "With changes" })).toBeInTheDocument();
+    expect(within(view).queryByText("This photo has no changes")).toBeNull();
+    key("z", { ctrlKey: true });
+    expect(await within(view).findByText("Not edited", { selector: ".ed-state" })).toBeInTheDocument();
+    expect(within(view).getByRole("button", { name: "No changes yet" })).toBeInTheDocument();
+    key("q");
+    await within(view).findByText("Edited", { selector: ".ed-state" });
+    fireEvent.click(within(view).getByRole("button", { name: "Back to the original" }));
+    expect(await within(view).findByText("Not edited", { selector: ".ed-state" })).toBeInTheDocument();
+    expect(within(view).getByRole("button", { name: "No changes yet" })).toBeInTheDocument();
   });
 
   it("explains failures in plain words", async () => {

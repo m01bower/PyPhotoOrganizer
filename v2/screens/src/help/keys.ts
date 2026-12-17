@@ -68,6 +68,8 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Shift+C", words: "Crop for me: finds a print on a desk, carpet or scanner, or suggests a crop (Edit view)" },
       { keys: "Up and Down arrows", words: "Step through Crop for me's suggestions" },
       { keys: "Enter, Esc", words: "Crop as shown, or cancel the crop (Edit view)" },
+      { keys: "Arrow keys, Shift+arrow", words: "Move the crop corner, side or box grabbed last by 1 screen dot, or 10 (crop tool)" },
+      { keys: "Ctrl+wheel, Space+drag", words: "Zoom in or out, and move around a zoomed photo (crop tool)" },
       { keys: "S", words: "Straighten for me (Edit view)" },
       { keys: "R", words: "Turn right (Edit view)" },
     ],

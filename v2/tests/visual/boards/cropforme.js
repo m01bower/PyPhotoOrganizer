@@ -72,6 +72,38 @@ module.exports = {
     await cropForMe(ui);
     return cleanup(ui, id);
   },
+  // A corner of Crop for me's box dragged a little outward on the print on the desk, the mouse still
+  // down: the loupe magnifies the corner from the full-size picture, away from the pointer.
+  async CropLoupe(ui) {
+    const id = await openEdit(ui, 'desk');
+    await cropForMe(ui);
+    const r = await ui.eval(`(() => { const b = document.querySelector('.ed-corner.tl').getBoundingClientRect();
+      return { x: b.left + 2, y: b.top + 2 }; })()`);
+    ui.mouse('mouseMove', r.x, r.y);
+    ui.mouse('mouseDown', r.x, r.y);
+    for (let i = 1; i <= 10; i++) {
+      ui.mouse('mouseMove', r.x - i, r.y - i);
+      await ui.sleep(16);
+    }
+    await ui.waitFor({ selector: '.ed-loupe' }, 3000);
+    await ui.settle(600);
+    return async () => {
+      ui.mouse('mouseUp', r.x - 10, r.y - 10);
+      await ui.post('edits/delete_edits', { photo_ids: [id] });
+    };
+  },
+  // The edit view's top bar for a photo with no changes ("Not edited", Show: No changes yet), then
+  // after Quick Fix ("Edited", Show: With changes).
+  async EditStateUnedited(ui) {
+    const id = await openEdit(ui, 'subject');
+    return cleanup(ui, id);
+  },
+  async EditStateEdited(ui) {
+    const id = await openEdit(ui, 'subject');
+    await ui.key('q');
+    await ui.settle(1200);
+    return cleanup(ui, id);
+  },
   async CropForMeNothing(ui) {
     const id = await openEdit(ui, 'plain');
     await cropForMe(ui);
