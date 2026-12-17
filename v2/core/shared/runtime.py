@@ -95,6 +95,17 @@ def start_scheduler() -> bool:
     return e.scheduler is not None
 
 
+def start_catch_ups() -> None:
+    """Work the engine starts once on an archive that needs it, each as a resumable background job:
+    placing the camera GPS of photos already archived (places). Called by the web layer after it is
+    ready; a module's refusal is printed, never stops the engine."""
+    import sys
+    try:
+        importlib.import_module("core.places.jobs").catch_up_camera_positions()
+    except Exception as exc:                          # noqa: BLE001 - start-up must go on
+        print(f"placing camera GPS: {exc}", file=sys.stderr, flush=True)
+
+
 def stop_engine() -> None:
     global _engine
     if _engine is not None:
