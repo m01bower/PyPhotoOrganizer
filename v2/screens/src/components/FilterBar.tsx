@@ -5,13 +5,15 @@
  * section and filter, with Back to the default five once anything changed. Shortcuts can be
  * dragged into any order; a blue line shows where one will land. Pinning never changes the photos.
  */
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent, type ReactNode } from "react";
+import { ChevronDown, Funnel, Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { RULE_WORDS, SECTIONS, makeFilter, ruleOf, ruleValue, withRule } from "../api/filters";
+import { RULE_WORDS, SECTIONS, makeFilter, ruleOf, ruleValue, ruleWords, withRule } from "../api/filters";
 import type { Filter, FilterBarShortcuts, FilterGroup, FilterRule, RuleKind, SavedFilterInfo } from "../api/types";
 import { useNotices } from "../state/notices";
 import { Popover } from "./Popover";
-import { RuleEditor } from "./RuleEditor";
+import { FilterLine } from "./FilterLine";
+import "./filter.css";
 
 interface Props {
   filter: Filter | null;
@@ -87,22 +89,19 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
     void saveShortcuts(list);
   };
 
-  const allChoices: string[] = [
-    // A section of one rule (Whose photos) is listed once, as the section.
-    ...SECTIONS.flatMap((s) => [`section:${s.key}`, ...(s.kinds.length > 1 ? s.kinds.map((k) => `rule:${k}`) : [])]),
-    ...saved.map((f) => `filter:${f.filter_id}`),
-  ];
+  const changed = !!bar && !bar.is_default;
 
   return (
     <div className="filter-bar">
       <button className="filter-btn" onClick={onOpenWindow} title="Filter window (Ctrl+F)">
-        <span aria-hidden="true">⏷</span> Filter
+        <Funnel size={14} aria-hidden="true" /> Filter
       </button>
       <div className="filter-rows">
         <div className="shortcuts" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
           {shortcuts.map((s, i) => {
             const kinds = shortcutKinds(s);
             const inUse = kinds.some((k) => ruleOf(filter, k));
+            const title = shortcutWords(s, saved);
             return (
               <div
                 key={s}
@@ -120,13 +119,14 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
                 }}
               >
                 <button className={`shortcut${inUse ? " in-use" : ""}`} aria-expanded={open === s} onClick={() => setOpen(open === s ? null : s)}>
-                  {shortcutWords(s, saved)} <span className="chev">⌄</span>
+                  {title} <ChevronDown size={12} aria-hidden="true" className="chev" />
                 </button>
                 {open === s && (
-                  <Popover onClose={() => setOpen(null)} label={shortcutWords(s, saved)}>
+                  <Popover onClose={() => setOpen(null)} className="shortcut-pop" label={title}>
+                    <PopHead title={title} onDone={() => setOpen(null)} />
                     {s.startsWith("filter:") ? (
                       <div className="rule-editor">
-                        <p>Show the photos of the saved filter “{shortcutWords(s, saved)}”.</p>
+                        <p>Show the photos of the saved filter “{title}”.</p>
                         <button
                           className="btn primary"
                           onClick={async () => {
@@ -143,40 +143,49 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
                         </button>
                       </div>
                     ) : (
-                      kinds.map((k) => <RuleEditor key={k} kind={k} rule={ruleOf(filter, k)} onChange={(r) => setRule(k, r)} />)
+                      <ShortcutLines kinds={kinds} filter={filter} setRule={setRule} />
                     )}
-                    <div className="popover-foot">
-                      <button className="btn" onClick={() => setOpen(null)}>
-                        Done
-                      </button>
-                    </div>
                   </Popover>
                 )}
               </div>
             );
           })}
           <div className={`shortcut-wrap${dropAt === shortcuts.length && dragging !== null ? " drop-before" : ""}`} onDragOver={(e) => { e.preventDefault(); setDropAt(shortcuts.length); }}>
-            <button className="shortcut plus" aria-label="Choose what is on the bar" onClick={() => setOpen(open === "+" ? null : "+")}>
-              +
+            <button className="shortcut plus" aria-label="Choose what is on the bar" aria-expanded={open === "+"} onClick={() => setOpen(open === "+" ? null : "+")}>
+              <Plus size={15} aria-hidden="true" />
             </button>
             {open === "+" && (
               <Popover onClose={() => setOpen(null)} className="checklist" label="Choose what is on the bar">
-                <div className="muted small">Shown on the bar. Pinning never changes which photos are shown.</div>
-                {allChoices.map((c) => (
-                  <label key={c} className={c.startsWith("section:") ? "check section" : "check"}>
-                    <input
-                      type="checkbox"
-                      checked={shortcuts.includes(c)}
-                      onChange={() => void saveShortcuts(shortcuts.includes(c) ? shortcuts.filter((x) => x !== c) : [...shortcuts, c])}
-                    />
-                    {shortcutWords(c, saved)}
-                  </label>
-                ))}
-                {bar && !bar.is_default && (
-                  <button className="link" onClick={() => void saveShortcuts(null)}>
-                    Back to the default five
-                  </button>
-                )}
+                <PopHead title="Show on the bar" onDone={() => setOpen(null)} />
+                <div className="check-cols">
+                  {SECTIONS.map((sec) => {
+                    const id = `section:${sec.key}`;
+                    // A section of one rule (Whose photos) is listed once, as the section.
+                    const rules = sec.kinds.length > 1 ? sec.kinds : [];
+                    return (
+                      <CheckBox key={sec.key} head={<Check id={id} words={sec.title} section shortcuts={shortcuts} save={saveShortcuts} />}>
+                        {rules.map((k) => (
+                          <Check key={k} id={`rule:${k}`} words={RULE_WORDS[k]} shortcuts={shortcuts} save={saveShortcuts} />
+                        ))}
+                      </CheckBox>
+                    );
+                  })}
+                  {saved.length > 0 && (
+                    <CheckBox group={false} head={<span className="check-head-title">Saved filters</span>}>
+                      {saved.map((f) => (
+                        <Check key={f.filter_id} id={`filter:${f.filter_id}`} words={f.name} shortcuts={shortcuts} save={saveShortcuts} />
+                      ))}
+                    </CheckBox>
+                  )}
+                </div>
+                <div className="check-foot">
+                  <span className="muted">Drag the shortcuts on the bar to change their order. Pinning never changes which photos are shown.</span>
+                  {changed && (
+                    <button className="link" onClick={() => void saveShortcuts(null)}>
+                      Back to the default five
+                    </button>
+                  )}
+                </div>
               </Popover>
             )}
           </div>
@@ -186,7 +195,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
           </button>
           <div className="shortcut-wrap">
             <button className="btn ghost" aria-expanded={open === "save"} onClick={() => setOpen(open === "save" ? null : "save")}>
-              Save ⌄
+              Save <ChevronDown size={12} aria-hidden="true" />
             </button>
             {open === "save" && (
               <Popover onClose={() => setOpen(null)} className="right" label="Save">
@@ -230,7 +239,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
               <span key={i} className="chip-wrap">
                 {i > 0 && (
                   <button
-                    className="join"
+                    className="join plain"
                     title="Switch between and and or"
                     onClick={() => {
                       if (!filter) return;
@@ -243,9 +252,16 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
                 )}
                 <span className={`chip filter-chip${it.node.type === "rule" && it.node.negate ? " negated" : ""}`}>
                   <button className="chip-open" onClick={() => (it.node.type === "rule" && shortcuts.includes(`rule:${it.node.kind}`) ? setOpen(`rule:${it.node.kind}`) : onOpenWindow())}>
-                    <span className="muted">{it.node.type === "rule" ? RULE_WORDS[it.node.kind] : "Group"}</span>
-                    {it.node.type === "rule" && it.node.negate && <span className="not"> is not</span>}{" "}
-                    <strong>{nodeWords(it.node)}</strong>
+                    {it.node.type === "rule" ? (
+                      <>
+                        <span className="muted">{ruleWords(it.node).name}</span>
+                        {ruleWords(it.node).not && <span className="not"> is not</span>} <strong>{ruleWords(it.node).value}</strong>
+                      </>
+                    ) : (
+                      <>
+                        <span className="muted">Group</span> <strong>{nodeWords(it.node)}</strong>
+                      </>
+                    )}
                   </button>
                   <button
                     className="chip-x"
@@ -256,7 +272,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
                       onChange(rest.length ? { ...filter, root: { ...filter.root, items: rest } } : null);
                     }}
                   >
-                    ×
+                    <X size={12} aria-hidden="true" />
                   </button>
                 </span>
               </span>
@@ -265,5 +281,55 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
         )}
       </div>
     </div>
+  );
+}
+
+/** A drop-down's heading: its title, and Done at the right (boards FilterFinalMarks, FilterFinalAdd). */
+function PopHead({ title, onDone }: { title: string; onDone: () => void }) {
+  return (
+    <div className="pop-head">
+      <strong>{title}</strong>
+      <button className="btn primary" onClick={onDone}>
+        Done
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A shortcut's drop-down: one filter line per rule, with its common choices; a section (Marks)
+ * lists its lines folded, a single filter starts open.
+ */
+function ShortcutLines({ kinds, filter, setRule }: { kinds: RuleKind[]; filter: Filter | null; setRule: (k: RuleKind, r: FilterRule | null) => void }) {
+  const [openLine, setOpenLine] = useState<RuleKind | null>(kinds.length === 1 ? kinds[0] : null);
+  return (
+    <div className="lines pop-lines">
+      {kinds.map((k) => (
+        <FilterLine key={k} kind={k} rule={ruleOf(filter, k)} onChange={(r) => setRule(k, r)} open={openLine === k} onToggle={() => setOpenLine(openLine === k ? null : k)} />
+      ))}
+    </div>
+  );
+}
+
+/** A section's box in the checklist; ticking its heading puts the whole section on the bar as one shortcut. */
+function CheckBox({ head, group = true, children }: { head: ReactNode; group?: boolean; children?: ReactNode }) {
+  return (
+    <div className="check-box">
+      <div className="check-box-head">
+        {head}
+        {group && <span className="muted small" title="Ticked, the whole section is one shortcut">Group</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Check({ id, words, section = false, shortcuts, save }: { id: string; words: string; section?: boolean; shortcuts: string[]; save: (l: string[]) => Promise<void> }) {
+  const on = shortcuts.includes(id);
+  return (
+    <label className={section ? "check section" : "check"}>
+      <input type="checkbox" checked={on} onChange={() => void save(on ? shortcuts.filter((x) => x !== id) : [...shortcuts, id])} />
+      {words}
+    </label>
   );
 }

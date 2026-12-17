@@ -1,0 +1,96 @@
+/* The filter bar, its drop-downs and the filter window (Spec 7, boards FilterFinal*). Loaded after
+   styles.css, so these rules refine the shared ones there. */
+
+.filter-btn.filter-btn { display: inline-flex; align-items: center; gap: 6px; }
+.shortcut.shortcut { display: inline-flex; align-items: center; gap: 3px; }
+.shortcut .chev, .btn svg { opacity: 0.7; }
+.shortcut.plus.plus { padding: 4px 6px; }
+.filter-bar .btn.ghost { display: inline-flex; align-items: center; gap: 3px; }
+
+/* Chips row: "and" is a plain word that can be clicked to read "or". */
+.join.plain { background: none; color: var(--muted); border: none; padding: 0 4px; font-size: 13px; border-radius: 4px; }
+.join.plain:hover { color: var(--accent); background: var(--accent-soft); }
+.chip.filter-chip { gap: 6px; padding: 2px 6px 2px 8px; }
+.chip.filter-chip .chip-x { display: inline-flex; }
+.chip .not, .rule-card .not, .line-value.not { color: var(--red); }
+
+/* Drop-downs: a heading with Done at the right. */
+.pop-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 4px 8px; }
+.pop-head .btn { padding: 3px 14px; }
+.popover.shortcut-pop { min-width: 560px; padding: 8px 10px; }
+.pop-lines { border-top: 1px solid var(--line); margin: 0 -10px -8px; }
+.pop-lines .line { padding: 0 10px; }
+
+/* Filter lines: name, common choices, All N / Set / Close, pin. */
+.line-head.line-head { gap: 8px; }
+.line-name.line-name { min-width: 112px; flex-shrink: 0; }
+.line-picks { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.line-pick { background: none; border: none; padding: 1px 6px; border-radius: 4px; color: var(--text-2); }
+.line-pick:hover { background: var(--surface-3); color: var(--text); }
+.line-pick.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.line-pick.on.not { background: var(--red); color: var(--accent-text); }
+.line-value.line-value { color: var(--text-2); margin-left: 6px; flex: none; }
+.line-more { display: inline-flex; align-items: center; gap: 3px; background: none; border: none; color: var(--muted); padding: 2px 4px; white-space: nowrap; }
+.line-more:hover { color: var(--accent); }
+.line.open > .rule-editor {
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.pin.pin { display: inline-flex; align-items: center; opacity: 1; filter: none; color: var(--muted); padding: 2px; border-radius: 4px; }
+.pin.pin:hover { color: var(--text); background: var(--surface-3); }
+.pin.pin.on { color: var(--accent); }
+.pin.on svg { fill: currentColor; }
+
+/* The rule editor: Start and End labelled above their fields, Remove rule at the bottom right. */
+.date-range.date-range { align-items: flex-end; }
+.date-field { display: inline-flex; flex-direction: column; gap: 2px; }
+.date-to { padding-bottom: 6px; }
+.date-x { padding-bottom: 6px; }
+.add-link { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+.rule-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 6px; }
+.rule-foot .link { color: var(--text-2); }
+
+/* The filter window. */
+.modal.filter-window { width: min(1240px, 96vw); height: min(900px, 94vh); }
+.filter-window .modal-head { gap: 14px; }
+.find-box {
+  display: inline-flex; align-items: center; gap: 6px; width: 230px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); padding: 0 8px; color: var(--muted);
+}
+.find-box .find { flex: 1; background: none; border: none; outline: none; padding: 5px 0; color: var(--text); min-width: 0; }
+.pinned-note { display: inline-flex; align-items: center; gap: 6px; }
+.btn.icon { display: inline-flex; align-items: center; padding: 4px; }
+.fbox .box-toggle svg { transition: transform 0.1s; }
+.fbox .box-toggle svg.folded { transform: rotate(-90deg); }
+.box-set { color: var(--accent); font-size: 12px; white-space: nowrap; }
+.filter-left.filter-left { padding-right: 12px; }
+.filter-right.filter-right { background: var(--surface); }
+.reads-as.reads-as { display: flex; gap: 14px; }
+.link.muted-link { color: var(--muted); }
+
+/* Your filter: numbered groups; the group new rules go to has the accent border. */
+.group-box-head.group-box-head { justify-content: flex-start; }
+.group-box-head .spacer { flex: 1; }
+.group-box-head .add-here { text-decoration: underline; color: var(--text-2); }
+.group-not { color: var(--muted); }
+.rule-card.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.rule-card .chip-x { display: inline-flex; }
+.join.join { display: inline-flex; align-items: center; gap: 2px; }
+
+/* Choosing what is on the bar: sections as boxes in three columns. */
+.popover.checklist { min-width: 600px; padding: 10px 12px; display: block; }
+.check-cols { columns: 3 180px; column-gap: 10px; }
+.check-box {
+  break-inside: avoid; margin-bottom: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+  overflow: hidden; background: var(--surface);
+}
+.check-box-head { display: flex; align-items: center; justify-content: space-between; background: var(--heading); padding-right: 8px; }
+.check-box .check { padding: 3px 8px 3px 10px; }
+.check-box .check.section { margin-top: 0; padding: 5px 8px 5px 10px; }
+.check-head-title { font-weight: 600; padding: 5px 10px; }
+.check input { accent-color: var(--accent); }
+.check-foot { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding-top: 4px; }
+.line-pick.on.elsewhere { opacity: 0.85; }
