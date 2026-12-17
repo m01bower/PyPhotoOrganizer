@@ -131,3 +131,45 @@ def test_an_unknown_key_or_calendar(engine_db, ctx):
         with pytest.raises(ServiceError) as e:
             call()
         assert e.value.code is ErrorCode.NOT_FOUND
+
+
+# --- Holidays on the same days as one already in the calendar --------------------------------
+
+def test_adding_a_country_leaves_out_its_copies_of_the_starter_holidays(engine_db, ctx):
+    us = filters.add_calendar_holidays(ctx, "US")
+    names = {h["name"] for h in us["added"]}
+    same = {s["name"]: s["same_as"] for s in us["same_days"]}
+    assert same == {"Christmas Day": "Christmas", "New Year's Day": "New Year"}
+    assert "Christmas Day" not in names and "New Year's Day" not in names and "Thanksgiving Day" in names
+    assert us["already"] == 0
+    calendar = [h["name"] for h in filters.list_holidays(ctx)["items"]]
+    assert calendar.count("Christmas") == 1 and "Christmas Day" not in calendar
+    with_optional = filters.add_calendar_holidays(ctx, "US", True)
+    assert {s["name"]: s["same_as"] for s in with_optional["same_days"]}["Easter Sunday"] == "Easter"
+
+
+def test_a_second_country_leaves_out_what_the_first_brought(engine_db, ctx):
+    filters.add_calendar_holidays(ctx, "US")
+    ca = filters.add_calendar_holidays(ctx, "CA", True)      # Canada files Thanksgiving as optional
+    same = {s["name"]: s["same_as"] for s in ca["same_days"]}
+    assert same["Labor Day"] == "Labor Day" and same["Christmas Day"] == "Christmas"
+    assert "Thanksgiving Day" in {h["name"] for h in ca["added"]}      # Canada's is in October: not a copy
+    assert "Canada Day" in {h["name"] for h in ca["added"]}
+
+
+def test_adding_one_copy_says_which_holiday_it_copies(engine_db, ctx):
+    with pytest.raises(ServiceError) as e:
+        filters.add_holiday_from_library(ctx, "US:Christmas Day")
+    assert e.value.code is ErrorCode.CONFLICT
+    assert e.value.details["same_as"] == "Christmas"
+    assert "Christmas Day falls on the same days as Christmas" in e.value.message
+
+
+def test_sharing_a_day_by_chance_or_with_an_own_date_is_not_a_copy(engine_db, ctx):
+    filters.create_holiday(ctx, {"name": "Mum's birthday", "source": "personal", "month": 7, "day": 4})
+    assert filters.add_holiday_from_library(ctx, "US:Independence Day")["name"] == "Independence Day"
+    filters.add_holiday_from_library(ctx, "Jewish:Hanukkah")
+    # Hanukkah fell on 25 December in 2024 only; Christmas Day is left out for being Christmas, nothing else
+    us = filters.add_calendar_holidays(ctx, "US")
+    assert [s["same_as"] for s in us["same_days"] if s["name"] == "Christmas Day"] == ["Christmas"]
+    assert all(s["same_as"] != "Hanukkah" for s in us["same_days"])

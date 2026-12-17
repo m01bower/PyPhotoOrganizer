@@ -111,6 +111,7 @@ LIBRARY: dict[str, dict[str, Any]] = {
     "Christian:Easter": _lib("Easter", _easter, None, "religious", "Christian", 2, 1),
     "US:Thanksgiving Day": _lib("Thanksgiving Day", lambda y: _nth_weekday(y, 11, 3, 4), "US", after=3),
     "US:Independence Day": _lib("Independence Day", lambda y: date(y, 7, 4), "US"),
+    "US:Christmas Day": _lib("Christmas Day", lambda y: date(y, 12, 25), "US", before=1, after=1),
     "SE:Midsummer Eve": _lib("Midsummer Eve",
                              lambda y: date(y, 6, 19) + timedelta(days=(4 - date(y, 6, 19).weekday()) % 7),
                              "SE", after=1),
@@ -133,6 +134,29 @@ ALIASES = {"christmas": "Christian:Christmas", "new_year": "World:New Year", "ea
 
 def _calendar_of(key: str) -> str:
     return key.split(":", 1)[0]
+
+
+def _same_days(key: str) -> tuple[Any, ...] | None:
+    """The holiday's day in 2020 to 2030, as the real module compares two library holidays (CC-017)."""
+    days = tuple(LIBRARY[key]["day"](y) for y in range(2020, 2031))
+    return days if sum(d is not None for d in days) >= 5 else None
+
+
+def _calendar_days() -> dict[tuple[Any, ...], list[str]]:
+    out: dict[tuple[Any, ...], list[str]] = {}
+    for h in sorted(_state["holidays"].values(), key=lambda h: h["holiday_id"]):
+        days = _same_days(ALIASES.get(h["library_key"], h["library_key"])) if h["source"] == "library" else None
+        if days:
+            out.setdefault(days, []).append(h["name"])
+    return out
+
+
+def _copy_of(days: tuple[Any, ...] | None, name: str, taken: dict[tuple[Any, ...], list[str]]) -> str | None:
+    """Same days and a shared word in the names, as the real module decides (CC-017)."""
+    def words(n: str) -> set[str]:
+        return set(re.findall(r"[a-z0-9]+", n.lower().replace("'s", ""))) - {"day", "the", "of", "and", "national",
+                                                                              "holiday", "s", "eve", "sunday", "monday"}
+    return next((n for n in taken.get(days, []) if words(n) & words(name)), None) if days else None
 
 
 # --- Module state ----------------------------------------------------------------------------
@@ -1426,6 +1450,10 @@ def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
         raise not_found("library holiday", library_key)
     if any(h["library_key"] == key for h in _state["holidays"].values()):
         raise ServiceError(ErrorCode.CONFLICT, "that holiday is already in the calendar")
+    same_as = _copy_of(_same_days(key), LIBRARY[key]["name"], _calendar_days())
+    if same_as:
+        raise ServiceError(ErrorCode.CONFLICT, f"{LIBRARY[key]['name']} falls on the same days as {same_as}, which is "
+                           f"in your calendar already", {"library_key": key, "same_as": same_as})
     return _holiday_shape(_new_holiday_from_library(key))
 
 
@@ -1450,8 +1478,21 @@ def add_calendar_holidays(ctx: RequestContext, calendar: str, include_optional: 
         raise invalid("include_optional", "true or false")
     keys = [k for k in keys if include_optional or LIBRARY[k]["category"] != "optional"]
     have = {h["library_key"] for h in _state["holidays"].values()}
-    added = [_holiday_shape(_new_holiday_from_library(k)) for k in keys if k not in have]
-    return {"added": added, "already": len(keys) - len(added)}
+    taken = _calendar_days()
+    added, same = [], []
+    for k in keys:
+        if k in have:
+            continue
+        days = _same_days(k)
+        copy_of = _copy_of(days, LIBRARY[k]["name"], taken)
+        if copy_of:
+            same.append({"library_key": k, "name": LIBRARY[k]["name"], "same_as": copy_of})
+            continue
+        added.append(_holiday_shape(_new_holiday_from_library(k)))
+        if days:
+            taken.setdefault(days, []).append(LIBRARY[k]["name"])
+    already = len(keys) - len(added) - len(same)
+    return {"added": added, "already": already, "same_days": same}  # type: ignore[typeddict-item]
 
 
 def create_holiday(ctx: RequestContext, holiday: NewHoliday) -> Holiday:

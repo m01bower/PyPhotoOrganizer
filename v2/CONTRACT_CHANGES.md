@@ -435,4 +435,10 @@ the engine-only `run_set_review_status`. Owners to build:
 - Why: the catalogue was a short hand-written stand-in (no MLK Day, Juneteenth, Hanukkah, Eid, Diwali), and adding
   a country's holidays one by one is slow; the product may be used worldwide.
 - Who is affected: filters (C8), the screens (Settings › Holidays, the Filter window's Holidays rule).
+- Amended 2026-12-17 (operator: whole-country adds brought "Christmas Day" and "New Year's Day" beside the starter
+  Christmas and New Year): a library holiday that falls on the same day as a library holiday already in the
+  calendar in every year from 2020 to 2030, and shares a word of its name, is a copy. `add_calendar_holidays` leaves
+  copies out and lists them in the new `CalendarHolidaysAdded.same_days` (`SameDayHoliday`: library_key, name,
+  same_as); `add_holiday_from_library` refuses one with CONFLICT, details `same_as`. Own dates never count, and
+  holidays that share a day by rule but not a name (Canada's Thanksgiving, the US's Columbus Day) are not copies.
 - Status: done

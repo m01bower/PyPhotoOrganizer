@@ -4,7 +4,7 @@ import type { FeatureInfo, FilterRule, Holiday, HolidayCalendar, HolidayDate, Li
 import { RuleEditor } from "../components/RuleEditor";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
-import { windowWords } from "./HolidaysPage";
+import { sameDayWords, windowWords } from "./HolidaysPage";
 import { SettingsWindow, type SettingsPage } from "./SettingsWindow";
 
 let engine: FakeEngine;
@@ -123,7 +123,14 @@ describe("Settings › Holidays", () => {
   });
 
   it("adds all holidays of a country, and says so when none is chosen", async () => {
-    engine.on("filters/add_calendar_holidays", () => ({ added: [hol(10, "Veterans Day"), hol(11, "Labor Day")], already: 1 }));
+    engine.on("filters/add_calendar_holidays", () => ({
+      added: [hol(10, "Veterans Day"), hol(11, "Labor Day")],
+      already: 1,
+      same_days: [
+        { library_key: "US:Christmas Day", name: "Christmas Day", same_as: "Christmas" },
+        { library_key: "US:New Year's Day", name: "New Year's Day", same_as: "New Year" },
+      ],
+    }));
     open();
     const add = await screen.findByRole("button", { name: "Add all holidays" });
     fireEvent.click(add);
@@ -134,7 +141,11 @@ describe("Settings › Holidays", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Add all holidays of United States" }));
     await waitFor(() => expect(engine.callsTo("filters/add_calendar_holidays")).toEqual([{ calendar: "US", include_optional: true }]));
-    expect(await screen.findByText("2 holidays of United States were added; 1 was in your calendar already.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "2 holidays of United States were added; 1 was in your calendar already. Christmas Day and New Year's Day were already in your calendar, as Christmas and New Year.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("adds a birthday, checking the day first", async () => {
@@ -180,6 +191,27 @@ describe("Settings › Holidays", () => {
     expect(screen.queryByText(/holidays feature/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open Features" }));
     expect(onPage).toHaveBeenCalledWith("features");
+  });
+
+  it("adding one holiday that copies one in the calendar says which, in plain words", async () => {
+    const found: LibraryHoliday[] = [{ library_key: "US:Christmas Day", name: "Christmas Day", country: "US", category: "public", religion: "Christian", in_calendar: false }];
+    engine.on("filters/find_library_holidays", () => ({ items: found, next_cursor: "", total: 1 }));
+    engine.on("filters/add_holiday_from_library", () => {
+      throw new FakeError(409, "CONFLICT", "Christmas Day falls on the same days as Christmas, which is in your calendar already", {
+        library_key: "US:Christmas Day",
+        same_as: "Christmas",
+      });
+    });
+    open();
+    fireEvent.change(await screen.findByLabelText("Search the holidays"), { target: { value: "Christmas" } });
+    fireEvent.click(within(await screen.findByLabelText("Holidays found")).getByRole("button", { name: "Add" }));
+    expect(
+      await screen.findByText("Christmas Day falls on the same days as Christmas, which is in your calendar already, so it was not added. Remove Christmas first if you want this one instead."),
+    ).toBeInTheDocument();
+  });
+
+  it("names one left-out holiday on its own", () => {
+    expect(sameDayWords([{ library_key: "US:Christmas Day", name: "Christmas Day", same_as: "Christmas" }])).toBe("Christmas Day was already in your calendar, as Christmas.");
   });
 
   it("puts a window in words", () => {

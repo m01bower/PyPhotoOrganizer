@@ -326,10 +326,18 @@ class HolidayCalendar(TypedDict):
     in_calendar: int                       # how many of them are in the operator's calendar
 
 
+class SameDayHoliday(TypedDict):
+    """A holiday add_calendar_holidays left out: it falls on the same days as one already in the calendar (CC-017)."""
+    library_key: str
+    name: str                              # "Christmas Day"
+    same_as: str                           # the calendar's holiday on those days: "Christmas"
+
+
 class CalendarHolidaysAdded(TypedDict):
     """What add_calendar_holidays did (CC-017)."""
     added: list[Holiday]
     already: int                           # holidays of that calendar that were in the calendar already
+    same_days: list[SameDayHoliday]        # left out: the calendar has a holiday on the very same days
 
 
 class Holiday(TypedDict):
@@ -766,8 +774,9 @@ def add_holiday_from_library(ctx: RequestContext, library_key: str) -> Holiday:
     New Year 31 December 18:00 to 1 January, Easter Good Friday to Easter Monday, and so on).
 
     Outcome: the holiday and its dates for every year in the archive.
-    Errors: NOT_FOUND (unknown key), CONFLICT (already in the calendar),
-    NOT_AVAILABLE (holidays off).
+    Errors: NOT_FOUND (unknown key), CONFLICT (already in the calendar; or a library holiday of the calendar falls
+    on the same day in every year from 2020 to 2030, as the United States' Christmas Day and Christianity's
+    Christmas do: details same_as names it, CC-017), NOT_AVAILABLE (holidays off).
     """
     from core.filters import _holidays
     return _holidays.add_holiday_from_library(ctx, library_key)
@@ -849,7 +858,9 @@ def list_holiday_calendars(ctx: RequestContext, cursor: str | None = None,
 def add_calendar_holidays(ctx: RequestContext, calendar: str, include_optional: bool = False) -> CalendarHolidaysAdded:
     """Add every holiday of one calendar (a country, a religion, a market, Everywhere) that is not in the operator's
     calendar yet, each with its default window (CC-017). include_optional adds the calendar's optional days too
-    (Groundhog Day, Halloween); without it only its public and religious holidays are added.
+    (Groundhog Day, Halloween); without it only its public and religious holidays are added. A holiday on the same
+    day as a library holiday already in the calendar, in every year from 2020 to 2030 (the United States' Christmas
+    Day when Christianity's Christmas is there), is left out and listed in same_days.
 
     Outcome: the holidays added, with their dates for every year in the archive, in one change.
     Errors: NOT_FOUND (unknown calendar), INVALID_INPUT (include_optional not true or false),

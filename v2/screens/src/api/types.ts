@@ -303,6 +303,7 @@ export interface Blocker {
 export interface CalendarHolidaysAdded {
   added: Holiday[];
   already: number;
+  same_days: SameDayHoliday[];
 }
 
 export interface CameFrom {
@@ -1604,6 +1605,13 @@ export interface RotationPreview {
   sample: PhotoSummary[];
 }
 
+/** A holiday add_calendar_holidays left out: it falls on the same days as one already in the calendar (CC-017). */
+export interface SameDayHoliday {
+  library_key: string;
+  name: string;
+  same_as: string;
+}
+
 export interface SampleFile {
   photo_id: number;
   root_id: number;
@@ -2445,7 +2453,7 @@ export interface ApiFunctions {
   "filewriter/preview_write_to_files": { params: { scope: WriteScope }; result: WritePreview };
   /** Write pending changes into the files: Run now, or a selection or saved filter. */
   "filewriter/start_write_to_files": { params: { scope: WriteScope }; result: number };
-  /** Add every holiday of one calendar (a country, a religion, a market, Everywhere) that is not in the operator's calendar yet, each with its default window (CC-017). include_optional adds the calendar's optional days too (Groundhog Day, Halloween); without it only its public and religious holidays are added. */
+  /** Add every holiday of one calendar (a country, a religion, a market, Everywhere) that is not in the operator's calendar yet, each with its default window (CC-017). include_optional adds the calendar's optional days too (Groundhog Day, Halloween); without it only its public and religious holidays are added. A holiday on the same day as a library holiday already in the calendar, in every year from 2020 to 2030 (the United States' Christmas Day when Christianity's Christmas is there), is left out and listed in same_days. */
   "filters/add_calendar_holidays": { params: { calendar: string; include_optional?: boolean }; result: CalendarHolidaysAdded };
   /** Add a library holiday to the calendar, with its default window (Christmas 24 to 26 December, New Year 31 December 18:00 to 1 January, Easter Good Friday to Easter Monday, and so on). */
   "filters/add_holiday_from_library": { params: { library_key: string }; result: Holiday };
