@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 
 const cfg = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--config') + 1], 'utf8'));
 const { startEngine } = require(path.join(cfg.v2, 'desktop', 'src', 'engine.js'));
@@ -220,7 +220,7 @@ async function shoot(win, board, origin) {
   let failed = null;
   let cleanup = null;   // a script may return a function that undoes what it changed, run after the shot
   try {
-    await u.waitFor({ selector: '[role=gridcell]' }, 15000);
+    await u.waitFor({ selector: cfg.ready || '[role=gridcell]' }, 15000);
     await u.settle();
     const script = BOARDS[board.base];
     if (!script) notes.push('state not reachable: no script for this board');
@@ -246,6 +246,8 @@ async function main() {
     onLog: (line) => log.write(line + '\n'),
   });
   const { origin, launchUrl } = engine.ready;
+  // The folder picker answers with the scene's folder (a scene's second card), or nothing chosen.
+  ipcMain.handle('pyphoto:pick-folder', () => cfg.pick_folder || null);
   const win = new BrowserWindow({
     width: W, height: H, useContentSize: true, show: false, paintWhenInitiallyHidden: true,
     webPreferences: { offscreen: true, contextIsolation: true, nodeIntegration: false, sandbox: true,
