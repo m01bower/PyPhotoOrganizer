@@ -89,6 +89,15 @@ export interface ContextActions {
   /** Delete marked photos…: the red-X photos, or an offer to mark these. */
   deleteMarked: () => void;
   notBuilt: (what: string) => void;
+  /** Edit (E), Underwater fix (U) and Compare side by side (C): Photo Review's photo actions. */
+  edit?: () => void;
+  underwater?: () => void;
+  compare?: () => void;
+  /** Rotate (R) a quarter turn. */
+  rotate?: () => void;
+  /** Set owner… and Export… for these photos. */
+  setOwner?: () => void;
+  exportPhotos?: () => void;
 }
 
 export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void }) {
@@ -137,14 +146,21 @@ export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: num
         </button>
       </div>
       <ul>
+        {item("Open large", actions.openLarge, "Space")}
+        {actions.edit && item("Edit", actions.edit, "E")}
+        {actions.compare && item("Compare side by side", actions.compare, "C")}
+        {actions.underwater && item("Underwater fix", actions.underwater, "U")}
+        <li className="sep" role="separator" />
         {item("Favourite", actions.favourite, "F")}
         {item("Mark for delete (red X)", actions.redX, "D")}
-        {item("Correct date", () => actions.notBuilt("Correct date for several photos"), "C")}
+        {item("Correct date", () => actions.notBuilt("Correct date for several photos"))}
         {item("Add to album…", actions.addToAlbum, "A")}
         {item("Tag…", () => actions.notBuilt("Tagging several photos"))}
-        {item("Rotate", () => actions.notBuilt("Rotate"), "R")}
+        {item("Rotate", actions.rotate ?? (() => actions.notBuilt("Rotate")), "R")}
+        {actions.setOwner && item("Set owner…", actions.setOwner)}
+        {actions.exportPhotos && item("Export…", actions.exportPhotos)}
+        <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}
-        {item("Open large", actions.openLarge, "Space")}
       </ul>
     </div>
   );

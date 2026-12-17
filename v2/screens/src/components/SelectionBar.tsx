@@ -1,10 +1,11 @@
 /**
  * The selection bar (Spec 7, Details panel; boards PhotoReviewMany and UnderwaterStart): shown when
  * two or more photos are selected. With stars or a colour waiting it offers Cancel and Apply to N
- * photos; otherwise the selection's actions: Favourite, Red X, Underwater fix (the edit screens'
- * button), Correct date, Add to album, More (the right-click menu) and Deselect.
+ * photos; otherwise the selection's actions: Favourite, Red X, Edit, Compare, Underwater fix (the
+ * edit screens' button), Correct date, Add to album, Delete marked, More (the right-click menu) and
+ * Deselect.
  */
-import { Calendar, ChevronDown, Heart, SquarePlus, X } from "lucide-react";
+import { Calendar, ChevronDown, Columns2, Heart, Pencil, SquarePlus, Trash2, X } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { plainDate } from "../api/filters";
@@ -21,6 +22,10 @@ interface Props {
   onFavourite: () => void;
   onRedX: () => void;
   onAddToAlbum: () => void;
+  /** Edit (E), Compare side by side (C) and Delete marked photos… (Del). */
+  onEdit?: () => void;
+  onCompare?: () => void;
+  onDeleteMarked?: () => void;
   onMore: (x: number, y: number) => void;
   onDeselect: () => void;
   onCancelStaged: () => void;
@@ -31,7 +36,7 @@ interface Props {
 
 type Unit = "day" | "month" | "year";
 
-export function SelectionBar({ ids, staged, extra, onFavourite, onRedX, onAddToAlbum, onMore, onDeselect, onCancelStaged, onApply, onChanged }: Props) {
+export function SelectionBar({ ids, staged, extra, onFavourite, onRedX, onAddToAlbum, onEdit, onCompare, onDeleteMarked, onMore, onDeselect, onCancelStaged, onApply, onChanged }: Props) {
   const { notify, fail } = useNotices();
   const [dating, setDating] = useState(false);
   const [unit, setUnit] = useState<Unit>("day");
@@ -90,6 +95,16 @@ export function SelectionBar({ ids, staged, extra, onFavourite, onRedX, onAddToA
           <button className="btn ghost" onClick={onRedX}>
             <X size={14} aria-hidden="true" /> Red X <span className="kbd">D</span>
           </button>
+          {onEdit && (
+            <button className="btn ghost" onClick={onEdit}>
+              <Pencil size={14} aria-hidden="true" /> Edit <span className="kbd">E</span>
+            </button>
+          )}
+          {onCompare && (
+            <button className="btn ghost" onClick={onCompare}>
+              <Columns2 size={14} aria-hidden="true" /> Compare <span className="kbd">C</span>
+            </button>
+          )}
           {extra}
           <span className="shortcut-wrap">
             <button className="btn ghost" aria-expanded={dating} onClick={() => setDating((d) => !d)}>
@@ -108,6 +123,11 @@ export function SelectionBar({ ids, staged, extra, onFavourite, onRedX, onAddToA
           <button className="btn ghost" onClick={onAddToAlbum}>
             <SquarePlus size={14} aria-hidden="true" /> Add to album
           </button>
+          {onDeleteMarked && (
+            <button className="btn ghost" onClick={onDeleteMarked}>
+              <Trash2 size={14} aria-hidden="true" /> Delete marked…
+            </button>
+          )}
           <button
             className="btn ghost"
             onClick={(e: MouseEvent) => {

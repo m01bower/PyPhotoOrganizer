@@ -16,6 +16,8 @@ import { SettingsWindow, visiblePages, type SettingsPage } from "./SettingsWindo
 export function useSettingsScreens(
   theme: { choice: ThemeChoice; setChoice: (c: ThemeChoice) => void },
   marks?: { on: boolean; set: (on: boolean) => void },
+  /** People… at the foot of the pages (who the archive keeps photos for). */
+  onPeople?: () => void,
 ): {
   open: (page?: SettingsPage) => void;
   element: ReactNode;
@@ -49,6 +51,6 @@ export function useSettingsScreens(
     };
   }, []);
 
-  const element = page ? <SettingsWindow page={page} onPage={setPage} theme={theme} marks={marks} onClose={() => setPage(null)} /> : null;
+  const element = page ? <SettingsWindow page={page} onPage={setPage} theme={theme} marks={marks} onPeople={onPeople && (() => { setPage(null); onPeople(); })} onClose={() => setPage(null)} /> : null;
   return { open, element, pages: visiblePages(holidaysOn) };
 }

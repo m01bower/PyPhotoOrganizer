@@ -1,12 +1,12 @@
 ## The map
 
-Press `M` (or **Review › Map**) to see where the photos in view were taken. Numbered bubbles split as you zoom in. Click a bubble to see its photos on the right; double-click it to zoom in; `Space` opens the large view. Click a year in the bar along the bottom to show only that year; **All** shows them all again. The map says how many photos have no position.
+Press `M` (or click **Map** in the sidebar) to see where the photos in view were taken. Numbered bubbles split as you zoom in. Click a bubble to see its photos on the right; double-click it to zoom in; `Space` opens the large view. Click a year in the bar along the bottom to show only that year; **All** shows them all again. The map says how many photos have no position.
 
 The map works offline for the whole world down to town level. **Map storage** in the map window lists the street-level areas downloaded for the places in your photos, with Remove and **Add an area…**.
 
 ## Location review
 
-**Review › Location review** suggests positions for photos that have none, from photos taken just before and after, location tracks, and place words. Groups are on the left, the most reliable first; hollow pins show suggestions.
+The sidebar's **Review › Location review** suggests positions for photos that have none, from photos taken just before and after, location tracks, and place words. Groups are on the left, the most reliable first; hollow pins show suggestions.
 
 - **Accept** (`A` or `Enter`) places the ticked photos. Drag a hollow pin first to move it.
 - **Reject** (`R`) or **Skip** (`N` or `S`).

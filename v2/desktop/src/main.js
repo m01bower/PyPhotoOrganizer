@@ -2,7 +2,7 @@
  * The Electron main process (C18, bare wrapper).
  *
  * What: starts the engine (src/engine.js), opens one locked-down window at the engine's launch
- * address (which hands the window the key cookie), with no menu of its own (D-41), and stops the
+ * address (which hands the window the key cookie), with no menu of its own (menu.js), and stops the
  * engine when the app quits, the window crashes or the window closes.
  * Why: the desktop app is the same web UI as a browser, in a native window, with the engine
  * started and stopped for the user (Spec 5, C18; Stack decisions SD-15).
@@ -148,7 +148,7 @@ async function start() {
     if (security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return showLogFolder();
     return undefined;
   });
-  // D-41: the page's menu bar is the only one; a Mac keeps its app menu (Quit, Edit roles).
+  // No native menu: the page's top bar has the tabs; a Mac keeps its app menu (Quit, Edit roles).
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macAppMenu()) : null);
 
   engine = await engineLauncher.startEngine({

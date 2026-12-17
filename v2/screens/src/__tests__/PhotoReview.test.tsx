@@ -50,14 +50,16 @@ describe("grid rows", () => {
 });
 
 describe("Photo Review", () => {
-  it("shows the photos with their marks and the menu bar", async () => {
+  it("shows the photos with their marks and the top bar's tabs", async () => {
     engine.on("filters/list_photos", () => ({ items: [photo(1, { rating: 4, favourite: true }), photo(2, { red_x: true })], next_cursor: "", total: 2 }));
     await start();
     expect(cell(1).querySelector(".badge.rating")).toHaveTextContent("4");
     expect(cell(1).querySelector('[title="Favourite"]')).not.toBeNull();
     expect(cell(2).querySelector(".red-x")).not.toBeNull();
-    const bar = screen.getByRole("navigation", { name: "Menu bar" });
-    for (const m of ["Import", "Review", "Albums", "Settings", "Help"]) expect(within(bar).getByRole("button", { name: m })).toBeInTheDocument();
+    const bar = screen.getByRole("navigation", { name: "Places" });
+    for (const m of ["Photos", "Albums", "Import"]) expect(within(bar).getByRole("button", { name: m })).toBeInTheDocument();
+    const tools = screen.getByRole("navigation", { name: "Tools" });
+    for (const m of ["Utilities", "Settings", "Help"]) expect(within(tools).getByRole("button", { name: m })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Favourite/ })).toBeInTheDocument();
   });
 
@@ -163,10 +165,9 @@ describe("Photo Review", () => {
     expect(await screen.findByText(/the photo is checked out/)).toBeInTheDocument();
   });
 
-  it("Help › Copy or Move opens its Help page (every menu item is built now)", async () => {
+  it("the top bar's ? opens Help (nothing there is unbuilt)", async () => {
     await start();
     fireEvent.click(screen.getByRole("button", { name: "Help" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Copy or Move/ }));
     expect(await screen.findByRole("dialog", { name: /Help/ })).toBeInTheDocument();
     expect(screen.queryByText(/is not built/i)).toBeNull();
   });

@@ -1,8 +1,8 @@
 /**
  * Photo Review's hook into Help (Spec 7, Help), so its own code holds one small block:
  * - F1 anywhere opens the Help page about the window in front (context.ts);
- * - open(page?): Help › Help (the start page) and Help › Copy or Move: your originals;
- * - logFolderItem: Help › Show log folder, through the desktop bridge (v2/desktop preload);
+ * - open(page?): the top bar's ? (the start page), or a page;
+ * - the Help window's Show log folder, through the desktop bridge (v2/desktop preload);
  * - element: the Help window, rendered once at the end of Photo Review.
  *
  * Its key listener is added when Photo Review starts, before any window opened later adds its
@@ -10,7 +10,6 @@
  * the first result, and no key reaches the windows underneath.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { MenuItem } from "../components/MenuBar";
 import { useNotices } from "../state/notices";
 import { pageForWindow } from "./context";
 import { HelpWindow } from "./HelpWindow";
@@ -27,7 +26,6 @@ function desktopLogFolder(): (() => Promise<unknown>) | null {
 
 export function useHelp(): {
   open: (page?: string) => void;
-  logFolderItem: MenuItem;
   element: ReactNode;
 } {
   const { notify, fail } = useNotices();
@@ -81,8 +79,8 @@ export function useHelp(): {
 
   const element =
     page === undefined ? null : (
-      <HelpWindow page={page} onPage={setPage} onClose={close} onCommand={runCommand} onEnter={onEnter} />
+      <HelpWindow page={page} onPage={setPage} onClose={close} onCommand={runCommand} onEnter={onEnter} onShowLogFolder={showLogFolder} />
     );
 
-  return { open, logFolderItem: { label: "Show log folder", run: showLogFolder }, element };
+  return { open, element };
 }

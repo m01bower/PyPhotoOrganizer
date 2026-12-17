@@ -168,15 +168,50 @@ function ui(win, notes) {
       }
       await api.settle(400);
     },
-    /** A menu bar menu, then an item (and a sub-menu item when given). */
-    async menu(name, item, sub) {
-      await api.click({ selector: '.menu-btn', name });
-      if (sub) {
-        await api.hover({ selector: '[role=menu] .menu-item', name: item });
-        await api.click({ selector: '.submenu .menu-item', name: sub });
-      } else {
-        await api.click({ selector: '[role=menu] .menu-item', name: item });
+    /**
+     * An old menu path (Import, Review, Albums, Settings, Help › item), reached at its new home:
+     * the app has no menus now (operator, 2026-12-17), only the top bar's tabs (Photos, Albums,
+     * Import, Utilities, the Settings gear, Help), the sidebar, the filter bar and the keys.
+     */
+    async menu(name, item) {
+      const tab = (label) => api.click({ selector: '.top-tab', name: label });
+      const side = (label) => api.click({ selector: '.sidebar button', name: label });
+      const openSide = async (section, label) => {
+        if (!(await api.has({ selector: '.sidebar button', name: label }))) await side(section);
+        await side(label);
+      };
+      const key = `${name} › ${item}`;
+      if (key === 'Import › Import…') return tab('Import');
+      if (key === 'Import › Waiting for approval' || key === 'Import › Import history') {
+        await tab('Import');
+        return api.click({ selector: '.iw-nav-item', name: item });
       }
+      if (key === 'Import › Utilities…') return tab('Utilities');
+      if (key === 'Albums › Album editor…') return tab('Albums');
+      if (key === 'Albums › Save as album…') {
+        await api.click({ selector: '.filter-bar button', name: 'Save' });
+        return api.click({ selector: 'button', name: 'Save as album…' });
+      }
+      if (name === 'Settings') {
+        await api.click({ selector: '.top-icon', name: 'Settings' });
+        return api.click({ selector: '.st-nav-item', name: item });
+      }
+      if (name === 'Help') {
+        await api.click({ selector: '.top-icon', name: 'Help' });
+        if (item === 'Help') return undefined;
+        await api.click({ selector: '.hp-topic', name: 'Importing' });
+        return api.click({ selector: '.hp-page-link', name: item });
+      }
+      if (key === 'Review › Map') return api.click({ selector: '.sidebar .box-toggle', name: 'Map' });
+      if (key === 'Review › Delete vault') return openSide('Trash', 'Delete vault');
+      if (key === 'Review › Saved filters…') return openSide('Saved filters', 'Manage saved filters…');
+      if (key === 'Review › Duplicate rules…') {
+        await side('Duplicates');
+        return api.click({ selector: 'button', name: 'Rules' });
+      }
+      if (key === 'Review › Delete marked photos…') return api.key('Delete', ['control']);
+      if (name === 'Review') return side(item);
+      throw new Error(`No new home for the old menu item ${key}`);
     },
     /** One key: 'd', 'Delete', 'Escape', 'Space'... with modifiers ['control', 'shift']. */
     async key(key, modifiers = []) {

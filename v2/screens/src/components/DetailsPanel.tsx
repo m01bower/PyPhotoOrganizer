@@ -41,7 +41,7 @@ interface Props {
   correctToken?: number;
 }
 
-/** Run a menu item of Photo Review (D-41) from a button here: the item acts on the selection. */
+/** Run a Photo Review command (COMMAND_HOMES) from a button here: it acts on the selection. */
 export function runMenu(command: string): void {
   window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: command }));
 }

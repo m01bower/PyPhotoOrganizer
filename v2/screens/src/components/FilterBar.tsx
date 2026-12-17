@@ -22,6 +22,8 @@ interface Props {
   onSaved: () => void;
   /** The whole filter shown (sidebar node and bar), for Save. */
   effective: Filter | null;
+  /** Save as album…: the filter becomes a filter album (the album screens' dialog). */
+  onSaveAsAlbum?: () => void;
 }
 
 function shortcutWords(s: string, saved: SavedFilterInfo[]): string {
@@ -44,7 +46,7 @@ export function nodeWords(n: FilterRule | FilterGroup): string {
   return ruleValue(n);
 }
 
-export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }: Props) {
+export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective, onSaveAsAlbum }: Props) {
   const { notify, fail } = useNotices();
   const [bar, setBar] = useState<FilterBarShortcuts | null>(null);
   const [saved, setSaved] = useState<SavedFilterInfo[]>([]);
@@ -225,7 +227,14 @@ export function FilterBar({ filter, onChange, onOpenWindow, onSaved, effective }
                   >
                     Save as filter
                   </button>
-                  <button className="link" onClick={() => notify("Save as album is not built in the screens yet.")}>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setOpen(null);
+                      if (onSaveAsAlbum) onSaveAsAlbum();
+                      else notify("Save as album opens from Photo Review's filter bar.");
+                    }}
+                  >
                     Save as album…
                   </button>
                 </div>

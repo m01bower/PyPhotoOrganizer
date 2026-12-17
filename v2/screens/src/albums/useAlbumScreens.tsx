@@ -1,7 +1,8 @@
 /**
  * Photo Review's hook into the album screens (C9; Spec 7, Album tree editor, Saved filters and Add
- * to album): Albums › Album editor… and New album…, Actions › Add to album… (key A) and
- * Filter › Save as album…. After a change the grid and the sidebar's Albums section are reloaded.
+ * to album): the Albums tab (editor), the sidebar's New album, Add to album… (key A, right-click and
+ * the selection bar) and the filter bar's Save as album…. After a change the grid and the sidebar's
+ * Albums section are reloaded. editorOpen and close() let the top bar show and leave the Albums tab.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { isEmptyFilter } from "../api/filters";
@@ -15,17 +16,21 @@ import "./albums.css";
 
 type Shown = null | { kind: "editor"; filter: Filter | null } | { kind: "new" } | { kind: "add"; ids: number[] } | { kind: "save"; filter: Filter };
 
-export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge }: {
+export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge, editorTools }: {
   selectedIds: number[];
   /** The filter in use (sidebar node and filter bar together); null when every photo is shown. */
   filter: Filter | null;
   onChanged: () => void;
   onOpenLarge: (ids: number[], start: number) => void;
+  /** Buttons for the album screen's top line (Export to a photo frame…). */
+  editorTools?: ReactNode;
 }): {
   editor: () => void;
   newAlbum: () => void;
   addToAlbum: () => void;
   saveAsAlbum: () => void;
+  editorOpen: boolean;
+  close: () => void;
   element: ReactNode;
 } {
   const { notify } = useNotices();
@@ -65,7 +70,7 @@ export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge }:
   const close = () => setShown(null);
   const element =
     shown?.kind === "editor" ? (
-      <AlbumEditor onClose={close} onChanged={onChanged} onOpenLarge={onOpenLarge} reviewFilter={shown.filter} />
+      <AlbumEditor onClose={close} onChanged={onChanged} onOpenLarge={onOpenLarge} reviewFilter={shown.filter} tools={editorTools} />
     ) : shown?.kind === "new" ? (
       <NewAlbumDialog onClose={close} onMade={onChanged} />
     ) : shown?.kind === "add" ? (
@@ -79,6 +84,8 @@ export function useAlbumScreens({ selectedIds, filter, onChanged, onOpenLarge }:
     newAlbum,
     addToAlbum,
     saveAsAlbum,
+    editorOpen: shown?.kind === "editor",
+    close,
     element,
   };
 }

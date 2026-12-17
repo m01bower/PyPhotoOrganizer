@@ -7,7 +7,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
-import { MENU_COMMANDS } from "../PhotoReview";
+import { COMMAND_HOMES } from "../PhotoReview";
 import { sidebarSections } from "../components/Sidebar";
 import type { Feature } from "../api/types";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
@@ -92,7 +92,7 @@ describe("the Map line", () => {
     await waitFor(() => expect(map.parentElement?.querySelector(".box-summary")).toHaveTextContent("42"));
     fireEvent.click(map);
     expect(sent).toEqual(["view.map"]);
-    expect(MENU_COMMANDS["view.map"]).toEqual(["Review", "Map"]); // the menu item the M key's screen opens from
+    expect(COMMAND_HOMES["view.map"]).toBe("the sidebar's Map (M)"); // the sidebar line is the map's home, with the M key
   });
 
   it("shows no count when the summary cannot be read", async () => {
@@ -124,20 +124,20 @@ describe("Review", () => {
     expect(heading("Review").parentElement?.querySelector(".box-summary")).toHaveTextContent("11");
   });
 
-  it("each line opens the screen its menu item opens", async () => {
+  it("each line opens its screen (the sidebar is the Review screens' home)", async () => {
     reviewLists();
     await start();
     await waitFor(() => expect(line("Location review")).toBeInTheDocument());
-    const expected: [string, string, [string, string]][] = [
-      ["Duplicates", "actions.duplicates", ["Review", "Duplicates"]],
-      ["Similar photos", "review.similar", ["Review", "Similar photos"]],
-      ["Location review", "review.location", ["Review", "Location review"]],
+    const expected: [string, string, string][] = [
+      ["Duplicates", "actions.duplicates", "the sidebar's Review › Duplicates"],
+      ["Similar photos", "review.similar", "the sidebar's Review › Similar photos"],
+      ["Location review", "review.location", "the sidebar's Review › Location review"],
     ];
     for (const [label, command, item] of expected) {
       sent = [];
       fireEvent.click(line(label));
       expect(sent).toEqual([command]);
-      expect(MENU_COMMANDS[command]).toEqual(item);
+      expect(COMMAND_HOMES[command]).toBe(item);
     }
     expect(await screen.findByRole("dialog", { name: "Similar photos" })).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("dialog", { name: "Similar photos" })).getByRole("button", { name: /Back to photos/ }));
@@ -151,7 +151,7 @@ describe("Review", () => {
     sent = [];
     fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Delete vault/ }));
     expect(sent).toEqual(["file.delete-vault"]);
-    expect(MENU_COMMANDS["file.delete-vault"]).toEqual(["Review", "Delete vault"]);
+    expect(COMMAND_HOMES["file.delete-vault"]).toBe("the sidebar's Review › Trash › Delete vault");
   });
 
   it("Marked with Red X shows the marked photos", async () => {

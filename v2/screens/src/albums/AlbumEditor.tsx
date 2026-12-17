@@ -14,7 +14,7 @@
  * deletes the album, Space opens the clicked photo large, Esc closes.
  */
 import { ChevronDown, ChevronRight, FolderPlus, Images, Lock, PanelTop, Pin, Plus, Trash2, Upload, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiCallError, call } from "../api/client";
 import { makeFilter } from "../api/filters";
 import type { AlbumDraft, DraftChange, Filter, DraftPreview, GeneratedAlbum, GroupLevel, Membership, NewDraftChange, PhotoSummary, SavedFilterInfo, Scope } from "../api/types";
@@ -75,8 +75,10 @@ function madeFilters(draftId: string): { id: number; name: string }[] {
   }
 }
 
-export function AlbumEditor({ onClose, onChanged, onOpenLarge, reviewFilter = null }: {
+export function AlbumEditor({ onClose, onChanged, onOpenLarge, reviewFilter = null, tools }: {
   onClose: () => void;
+  /** Buttons Photo Review adds to the top line (Export to a photo frame…). */
+  tools?: ReactNode;
   /** The filter applied in Photo Review when the editor opened, offered for a filter album. */
   reviewFilter?: Filter | null;
   /** The tree was written: the sidebar and grid show it. */
@@ -875,6 +877,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge, reviewFilter = nu
           {liveCount} album{liveCount === 1 ? "" : "s"} · changes are kept as a draft until you press Write
         </span>
         <span className="spacer" />
+        {tools}
         <button className="btn ghost" aria-label="Close" onClick={close}>
           <X size={16} />
         </button>

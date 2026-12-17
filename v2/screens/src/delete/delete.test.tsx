@@ -218,20 +218,19 @@ describe("in Photo Review", () => {
     expect(await screen.findByRole("status", { name: "Nothing is marked for delete" })).toBeInTheDocument();
   });
 
-  it("Review › Delete vault and Delete marked photos… open their windows", async () => {
+  it("the sidebar's Delete vault and right-click › Delete marked photos… open their windows", async () => {
     engine.on("vault/list_deleted_photos", () => page([]));
     marked([]);
     await start();
-    const menu = (m: string, item: RegExp) => {
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: m }));
-      fireEvent.click(screen.getByRole("menuitem", { name: item }));
-    };
-    menu("Review", /Delete vault/);
+    const side = within(screen.getByRole("navigation", { name: "Sidebar" }));
+    fireEvent.click(await side.findByRole("button", { name: /^Trash/ }));
+    fireEvent.click(await side.findByRole("button", { name: /^Delete vault/ }));
     expect(await screen.findByRole("status", { name: "The delete vault is empty" })).toBeInTheDocument();
     expect(screen.getByText("Nothing in the vault")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Restore 0 photos/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    menu("Review", /Delete marked photos/);
+    fireEvent.contextMenu(screen.getByRole("gridcell", { name: /IMG_1001/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Delete marked photos/ }));
     expect(await screen.findByRole("dialog", { name: "Delete marked photos" })).toBeInTheDocument();
   });
 

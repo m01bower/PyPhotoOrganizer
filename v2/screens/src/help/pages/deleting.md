@@ -6,7 +6,7 @@ Press `D` on a photo (or click **Red X** in the details panel) to mark it with a
 
 ## Delete the marked photos
 
-Choose **Review › Delete marked photos…**, press `Ctrl+Delete`, or right-click a photo and choose **Delete marked photos…**. Every photo with the red X is shown for a last look, with how many and how much space.
+Right-click a photo and choose **Delete marked photos…**, use **Delete marked…** on the bar below the grid, or press `Ctrl+Delete`. Every photo with the red X is shown for a last look, with how many and how much space.
 
 - Click a photo to untick it: it stays in the archive with its red X.
 - **Delete** moves the ticked photos to the delete vault, with one **Undo** that brings them all back.
@@ -15,7 +15,7 @@ The `Delete` key opens the same window. If no photo has the red X, it offers to 
 
 ## The delete vault
 
-**Review › Delete vault** lists every photo in the vault, with why and when it was deleted. Photos also come here when you **Reject** them in Waiting for approval, settle duplicates, or send them to Trash in Compare side by side.
+The sidebar's **Review › Trash › Delete vault** lists every photo in the vault, with why and when it was deleted. Photos also come here when you **Reject** them in Waiting for approval, settle duplicates, or send them to Trash in Compare side by side.
 
 - **Restore** brings the ticked photos back to their date folders, with their albums, tags and marks.
 - **Erase … for good…** removes the ticked photos' files; **Empty the vault…** erases every file in it. Both ask you twice. Erased files cannot be brought back, but the app keeps their records.

@@ -1,4 +1,4 @@
-The Utilities window (**Import › Utilities…**) holds the jobs that look after the archive. Choose one on the left to read what it does, then **Run now** or **Schedule…**. A run in progress can be paused or stopped; its last run and result are shown.
+The **Utilities** tab at the top right holds the jobs that look after the archive. Choose one on the left to read what it does, then **Run now** or **Schedule…**. A run in progress can be paused or stopped; its last run and result are shown.
 
 ## Back up the database
 

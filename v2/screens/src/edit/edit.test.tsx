@@ -122,17 +122,15 @@ describe("board helpers", () => {
 });
 
 describe("Edit view", () => {
-  it("opens from Review › Edit and from the E key, and asks for a photo first", async () => {
+  it("opens from right-click › Edit and from the E key, and asks for a photo first", async () => {
     editsEngine();
     await start();
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: "Review" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Edit/ }));
+    key("e");
     expect(await screen.findByText(/Select a photo first, then press E/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Edit view" })).toBeNull();
 
-    fireEvent.click(cell(2));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: "Review" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Edit/ }));
+    fireEvent.contextMenu(cell(2));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
     const view = await screen.findByRole("dialog", { name: "Edit view" });
     expect(within(view).getByText("Edit IMG_1002.jpg")).toBeInTheDocument();
     key("Escape");
@@ -303,15 +301,14 @@ describe("Underwater fix", () => {
     return { on };
   }
 
-  it("opens from the U key and the menu, turns the fix on with a progress job, and previews a slider", async () => {
+  it("opens from the U key and right-click, turns the fix on with a progress job, and previews a slider", async () => {
     const uw = underwaterEngine();
     await start();
     key("u");
     expect(await screen.findByText(/Select a photo first, then press U/)).toBeInTheDocument();
 
-    fireEvent.click(cell(1));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Menu bar" })).getByRole("button", { name: "Review" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Underwater fix/ }));
+    fireEvent.contextMenu(cell(1));
+    fireEvent.click(screen.getByRole("button", { name: /^Underwater fix/ }));
     const view = await screen.findByRole("dialog", { name: "Underwater fix" });
     await within(view).findByRole("img", { name: "IMG_1001.jpg, with the underwater fix" });
     expect(engine.callsTo("underwater/add_underwater_fix")).toEqual([{ photo_ids: [1] }]);

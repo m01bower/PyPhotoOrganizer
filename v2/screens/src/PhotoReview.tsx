@@ -1,12 +1,12 @@
 /**
- * Photo Review (Spec 7): menu bar on top (D-41); sidebar on the left; tabs, filter bar, view buttons and grid in the
+ * Photo Review (Spec 7): the top bar on top (tabs to one place each, no drop-down menus); sidebar on the left; tabs, filter bar, view buttons and grid in the
  * middle; the details panel on the right (what you have chosen goes on the right).
  * Each tab keeps its sidebar node, filter bar, grouping, order and selection (filters viewer tabs).
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ApiCallError, call } from "./api/client";
 import { combineFilters, makeFilter } from "./api/filters";
-import { Check, PanelLeft, PanelRight, SunMoon } from "lucide-react";
+import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { SelectionBar } from "./components/SelectionBar";
 import { useIssueNav } from "./state/useIssueNav";
@@ -18,7 +18,7 @@ import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
 import { ImportWindow, type ImportView } from "./import/ImportWindow";
 import { InterruptedImport } from "./import/InterruptedImport";
-import { MenuBar, type MenuItem, type Menus } from "./components/MenuBar";
+import { TopBar, type Place } from "./components/TopBar";
 import { Popover } from "./components/Popover";
 import { GridEmpty } from "./components/GridEmpty";
 import { GRID_SIZES, PhotoGrid, type GridSize } from "./components/PhotoGrid";
@@ -45,7 +45,7 @@ import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
-// L1 Album export: Albums › Export to a photo frame…
+// L1 Album export: the album screen's Export to a photo frame…
 const ExportWindow = lazy(() => import("./albumexport/ExportWindow").then((m) => ({ default: m.ExportWindow })));
 
 interface View {
@@ -87,34 +87,81 @@ const ALL_ISSUES = [
 ] as const;
 
 /**
- * Menu commands other windows send as pyphoto:menu events (Help pages' "Open …" buttons), to the
- * menu and item label they run (D-41: the page's menu bar is the only one).
+ * The commands other windows send as pyphoto:menu events (Help pages' "Open …" buttons, the
+ * sidebar's Review lines, Settings, Utilities), each with the one place in the app it opens.
+ * There are no menus: the top bar's tabs go to one place each, and every other action lives where
+ * it is used (right-click on a photo, the selection bar, the sidebar, the keys).
  */
-export const MENU_COMMANDS: Record<string, [string, string]> = {
-  "file.import": ["Import", "Import…"],
-  "file.waiting-for-approval": ["Import", "Waiting for approval"],
-  "file.import-history": ["Import", "Import history"],
-  "file.utilities": ["Import", "Utilities…"],
-  "file.settings": ["Settings", "Appearance"],
-  "settings.disks": ["Settings", "Archive and disks"],
-  "settings.holidays": ["Settings", "Holidays"],
-  "filter.window": ["Review", "Filter window…"],
-  "view.grid": ["Review", "Photo grid"],
-  "view.map": ["Review", "Map"],
-  "actions.needs-review": ["Review", "Needs review"],
-  "actions.duplicates": ["Review", "Duplicates"],
-  "file.delete-vault": ["Review", "Delete vault"],
-  "albums.editor": ["Albums", "Album editor…"],
-  "albums.new": ["Albums", "New album…"],
-  "albums.add": ["Albums", "Add to album…"],
-  "review.edit": ["Review", "Edit"],
-  "review.underwater": ["Review", "Underwater fix"],
-  "review.location": ["Review", "Location review"],
-  "review.similar": ["Review", "Similar photos"],
-  "review.delete": ["Review", "Delete marked photos…"],
+export const COMMAND_HOMES: Record<string, string> = {
+  "view.grid": "the Photos tab",
+  "albums.editor": "the Albums tab",
+  "file.import": "the Import tab",
+  "file.waiting-for-approval": "the Import tab › Waiting for approval",
+  "file.import-history": "the Import tab › Import history",
+  "file.migrate": "the Import tab › Move over from PyPhotoOrganizer 2.x…",
+  "export.checkouts": "the Import tab › Checked-out photos",
+  "file.utilities": "the Utilities tab",
+  "file.settings": "the Settings gear",
+  "settings.disks": "the Settings gear › Archive and disks",
+  "settings.holidays": "the Settings gear › Holidays",
+  "settings.people": "the Settings gear › People…",
+  "help.open": "the ? (Help) at the top right",
+  "filter.window": "the filter bar's Filter button (Ctrl+F)",
+  "filters.saved": "the sidebar's Saved filters › Manage saved filters…",
+  "view.map": "the sidebar's Map (M)",
+  "actions.needs-review": "the sidebar's Review › Needs review",
+  "actions.duplicates": "the sidebar's Review › Duplicates",
+  "review.similar": "the sidebar's Review › Similar photos",
+  "review.location": "the sidebar's Review › Location review",
+  "file.delete-vault": "the sidebar's Review › Trash › Delete vault",
+  "albums.new": "the sidebar's Albums › New album",
+  "albums.add": "right-click a photo › Add to album… (A)",
+  "review.edit": "right-click a photo › Edit (E)",
+  "review.underwater": "right-click a photo › Underwater fix (U)",
+  "review.compare": "right-click a photo › Compare side by side (C)",
+  "review.delete": "right-click a photo › Delete marked photos… (Del)",
 };
-/** The old name, still imported by src/help's test. */
-export const DESKTOP_COMMANDS = MENU_COMMANDS;
+
+/**
+ * Where each item of the old drop-down menus (D-41: Import, Review, Albums, Settings, Help) lives
+ * now: [old menu, old item, new home]. Nothing is left without a home (a test opens each one).
+ */
+export const OLD_MENU_HOMES: [string, string, string][] = [
+  ["Import", "Import…", "the Import tab (Ctrl+I)"],
+  ["Import", "Waiting for approval", "the Import tab › Waiting for approval"],
+  ["Import", "Import history", "the Import tab › Import history"],
+  ["Import", "Utilities…", "the Utilities tab"],
+  ["Import", "Migrate from 2.x…", "the Import tab › Move over from PyPhotoOrganizer 2.x…"],
+  ["Review", "Photo grid", "the Photos tab"],
+  ["Review", "Large photo", "Space, double-click, or right-click a photo › Open large"],
+  ["Review", "Needs review", "the sidebar's Review › Needs review"],
+  ["Review", "Duplicates", "the sidebar's Review › Duplicates"],
+  ["Review", "Duplicate rules…", "the Rules button inside Duplicates"],
+  ["Review", "Similar photos", "the sidebar's Review › Similar photos"],
+  ["Review", "Location review", "the sidebar's Review › Location review"],
+  ["Review", "Filter window…", "the filter bar's Filter button (Ctrl+F)"],
+  ["Review", "Saved filters…", "the sidebar's Saved filters › Manage saved filters…"],
+  ["Review", "Edit", "right-click a photo, the selection bar, or E"],
+  ["Review", "Underwater fix", "right-click a photo, the selection bar, or U"],
+  ["Review", "Compare side by side", "right-click a photo, the selection bar, or C"],
+  ["Review", "Set owner…", "right-click a photo › Set owner…"],
+  ["Review", "Map", "the sidebar's Map, or M"],
+  ["Review", "Delete marked photos…", "right-click a photo, the selection bar, Del or Ctrl+Del"],
+  ["Review", "Delete vault", "the sidebar's Review › Trash › Delete vault"],
+  ["Albums", "Album editor…", "the Albums tab"],
+  ["Albums", "New album…", "the sidebar's Albums › New album, and + Album on the Albums tab"],
+  ["Albums", "Add to album…", "right-click a photo, the selection bar, or A"],
+  ["Albums", "Save as album…", "the filter bar's Save › Save as album…"],
+  ["Albums", "Export to a photo frame…", "the Albums tab's Export to a photo frame…"],
+  ["Albums", "Export…", "right-click a photo › Export…"],
+  ["Albums", "Checked-out photos", "the Import tab › Checked-out photos"],
+  ["Settings", "(each page)", "the Settings gear, then the page on the left (Ctrl+, for Appearance)"],
+  ["Settings", "People…", "the Settings gear › People…"],
+  ["Help", "Help", "the ? at the top right (F1)"],
+  ["Help", "Keyboard shortcuts", "? on the keyboard, or Help › Keyboard shortcuts"],
+  ["Help", "Copy or Move: your originals", "Help › Importing › Copy or Move: your originals"],
+  ["Help", "Show log folder", "Help › Show log folder"],
+];
 
 export function PhotoReview() {
   const { notify, fail } = useNotices();
@@ -164,7 +211,7 @@ export function PhotoReview() {
   const marks = useMarks(useCallback(() => data.reload(), [data]));
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
   const similar = useSimilar({ focusId: selection.focus, onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
-  // C12/C16 Edit view and Underwater fix: keys E and U, Review › Edit and Underwater fix (src/edit).
+  // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
   const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: data.reload });
 
   // --- tabs -------------------------------------------------------------------------------
@@ -489,32 +536,19 @@ export function PhotoReview() {
     return () => window.removeEventListener("keydown", onKey);
   }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged, similar.compare]);
 
-  // Other windows (Help pages) send menu commands as pyphoto:menu events; each runs its menu item.
-  const menusRef = useRef<Menus>({});
+  // Other windows (Help pages, the sidebar, Settings) send commands as pyphoto:menu events; each opens its place.
+  const commandsRef = useRef<Record<string, () => void>>({});
   useEffect(() => {
-    const onMenu = (e: Event) => {
+    const onCommand = (e: Event) => {
       const command = (e as CustomEvent<string>).detail;
       if (command === "file.utilities") return; // the Utilities screens listen for it themselves
-      const target = MENU_COMMANDS[command];
-      if (!target) return;
-      const [menu, label] = target;
-      const find = (items: (MenuItem | "-")[] | undefined): MenuItem | undefined => {
-        for (const it of items ?? []) {
-          if (it === "-") continue;
-          if (it.label === label) return it;
-          const inner = find(it.children);
-          if (inner) return inner;
-        }
-        return undefined;
-      };
-      const item = find(menusRef.current[menu]) ?? Object.values(menusRef.current).map(find).find(Boolean);
-      item?.run();
+      commandsRef.current[command]?.();
     };
-    window.addEventListener("pyphoto:menu", onMenu);
-    return () => window.removeEventListener("pyphoto:menu", onMenu);
+    window.addEventListener("pyphoto:menu", onCommand);
+    return () => window.removeEventListener("pyphoto:menu", onCommand);
   }, []);
 
-  /** Review › Photo grid: close whatever covers the grid and go back to it. */
+  /** The Photos tab: close whatever covers the grid and go back to it. */
   const showGrid = useCallback(() => {
     setImportView(null);
     setMapScreen(null);
@@ -524,78 +558,81 @@ export function PhotoReview() {
     setGroupPicker(false);
   }, []);
 
-  // --- menus ------------------------------------------------------------------------------
-  // L5 export and check-out: Albums › Export… and Checked-out photos (src/export).
+  // --- the places and their screens -----------------------------------------------------
+  // L5 export and check-out: right-click › Export…, and the Import tab's Checked-out photos (src/export).
   const exportScreens = useExportScreens(targetIds(selection));
-  // L2 Utilities window: Import › Utilities…, and the scheduler notice at start (src/utilities).
+  // L2 Utilities window: the Utilities tab, and the scheduler notice at start (src/utilities).
   const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"), (id) => setLarge({ ids: [id], start: id }));
-  // L9 Migration: Import › Migrate from 2.x… (src/migration).
+  // L9 Migration: the Import tab's "Move over from PyPhotoOrganizer 2.x…" (src/migration).
   const migrationScreen = useMigrationScreen();
-  // CC-004 People: Settings › People… and Review › Set owner… (src/people).
+  // CC-004 People: the Settings gear's People… and right-click › Set owner… (src/people).
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
-  // The Settings window: the Settings menu, Ctrl+, and links from other windows (src/settings).
-  const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks });
-  // C9 Albums: Album editor…, New album…, Add to album… (A) and Save as album… (src/albums).
-  const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  // The Settings window: the gear, Ctrl+, and links from other windows (src/settings).
+  const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks }, peopleScreens.openPeople);
+  // C9 Albums: the Albums tab, New album, Add to album… (A) and Save as album… (src/albums).
+  const albumScreens = useAlbumScreens({
+    selectedIds: targetIds(selection),
+    filter,
+    onChanged: () => { data.reload(); setSideToken((t) => t + 1); },
+    onOpenLarge: (ids, start) => setLarge({ ids, start }),
+    editorTools: (
+      <button className="btn ghost" onClick={() => setExportOpen(true)}>
+        <Upload size={14} aria-hidden="true" /> Export to a photo frame…
+      </button>
+    ),
+  });
   const deleteScreens = useDeleteScreens({ onChanged: data.reload });
   // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
   const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
-  // Help: F1 in any window, Help › Help, Copy or Move: your originals, Show log folder (src/help).
+  // Help: the ? at the top right, F1 in any window (src/help).
   const help = useHelp();
 
-  // D-41: one menu bar, five menus. View choices are the buttons above the grid.
-  const menus: Menus = (menusRef.current = {
-    Import: [
-      { label: "Import…", keys: "Ctrl+I", run: () => setImportView("start") },
-      { label: "Waiting for approval", run: () => setImportView("waiting") },
-      { label: "Import history", run: () => setImportView("history") },
-      "-",
-      { label: "Utilities…", run: () => utilitiesScreens.open() },
-      ...migrationScreen.menuItems,
-    ],
-    Review: [
-      { label: "Photo grid", run: showGrid },
-      { label: "Large photo", keys: "Space", run: () => openLarge() },
-      "-",
-      { label: "Needs review", run: reviewScreens.openNeedsReview },
-      { label: "Duplicates", run: reviewScreens.openDuplicates },
-      { label: "Duplicate rules…", run: reviewScreens.openRules },
-      { label: "Similar photos", run: similar.openList },
-      { label: "Location review", run: () => setMapScreen("review") },
-      "-",
-      { label: "Filter window…", keys: "Ctrl+F", run: () => setFilterWindow(true) },
-      { label: "Saved filters…", run: () => setDialog("saved") },
-      "-",
-      { label: "Edit", keys: "E", run: editScreens.openEdit },
-      { label: "Underwater fix", keys: "U", run: editScreens.openUnderwater },
-      { label: "Compare side by side", keys: "C", run: similar.compare },
-      ...peopleScreens.actionItems,
-      { label: "Map", keys: "M", run: () => setMapScreen("map") },
-      "-",
-      { label: "Delete marked photos…", keys: "Ctrl+Del", run: () => deleteScreens.openDeleteMarked() },
-      { label: "Delete vault", run: deleteScreens.openVault },
-    ],
-    Albums: [
-      { label: "Album editor…", run: albumScreens.editor },
-      { label: "New album…", run: albumScreens.newAlbum },
-      { label: "Add to album…", keys: "A", run: albumScreens.addToAlbum },
-      { label: "Save as album…", run: albumScreens.saveAsAlbum },
-      "-",
-      { label: "Export to a photo frame…", run: () => setExportOpen(true) },
-      ...exportScreens.menuItems,
-    ],
-    Settings: [
-      ...settingsScreens.pages.map((p) => ({ label: p.label, keys: p.key === "appearance" ? "Ctrl+," : undefined, run: () => settingsScreens.open(p.key) })),
-      "-",
-      ...peopleScreens.settingsItems,
-    ],
-    Help: [
-      { label: "Help", keys: "F1", run: () => help.open() },
-      { label: "Keyboard shortcuts", keys: "?", run: () => setDialog("keys") },
-      { label: "Copy or Move: your originals", run: () => help.open("copy-or-move") },
-      help.logFolderItem,
-    ],
-  });
+  const rotate = (ids: number[]) => {
+    if (!ids.length) notify("Select a photo first, then press R to turn it.", "info");
+    else void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 }).then(() => refreshPhotos(ids), (err) => fail(err, "Rotate"));
+  };
+
+  // The top bar: each tab goes to one place, closing whatever else covers the grid.
+  const place: Place = importView ? "import" : utilitiesScreens.shown ? "utilities" : albumScreens.editorOpen ? "albums" : "photos";
+  const goTo = (p: Place) => {
+    showGrid();
+    reviewScreens.close();
+    if (p !== "albums") albumScreens.close();
+    if (p !== "utilities") utilitiesScreens.close();
+    if (p === "albums") albumScreens.editor();
+    else if (p === "import") setImportView("start");
+    else if (p === "utilities") utilitiesScreens.open();
+  };
+
+  commandsRef.current = {
+    "view.grid": () => goTo("photos"),
+    "albums.editor": () => goTo("albums"),
+    "file.import": () => goTo("import"),
+    "file.waiting-for-approval": () => { goTo("import"); setImportView("waiting"); },
+    "file.import-history": () => { goTo("import"); setImportView("history"); },
+    "file.migrate": () => { goTo("import"); migrationScreen.open(); },
+    "export.checkouts": () => { goTo("import"); exportScreens.openCheckOuts(); },
+    "file.utilities": () => goTo("utilities"),
+    "file.settings": () => settingsScreens.open(),
+    "settings.disks": () => settingsScreens.open("disks"),
+    "settings.holidays": () => settingsScreens.open("holidays"),
+    "settings.people": peopleScreens.openPeople,
+    "help.open": () => help.open(),
+    "filter.window": () => setFilterWindow(true),
+    "filters.saved": () => setDialog("saved"),
+    "view.map": () => setMapScreen("map"),
+    "actions.needs-review": reviewScreens.openNeedsReview,
+    "actions.duplicates": reviewScreens.openDuplicates,
+    "review.similar": similar.openList,
+    "review.location": () => setMapScreen("review"),
+    "file.delete-vault": deleteScreens.openVault,
+    "albums.new": albumScreens.newAlbum,
+    "albums.add": albumScreens.addToAlbum,
+    "review.edit": editScreens.openEdit,
+    "review.underwater": editScreens.openUnderwater,
+    "review.compare": similar.compare,
+    "review.delete": () => deleteScreens.openDeleteMarked(),
+  };
 
   // --- render -----------------------------------------------------------------------------
   const selectedIds = [...selection.ids];
@@ -604,7 +641,13 @@ export function PhotoReview() {
 
   return (
     <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`} style={side.style}>
-      <MenuBar menus={menus} onSearch={search} />
+      <TopBar
+        active={place}
+        onPlace={goTo}
+        onSettings={() => settingsScreens.open()}
+        onHelp={() => help.open()}
+        onSearch={search}
+      />
       {showSidebar && (
         <Sidebar
           activeKey={reviewScreens.activeKey ?? view.activeKey}
@@ -624,6 +667,7 @@ export function PhotoReview() {
           }}
           onOpenWindow={() => setFilterWindow(true)}
           onSaved={() => setSideToken((t) => t + 1)}
+          onSaveAsAlbum={albumScreens.saveAsAlbum}
         />
         <div className="grid-head">
           <strong className="grid-title">{view.title}</strong>
@@ -747,6 +791,9 @@ export function PhotoReview() {
             onFavourite={() => void marks.toggleFavourite(selectedIds)}
             onRedX={() => void marks.toggleRedX(selectedIds)}
             onAddToAlbum={albumScreens.addToAlbum}
+            onEdit={editScreens.openEdit}
+            onCompare={similar.compare}
+            onDeleteMarked={() => deleteScreens.openDeleteMarked(selectedIds)}
             onMore={(x, y) => setMenu({ x, y })}
             onDeselect={() => setSelection(EMPTY_SELECTION)}
             onCancelStaged={() => setStaged({})}
@@ -823,6 +870,8 @@ export function PhotoReview() {
             setImportView(null);
             settingsScreens.open(page);
           }}
+          onOpenMigration={migrationScreen.open}
+          onOpenCheckOuts={exportScreens.openCheckOuts}
         />
       )}
       {menu && (
@@ -840,6 +889,12 @@ export function PhotoReview() {
             addToAlbum: albumScreens.addToAlbum,
             deleteMarked: () => deleteScreens.openDeleteMarked(ctxIds),
             notBuilt,
+            edit: editScreens.openEdit,
+            underwater: editScreens.openUnderwater,
+            compare: similar.compare,
+            rotate: () => rotate(ctxIds),
+            setOwner: peopleScreens.setOwner,
+            exportPhotos: exportScreens.exportPhotos,
           }}
         />
       )}

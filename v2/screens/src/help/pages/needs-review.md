@@ -2,7 +2,7 @@ Some photos need a look: no date, a date that disagrees with another clue, a not
 
 ## The Needs review window
 
-Choose **Review › Needs review**. One decision settles a whole group of photos that share the same clue, not photo by photo.
+Click **Needs review** in the sidebar's Review section. One decision settles a whole group of photos that share the same clue, not photo by photo.
 
 - **On the left**, the date lists with their counts: **Quick review** (probably right; a quick look settles each group), **Needs review** (no reliable date of their own), **Problems** (two dates contradict each other), **No idea** (nothing says when they were taken), **Before 1900** and **Spot-check** (a few photos approved at import, picked at random). Below them, **Other things to look at**, such as notes files that disagree with their photos.
 - **In the middle**, the groups of the chosen list. The open group has every photo ticked; untick a photo to keep it for its own decision.

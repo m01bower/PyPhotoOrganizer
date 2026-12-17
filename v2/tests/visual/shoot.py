@@ -179,7 +179,7 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
         os.environ.update(env)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
                "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
-               "ready": ".menu-btn" if lib == "empty" else "[role=gridcell]"}
+               "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}
         cfg_path = work / "config.json"
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
         code = run_driver(cfg_path, env, timeout) or code
