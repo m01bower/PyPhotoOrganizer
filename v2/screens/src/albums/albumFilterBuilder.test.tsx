@@ -193,6 +193,10 @@ describe("building a filter album's filter in the album editor", () => {
     const list = await screen.findByRole("listbox", { name: "Saved filter" });
     expect(within(list).getByRole("option", { name: /Needs a date/ })).toBeInTheDocument();
     expect(within(list).getByText(/None yet/)).toBeInTheDocument();
+    // Yours first (the filters an album is made from), the review lists after, under their own heading.
+    const words = list.textContent ?? "";
+    expect(words.indexOf("Yours")).toBeLessThan(words.indexOf("Review lists that come with the app"));
+    expect(words.indexOf("Review lists that come with the app")).toBeLessThan(words.indexOf("Needs a date"));
     fireEvent.click(within(list).getByRole("option", { name: "+ Build a new filter here…" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Filter for New album" });

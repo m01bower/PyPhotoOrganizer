@@ -176,10 +176,15 @@ export function SavedFilterPicker({
         {open && (
           <div className="al-fp-list" role="listbox" aria-label={label || choose}>
             {list === null && <div className="al-fp-note">Loading…</div>}
-            {system.length > 0 && <div className="al-fp-group">Come with the app</div>}
-            {system.map(option)}
             <div className="al-fp-group">Yours</div>
             {own.length ? own.map(option) : <div className="al-fp-note">None yet. A filter you build here is kept for other albums and Photo Review too.</div>}
+            {system.length > 0 && (
+              <>
+                <div className="al-fp-group">Review lists that come with the app</div>
+                <div className="al-fp-note">Needs review's lists. An album on one changes as you review its photos.</div>
+              </>
+            )}
+            {system.map(option)}
             <div className="al-fp-foot">
               {onUseReview && (
                 <button role="option" aria-selected={false} className="al-fp-opt al-fp-act" onClick={() => (setOpen(false), onUseReview())}>
