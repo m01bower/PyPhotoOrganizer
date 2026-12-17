@@ -165,7 +165,7 @@ def scan(s: Settings, p: Plan) -> Scan:
             continue
         except OSError:
             continue
-        size = sizes.of(w)
+        size = c.size if c.size is not None else sizes.of(w)       # an edited copy's own size (CC-029)
         if not stat.S_ISREG(st.st_mode) or (size is not None and st.st_size != size):
             out.missing.append((w, c))
     return out

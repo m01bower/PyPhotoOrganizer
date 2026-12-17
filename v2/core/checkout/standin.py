@@ -13,8 +13,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from core.checkout.service import (CheckInChange, CheckOut, CheckOutStatus, ExportMode, ExportPreview,
-                                   ExportRecord)
+from core.checkout.service import (CheckInChange, CheckOut, CheckOutStatus, ExportMode, ExportPicture,
+                                   ExportPreview, ExportRecord)
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
@@ -91,27 +91,33 @@ def _check_formats(formats: Any) -> list[str]:
     return list(dict.fromkeys(formats))
 
 
-def _item(pid: int, mode: str, formats: list[str]) -> dict[str, Any]:
+def _check_picture(picture: Any) -> None:
+    if picture not in ("edited", "original"):
+        raise invalid("picture", "must be edited or original")
+
+
+def _item(pid: int, mode: str, formats: list[str], picture: str) -> dict[str, Any]:
     p = fakes.library().photos[pid]
     stem = os.path.splitext(p.file_name)[0]
     ext = os.path.splitext(p.file_name)[1].lower()
     sidecars = [{"name": f"{stem}.xmp", "action": "updated" if mode == "enriched" else "copied_unchanged"}]
     if ext in (".tif", ".heic") and mode == "enriched":
         sidecars = []
-    edits = [e for e in p.edits if e.get("kind") == "straighten"]
-    return {"photo_id": pid, "image_action": "copy_straightened" if edits else
+    edited = bool(p.edits) and picture == "edited"
+    return {"photo_id": pid, "image_action": "copy_edited" if edited else
             ("copy_with_metadata" if mode == "enriched" and not sidecars else "copy"),
             "sidecars": sidecars, "warnings": []}
 
 
 def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMode = "enriched",
-                   sidecar_formats: list[str] | None = None) -> ExportPreview:
+                   sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> ExportPreview:
     _check_ids(photo_ids, "photo_ids")
     _check_mode(mode)
+    _check_picture(picture)
     formats = _check_formats(sidecar_formats) if sidecar_formats is not None else _state["formats"]
     with fakes.lock():
         known = [pid for pid in dict.fromkeys(photo_ids) if pid in fakes.library().photos]
-        items = [_item(pid, mode, formats) for pid in known]
+        items = [_item(pid, mode, formats, picture) for pid in known]
     warnings = [f"photo {pid} was not found" for pid in photo_ids if pid not in known]
     warnings.append("Edits made in Lightroom with automatic XMP writing off stay in its catalog and cannot come back")
     return {"photos": len(items), "files": sum(1 + len(i["sidecars"]) for i in items),
@@ -144,9 +150,10 @@ def _export_handler(h: JobHandle) -> dict[str, Any]:
 
 def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
                  mode: ExportMode = "enriched", check_out: bool = False,
-                 sidecar_formats: list[str] | None = None) -> JobId:
+                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> JobId:
     _check_ids(photo_ids, "photo_ids")
     _check_mode(mode)
+    _check_picture(picture)
     if not isinstance(destination, str) or not (destination.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", destination)):
         raise invalid("destination", "choose a folder (an absolute place on disk)")
     formats = _check_formats(sidecar_formats) if sidecar_formats is not None else _state["formats"]

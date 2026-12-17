@@ -5,7 +5,10 @@ for, as WebP (phone) or JPEG. The cache limit is kept in memory.
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import json
+from pathlib import Path
 from typing import Literal, get_args
 
 from core.contracts.context import RequestContext
@@ -121,3 +124,23 @@ assert set(THUMB_SIZES) | set(IMAGE_SIZES) == set(get_args(ImageSize))
 
 def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     return {"changed": 0, "failed": []}  # type: ignore[return-value]
+
+
+def _state_of(p: fakes.FakePhoto) -> str:
+    """"" for a photo with no edits; otherwise a fingerprint of its edits (CC-029)."""
+    if not p.edits or p.media_kind == "video":
+        return ""
+    return hashlib.sha1(json.dumps(p.edits, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
+    return _state_of(_photo(photo_id))
+
+
+def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
+    if not isinstance(destination, str) or not Path(destination).is_absolute():
+        raise invalid("destination", "must be an absolute file path")
+    p = _photo(photo_id)
+    img = _render(p, IMAGE_SIZES["screen"], "JPEG", "full")
+    Path(destination).write_bytes(img["data"])
+    return _state_of(p)

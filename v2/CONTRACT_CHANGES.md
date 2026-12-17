@@ -603,3 +603,45 @@ the engine-only `run_set_review_status`. Owners to build:
   made), Settings › Archive and disks (shows the defaults, moves them, tidies a vault), every screen that said
   "(and others)" or showed only the first failure's reason (state/failureWords.ts).
 - Status: done
+
+### CC-029 · Exports look as the photo does in the app
+- Asked by: the operator through the editor builder, 2026-12-17 (exports ignored crops and other edits: checkout
+  applied only the straighten angle, album copies were the archive file's bytes); built by the export builder,
+  acting for the architect.
+- Change:
+  - `core/images/service.py` (real module and stand-in), engine-only:
+    - `run_get_edit_state(ctx, photo_id) -> str`: "" when the photo shows exactly as its file (no edit
+      instruction, no turn of its own; videos and RAW files always ""), else a fingerprint of its turn and
+      instructions that changes when they change.
+    - `run_write_edited_copy(ctx, photo_id, destination: str) -> str`: writes the photo at full size as the app
+      shows it to an absolute file path: every instruction and the turn drawn, in the file's own format (JPEG
+      quality 95), upright with orientation flag 1, EXIF (dates, GPS, camera) and colour profile kept, embedded
+      XMP left out (it may hold the old orientation and the app's own instructions); with state "" the file's
+      bytes are copied. INVALID_INPUT (destination not absolute), NOT_FOUND, EXTERNAL_FAILED, PRECONDITION_FAILED.
+  - `core/checkout/service.py` (real module and stand-in):
+    - New choice list `ExportPicture` ("edited" | "original"); `preview_export` and `start_export` gain
+      `picture: ExportPicture = "edited"` (last parameter; INVALID_INPUT for anything else). "original" sends the
+      archive file byte for byte, with a warning when the photo has edits.
+    - `ExportItemPreview.image_action`: "copy_straightened" is replaced by "copy_edited" (drawn with every edit).
+    - Behaviour: quarter turns no longer stay the orientation flag of an edited copy (the copy is upright, flag 1;
+      enriched mode writes Orientation 1 into it). Approving a check-in whose picture changed, when the copy went
+      out drawn with edits, takes those edit instructions off the photo (edits.remove_edit) and turns it
+      (edits.update_orientation) so its new file shows with only the turns made since it went out (mirrored flags
+      are left as they are). The check-out audit entry records `edits_drawn` and `orientation_drawn`.
+  - `core/albumexport/service.py`: documentation only. Each copy is drawn with the member's edits; Refresh
+    replaces a copy whose member's edit state changed since it was copied (counted in `changed`), and "damaged"
+    compares with the size of the copy written. The edit state and size of each copy are kept in its
+    `export_copy` / `export_copy_put_back` audit entry (`edits`, `size`): no schema change. A Google Photos copy
+    replaced on Refresh is now sent under its own name, not its media ID.
+- Not a contract change, same work: thumbnails and the screen image of a straightened or cropped photo are drawn
+  from a reduced decode (JPEG draft mode; HEIC, PNG and TIFF from a reduced working copy kept in memory for the
+  last four files), so saving an edit on a 48 MP photo takes about 0.25 s instead of 2.3 s (JPEG) or 3.4 s (HEIC).
+- Tests: contract tests `test_edit_state_and_edited_copy` (tests/contracts/test_images.py) and
+  `test_an_edited_photo_goes_out_edited_unless_original_is_asked` (tests/contracts/test_checkout.py); module tests
+  tests/modules/images/test_edited_copy.py (with the four-colour photo helper edited_photo.py),
+  tests/modules/checkout/test_edited_export.py, tests/modules/albumexport/test_edited_copies.py; the checkout
+  module tests now run images for real. Types in `screens/src/api/types.ts`; the preview's words in
+  `screens/src/export/words.ts`.
+- Who is affected: images (C7), checkout (L5), albumexport (L1), edits (C12, called on approval), the Export
+  dialog (offering "original" needs a new choice there: not built), the Check-outs window.
+- Status: done

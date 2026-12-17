@@ -10,9 +10,14 @@ recorded through the audit route; a file that fails is listed in the job's
 failed by photo ID, an album that cannot be exported by album ID, and the
 rest go on. Archive files are only read.
 
+Each copy looks as the photo does in the app (CC-029): a member with edits or
+a turn is drawn at full size with them (images.run_write_edited_copy, into a
+temporary file first), any other is the archive file's bytes.
+
 Refresh removes the copies of members that left (and copies made for an
 earlier target) only with sync deletions on, replaces copies of revised
-photos in place (same name; a template change waits for Rebuild), and adds
+photos, and of photos whose edits changed since they were copied, in place
+(same name; a template change waits for Rebuild), and adds
 new members under free names. With sync deletions on it also keeps the
 folder exactly like the album (CC-025, _mirror): it removes the files the
 album did not make that the operator confirmed in the preview (and only
@@ -27,9 +32,15 @@ album made, wherever it made it, then adds every member again.
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
+import core.images.service as images
 from core.albumexport import _google, _mirror, _plan, _targets
 from core.albumexport._plan import Copy, Settings, Want
 from core.contracts.context import RequestContext
@@ -93,6 +104,25 @@ def last_done(album_id: int, job_type: str) -> str | None:
     return row[0] if row else None
 
 
+# --- what a copy is made from -----------------------------------------------------------------
+
+@contextmanager
+def _source(ctx: RequestContext, w: Want) -> Iterator[Path]:
+    """The file a member's copy is made from: the archive file, or the photo drawn with its edits
+    into a temporary file (removed afterwards)."""
+    archive = storage.resolve(runtime.db(), w.root_id, w.rel)
+    if not w.edit_state:
+        yield archive
+        return
+    folder = Path(tempfile.mkdtemp(prefix="pyphoto-album-"))
+    try:
+        drawn = folder / f"copy{archive.suffix.lower()}"
+        images.run_write_edited_copy(ctx, w.photo_id, str(drawn))
+        yield drawn
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # --- recording copies -------------------------------------------------------------------------
 
 def _record(ctx: RequestContext, album_id: int, old: Copy | None, new: dict[str, Any] | None) -> None:
@@ -106,8 +136,10 @@ def _record(ctx: RequestContext, album_id: int, old: Copy | None, new: dict[str,
                 (new["file_hash"], _plan.location_key(album_id, new["backend"], new["bucket"], new["folder"]),
                  new["backend"], new["rel"], "google_photos" if new["backend"] == "google_photos" else None,
                  new["bucket"], utc_now()))
-        before = None if old is None else {"photo_id": old.photo_id, "version": old.file_hash, "copy": old.rel}
-        after = None if new is None else {"photo_id": new["photo_id"], "version": new["file_hash"], "copy": new["rel"]}
+        before = None if old is None else {"photo_id": old.photo_id, "version": old.file_hash, "copy": old.rel,
+                                           "edits": old.edit_state}
+        after = None if new is None else {"photo_id": new["photo_id"], "version": new["file_hash"], "copy": new["rel"],
+                                          "edits": new["edits"], "size": new["size"]}
         audit_route.record_change(ctx, conn, "album", album_id, "export_copy", before, after)
     runtime.db().write(write)
 
@@ -117,12 +149,13 @@ def _record_extra(ctx: RequestContext, album_id: int, rel: str) -> None:
         ctx, conn, "album", album_id, "export_extra_removed", {"file": rel}, None))
 
 
-def _record_put_back(ctx: RequestContext, album_id: int, c: Copy, rel: str, found: str) -> None:
+def _record_put_back(ctx: RequestContext, album_id: int, c: Copy, rel: str, found: str, w: Want, size: int) -> None:
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE FileLocations SET relative_path = ?, verified_at = ? WHERE id = ?", (rel, utc_now(), c.id))
         audit_route.record_change(ctx, conn, "album", album_id, "export_copy_put_back",
                                   {"photo_id": c.photo_id, "copy": c.rel, "found": found},
-                                  {"photo_id": c.photo_id, "version": c.file_hash, "copy": rel})
+                                  {"photo_id": c.photo_id, "version": c.file_hash, "copy": rel,
+                                   "edits": w.edit_state, "size": size})
     runtime.db().write(write)
 
 
@@ -226,21 +259,27 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
 
     for w in p.wants:
         old = here.get((w.folder, w.photo_id))
-        if old is not None and old.file_hash == w.file_hash:
+        if old is not None and _plan.current(w, old):
             continue
         step()
         try:
-            source = storage.resolve(runtime.db(), w.root_id, w.rel)
-            found = None
-            if old is not None:
-                rel = _guard(lambda: current.replace(source, old.rel, old.name))
-            else:
+            with _source(ctx, w) as source:
+                size = source.stat().st_size
+                found = None
                 stem, ext = _plan.base_name(w, s.copy_name_mode, s.copy_name_template)
-                if not rebuild and f"{stem}{ext}".lower() not in own_in(w.folder):
-                    found = current.holds_copy(source, w.folder, f"{stem}{ext}")
-                name = f"{stem}{ext}" if found else _plan.free_name(stem, ext, names_in(w.folder))[0]
-                own_in(w.folder).add(name.lower())
-                rel = found or _guard(lambda: current.put(source, w.folder, name))
+                if old is not None:     # a Google copy's rel ends in its media ID: it is sent under its own name
+                    keep = f"{stem}{ext}" if old.backend == "google_photos" else old.name
+                    rel = _guard(lambda: current.replace(source, old.rel, keep))
+                else:
+                    if not rebuild and f"{stem}{ext}".lower() not in own_in(w.folder):
+                        archive = storage.resolve(runtime.db(), w.root_id, w.rel)
+                        found = current.holds_copy(archive, w.folder, f"{stem}{ext}")
+                    name = f"{stem}{ext}" if found else _plan.free_name(stem, ext, names_in(w.folder))[0]
+                    own_in(w.folder).add(name.lower())
+                    if found and w.edit_state:          # an earlier plain copy: drawn with the edits now
+                        rel = _guard(lambda: current.replace(source, found, name))
+                    else:
+                        rel = found or _guard(lambda: current.put(source, w.folder, name))
         except ServiceError as exc:
             if exc.details.get("needs") == "google_sign_in":
                 raise
@@ -249,7 +288,7 @@ def export_one(h: JobHandle, album_id: int, rebuild: bool, totals: dict[str, Any
         except (OSError, _google.GoogleFailed) as exc:
             totals["failed"].append(_failure(w.photo_id, exc))
             continue
-        _record(ctx, album_id, old, _new(w, s, rel))
+        _record(ctx, album_id, old, _new(w, s, rel, size))
         totals["replaced" if old is not None else "recognised" if found else "added"] += 1
 
 
@@ -285,11 +324,13 @@ def _put_back(h: JobHandle, s: Settings, missing: list[tuple[Want, Copy]], curre
             if not _mirror.inside(base, c.rel):
                 raise ServiceError(ErrorCode.PRECONDITION_FAILED, "its folder is now a link: left alone", {})
             found = "damaged" if os.path.lexists(base.joinpath(*c.rel.split("/"))) else "missing"
-            rel = current.replace(storage.resolve(runtime.db(), w.root_id, w.rel), c.rel, c.name)
+            with _source(h.ctx, w) as source:
+                size = source.stat().st_size
+                rel = current.replace(source, c.rel, c.name)
         except (ServiceError, OSError) as exc:
             totals["failed"].append(_failure(w.photo_id, exc))
             continue
-        _record_put_back(h.ctx, s.album_id, c, rel, found)
+        _record_put_back(h.ctx, s.album_id, c, rel, found, w, size)
         totals["put_back"] += 1
 
 
@@ -312,8 +353,9 @@ def _put_back_google(h: JobHandle, s: Settings, p: _plan.Plan, current: _targets
         step()
         try:
             stem, ext = _plan.base_name(w, s.copy_name_mode, s.copy_name_template)
-            source = storage.resolve(runtime.db(), w.root_id, w.rel)
-            rel = _guard(lambda: current.put(source, "", f"{stem}{ext}"))
+            with _source(h.ctx, w) as source:
+                size = source.stat().st_size
+                rel = _guard(lambda: current.put(source, "", f"{stem}{ext}"))
         except ServiceError as exc:
             if exc.details.get("needs") == "google_sign_in":
                 raise
@@ -322,13 +364,13 @@ def _put_back_google(h: JobHandle, s: Settings, p: _plan.Plan, current: _targets
         except (OSError, _google.GoogleFailed) as exc:
             totals["failed"].append(_failure(w.photo_id, exc))
             continue
-        _record_put_back(h.ctx, s.album_id, c, rel, "missing")
+        _record_put_back(h.ctx, s.album_id, c, rel, "missing", w, size)
         totals["put_back"] += 1
 
 
-def _new(w: Want, s: Settings, rel: str) -> dict[str, Any]:
+def _new(w: Want, s: Settings, rel: str, size: int) -> dict[str, Any]:
     return {"photo_id": w.photo_id, "file_hash": w.file_hash, "backend": s.target_type, "bucket": s.bucket,
-            "folder": w.folder, "rel": rel}
+            "folder": w.folder, "rel": rel, "edits": w.edit_state, "size": size}
 
 
 def handler(h: JobHandle) -> dict[str, Any]:
