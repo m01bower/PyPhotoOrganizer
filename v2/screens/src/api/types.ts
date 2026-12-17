@@ -2809,7 +2809,7 @@ export interface ApiFunctions {
   "similar/get_similar_group": { params: { group_id: number }; result: SimilarGroupDetail };
   /** The similar-photo settings: after import, time window and threshold. */
   "similar/get_similar_settings": { params: {  }; result: SimilarSettings };
-  /** The similar groups (stacks), oldest first; only one status, or only the group a photo is in. A photo a stack decision sent to the delete vault and that was brought back rejoins its stack undecided, and the stack is open again (CC-043). */
+  /** The similar groups (stacks), oldest first; only one status, or only the group a photo is in. A photo a stack decision sent to the delete vault and that was brought back rejoins its stack undecided, and the stack is open again (CC-043). count is the stack's photos still in the archive (members in the delete vault are not counted), and the grid's stack flag (issue similar_stack) is put in step first: the photos of open stacks that still hold two (CC-046). */
   "similar/list_similar_groups": { params: { status?: GroupStatus | null; photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<SimilarGroup> };
   /** Group similar photos over the whole archive, a date range or a selection (the Find similar photos utility). */
   "similar/start_find_similar": { params: { scope?: "archive" | "date_range" | "photos"; date_from?: string | null; date_to?: string | null; photo_ids?: number[] | null }; result: number };

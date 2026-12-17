@@ -113,6 +113,20 @@ def test_similar_group_keeps_own_date(impl, ctx):
     assert v["came_from"]["added_folders"] == []
 
 
+def test_a_settled_similar_stack_opens_again_on_the_photos_kept(impl, ctx):
+    """CC-046: after keeping two of three, compare opens on the two kept, and a second decision works."""
+    def choose(kept):
+        v = merge.get_merge_view(ctx, "similar_group", 10, kept)
+        return {d["field"]: d["options"][0]["source"] for d in v["differences"]}
+
+    r = merge.approve_merge(ctx, "similar_group", 10, [1, 2], choose([1, 2]))
+    assert r["sent_to_vault"] == [3]
+    again = merge.get_merge_view(ctx, "similar_group", 10)
+    assert [c["photo"]["photo_id"] for c in again["columns"]] == [1, 2]
+    merge.approve_merge(ctx, "similar_group", 10, [2], choose([2]))
+    assert _err(merge.get_merge_view, ctx, "similar_group", 10) is ErrorCode.CONFLICT   # one left: nothing to compare
+
+
 def test_sidecar_conflict(impl, ctx):
     v = merge.get_merge_view(ctx, "sidecar_conflict", 26)
     assert v["kept_photo_ids"] == [26] and v["to_vault"] == [] and v["columns"][1]["photo"] is None

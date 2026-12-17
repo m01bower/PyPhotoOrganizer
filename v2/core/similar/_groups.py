@@ -10,11 +10,13 @@ from core.contracts.errors import invalid, not_found
 from core.contracts.shapes import Page, PhotoId
 from core.shared import runtime
 from core.shared.audit_route import record_change
-from core.similar._common import page, summary
+from core.similar._common import MEMBER_VAULTED, STACKED, page, summary
 
 STATUSES = ("open", "settled", "kept_all")
 
-_SQL = ("SELECT g.id, g.pick_photo_id, g.status, COUNT(m.photo_id) AS n, MIN(f.taken_local) AS first_taken "
+# count: the stack's photos still in the archive; members in the delete vault are not counted (CC-046).
+_SQL = (f"SELECT g.id, g.pick_photo_id, g.status, SUM(CASE WHEN {MEMBER_VAULTED} THEN 0 ELSE 1 END) AS n, "
+        "MIN(f.taken_local) AS first_taken "
         "FROM SimilarGroups g JOIN SimilarGroupMembers m ON m.group_id = g.id "
         "LEFT JOIN PhotoFields f ON f.photo_id = m.photo_id WHERE g.kind = 'similar' ")
 
@@ -54,7 +56,22 @@ def get_group(group_id: int) -> dict[str, Any]:
                                         "decision": m["decision"]} for m in members]}
 
 
-_VAULTED = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = m.photo_id AND COALESCE(d.is_restored, 0) = 0)"
+_VAULTED = MEMBER_VAULTED
+
+
+def keep_in_step(ctx: RequestContext) -> None:
+    """Before a stack is listed or opened: restored photos rejoin their stack (CC-043), and the grid's
+    stack flags (PhotoIssues 'similar_stack') match the open stacks' photos still in the archive
+    (CC-046). A stack decision (made by the merge, C4), a Delete or a restore changes which photos
+    are stacked without L4 being called, so the flags are put right here, before any screen shows them."""
+    rejoin_restored(ctx)
+    db = runtime.db()
+    stale = db.query_one(f"SELECT EXISTS (SELECT photo_id FROM PhotoIssues WHERE issue = 'similar_stack' "
+                         f"EXCEPT {STACKED}) OR EXISTS ({STACKED} EXCEPT SELECT photo_id FROM PhotoIssues "
+                         f"WHERE issue = 'similar_stack')")[0]
+    if stale:
+        from core.similar._find import sync_issues
+        db.write(sync_issues)
 
 
 def rejoin_restored(ctx: RequestContext) -> int:

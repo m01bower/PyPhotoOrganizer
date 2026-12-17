@@ -210,7 +210,7 @@ export function PhotoReview() {
   );
   const marks = useMarks(useCallback(() => data.reload(), [data]));
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
-  const similar = useSimilar({ focusId: selection.focus, onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  const similar = useSimilar({ focusId: selection.focus, selectedIds: targetIds(selection), gridVersion: data.version, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
   const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: data.reload });
 

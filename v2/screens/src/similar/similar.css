@@ -38,6 +38,7 @@
 .state { font-weight: 600; font-size: 12px; }
 .state.keep { color: var(--green); }
 .state.trash { color: var(--red); }
+.state.kept-before { color: var(--muted); font-weight: 500; }
 .compare-stage { position: relative; height: 46vh; min-height: 200px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--photo-backdrop); touch-action: none; }
 .compare-photo { position: relative; max-width: 100%; max-height: 100%; height: 100%; display: flex; align-items: center; justify-content: center; transition: transform 0.08s; }
 .compare-photo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; user-select: none; }
@@ -154,3 +155,7 @@
 .compare-finish { position: sticky; bottom: -12px; background: var(--surface); padding-bottom: 12px; }
 .compare-columns.grid.with-details .compare-col { min-height: auto; }
 .compare-columns.grid.with-details .compare-rows { overflow: visible; }
+
+/* The details panel's line for a stack decided before (CC-046): "Compare these 3 again". */
+.sim-again { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.sim-again .grow { flex: 1; min-width: 0; }

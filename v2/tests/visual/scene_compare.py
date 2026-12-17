@@ -1,4 +1,5 @@
-"""State for the `compare-grid` scene (D-48): a stack of twelve similar photos.
+"""State for the `compare-grid` scene (D-48): a stack of twelve similar photos; and for `compare-again`
+(CC-046): a stack of six, to decide and then compare the three kept again.
 
 What: twelve(db, folder) grows the boards' open stack of photo 1 (three photos) with nine more of the
 library's writable archive JPEGs that are in no other stack or copy group, and repaints their files
@@ -20,6 +21,14 @@ ADD = 9
 
 
 def twelve(db_path: Path, folder: Path) -> None:
+    _grow(db_path, ADD)
+
+
+def six(db_path: Path, folder: Path) -> None:
+    _grow(db_path, 3)
+
+
+def _grow(db_path: Path, add: int) -> None:
     from tests.sample_library import FILES_NAME, LOCATIONS
     files = db_path.parent / FILES_NAME
     with sqlite3.connect(db_path) as conn:
@@ -39,10 +48,10 @@ def twelve(db_path: Path, folder: Path) -> None:
             if path is None or not path.is_file() or not os.access(path, os.W_OK):
                 continue
             picked.append((pid, path))
-            if len(picked) == ADD:
+            if len(picked) == add:
                 break
-        if len(picked) < ADD:
-            raise RuntimeError("the boards' library has too few writable JPEG photos for a stack of twelve")
+        if len(picked) < add:
+            raise RuntimeError(f"the boards' library has too few writable JPEG photos for a stack of {add + 3}")
         kind = library._kind_of(first)
         for i, (pid, path) in enumerate(picked):
             with Image.open(path) as im:
