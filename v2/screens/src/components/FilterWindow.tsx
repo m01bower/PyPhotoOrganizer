@@ -4,8 +4,9 @@
  * applies it; Save saves it.
  */
 import { useEffect, useState } from "react";
+import { Pin, Search, X } from "lucide-react";
 import { call } from "../api/client";
-import { combineFilters, makeFilter } from "../api/filters";
+import { combineFilters, filterSentence, makeFilter } from "../api/filters";
 import type { Filter } from "../api/types";
 import { useNotices } from "../state/notices";
 import { FilterBuilder, useFilterPreview } from "./FilterBuilder";
@@ -41,23 +42,30 @@ export function FilterWindow({ initial, base, onShow, onClose }: Props) {
       <div className="modal filter-window" role="dialog" aria-label="Filter" aria-modal="true">
         <div className="modal-head">
           <strong>Filter</strong>
-          <input className="input find" placeholder="Find a filter" aria-label="Find a filter" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
-          <span className="muted">📌 Pinned filters stay on the bar</span>
+          <span className="find-box">
+            <Search size={14} aria-hidden="true" />
+            <input className="find" placeholder="Find a filter" aria-label="Find a filter" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+          </span>
+          <span className="muted pinned-note">
+            <Pin size={13} aria-hidden="true" /> Pinned filters stay on the bar
+          </span>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close" onClick={onClose}>
-            ×
+          <button className="btn ghost icon" aria-label="Close" onClick={onClose}>
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
         <FilterBuilder value={draft} onChange={setDraft} find={find} />
         <div className="reads-as">
-          <span className="muted">Reads as</span> <span>{preview.sentence}</span>
+          <span className="muted">Reads as</span>
+          {/* The engine judges the filter: when it cannot read it, its reason is shown instead. */}
+          <span>{preview.count === null && preview.total === null && preview.sentence ? preview.sentence : filterSentence(draft)}</span>
         </div>
         <div className="modal-foot">
           <strong>
             {preview.count === null ? "…" : preview.count.toLocaleString()}
             {preview.total !== null ? ` of ${preview.total.toLocaleString()}` : ""} photos
           </strong>
-          <button className="link" onClick={() => setDraft(makeFilter())}>
+          <button className="link muted-link" onClick={() => setDraft(makeFilter())}>
             Clear all
           </button>
           <span className="spacer" />

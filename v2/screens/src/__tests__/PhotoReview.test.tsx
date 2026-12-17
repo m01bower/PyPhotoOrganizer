@@ -193,7 +193,7 @@ describe("Photo Review", () => {
 
   it("the filter bar sets a filter from a shortcut and shows it with ×", async () => {
     await start();
-    fireEvent.click(screen.getByRole("button", { name: /^Favourite ⌄/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Favourite$/ }));
     const pop = await screen.findByRole("dialog", { name: "Favourite" });
     fireEvent.click(within(pop).getByRole("button", { name: "Yes" }));
     await waitFor(() =>
@@ -217,7 +217,7 @@ describe("Photo Review", () => {
     fireEvent.click(within(win).getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(win).toHaveTextContent("4 of 9 photos"));
     expect(within(win).getByLabelText("Your filter")).toHaveTextContent("Favourite");
-    fireEvent.click(within(win).getByRole("button", { name: "+ Add a group" }));
+    fireEvent.click(within(win).getByRole("button", { name: "Add a group" }));
     expect(within(win).getByText("New rules go here")).toBeInTheDocument();
     fireEvent.click(within(win).getByRole("button", { name: "Show photos" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filter" })).toBeNull());

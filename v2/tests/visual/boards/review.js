@@ -31,21 +31,38 @@ const side = (name) => ({ selector: '.node-label', name });
 const photo = (id) => ({ selector: `[data-photo-id="${id}"]` });
 const shortcut = (name) => ({ selector: '.shortcut', name });
 
-/**
- * The filter bar with the boards' chips: Date 14 to 21 June 2019 and Original folder D:. The date
- * range cannot be entered (see DATE_GAP), so the date chip is "after 14 June 2019".
- */
-const DATE_GAP = 'state not reachable: Date › Between hides the End field as soon as Start is filled (the '
-  + 'mode follows the values), so "14 to 21 June 2019" cannot be entered; "after 14 June 2019" is used';
+/** The filter bar with the boards' chips: Date 14 to 21 June 2019 and Original folder 2019 Tuscany. */
 async function chips(ui) {
-  ui.note(DATE_GAP);
   await fresh(ui);
   await ui.click(shortcut('Date'));
   await ui.fill('Start', '2019-06-14');
-  await ui.click({ selector: '.popover-foot button', name: 'Done' });
+  await ui.fill('End', '2019-06-21');
+  await ui.click({ selector: '.pop-head button', name: 'Done' });
   await ui.click(shortcut('Original folder'));
-  await ui.click({ selector: '.pill', name: 'D:' });
-  await ui.click({ selector: '.popover-foot button', name: 'Done' });
+  await ui.click('Original folder: 2019 Tuscany');
+  await ui.click({ selector: '.pop-head button', name: 'Done' });
+}
+
+/**
+ * The filter window as its board: Group 1 (the date, and Tags is not Family) and Group 2 (4 stars or
+ * more, or Favourite), with the Date line open.
+ */
+async function filterWindow(ui) {
+  await chips(ui);
+  await ui.key('f', ['control']);
+  await ui.waitFor({ selector: '.filter-window' });
+  const win = (spec) => ({ ...(typeof spec === 'string' ? { name: spec } : spec), within: { selector: '.filter-window' } });
+  await ui.click(win('Remove Original folder'));
+  await ui.click(win('Tags: Family'));
+  await ui.click(win({ selector: '.line-name', name: 'Tags' }));
+  await ui.click(win({ selector: '.seg button', name: 'is not' }));
+  await ui.click(win({ selector: '.line-name', name: 'Tags' }));
+  await ui.click(win('Add a group'));
+  await ui.click(win('Rating: 4 or more'));
+  await ui.click(win('Favourite: Yes'));
+  await ui.click(win({ selector: '.group-box .join', name: 'and', nth: 1 }));   // Group 2's
+  await ui.click(win({ selector: '.add-here', name: 'Add here' }));
+  await ui.click(win({ selector: '.line-name', name: 'Date' }));
 }
 
 /** Photo 1 is in an open stack of 3 similar photos (similar group 10: photos 1, 2, 3). */
@@ -116,9 +133,7 @@ module.exports = {
     await ui.click(shortcut('Marks'));
   },
   async FilterFinalWindow(ui) {
-    await chips(ui);
-    await ui.key('f', ['control']);
-    await ui.waitFor({ selector: '.filter-window' });
+    await filterWindow(ui);
   },
   async FilterFinalAdd(ui) {
     await chips(ui);
