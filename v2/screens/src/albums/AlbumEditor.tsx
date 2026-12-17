@@ -1,7 +1,9 @@
 /**
  * The album tree editor (Albums › Album editor…; Spec 7, Album tree editor; boards AlbumTree,
- * AlbumChanges, AlbumNew). The tree on the left, the chosen album's settings in the middle, its
- * photos on the right, and the changes waiting at the bottom. Every change to the tree is kept in a
+ * AlbumChanges, AlbumNew, AlbumHandPicked, AlbumGrouped, AlbumExport). The tree on the left (with a
+ * grouped filter album's generated sub-albums in italics), the chosen album's settings in the middle
+ * (grouping levels, suggestions, export), its photos on the right (with the suggestions strip and
+ * Find photos to add for hand-picked albums), and the changes waiting at the bottom. Every change to the tree is kept in a
  * draft (albums.add_album_draft_change) until Write (Ctrl+S); Discard throws the draft away, and an
  * unwritten draft is reopened next time. Protect and Pin act at once, as their own calls do.
  *
@@ -11,14 +13,20 @@
  * Keys: arrows move through the tree (left and right fold), Ctrl+S writes, Ctrl+Z undoes, Delete
  * deletes the album, Space opens the clicked photo large, Esc closes.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, FolderPlus, Lock, PanelTop, Pin, Plus, Trash2, Upload, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import { makeFilter } from "../api/filters";
-import type { AlbumDraft, DraftPreview, Membership, NewDraftChange, PhotoSummary, Scope } from "../api/types";
+import type { AlbumDraft, DraftChange, DraftPreview, GeneratedAlbum, GroupLevel, Membership, NewDraftChange, PhotoSummary, SavedFilterInfo, Scope } from "../api/types";
 import { PhotoCell } from "../components/PhotoCell";
 import { useNotices } from "../state/notices";
 import { AlbumFilterBuilder } from "./AlbumFilterBuilder";
-import { SavedFilterPicker, ScopeChoice, Switch, useSavedFilter } from "./parts";
+import { SCOPE_WORDS, changeWords, levelWords } from "./changeWords";
+import { ExportSection } from "./ExportSection";
+import { GroupLevels, MAX_LEVELS } from "./GroupLevels";
+import { AlbumIcon } from "./icons";
+import { FindToAdd, Suggestions, ViewSwitch } from "./PhotoPicks";
+import { loadSavedFilters, SavedFilterPicker, ScopeChoice, Switch, useSavedFilter } from "./parts";
 import {
   MEMBERSHIP_WORDS,
   applyDraft,
@@ -37,10 +45,13 @@ import {
 } from "./tree";
 import { BackToPhotos } from "../components/BackToPhotos";
 
-const ExportWindow = lazy(() => import("../albumexport/ExportWindow").then((m) => ({ default: m.ExportWindow })));
-
-const ICON: Record<Membership, string> = { hand_picked: "▢", filter: "▽", none: "❐" };
-const SCOPE_WORDS: Record<Scope, string> = { parent: "within the parent", album: "within the whole album", archive: "the whole archive" };
+/** A generated sub-album of a grouped filter album: its album and the group keys down to it. */
+interface GenRef {
+  albumId: number;
+  keys: string[];
+}
+const genKey = (g: GenRef) => `gen:${g.albumId}:${JSON.stringify(g.keys)}`;
+const ICON = 14;
 
 interface Pending {
   ref: string;
@@ -69,7 +80,15 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const [nameText, setNameText] = useState("");
   const [photos, setPhotos] = useState<PhotoSummary[]>([]);
   const [focusPhoto, setFocusPhoto] = useState<number | null>(null);
-  const [exportFor, setExportFor] = useState<number | null>(null);
+  const [filters, setFilters] = useState<SavedFilterInfo[]>([]);
+  /** The written suggestion filter of the chosen album (the tree list does not carry it). */
+  const [suggestBase, setSuggestBase] = useState<{ ref: string; id: number | null } | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [finding, setFinding] = useState(false);
+  /** Generated sub-albums loaded so far, by their parent's key ("gen:..." or the album's ref). */
+  const [gen, setGen] = useState<Map<string, GeneratedAlbum[]>>(new Map());
+  const [genOpen, setGenOpen] = useState<Set<string>>(new Set());
+  const [genSel, setGenSel] = useState<(GenRef & { label: string; count: number }) | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
   /** Raised when the album's own saved filter is changed in place, so its counts and photos are asked again. */
@@ -78,7 +97,11 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const reloadBase = useCallback(async () => {
     try {
       const list = await loadAlbums();
-      setBase(list.map(fromNode));
+      // An album that only holds albums shows the photos of the albums inside it.
+      const held = await Promise.all(
+        list.map((a) => (a.membership === "none" ? call("albums/get_album", { album_id: a.album_id }).then((d) => d.photo_count_with_sub_albums, () => a.photo_count) : a.photo_count)),
+      );
+      setBase(list.map((a, i) => ({ ...fromNode(a, i), count: held[i] })));
     } catch (e) {
       fail(e, "Albums");
       setBase([]);
@@ -124,6 +147,83 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     if (!selected && rows.length) setSelected(rows[0].node.ref);
   }, [rows, selected]);
   useEffect(() => setNameText(node?.name ?? ""), [node?.ref, node?.name]);
+  useEffect(() => {
+    setFinding(false);
+    setSuggestOpen(false);
+  }, [node?.ref]);
+
+  // Saved filter names, for the changes list, the suggestion filter and the photos heading.
+  useEffect(() => {
+    let live = true;
+    loadSavedFilters(true)
+      .then((l) => live && setFilters(l))
+      .catch(() => live && setFilters([]));
+    return () => {
+      live = false;
+    };
+  }, [filterTick]);
+  const filterName = useCallback((id: number) => filters.find((f) => f.filter_id === id)?.name ?? "a saved filter", [filters]);
+
+  // The chosen album's written suggestion filter (hand-picked albums).
+  const baseRef = node && !node.isNew && node.membership === "hand_picked" ? node.ref : null;
+  useEffect(() => {
+    let live = true;
+    if (baseRef === null) return;
+    call("albums/get_album", { album_id: Number(baseRef) })
+      .then((a) => live && setSuggestBase({ ref: baseRef, id: a.suggest_filter_id }))
+      .catch(() => live && setSuggestBase({ ref: baseRef, id: null }));
+    return () => {
+      live = false;
+    };
+  }, [baseRef]);
+  const shownSuggest: number | null = node ? (node.suggestFilterId !== undefined ? node.suggestFilterId : suggestBase?.ref === node.ref ? suggestBase.id : null) : null;
+
+  // Generated sub-albums of grouped filter albums, one level at a time as they are opened.
+  const loadGen = useCallback(
+    async (g: GenRef) => {
+      const key = g.keys.length ? genKey(g) : String(g.albumId);
+      try {
+        const page = await call("albums/list_generated_sub_albums", { album_id: g.albumId, keys: g.keys.length ? g.keys : null, page_size: 500 });
+        setGen((m) => new Map(m).set(key, page.items));
+      } catch (e) {
+        setGen((m) => new Map(m).set(key, []));
+        fail(e, "Sub-albums");
+      }
+    },
+    [fail],
+  );
+  const asked = useRef(new Set<string>());
+  const grouped = (n: EdNode) => n.membership === "filter" && n.groupBy.length > 0 && !n.isNew && !n.changed && !n.deleted;
+  useEffect(() => {
+    for (const { node: n } of rows) if (grouped(n) && !folded.has(n.ref) && !asked.current.has(n.ref)) {
+      asked.current.add(n.ref);
+      void loadGen({ albumId: Number(n.ref), keys: [] });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, folded, loadGen]);
+  useEffect(() => {
+    asked.current = new Set();
+    setGen(new Map());
+  }, [base]);
+
+  // A generated sub-album's photos: the album's photos in that group.
+  useEffect(() => {
+    let live = true;
+    if (!genSel) return;
+    const a = findNode(nodes, String(genSel.albumId));
+    call("filters/list_photos", {
+      filter: makeFilter([{ type: "rule", kind: "in_album", album_ids: [genSel.albumId], include_sub_albums: false }]),
+      group_by: (a?.groupBy ?? []) as GroupLevel[],
+      group_keys: genSel.keys,
+      page_size: 50,
+    })
+      .then((p) => live && setPhotos(p.items))
+      .catch((e) => live && fail(e, "Sub-album photos"));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [genSel, fail]);
 
   // Changes waiting, and the chosen album's photos after the draft.
   useEffect(() => {
@@ -134,6 +234,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       .then(async (p) => {
         if (!live) return;
         setPreview(p);
+        if (genSel) return; // a generated sub-album's photos come from its group
         if (!p.photo_ids.length) {
           setPhotos([]);
           return;
@@ -149,7 +250,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     return () => {
       live = false;
     };
-  }, [draft, node?.ref, node?.deleted, fail, filterTick]);
+  }, [draft, node?.ref, node?.deleted, fail, filterTick, genSel]);
 
   // --- changes ------------------------------------------------------------------------------
   const addChange = useCallback(
@@ -177,15 +278,19 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     return true;
   };
 
-  const newAlbum = async () => {
+  const newAlbum = async (membership: Membership = "hand_picked") => {
     let parentRef: string | null = node && !node.deleted ? node.ref : null;
     if (node?.membership === "filter") parentRef = node.parentRef; // nothing hand-picked goes inside a filter album
-    const d = await addChange({ change_type: "create", album_ref: null, payload: { name: freeName(nodes), membership: "hand_picked", parent_ref: parentRef } });
+    const d = await addChange({ change_type: "create", album_ref: null, payload: { name: freeName(nodes), membership, parent_ref: parentRef } });
     if (d) {
       const seq = d.changes.at(-1)?.seq;
       if (parentRef) setFolded((f) => new Set([...f].filter((r) => r !== parentRef)));
       if (seq !== undefined) setSelected(`new:${seq}`);
-      notify("A new hand-picked album waits in the draft. Name it, choose how it gets its photos, then Write.");
+      notify(
+        membership === "none"
+          ? "A new album that holds albums waits in the draft. Name it, put albums in it, then Write."
+          : "A new hand-picked album waits in the draft. Name it, choose how it gets its photos, then Write.",
+      );
     }
   };
 
@@ -264,6 +369,47 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { write_tags: !node.writeTags } });
   };
 
+  const setGroupBy = async (levels: string[]) => {
+    if (!node) return;
+    if (pend) {
+      notify("Choose its saved filter and where it looks first; then group it.");
+      return;
+    }
+    if (guardProtected(node.ref, "its grouping cannot change")) return;
+    await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { group_by: levels } });
+  };
+
+  const setSuggest = async (id: number | null) => {
+    if (!node) return;
+    if (guardProtected(node.ref, "its settings cannot change")) return;
+    setSuggestOpen(false);
+    if (id === shownSuggest) return;
+    await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { suggest_filter_id: id } });
+  };
+
+  /** Photos the draft already adds to an album. */
+  const addedIn = (ref: string): number[] =>
+    changes.filter((c) => c.change_type === "add_photos" && c.album_ref === ref).flatMap((c) => ((c.payload as { photo_ids?: number[] }).photo_ids ?? []));
+
+  const addPhotos = async (ids: number[]) => {
+    if (!node || !ids.length) return;
+    const d = await addChange({ change_type: "add_photos", album_ref: node.ref, payload: { photo_ids: ids } });
+    if (d) notify(`${ids.length} photo${ids.length === 1 ? "" : "s"} wait${ids.length === 1 ? "s" : ""} in the draft to join ${node.name}. Write adds them.`);
+  };
+
+  const makeSeparate = async (g: GenRef & { label: string }) => {
+    try {
+      const a = await call("albums/create_album_from_generated", { album_id: g.albumId, keys: g.keys });
+      notify(`Made the album ${a.path.join(" › ")} from ${g.label}, with ${photoWords(a.photo_count)}.`, "done");
+      await reloadBase();
+      setGenSel(null);
+      setSelected(String(a.album_id));
+      onChanged();
+    } catch (e) {
+      fail(e, "Make a separate album");
+    }
+  };
+
   const setFlag = async (kind: "protected" | "pinned") => {
     if (!node) return;
     if (node.isNew) {
@@ -335,6 +481,10 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   const removeChange = async (seq: number) => {
     if (!draft) return;
     try {
+      const made = `new:${seq}`;
+      const later = changes.filter((c) => c.seq > seq && (c.album_ref === made || (c.payload as Record<string, unknown>).parent_ref === made)).reverse();
+      for (const c of later) await call("albums/remove_album_draft_change", { draft_id: draft.draft_id, seq: c.seq });
+      if (pending?.ref === made) setPending(null);
       setDraft(await call("albums/remove_album_draft_change", { draft_id: draft.draft_id, seq }));
     } catch (e) {
       fail(e, "Take back");
@@ -445,7 +595,10 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const next = k.rows[Math.max(0, Math.min(k.rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
-        if (next) setSelected(next.node.ref);
+        if (next) {
+          setGenSel(null);
+          setSelected(next.node.ref);
+        }
       } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && k.selected) {
         e.preventDefault();
         const ref = k.selected;
@@ -470,88 +623,158 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     return () => document.removeEventListener("keydown", onKey);
   }, [onOpenLarge]);
 
+
   // --- render -------------------------------------------------------------------------------
+  const choose = (ref: string) => {
+    setGenSel(null);
+    setSelected(ref);
+  };
   const liveCount = nodes.filter((n) => !n.deleted).length;
   const effects = new Map((preview?.changes ?? []).map((c) => [c.seq, c]));
   const pendNode = pending ? findNode(nodes, pending.ref) : undefined;
+  const pendWords = pending?.filterId === null ? "Choose its saved filter and where it looks" : "Choose where its filter looks";
+  // A convert that finishes a new album in the same draft reads as part of its "New album" line.
+  const createOf = (c: DraftChange) => (c.album_ref?.startsWith("new:") && changes.some((x) => x.change_type === "create" && `new:${x.seq}` === c.album_ref) ? c.album_ref : null);
+  const lines = changes.filter((c) => !(c.change_type === "convert" && createOf(c)));
+  const pendInLine = !!pendNode && pendNode.isNew && lines.some((c) => c.change_type === "create" && `new:${c.seq}` === pendNode.ref);
+  const lineCount = lines.length + (pendNode && !pendInLine ? 1 : 0);
   const writeLabel = pendNode
-    ? `Choose where "${pendNode.name}" looks to write`
+    ? `Choose where “${pendNode.name}” looks to write`
     : changes.length
-      ? `Write ${changes.length} change${changes.length === 1 ? "" : "s"}`
+      ? `Write ${lineCount} change${lineCount === 1 ? "" : "s"}`
       : "Write";
   const moveOptions = nodes.filter((n) => !n.deleted && node && !isWithin(nodes, n.ref, node.ref));
+  const fold = (ref: string) =>
+    setFolded((f) => {
+      const s = new Set(f);
+      if (s.has(ref)) s.delete(ref);
+      else s.add(ref);
+      return s;
+    });
+
+  const genRows = (albumId: number, parentKey: string, depth: number): JSX.Element[] =>
+    (gen.get(parentKey) ?? []).flatMap((g) => {
+      const ref: GenRef = { albumId, keys: g.keys };
+      const key = genKey(ref);
+      const open = genOpen.has(key);
+      const levels = findNode(nodes, String(albumId))?.groupBy.length ?? 0;
+      const kids = g.has_children && g.keys.length < levels;
+      const on = genSel !== null && genKey(genSel) === key;
+      const row = (
+        <li key={key} role="treeitem" aria-selected={on} aria-expanded={kids ? open : undefined}>
+          <div className={`al-row al-gen${on ? " on" : ""}`} style={{ paddingLeft: 6 + depth * 16 }}>
+            <button
+              className="al-chev"
+              aria-label={kids ? (open ? `Fold ${g.label}` : `Open ${g.label}`) : `${g.label} holds no sub-albums`}
+              onClick={() => {
+                if (!kids) return;
+                setGenOpen((s) => {
+                  const n = new Set(s);
+                  if (n.has(key)) n.delete(key);
+                  else n.add(key);
+                  return n;
+                });
+                if (!open && !gen.has(key)) void loadGen(ref);
+              }}
+            >
+              {kids ? open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} /> : null}
+            </button>
+            <button
+              className="al-row-label"
+              onClick={() => {
+                setSelected(String(albumId));
+                setGenSel({ ...ref, label: g.label, count: g.count });
+              }}
+            >
+              <span className="al-icon-gap" />
+              <span className="al-name">{g.label}</span>
+              <span className="count">{g.count.toLocaleString()}</span>
+            </button>
+          </div>
+        </li>
+      );
+      return [row, ...(kids && open ? genRows(albumId, key, depth + 1) : [])];
+    });
 
   const treeRow = ({ node: n, depth }: { node: EdNode; depth: number }) => {
-    const kids = childrenOf(nodes, n.ref).length > 0;
+    const isGrouped = grouped(n) && (gen.get(n.ref)?.length ?? 0) > 0;
+    const kids = childrenOf(nodes, n.ref).length > 0 || isGrouped;
     const isOpen = !folded.has(n.ref);
+    const on = selected === n.ref && !genSel;
     return (
-      <li key={n.ref} role="treeitem" aria-selected={selected === n.ref} aria-expanded={kids ? isOpen : undefined}>
-        <div
-          className={`al-row${selected === n.ref ? " on" : ""}${n.deleted ? " gone" : ""}${drag && drag !== n.ref ? " drop" : ""}`}
-          style={{ paddingLeft: 6 + depth * 16 }}
-          draggable
-          onDragStart={() => setDrag(n.ref)}
-          onDragEnd={() => setDrag(null)}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (drag && drag !== n.ref) void move(drag, n.ref);
-            setDrag(null);
-          }}
-        >
-          <button
-            className="al-chev"
-            aria-label={kids ? (isOpen ? `Fold ${n.name}` : `Open ${n.name}`) : `${n.name} holds no albums`}
-            onClick={() =>
-              setFolded((f) => {
-                const s = new Set(f);
-                if (s.has(n.ref)) s.delete(n.ref);
-                else s.add(n.ref);
-                return s;
-              })
-            }
+      <Fragment key={n.ref}>
+        <li role="treeitem" aria-selected={on} aria-expanded={kids ? isOpen : undefined}>
+          <div
+            className={`al-row${on ? " on" : ""}${n.deleted ? " gone" : ""}${drag && drag !== n.ref ? " drop" : ""}`}
+            style={{ paddingLeft: 6 + depth * 16 }}
+            draggable
+            onDragStart={() => setDrag(n.ref)}
+            onDragEnd={() => setDrag(null)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag && drag !== n.ref) void move(drag, n.ref);
+              setDrag(null);
+            }}
           >
-            {kids ? (isOpen ? "⌄" : "›") : ""}
-          </button>
-          <button className="al-row-label" onClick={() => setSelected(n.ref)}>
-            <span className="al-icon" aria-hidden="true">
-              {ICON[n.membership]}
-            </span>
-            <span className="al-name">{n.name}</span>
-            {n.changed && <span className={`al-dot${n.isNew ? " new" : ""}`} aria-label={n.isNew ? "new, not written yet" : "changed, not written yet"} />}
-            {n.deleted && <span className="al-red small">deleted</span>}
-            {n.isPinned && <span title="Pinned">📌</span>}
-            {n.isProtected && <span title="Protected">🔒</span>}
-            {n.exportEnabled && <span title="Exported">⇪</span>}
-            <span className="count">{n.isNew ? "" : n.count.toLocaleString()}</span>
-          </button>
-        </div>
-      </li>
+            <button className="al-chev" aria-label={kids ? (isOpen ? `Fold ${n.name}` : `Open ${n.name}`) : `${n.name} holds no albums`} onClick={() => fold(n.ref)}>
+              {kids ? isOpen ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} /> : null}
+            </button>
+            <button className="al-row-label" onClick={() => choose(n.ref)}>
+              <AlbumIcon membership={n.membership} />
+              <span className="al-name">{n.name}</span>
+              {n.changed && <span className={`al-dot${n.isNew ? " new" : ""}`} aria-label={n.isNew ? "new, not written yet" : "changed, not written yet"} />}
+              {n.deleted && <span className="al-red small">deleted</span>}
+              <span className="spacer" />
+              {n.isPinned && <Pin size={12} className="al-mark" aria-label="Pinned" />}
+              {n.isProtected && <Lock size={12} className="al-mark" aria-label="Protected" />}
+              {n.exportEnabled && <Upload size={12} className="al-mark" aria-label="Exported" />}
+              <span className="count">{n.isNew ? "" : n.count.toLocaleString()}</span>
+            </button>
+          </div>
+        </li>
+        {isGrouped && isOpen && genRows(Number(n.ref), n.ref, depth + 1)}
+      </Fragment>
     );
+  };
+
+  const filterLabel = shownFilterId !== null ? `“${filterName(shownFilterId)}”` : "";
+  const scopeLabel =
+    shownScope === "parent" && parent ? `within ${parent.name}` : shownScope === "album" && top ? `within the whole album ${top.name}` : shownScope === "archive" ? "the whole archive" : "";
+  const levels = node?.groupBy ?? [];
+  const withLevels = (path: string) => {
+    const names = lineOf(nodes, node?.ref ?? null)
+      .reverse()
+      .map((x) => `“${x.name}”`);
+    return `Albums › ${path}, plus ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
   };
 
   return (
     <div className="al-window" role="dialog" aria-label="Albums">
       <div className="al-top">
         <BackToPhotos onBack={close} escHint />
+        <PanelTop size={15} aria-hidden="true" />
         <strong>Albums</strong>
         <span className="muted">
           {liveCount} album{liveCount === 1 ? "" : "s"} · changes are kept as a draft until you press Write
         </span>
         <span className="spacer" />
         <button className="btn ghost" aria-label="Close" onClick={close}>
-          ×
+          <X size={16} />
         </button>
       </div>
 
       <aside className="al-tree-pane">
         <div className="al-tools">
-          <button className="btn" onClick={() => void newAlbum()}>
-            + Album
+          <button className="btn" aria-label="New album" onClick={() => void newAlbum()}>
+            <Plus size={14} aria-hidden="true" /> Album
           </button>
           <span className="spacer" />
+          <button className="btn ghost" aria-label="New album that holds albums" title="New album that holds albums" onClick={() => void newAlbum("none")}>
+            <FolderPlus size={15} />
+          </button>
           <button className="btn ghost" aria-label="Delete album" title="Delete album" onClick={() => void remove()}>
-            🗑
+            <Trash2 size={15} />
           </button>
         </div>
         {nodes.some((n) => n.isPinned && !n.deleted) && (
@@ -560,8 +783,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
             {nodes
               .filter((n) => n.isPinned && !n.deleted)
               .map((n) => (
-                <button key={n.ref} className="al-pinned-row" onClick={() => setSelected(n.ref)}>
-                  📌 {n.name}
+                <button key={n.ref} className="al-pinned-row" onClick={() => choose(n.ref)}>
+                  <Pin size={12} aria-hidden="true" /> {n.name}
                 </button>
               ))}
           </div>
@@ -588,11 +811,30 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
             Drop here to move it to the top level
           </div>
         )}
-        <p className="muted small al-pad">Drag an album to move it, or use Move to. Arrow keys move through the tree.</p>
+        <p className="muted small al-pad al-foot-note">
+          Drag an album to move it. <em>Italic</em> albums are made by grouping and can't be moved on their own.
+        </p>
       </aside>
 
       <section className="al-settings" aria-label="Album settings">
-        {!node ? (
+        {genSel && node ? (
+          <>
+            <div className="al-section">
+              <div className="muted small">Made by grouping {pathWords(nodes, node.ref)}</div>
+              <div className="al-title al-gen-title">{genSel.label}</div>
+            </div>
+            <div className="al-section">
+              <p>
+                This sub-album is made by grouping {node.name} by {levelWords(levels)}. It changes as photos come and go, and can't be moved or renamed on
+                its own.
+              </p>
+              <button className="btn" onClick={() => void makeSeparate(genSel)}>
+                Make a separate album from this
+              </button>
+              <p className="muted small">A new filter album beside {node.name}, holding these photos now and later. It acts at once.</p>
+            </div>
+          </>
+        ) : !node ? (
           <p className="muted al-pad">{base?.length ? "Choose an album in the tree." : "+ Album makes your first album."}</p>
         ) : (
           <>
@@ -617,7 +859,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                 {(Object.keys(MEMBERSHIP_WORDS) as Membership[]).map((m) => (
                   <button key={m} role="radio" aria-checked={shownMembership === m} className={`al-kind${shownMembership === m ? " on" : ""}`} onClick={() => void setMembership(m)}>
                     <strong>{MEMBERSHIP_WORDS[m].title}</strong>
-                    <span className="muted small">{MEMBERSHIP_WORDS[m].note}</span>
+                    <span className="small">{MEMBERSHIP_WORDS[m].note}</span>
                   </button>
                 ))}
               </div>
@@ -634,26 +876,68 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                   value={shownScope}
                   onChange={(s) => void chooseScope(s)}
                 />
+                <GroupLevels levels={levels} onChange={(l) => void setGroupBy(l)} onFull={() => notify(`An album can be grouped by at most ${MAX_LEVELS} levels. Remove one first.`)} />
               </>
             )}
 
-            <div className="al-section">
+            {shownMembership === "hand_picked" ? (
+              <>
+                <div className="al-section">
+                  <div className="al-head">
+                    <strong>Tags it writes</strong>
+                  </div>
+                  <p className="small">{withLevels(pathWords(nodes, node.ref))}. Added to a photo when it joins, removed when it leaves.</p>
+                </div>
+                <div className="al-section">
+                  <Switch
+                    on={shownSuggest !== null || suggestOpen}
+                    label="Suggest photos"
+                    note="Shows photos that match a saved filter but aren't in the album yet. Nothing is added without you."
+                    onToggle={() => (shownSuggest !== null ? void setSuggest(null) : setSuggestOpen(!suggestOpen))}
+                  />
+                  {(shownSuggest !== null || suggestOpen) && (
+                    <div className="al-indent">
+                      <SavedFilterPicker label="" choose="Choose the filter that suggests photos" value={shownSuggest} onChange={(id) => void setSuggest(id)} />
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              shownMembership === "filter" && (
+                <div className="al-section">
+                  <Switch
+                    on={node.writeTags}
+                    label="Write as tags"
+                    note={`Off: shown in the app only. On: ${withLevels(pathWords(nodes, node.ref))} go into the files${levels.length ? ", generated sub-albums included" : ""}.`}
+                    onToggle={() => void toggleWriteTags()}
+                  />
+                </div>
+              )
+            )}
+
+            <div className="al-section al-pair">
               <Switch
-                on={shownMembership === "hand_picked" || node.writeTags}
-                label="Write as tags"
-                note={`${shownMembership === "hand_picked" ? "Always on for hand-picked albums" : "Off: shown in the app only. On"}: Albums › ${pathWords(nodes, node.ref)} goes into the files.`}
-                onToggle={() => void toggleWriteTags()}
+                on={node.isProtected}
+                label="Protect"
+                icon={<Lock size={12} className="al-switch-icon" aria-hidden="true" />}
+                note="Can't be deleted, nor its albums"
+                onToggle={() => void setFlag("protected")}
+              />
+              <Switch
+                on={node.isPinned}
+                label="Pin"
+                icon={<Pin size={12} className="al-switch-icon" aria-hidden="true" />}
+                note="First in the sidebar and on the phone"
+                onToggle={() => void setFlag("pinned")}
               />
             </div>
 
-            <div className="al-section al-pair">
-              <Switch on={node.isProtected} label="Protect" note="Can't be deleted, nor its albums. Takes effect at once." onToggle={() => void setFlag("protected")} />
-              <Switch on={node.isPinned} label="Pin" note="First in the sidebar and on the phone. Takes effect at once." onToggle={() => void setFlag("pinned")} />
-            </div>
+            <ExportSection key={node.ref} albumId={node.isNew ? null : Number(node.ref)} albumName={node.name} onChanged={() => void reloadBase()} />
 
             <div className="al-section">
               <div className="al-head">
                 <strong>Move to</strong>
+                <span className="muted small">or drag it in the tree</span>
               </div>
               <select
                 className="input wide"
@@ -673,74 +957,64 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
                 ))}
               </select>
             </div>
-
-            <div className="al-section">
-              <div className="al-head">
-                <strong>Export</strong>
-                <span className="muted">{node.exportEnabled ? "On" : "Off"}</span>
-                <span className="spacer" />
-                <button
-                  className="link"
-                  onClick={() => (node.isNew ? notify(`Write ${node.name} first; then it can be exported.`) : setExportFor(Number(node.ref)))}
-                >
-                  Set up export…
-                </button>
-              </div>
-              <p className="muted small">Copy this album out of the archive, to a photo frame's card, a shared folder or Google Photos.</p>
-            </div>
-
-            <div className="al-section">
-              <button className="btn al-danger" onClick={() => void remove()}>
-                Delete {node.name}
-              </button>
-            </div>
           </>
         )}
       </section>
 
       <section className="al-photos" aria-label="Album photos">
-        {node && (
+        {node && genSel ? (
           <>
             <div className="al-photos-head">
-              {shownMembership === "none" ? (
-                <strong>Holds other albums only</strong>
-              ) : pend && !pend.scope ? (
-                <strong>Choose where it looks to see its photos</strong>
+              <strong>{photoWords(genSel.count)}</strong>
+              <span className="muted">
+                {genSel.label}, grouped from {node.name}
+              </span>
+            </div>
+            <PhotoGrid photos={photos} focus={focusPhoto} onFocus={setFocusPhoto} onOpen={(id) => onOpenLarge(photos.map((x) => x.photo_id), id)} />
+          </>
+        ) : (
+          node && (
+            <>
+              <div className="al-photos-head">
+                <div className="al-col">
+                  {shownMembership === "none" ? (
+                    <strong>Holds other albums only</strong>
+                  ) : pend && !pend.scope ? (
+                    <strong>Choose where it looks to see its photos</strong>
+                  ) : (
+                    <>
+                      <strong>
+                        {photoWords(preview?.photo_count ?? 0)}
+                        {shownMembership === "filter" ? " match" : ""}
+                      </strong>
+                      <span className="muted">{shownMembership === "filter" ? [filterLabel, scopeLabel].filter(Boolean).join(", ") : "Added by hand"}</span>
+                    </>
+                  )}
+                </div>
+                <span className="spacer" />
+                {shownMembership === "hand_picked" && <ViewSwitch finding={finding} onChange={setFinding} />}
+              </div>
+              {shownMembership === "hand_picked" && finding ? (
+                <FindToAdd albumId={node.isNew ? null : Number(node.ref)} albumName={node.name} added={addedIn(node.ref)} onAdd={(ids) => void addPhotos(ids)} />
               ) : (
                 <>
-                  <strong>
-                    {photoWords(preview?.photo_count ?? 0)}
-                    {shownMembership === "filter" ? " match" : ""}
-                  </strong>
-                  {shownMembership === "filter" && shownScope && <span className="muted small">{SCOPE_WORDS[shownScope]}</span>}
+                  {shownMembership === "hand_picked" && shownSuggest !== null && (
+                    <Suggestions
+                      albumId={node.isNew ? null : Number(node.ref)}
+                      filterId={shownSuggest}
+                      filterName={filterName(shownSuggest)}
+                      added={addedIn(node.ref)}
+                      onAdd={(ids) => void addPhotos(ids)}
+                    />
+                  )}
+                  {!(pend && !pend.scope) && shownMembership !== "none" && (
+                    <PhotoGrid photos={photos} focus={focusPhoto} onFocus={setFocusPhoto} onOpen={(id) => onOpenLarge(photos.map((x) => x.photo_id), id)} />
+                  )}
+                  {(preview?.photo_count ?? 0) > photos.length && photos.length > 0 && <p className="muted small al-pad">The first {photos.length} are shown.</p>}
                 </>
               )}
-            </div>
-            {photos.length && !(pend && !pend.scope) ? (
-              <div className="al-thumbs" role="grid" aria-label="Photos in the album">
-                {photos.map((p) => (
-                  <PhotoCell
-                    key={p.photo_id}
-                    photo={p}
-                    photoId={p.photo_id}
-                    size="small"
-                    selected={focusPhoto === p.photo_id}
-                    focused={focusPhoto === p.photo_id}
-                    onClick={(id) => setFocusPhoto(id)}
-                    onDoubleClick={(id) =>
-                      onOpenLarge(
-                        photos.map((x) => x.photo_id),
-                        id,
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="muted al-pad">No photos to show.</p>
-            )}
-            {(preview?.photo_count ?? 0) > photos.length && photos.length > 0 && <p className="muted small al-pad">The first {photos.length} are shown.</p>}
-          </>
+            </>
+          )
         )}
       </section>
 
@@ -750,47 +1024,56 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
         ) : (
           <div className="al-change-list">
             <strong className="al-amber">
-              {changes.length} change{changes.length === 1 ? "" : "s"} not written yet
+              {lineCount} change{lineCount === 1 ? "" : "s"} not written yet
             </strong>
             <ul>
-              {changes.map((c) => {
+              {lines.map((c) => {
                 const fx = effects.get(c.seq);
+                const finishing = changes.find((x) => x.change_type === "convert" && x.album_ref === `new:${c.seq}`);
+                const words = changeWords(c, nodes, base ?? [], filterName);
+                const waiting = pendInLine && pendNode?.ref === `new:${c.seq}`;
+                const effect = (finishing && effects.get(finishing.seq)?.effect) || fx?.effect || "";
+                const problem = fx?.problem ?? (finishing ? effects.get(finishing.seq)?.problem : null);
                 return (
-                  <li key={c.seq} className={fx?.problem ? "al-red" : ""}>
-                    <span className="al-dot" />
-                    <span>{fx?.description ?? c.change_type.replace("_", " ")}</span>
-                    {fx?.effect && <span className="muted">{fx.effect}</span>}
+                  <li key={c.seq} className={problem ? "al-red" : ""}>
+                    <span className={`al-dot${c.change_type === "create" ? " new" : ""}`} />
+                    <span>{words.title}</span>
+                    {waiting ? <span className="al-amber">{pendWords}</span> : <span className="muted">{effect || words.fallback}</span>}
                     {fx?.knock_on.map((k) => (
                       <span key={k.album_id} className="muted">
                         {k.path.join(" › ")}: {k.join ? `${k.join} join` : ""}
                         {k.join && k.leave ? ", " : ""}
-                        {k.leave ? `${k.leave} leave` : ""}
+                        {k.leave ? `${k.leave} leave` : ""} ({k.before} to {k.after})
                       </span>
                     ))}
-                    {fx?.problem && <span>{fx.problem}</span>}
-                    <button className="link muted" aria-label={`Take back change ${c.seq}`} onClick={() => void removeChange(c.seq)}>
-                      ×
+                    {problem && <span>{problem}</span>}
+                    <button className="link muted al-take-back" aria-label={`Take back change ${c.seq}`} title="Take this change back" onClick={() => void removeChange(c.seq)}>
+                      <X size={12} />
                     </button>
                   </li>
                 );
               })}
-              {pendNode && (
+              {pendNode && !pendInLine && (
                 <li className="al-amber">
                   <span className="al-dot" />
-                  <span>Make {pendNode.name} a filter album</span>
-                  <span className="muted">{pending?.filterId === null ? "Choose its saved filter and where it looks" : "Choose where its filter looks"}</span>
+                  <span>Make “{pendNode.name}” a filter album</span>
+                  <span className="muted">{pendWords}</span>
                 </li>
               )}
             </ul>
           </div>
         )}
         <span className="spacer" />
-        <button className="btn" onClick={() => void discard()}>
-          Discard
-        </button>
-        <button className={`btn ${pendNode ? "al-amber-btn" : "primary"}`} onClick={() => void write()}>
-          {writeLabel} <span className="kbd">Ctrl+S</span>
-        </button>
+        {(changes.length > 0 || !!pending) && (
+          <>
+            <button className="btn" onClick={() => void discard()}>
+              Discard
+            </button>
+            <button className={`btn ${pendNode ? "al-amber-btn" : "primary"}`} onClick={() => void write()}>
+              {writeLabel} <span className="kbd">Ctrl+S</span>
+            </button>
+          </>
+        )}
       </footer>
 
       {building && node && (
@@ -800,23 +1083,22 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
           onClose={() => setBuilding(false)}
           onUse={(id, inPlace) => {
             setBuilding(false);
-            if (inPlace) setFilterTick((t) => t + 1);
-            else void chooseFilter(id);
+            setFilterTick((t) => t + 1);
+            if (!inPlace) void chooseFilter(id);
           }}
         />
       )}
+    </div>
+  );
+}
 
-      {exportFor !== null && (
-        <Suspense fallback={<div className="ae-window" />}>
-          <ExportWindow
-            albumId={exportFor}
-            onClose={() => {
-              setExportFor(null);
-              void reloadBase();
-            }}
-          />
-        </Suspense>
-      )}
+function PhotoGrid({ photos, focus, onFocus, onOpen }: { photos: PhotoSummary[]; focus: number | null; onFocus: (id: number) => void; onOpen: (id: number) => void }) {
+  if (!photos.length) return <p className="muted al-pad">No photos to show.</p>;
+  return (
+    <div className="al-thumbs" role="grid" aria-label="Photos in the album">
+      {photos.map((p) => (
+        <PhotoCell key={p.photo_id} photo={p} photoId={p.photo_id} size="small" selected={focus === p.photo_id} focused={focus === p.photo_id} onClick={(id) => onFocus(id)} onDoubleClick={onOpen} />
+      ))}
     </div>
   );
 }

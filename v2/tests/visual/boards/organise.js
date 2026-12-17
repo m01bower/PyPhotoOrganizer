@@ -13,23 +13,28 @@ async function closeNotices(ui) {
   while (await ui.has('Close message')) await ui.click('Close message', { after: 50 });
 }
 
-/** The album editor, with no draft left from an earlier board, on the n-th album of the tree. */
-async function albums(ui, down = 0) {
+/** The album editor, with no draft left from an earlier board, on the named album of the tree. */
+async function albums(ui, name) {
   await ui.menu('Albums', 'Album editor…');
   await ui.waitFor({ selector: '.al-tree' });
   if (await ui.has({ selector: '.al-change-list' })) {
     await ui.click({ selector: '.al-changes button', name: 'Discard' });
     await closeNotices(ui);
   }
-  // Rows are draggable, so a click on one does not select it here; the arrow keys do.
-  for (let i = 0; i < down; i += 1) await ui.key('Down');
+  if (name) await pick(ui, name);
 }
-const TREE = { Trips: 0, 'Tuscany 2019': 1, 'Venice 2022': 2, 'Best of': 3 };
+/** Choose an album in the tree (rows are draggable, so the click goes to the element itself). */
+async function pick(ui, name) {
+  await ui.click({ selector: '.al-tree .al-row-label', name }, { dom: true });
+}
+const ALBUM_ID = { Trips: '1' };
 
-/** Saved filters window; click a row's button (rows: 12 system filters, then Four stars and up, Venice). */
-async function savedFilters(ui) {
+/** Saved filters window, on the named filter of its list. */
+async function savedFilters(ui, name) {
   await ui.menu('Review', 'Saved filters…');
-  await ui.waitFor({ selector: '.saved-window tr' });
+  await ui.waitFor({ selector: '.sf-row' });
+  if (name) await ui.click({ selector: '.sf-row', name });
+  await ui.waitFor({ selector: '.sf-title' });
 }
 
 module.exports = {
@@ -64,62 +69,69 @@ module.exports = {
 
   // -- Album tree editor --------------------------------------------------------------------
   async AlbumTree(ui) {
-    await albums(ui, TREE['Best of']);
+    await albums(ui, 'Best of');
   },
   async AlbumChanges(ui) {
-    await albums(ui, TREE['Venice 2022']);
-    await ui.click({ within: { selector: '[aria-label="Where its filter looks"]' }, name: 'The whole archive' });
-    await ui.key('Down');
-    await ui.click('Write as tags');
+    await albums(ui, 'Venice 2022');
+    await ui.click({ within: { selector: '[aria-label="Where its filter looks"]' }, name: 'Within the parent' });
+    await pick(ui, 'Best of');
+    await ui.fill({ selector: 'select[aria-label="Move to"]' }, ALBUM_ID.Trips);
+    await pick(ui, 'Tuscany 2019');
+    await ui.click({ selector: '.al-views button', name: 'Find photos to add' });
+    await ui.waitFor({ selector: '.al-find .al-tick' });
+    await ui.click({ selector: '.al-find .al-tick', nth: 0 }, { dom: true });
+    await ui.click({ selector: '.al-find .al-tick', nth: 1 }, { dom: true });
+    await ui.click({ selector: '.al-find button', name: 'Add 2 photos' });
+    await ui.click({ selector: '.al-views button', name: 'In the album' });
+    await pick(ui, 'Best of');
     await closeNotices(ui);
-    ui.note('state not reachable: no move or add-photos change is made (moving needs drag or the Move to list); the draft holds a scope change and a Write as tags change');
   },
   async AlbumNew(ui) {
-    await albums(ui, TREE['Trips']);
-    await ui.click({ selector: '.al-tools button', name: '+ Album' });
+    await albums(ui, 'Tuscany 2019');
+    await ui.click({ selector: '.al-tools button', name: 'New album' });
+    await ui.waitFor({ selector: '.al-row.on .al-name', name: 'New album' });
     await ui.click({ selector: '.al-kind', name: 'Filter' });
+    await ui.fill({ selector: '.al-settings select[aria-label="Saved filter"]' }, '3');
     await closeNotices(ui);
   },
   async AlbumHandPicked(ui) {
-    await albums(ui, TREE['Tuscany 2019']);
-    ui.note('state not reachable: the editor has no Suggest photos switch, no suggestions row and no In the album / Find photos to add views');
+    await albums(ui, 'Tuscany 2019');
+    await ui.waitFor({ selector: '.al-suggest .al-tick' });
   },
   async AlbumGrouped(ui) {
-    await albums(ui, TREE['Venice 2022']);
-    ui.note('state not reachable: the editor has no Group into sub-albums (levels), so no generated sub-albums in the tree');
+    await albums(ui, 'Four stars by year');
+    await ui.waitFor({ selector: '.al-gen' });
+    await ui.click({ selector: '.al-gen .al-chev', nth: 0 }, { dom: true });
   },
   async AlbumExport(ui) {
-    await albums(ui, TREE['Tuscany 2019']);
-    await ui.click({ selector: '.al-settings button', name: 'Set up export…' });
-    ui.note('state not reachable: export is set up in a separate Export window, not inline in the album settings as on the board');
+    await albums(ui, 'Tuscany 2019');
+    await ui.scroll('.al-settings', 2000);
   },
 
   // -- Saved filters and Add to album -------------------------------------------------------
   async FilterList(ui) {
-    await savedFilters(ui);
-    ui.note('state not reachable: Saved filters is a table dialog; no filter list with a chosen filter, its conditions, matches and the albums that use it');
+    await savedFilters(ui, 'Four stars and up');
   },
   async FilterSystem(ui) {
-    await savedFilters(ui);
-    await ui.click({ selector: '.saved-window button', name: 'Rename', nth: 0 });
-    ui.note('state not reachable: no detail pane for a locked system filter; shown is the message when renaming one');
+    await savedFilters(ui, 'Needs a date');
   },
   async FilterEdit(ui) {
-    await savedFilters(ui);
-    await ui.key('Escape');
-    await ui.key('f', ['control']);
-    ui.note('state not reachable: a saved filter cannot be changed in place, nor shows what a change does to its albums; shown is the filter window');
+    await savedFilters(ui, 'Four stars and up');
+    await ui.click({ selector: '.sf-head button', name: 'Edit' });
+    await ui.click({ selector: '.sf-cond .sf-value' });
+    await ui.click({ selector: '.sf-conds .pill', name: '3 or more' });
+    await ui.waitFor({ selector: '.sf-use .al-amber' });
   },
   async FilterDelete(ui) {
-    await savedFilters(ui);
-    await ui.click({ selector: '.saved-window button', name: 'Delete', nth: 12 });
-    ui.note('state not reachable: deleting a filter that albums use is refused with a message; no window listing the albums and what happens to them');
+    await savedFilters(ui, 'Venice');
+    await ui.click({ selector: '.sf-head button[aria-label="Delete"]' });
   },
   async AddToAlbum(ui) {
     await ui.photo(0);
     await ui.photo(2, ['control']);
     await ui.photo(5, ['control']);
     await ui.key('a');
+    await ui.click({ selector: '.al-pick', name: 'Birthday dinner 2025' });
   },
   async SaveAsAlbum(ui) {
     await ui.click(side('Saved filters'));

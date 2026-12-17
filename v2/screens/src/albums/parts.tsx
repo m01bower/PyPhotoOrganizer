@@ -2,6 +2,7 @@
  * Pieces the album screens share: "Where its filter looks" with a photo count on every choice
  * (there is no default), "Put it in" (where in the tree) and the saved filter picker.
  */
+import { ChevronDown, Filter as FilterIcon, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { Filter, SavedFilterInfo, Scope } from "../api/types";
@@ -53,7 +54,7 @@ export function ScopeChoice({ filter, parent, top, value, onChange, name = "scop
           </label>
         ))}
       </div>
-      {parent === null && <p className="muted small">An album at the top level can only look in the whole archive.</p>}
+      {parent === null && <p className="muted small">At the top level a filter can only look in the whole archive. Inside another album it can also look within that album.</p>}
     </div>
   );
 }
@@ -90,11 +91,13 @@ export function loadSavedFilters(fresh = false): Promise<SavedFilterInfo[]> {
   return savedCache;
 }
 
-export function SavedFilterPicker({ value, onChange, onBuild }: {
+export function SavedFilterPicker({ value, onChange, onBuild, label = "Saved filter", choose = "Choose a saved filter" }: {
   value: number | null;
   onChange: (id: number) => void;
   /** Build or change the filter right here (the album editor); without it, Saved filters is named. */
   onBuild?: () => void;
+  label?: string;
+  choose?: string;
 }) {
   const [list, setList] = useState<SavedFilterInfo[] | null>(null);
   useEffect(() => {
@@ -106,30 +109,41 @@ export function SavedFilterPicker({ value, onChange, onBuild }: {
       live = false;
     };
   }, [value]);
+  const chosen = list?.find((f) => f.filter_id === value);
+  const used = chosen?.used_in_count ?? 0;
   return (
     <div className="al-section">
-      <div className="al-head">
-        <strong>Saved filter</strong>
-        {value === null && <span className="al-amber">Choose one</span>}
-      </div>
-      <select className="input wide" aria-label="Saved filter" value={value ?? ""} onChange={(e) => e.target.value && onChange(Number(e.target.value))}>
-        <option value="">{list === null ? "Loading…" : list.length ? "Choose a saved filter" : "No saved filters yet"}</option>
-        {(list ?? []).map((f) => (
-          <option key={f.filter_id} value={f.filter_id}>
-            {f.name}
-            {f.used_in_count ? ` (used in ${f.used_in_count} album${f.used_in_count === 1 ? "" : "s"})` : ""}
-          </option>
-        ))}
-      </select>
-      {onBuild ? (
-        <div className="row-gap">
-          <button className="btn" onClick={onBuild}>
-            {value === null ? "＋ Build its filter here…" : "Edit this filter…"}
-          </button>
-          <span className="muted small">{value === null ? "Start empty or from a saved filter." : "Change its rules, or start again."}</span>
+      {label && (
+        <div className="al-head">
+          <strong>{label}</strong>
+          {value === null && <span className="al-amber">Choose one</span>}
         </div>
+      )}
+      <label className="al-filter-pick">
+        <FilterIcon size={14} aria-hidden="true" />
+        <select aria-label={label || choose} value={value ?? ""} onChange={(e) => e.target.value && onChange(Number(e.target.value))}>
+          <option value="">{list === null ? "Loading…" : list.length ? choose : "No saved filters yet"}</option>
+          {(list ?? []).map((f) => (
+            <option key={f.filter_id} value={f.filter_id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+        {chosen && <span className="muted">{used ? `Used in ${used} album${used === 1 ? "" : "s"}` : "Not used by an album"}</span>}
+        <ChevronDown size={14} aria-hidden="true" />
+      </label>
+      {onBuild ? (
+        <button className="link al-add" onClick={onBuild}>
+          {value === null ? (
+            <>
+              <Plus size={13} /> Build its filter here…
+            </>
+          ) : (
+            "Edit this filter…"
+          )}
+        </button>
       ) : (
-        <p className="muted small">Saved filters are made and changed in Review › Saved filters….</p>
+        label && <p className="muted small">Saved filters are made and changed in Review › Saved filters….</p>
       )}
     </div>
   );

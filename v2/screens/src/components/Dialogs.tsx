@@ -1,12 +1,10 @@
 /**
- * Smaller windows of Photo Review: the tabs row, the Saved filters window, the keyboard
+ * Smaller windows of Photo Review: the tabs row, the keyboard
  * shortcuts list (?), and the right-click menu on photos.
  */
-import { useEffect, useState, type ReactNode } from "react";
-import { call } from "../api/client";
+import { useEffect, type ReactNode } from "react";
 import { COLOURS } from "../api/filters";
-import type { ColourLabel, SavedFilterInfo, ViewerTab } from "../api/types";
-import { useNotices } from "../state/notices";
+import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
 import { BackToPhotos } from "./BackToPhotos";
 
@@ -67,120 +65,8 @@ export function Modal({ title, onClose, children, foot, className, back = false 
   );
 }
 
-/** Saved filters window: system filters first; system ones can only be copied; a filter in use cannot be deleted. */
-export function SavedFiltersWindow({ onOpen, onClose }: { onOpen: (f: SavedFilterInfo) => void; onClose: () => void }) {
-  const { notify, fail } = useNotices();
-  const [list, setList] = useState<SavedFilterInfo[] | null>(null);
-  const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
-  const [token, setToken] = useState(0);
-
-  useEffect(() => {
-    call("filters/list_saved_filters", { page_size: 500 })
-      .then((p) => setList(p.items))
-      .catch((e) => {
-        fail(e, "Saved filters");
-        setList([]);
-      });
-  }, [token, fail]);
-
-  const reload = () => setToken((t) => t + 1);
-
-  return (
-    <Modal title="Saved filters" onClose={onClose} className="saved-window" back>
-      {!list ? (
-        <div className="muted">Loading…</div>
-      ) : !list.length ? (
-        <div className="muted">No saved filters yet. Build one with the filter bar or the filter window, then Save.</div>
-      ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Used in</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((f) => (
-              <tr key={f.filter_id}>
-                <td>
-                  {renaming?.id === f.filter_id ? (
-                    <input
-                      className="input"
-                      autoFocus
-                      aria-label="New name"
-                      value={renaming.name}
-                      onChange={(e) => setRenaming({ id: f.filter_id, name: e.target.value })}
-                      onKeyDown={async (e) => {
-                        e.stopPropagation();
-                        if (e.key === "Enter") {
-                          try {
-                            await call("filters/update_saved_filter", { filter_id: f.filter_id, name: renaming.name });
-                            setRenaming(null);
-                            reload();
-                          } catch (err) {
-                            fail(err, "Rename");
-                          }
-                        }
-                        if (e.key === "Escape") setRenaming(null);
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <strong>{f.name}</strong> {f.is_system && <span className="tag-suggested">system</span>}
-                      {f.description && <div className="muted small">{f.description}</div>}
-                    </>
-                  )}
-                </td>
-                <td className="muted">{f.used_in_count ? `${f.used_in_count} album${f.used_in_count === 1 ? "" : "s"}` : "—"}</td>
-                <td className="row-gap end">
-                  <button className="btn primary" onClick={() => onOpen(f)}>
-                    Show photos
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      try {
-                        await call("filters/create_saved_filter_copy", { filter_id: f.filter_id, name: `${f.name} (copy)` });
-                        reload();
-                      } catch (e) {
-                        fail(e, "Copy");
-                      }
-                    }}
-                  >
-                    Copy
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={() => (f.is_system ? notify("System filters can only be copied: make a copy and change that.") : setRenaming({ id: f.filter_id, name: f.name }))}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    className="btn danger"
-                    onClick={async () => {
-                      if (f.is_system) return notify("System filters cannot be deleted.");
-                      if (f.used_in_count) return notify(`“${f.name}” is used by ${f.used_in_count} album(s), so it cannot be deleted. Change those albums first.`);
-                      try {
-                        await call("filters/delete_saved_filter", { filter_id: f.filter_id });
-                        notify(`“${f.name}” deleted`, "done");
-                        reload();
-                      } catch (e) {
-                        fail(e, "Delete");
-                      }
-                    }}
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Modal>
-  );
-}
+/** The Saved filters window lives with the album screens (boards FilterList…FilterDelete). */
+export { SavedFiltersWindow } from "../albums/SavedFilters";
 
 /** Every Photo Review key, by task: the ? window and Help's Keyboard shortcuts page both show this list. */
 export const KEYS: [string, string][] = [
