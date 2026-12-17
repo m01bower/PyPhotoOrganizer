@@ -18,8 +18,9 @@ of them dark plus the "Light mode" boards light; --theme picks one theme for all
 board it is compared with; shot dark and light unless --theme is given, each theme on a fresh
 copy of its library. Libraries (tests/visual/fresh.py, and "boards": the boards' own library.py): "fresh" is an empty database and one
 real import of made-up photos (no albums, saved filters or marks of the operator's own), "empty"
-the very first start (a new database, no archive disk). fresh-albums: the album editor from
-empty to a written filter album. fresh-start: the first start, area by area. fresh-all: every
+the very first start (a new database, no archive disk). albums: the Albums tab on the boards'
+library, frame by frame of the approved album mockup (designs AlbumsCoverWall... in docs/v2/screens).
+fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-start: the first start, area by area. fresh-all: every
 other area after the first import, then marking, and importing a second time.
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
@@ -49,16 +50,26 @@ NOT_BUILT = ("Tablet", "Phone")
 SCENES: dict[str, dict] = {
     "fresh-albums": {
         "library": "fresh",
-        "title": "Albums from a fresh library: imported photos, no albums, no saved filters of the operator's own",
-        "shots": [  # (script in boards/fresh.js, board compared, what the shot shows)
-            ("FreshAlbumsEmpty", "AlbumTree", "Albums opened with no albums yet"),
-            ("FreshAlbumsHandPicked", "AlbumHandPicked", "+ Album: a new hand-picked album, nothing in it yet"),
-            ("FreshAlbumsNone", "AlbumTree", "+ Album, then None: an album that holds albums"),
-            ("FreshAlbumsFilter", "AlbumNew", "+ Album, then Filter: no saved filter chosen yet"),
-            ("FreshAlbumsFilterList", "AlbumNew", "The Saved filter list, ending with + Build a new filter here…"),
-            ("FreshAlbumsBuild", "FilterFinalWindow", "+ Build a new filter here…: the filter builder with a live count"),
-            ("FreshAlbumsScope", "AlbumNew", "The new filter chosen; where it looks still to choose"),
-            ("FreshAlbumsWritten", "AlbumTree", "Where it looks chosen and written: the album shows its photos"),
+        "title": "Albums from a fresh library: imported photos, no albums yet (D-44, the approved album mockup)",
+        "shots": [  # (script in boards/albums.js, design compared, what the shot shows)
+            ("FreshAlbumsEmpty", "AlbumsEmpty", "Albums opened with no albums yet (frame 9)"),
+            ("FreshAlbumsNewSmart", "AlbumsNewSmartEmpty", "New smart album: no rules yet, the Name empty (frame 5)"),
+            ("FreshAlbumsSmartMade", "AlbumsPicasa", "A smart album made from Favourite: Yes, named and created"),
+            ("FreshAlbumsHandPicked", "AlbumsHandPicked", "New album: a hand-picked album, named and created, nothing in it yet"),
+            ("FreshSaveSmartAlbum", "SaveSmartAlbum", "Photos: Favourite on the bar, then Save as smart album (frame 8)"),
+        ],
+    },
+    "albums": {
+        "library": "boards",
+        "title": "The Albums tab on the boards' library, frame by frame of the approved album mockup (D-44)",
+        "shots": [  # (script in boards/albums.js, design compared, what the shot shows)
+            ("AlbumsCoverWall", "AlbumsCoverWall", "The cover wall: albums grouped by what they are in (frame 2)"),
+            ("AlbumsPicasa", "AlbumsPicasa", "A smart album: its rules on the filter bar, its settings on the right (frame 3)"),
+            ("AlbumsEditRules", "AlbumsEditRules", "Changing its rules: how many will match, Save rules or Cancel (frame 4)"),
+            ("AlbumsNewSmartEmpty", "AlbumsNewSmartEmpty", "New smart album, nothing picked yet (frame 5)"),
+            ("AlbumsNewSmart", "AlbumsNewSmart", "New smart album with a rule and a name, before Create (frame 6)"),
+            ("AlbumsHandPicked", "AlbumsHandPicked", "A hand-picked album (frame 7)"),
+            ("SaveSmartAlbum", "SaveSmartAlbum", "Photos: Save as smart album under the filter bar (frame 8)"),
         ],
     },
     "fresh-start": {
@@ -108,7 +119,6 @@ SCENES: dict[str, dict] = {
             ("FreshReview", "PhotoReview", "Photo Review right after the first import, the first photo chosen"),
             ("FreshReviewFilterBar", "FilterFinal", "The filter bar's Date shortcut on the fresh library"),
             ("FreshReviewWindow", "FilterFinalWindow", "The filter window with no filter yet"),
-            ("FreshSavedFilters", "FilterList", "Saved filters with only the system filters"),
             ("FreshNeedsReview", "ReviewFolders", "Needs review after the first import"),
             ("FreshNeedsReviewDates", "ReviewFolders", "Needs review, the photos whose date came from the file name"),
             ("FreshDuplicates", "ReviewDuplicates", "Duplicates: the import dropped its exact copies"),

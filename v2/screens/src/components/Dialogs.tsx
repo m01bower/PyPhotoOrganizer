@@ -67,9 +67,6 @@ export function Modal({ title, onClose, children, foot, className, back = false 
   );
 }
 
-/** The Saved filters window lives with the album screens (boards FilterList…FilterDelete). */
-export { SavedFiltersWindow } from "../albums/SavedFilters";
-
 /** Every Photo Review key, by task (help/keys.ts): the ? window and Help's Keyboard shortcuts page both show this list. */
 export const KEYS: [string, string][] = KEY_LIST;
 

@@ -43,7 +43,7 @@ export type JoinWord = "and" | "or";
 export type KeepReason = "best_own_date" | "most_metadata" | "only_copy" | "operator";
 export type KeepRule = "largest" | "best_quality" | "camera_date" | "most_details" | "preferred_folder" | "sharpest" | "operator";
 export type MediaKind = "photo" | "video";
-export type Membership = "hand_picked" | "filter" | "none";
+export type Membership = "hand_picked" | "filter";
 export type MergeKind = "duplicate_group" | "similar_group" | "sidecar_conflict";
 export type Method = "camera" | "neighbour" | "track" | "place_name" | "saved_place" | "area" | "operator";
 export type OriginalsMode = "copy" | "move";
@@ -60,7 +60,6 @@ export type RootStatus = "active" | "full" | "retired";
 export type RotationKind = "quarter_turns" | "straighten";
 export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword";
 export type SameStep = "exact" | "normal" | "loose";
-export type Scope = "parent" | "album" | "archive";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
 export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeout_json" | "picasa_ini" | "myb" | "other";
 export type SortField = "date_taken" | "date_added" | "file_name" | "rating" | "colour_label" | "date_score" | "file_size" | "original_folder";
@@ -75,11 +74,10 @@ export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "othe
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
 
-/** Settings update_album changes; keys not given are kept. Parent, membership, Protect and Pin have their own calls. */
+/** Settings update_album changes; keys not given are kept. Parent, membership, Protect, Pin and who can see it have their own calls. */
 export interface AlbumChange {
   name?: string;
-  filter_id?: number;
-  scope?: Scope;
+  rules?: Filter;
   group_by?: GroupLevel[];
   write_tags?: boolean;
   suggest_filter_id?: number | null;
@@ -107,14 +105,12 @@ export interface AlbumDeleteResult {
   photos_losing_tags: number;
 }
 
-/** Everything the album tree editor shows for one album. */
+/** Everything the Albums tab shows for one album. */
 export interface AlbumDetail {
   album_id: number;
   name: string;
   parent_id: number | null;
   membership: Membership;
-  filter_id: number | null;
-  scope: Scope | null;
   group_by: string[];
   write_tags: boolean;
   is_protected: boolean;
@@ -124,8 +120,11 @@ export interface AlbumDetail {
   target_type: TargetType | null;
   owner_id: number;
   photo_count: number;
+  shared_with: number[];
   has_children: boolean;
   path: string[];
+  photo_count_with_sub_albums: number;
+  rules: Filter | null;
   suggest_filter_id: number | null;
   sort: SortKey[];
   tag_mode: "album_path" | "custom";
@@ -137,7 +136,6 @@ export interface AlbumDetail {
   copy_name_mode: CopyNameMode;
   copy_name_template: string | null;
   sync_deletions: boolean;
-  photo_count_with_sub_albums: number;
   last_refresh: string | null;
 }
 
@@ -207,8 +205,6 @@ export interface AlbumNode {
   name: string;
   parent_id: number | null;
   membership: Membership;
-  filter_id: number | null;
-  scope: Scope | null;
   group_by: string[];
   write_tags: boolean;
   is_protected: boolean;
@@ -218,8 +214,10 @@ export interface AlbumNode {
   target_type: TargetType | null;
   owner_id: number;
   photo_count: number;
+  shared_with: number[];
   has_children: boolean;
   path: string[];
+  photo_count_with_sub_albums: number;
 }
 
 /** What a change does to one album: "5 photos join (4 to 9)". */
@@ -815,7 +813,7 @@ export interface FilterRule {
 export interface FilterUsage {
   album_id: number;
   path: string[];
-  role: "filter" | "suggestion";
+  role: "suggestion";
 }
 
 /** What a change does to one album: "4 join (4 to 8)". */
@@ -843,7 +841,7 @@ export interface FoundPhotos {
   photos: Page<PhotoSummary>;
 }
 
-/** A generated sub-album of a grouped filter album (shown in italics). */
+/** A generated sub-album of a grouped smart album (shown in italics). */
 export interface GeneratedAlbum {
   keys: string[];
   label: string;
@@ -1250,8 +1248,7 @@ export interface NewAlbum {
   name: string;
   parent_id?: number | null;
   membership?: Membership;
-  filter_id?: number | null;
-  scope?: Scope | null;
+  rules?: Filter | null;
   group_by?: GroupLevel[];
   write_tags?: boolean;
   suggest_filter_id?: number | null;
@@ -1263,7 +1260,7 @@ export interface NewAlbum {
   position?: number | null;
 }
 
-/** One change waiting in a draft. album_ref is an album ID as text, or "new:<n>" for an album created earlier in the same draft. payload by change_type: create: NewAlbum (its parent_id may be given as payload["parent_ref"]); rename: {name}; move: {parent_ref: str | None, position}; delete: {}; convert: {membership, filter_id, scope}; merge: {into_ref}; set_settings: AlbumChange; add_photos / remove_photos: {photo_ids}; reorder: {photo_ids}. */
+/** One change waiting in a draft. album_ref is an album ID as text, or "new:<n>" for an album created earlier in the same draft. payload by change_type: create: NewAlbum (its parent_id may be given as payload["parent_ref"]); rename: {name}; move: {parent_ref: str | None, position}; delete: {}; convert: {membership, rules}; merge: {into_ref}; set_settings: AlbumChange; add_photos / remove_photos: {photo_ids}; reorder: {photo_ids}. */
 export interface NewDraftChange {
   change_type: DraftChangeType;
   album_ref: string | null;
@@ -1364,9 +1361,7 @@ export interface Person {
 export interface PhotoAlbum {
   album_id: number;
   path: string[];
-  membership: "hand_picked" | "filter";
-  filter_id: number | null;
-  scope: Scope | null;
+  membership: Membership;
 }
 
 /** The summary plus everything the details and evidence panels show. */
@@ -2249,21 +2244,21 @@ export interface ApiFunctions {
   "albums/add_album_draft_change": { params: { draft_id: string; change: NewDraftChange }; result: AlbumDraft };
   /** Add photos to a hand-picked album (key A, the preview window, Import History, the suggestions strip). */
   "albums/add_to_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
-  /** Check changed or newly imported photos against every filter album, never the whole archive. */
+  /** Check changed or newly imported photos against every smart album, never the whole archive. */
   "albums/check_filter_albums_for_photos": { params: { photo_ids: number[] }; result: FilterAlbumCheck };
-  /** Make an album anywhere in the tree (+ Album in the picker or the editor). */
+  /** Make an album anywhere in the tree (New album, New smart album, + New album in the picker). */
   "albums/create_album": { params: { album: NewAlbum }; result: AlbumDetail };
-  /** Start a draft for the album tree editor. Every change is a draft until Write. */
+  /** Start a draft: changes collected and applied together on Write (the Albums tab saves at once, D-44). */
   "albums/create_album_draft": { params: {  }; result: AlbumDraft };
-  /** Save as album (from the filter bar): save the filter as a saved filter and make a filter album pointing to it. */
-  "albums/create_album_from_filter": { params: { name: string; filter: Filter; parent_id: number | null; scope: Scope | null; group_by?: GroupLevel[] | null }; result: AlbumDetail };
+  /** Save as smart album (from the filter bar): a smart album whose own rules are a copy of the filter. */
+  "albums/create_album_from_filter": { params: { name: string; filter: Filter; parent_id: number | null; group_by?: GroupLevel[] | null }; result: AlbumDetail };
   /** Make a separate album from a generated sub-album ("Spain 2025, Nerja"). */
   "albums/create_album_from_generated": { params: { album_id: number; keys: string[]; name?: string | null }; result: AlbumDetail };
   /** Create albums for selected groups: one hand-picked album per group, named from the heading ("Christmas 2025" from the holiday's name template). */
   "albums/create_albums_from_groups": { params: { filter: Filter | null; group_by: GroupLevel[]; groups: string[][]; parent_id: number | null }; result: AlbumsMade };
   /** Make album from this tag: a deliberate action, never automatic. */
-  "albums/create_albums_from_tag": { params: { tag_path: string; membership: "hand_picked" | "filter"; parent_id: number | null; mirror_branch: boolean }; result: AlbumsMade };
-  /** The filter album an import makes for a folder tree it brought in (called by C5). */
+  "albums/create_albums_from_tag": { params: { tag_path: string; membership: Membership; parent_id: number | null; mirror_branch: boolean }; result: AlbumsMade };
+  /** The smart album an import makes for a folder tree it brought in (called by C5). */
   "albums/create_folder_tree_album": { params: { session_id: string; original_folder: string; name?: string | null }; result: AlbumDetail };
   /** Delete an album and every album below it. Photos stay in the archive. */
   "albums/delete_album": { params: { album_id: number }; result: AlbumDeleteResult };
@@ -2287,7 +2282,7 @@ export interface ApiFunctions {
   "albums/list_album_suggestions": { params: { album_id: number; cursor?: string | null; page_size?: number | null }; result: Page<PhotoSummary> };
   /** One level of the album tree, in the operator's order: the top level when parent_id is None. */
   "albums/list_albums": { params: { parent_id?: number | null; include_filter_albums?: boolean; cursor?: string | null; page_size?: number | null }; result: Page<AlbumNode> };
-  /** The generated sub-albums of a grouped filter album, one level at a time (keys None is the first). */
+  /** The generated sub-albums of a grouped smart album, one level at a time (keys None is the first). */
   "albums/list_generated_sub_albums": { params: { album_id: number; keys?: string[] | null; cursor?: string | null; page_size?: number | null }; result: Page<GeneratedAlbum> };
   /** Every album a photo is in and why (never more than a few hundred). */
   "albums/list_photo_albums": { params: { photo_id: number }; result: PhotoAlbum[] };
@@ -2299,20 +2294,20 @@ export interface ApiFunctions {
   "albums/preview_album_draft": { params: { draft_id: string; album_ref?: string | null }; result: DraftPreview };
   /** What Merge into would do: how many photos are new to the target. */
   "albums/preview_album_merge": { params: { album_id: number; into_album_id: number }; result: AlbumMergeResult };
-  /** What a move would change before it is made, including filter albums whose scope sees new photos. */
+  /** What a move would change before it is made, including smart albums whose rules see new photos. */
   "albums/preview_album_move": { params: { album_id: number; parent_id: number | null }; result: AlbumMoveImpact };
   /** How many albums Make album from this tag would create, before it does ("This creates 37 albums"). */
   "albums/preview_albums_from_tag": { params: { tag_path: string; mirror_branch: boolean }; result: TagAlbumsPreview };
   /** What deleting an album and its branch would take away, before it is done. */
   "albums/preview_delete_album": { params: { album_id: number }; result: AlbumDeletePreview };
-  /** How many photos would join or leave a filter album if it were re-run now. */
+  /** How many photos would join or leave a smart album if it were re-run now. */
   "albums/preview_refresh_filter_album": { params: { album_id: number }; result: RefreshPreview };
   /** Take one change back out of a draft. */
   "albums/remove_album_draft_change": { params: { draft_id: string; seq: number }; result: AlbumDraft };
   /** Take photos out of a hand-picked album; they stay in the archive. */
   "albums/remove_from_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
-  /** Convert an album between hand-picked, filter and none. */
-  "albums/set_album_membership": { params: { album_id: number; membership: Membership; filter_id?: number | null; scope?: Scope | null }; result: AlbumDetail };
+  /** Change kind: hand-picked to smart (with its new rules) or smart to hand-picked. */
+  "albums/set_album_membership": { params: { album_id: number; membership: Membership; rules?: Filter | null }; result: AlbumDetail };
   /** Use this order: the given photos first, in this order; the album's other photos follow in their old order. */
   "albums/set_album_order": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
   /** Move an album (and everything below it) under another album, or to the top; position orders it among the siblings. */
@@ -2321,15 +2316,15 @@ export interface ApiFunctions {
   "albums/set_album_pinned": { params: { album_id: number; pinned: boolean }; result: AlbumDetail };
   /** Switch Protect on or off. Recorded in history as protect or unprotect. */
   "albums/set_album_protected": { params: { album_id: number; protected: boolean }; result: AlbumDetail };
-  /** Refresh: re-run a filter album by hand (filters based on the passing of time, or repair). */
+  /** Who can see it (CC-019): the people the album is shared with, besides the operator. */
+  "albums/set_album_shared_with": { params: { album_id: number; person_ids: number[] }; result: AlbumDetail };
+  /** Refresh: re-run a smart album by hand (rules based on the passing of time, or repair). */
   "albums/start_refresh_filter_album": { params: { album_id: number }; result: number };
-  /** Refresh every filter album at once (Refresh filter albums utility, CC-004 item 25). */
+  /** Refresh every smart album at once (Refresh filter albums utility, CC-004 item 25). */
   "albums/start_refresh_filter_albums": { params: {  }; result: number };
-  /** Apply a changed saved filter to every album that uses it (called by C8 update_saved_filter after its preview). */
-  "albums/start_update_filter_albums": { params: { filter_id: number }; result: number };
-  /** Ctrl+Z in the album tree editor: reverse the newest tree change (move, rename, convert, protect, merge or delete) made by this user. */
+  /** Ctrl+Z on the Albums tab: reverse the newest tree change (move, rename, convert, protect, merge or delete) made by this user. */
   "albums/undo_album_change": { params: {  }; result: AlbumHistoryEntry };
-  /** Rename an album or change its settings (filter, scope, grouping, Write as tags, suggestion filter, sort, tag target, export settings). */
+  /** Rename an album or change its settings (a smart album's rules, grouping, Write as tags, suggestion filter, sort, tag target, export settings). */
   "albums/update_album": { params: { album_id: number; changes: AlbumChange }; result: AlbumDetail };
   /** Write (Ctrl+S): apply every change of a draft in order, in one transaction, then delete the draft. */
   "albums/update_albums_from_draft": { params: { draft_id: string }; result: DraftWriteResult };
@@ -2501,7 +2496,7 @@ export interface ApiFunctions {
   "filters/get_photo": { params: { photo_id: number }; result: PhotoDetail };
   /** One saved filter with its tree, grouping and sort. */
   "filters/get_saved_filter": { params: { filter_id: number }; result: SavedFilter };
-  /** Used in: every album that points to the saved filter, as its filter or its suggestion filter. */
+  /** Used in: every album that takes suggestions from the saved filter (CC-020: none takes its photos from one). */
   "filters/list_filter_usage": { params: { filter_id: number; cursor?: string | null; page_size?: number | null }; result: Page<FilterUsage> };
   /** Every photo ID in the chosen groups, each once. */
   "filters/list_group_photo_ids": { params: { filter: Filter | null; group_by: GroupLevel[]; groups: string[][]; cursor?: string | null; page_size?: number | null }; result: Page<number> };
@@ -2523,7 +2518,7 @@ export interface ApiFunctions {
   "filters/list_viewer_tabs": { params: { cursor?: string | null; page_size?: number | null }; result: Page<ViewerTab> };
   /** The live photo count and plain-English sentence for the filter being built. */
   "filters/preview_filter": { params: { filter: Filter }; result: FilterPreview };
-  /** What changing a saved filter would do to every album that uses it, before saving. */
+  /** What changing a saved filter would do to albums, before saving. */
   "filters/preview_update_saved_filter": { params: { filter_id: number; filter: Filter }; result: Page<FiltersAlbumEffect> };
   /** Choose and order the filter bar shortcuts; None is Back to the default five. */
   "filters/set_filter_bar_shortcuts": { params: { shortcuts: string[] | null }; result: FilterBarShortcuts };

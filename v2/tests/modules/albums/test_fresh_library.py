@@ -37,13 +37,10 @@ def test_a_filter_album_from_scratch_on_a_fresh_import(tmp_path, ctx):
         assert albums.list_albums(ctx)["items"] == []
         assert all(f["is_system"] for f in filters.list_saved_filters(ctx, page_size=1000)["items"])
 
-        # + Album, Filter, + Build a new filter here…: the filter is saved under the album's name...
-        made = filters.create_saved_filter(ctx, "Summer trips", _years(2019, 2021))
-        # ...and chosen for the new album with where it looks, all in one draft.
+        # + Album, Smart: the new album carries its own rules (CC-018), in one draft; no saved filter.
         d = albums.create_album_draft(ctx)["draft_id"]
         albums.add_album_draft_change(ctx, d, {"change_type": "create", "album_ref": None, "payload": {
-            "name": "Summer trips", "parent_ref": None, "membership": "filter",
-            "filter_id": made["filter_id"], "scope": "archive"}})
+            "name": "Summer trips", "parent_ref": None, "membership": "filter", "rules": _years(2019, 2021)}})
         preview = albums.preview_album_draft(ctx, d, "new:1")
         assert preview["can_write"] and preview["photo_count"] == 3
 
@@ -51,12 +48,11 @@ def test_a_filter_album_from_scratch_on_a_fresh_import(tmp_path, ctx):
         if written["job_id"] is not None:
             assert runtime.jobs().wait(written["job_id"], timeout=60) == "succeeded"
         album = albums.get_album(ctx, written["created"]["new:1"])
-        assert (album["name"], album["membership"], album["filter_id"], album["scope"]) == \
-            ("Summer trips", "filter", made["filter_id"], "archive")
+        assert (album["name"], album["membership"], album["rules"]) == \
+            ("Summer trips", "filter", _years(2019, 2021))
         assert album["photo_count"] == 3
         page = filters.list_photos(ctx, _years(2019, 2021), page_size=10)
         assert {p["photo_id"] for p in page["items"]} == {ids["IMG_0002.JPG"], ids["IMG_0003.JPG"], ids["IMG_0004.JPG"]}
-        info = {f["filter_id"]: f for f in filters.list_saved_filters(ctx, page_size=1000)["items"]}
-        assert info[made["filter_id"]]["used_in_count"] == 1
+        assert all(f["is_system"] for f in filters.list_saved_filters(ctx, page_size=1000)["items"])
     finally:
         runtime.stop_engine()

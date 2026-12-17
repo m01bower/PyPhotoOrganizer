@@ -9,8 +9,9 @@ Why: every screen that shows photos, on the desktop, in a browser, on a tablet
 or on a phone, finds them the same way (Spec 3, Filter bar: find, rate and
 tag; Browse trees; Holiday calendar; Spec 7, Photo Review, Saved filters,
 Tablet and phone).
-Outcome: one filter shape, stored as a tree in SavedQueries, used by the grid,
-by filter albums (C9) and by search; one engine that answers it.
+Outcome: one filter shape, stored as a tree in SavedQueries or with a smart
+album (C9 keeps each smart album's own rules, CC-018), used by the grid, by
+smart albums and by search; one engine that answers it.
 
 Rules every function here follows:
 - A filter is a tree (Filter below). A group's items are joined by the word
@@ -36,10 +37,15 @@ Rules every function here follows:
 - An owner rule matches the photos of any of its people (PhotoIds.owner_id);
   a person that does not exist matches nothing. A photo_ids rule matches
   exactly the given photos; IDs not found match nothing (CC-004).
-- System saved filters are locked: edit, rename and delete are CONFLICT; Copy
-  is allowed. A saved filter that any album uses cannot be deleted (CONFLICT,
-  details list the albums). A saved filter's own group_by and sort are for
-  Photo Review; a filter album uses the album's own (C9).
+- Saved filters are the app's own lists now (CC-020): the system filters
+  (Needs review) and the suggestion filters of hand-picked albums. The
+  operator's own saved searches are smart albums (C9). System saved filters
+  are locked: edit, rename and delete are CONFLICT; Copy is allowed. A saved
+  filter that an album uses as its suggestion filter cannot be deleted
+  (CONFLICT, details list the albums). No album uses a saved filter as its
+  rules, so update_saved_filter never starts an album job (job_id None).
+- A holiday that a saved filter or a smart album's rules use cannot be deleted
+  (CONFLICT; details["filters"] and details["albums"] list them, CC-020).
 - Grouping: up to three levels (the grid uses two, filter albums three). A
   photo with several values (two tags, two albums) is in each group but counts
   once in the total. Photos with nothing to group by go last, in one group
@@ -279,7 +285,7 @@ class AlbumEffect(TypedDict):
 class FilterUsage(TypedDict):
     album_id: AlbumId
     path: list[str]
-    role: Literal["filter", "suggestion"]
+    role: Literal["suggestion"]            # CC-020: albums own their rules; only suggestions use saved filters
 
 
 class FilterBarShortcuts(TypedDict):
@@ -645,10 +651,10 @@ def create_saved_filter_copy(ctx: RequestContext, filter_id: FilterId, name: str
 @contract
 def preview_update_saved_filter(ctx: RequestContext, filter_id: FilterId,
                                 filter: Filter) -> Page[AlbumEffect]:
-    """What changing a saved filter would do to every album that uses it, before saving.
+    """What changing a saved filter would do to albums, before saving.
 
-    Why: one edit can move thousands of photos in many albums ("4 join (4 to 8)").
-    Outcome: one line per filter album using it; nothing changes.
+    Outcome: no album takes its photos from a saved filter (CC-020), so the
+    list is empty; the filter is still checked. Nothing changes.
     Errors: NOT_FOUND, INVALID_INPUT (bad filter), CONFLICT (a system filter).
     """
     from core.filters import _saved
@@ -662,12 +668,10 @@ def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | No
                         sort: list[SortKey] | None = None) -> SavedFilterSaved:
     """Edit or rename a saved filter. A None argument is left as it is.
 
-    Outcome: the filter is saved; when its tree changed and albums use it, a
-    refresh_album job (C9 start_update_filter_albums) applies the joins and
-    leaves, and its job_id is returned. Nothing changed: no job, no audit entry.
+    Outcome: the filter is saved; job_id is always None, as no album takes its
+    photos from a saved filter (CC-020). Nothing changed: no audit entry.
     Errors: NOT_FOUND, INVALID_INPUT (empty name, bad filter), CONFLICT (a system
-    filter; the name is taken; the new tree makes an album refer to itself
-    through in_album).
+    filter; the name is taken).
     """
     from core.filters import _saved
     return _saved.update_saved_filter(ctx, filter_id, name, filter, description, group_by, sort)
@@ -681,8 +685,7 @@ def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
     never wrote tags.
     A filter bar shortcut to it is dropped.
     Errors: NOT_FOUND, CONFLICT (a system filter; or used by albums as their
-    filter or suggestion filter: details["albums"] lists their IDs, to change
-    them first).
+    suggestion filter: details["albums"] lists their IDs, to change them first).
     """
     from core.filters import _saved
     _saved.delete_saved_filter(ctx, filter_id)
@@ -691,7 +694,7 @@ def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
 @contract
 def list_filter_usage(ctx: RequestContext, filter_id: FilterId, cursor: str | None = None,
                       page_size: int | None = None) -> Page[FilterUsage]:
-    """Used in: every album that points to the saved filter, as its filter or its suggestion filter.
+    """Used in: every album that takes suggestions from the saved filter (CC-020: none takes its photos from one).
 
     Errors: NOT_FOUND.
     """
@@ -812,8 +815,10 @@ def update_holiday(ctx: RequestContext, holiday_id: int, changes: HolidayChange)
 def delete_holiday(ctx: RequestContext, holiday_id: int) -> None:
     """Take a holiday out of the calendar (a library holiday can be added back).
 
-    Errors: NOT_FOUND, CONFLICT (a saved filter uses it: details["filters"]
-    lists them), NOT_AVAILABLE (holidays off).
+    Errors: NOT_FOUND, CONFLICT (a saved filter or a smart album's rules use
+    it: details["filters"] lists the saved filters' IDs and details["albums"]
+    the smart albums' names, CC-020),
+    NOT_AVAILABLE (holidays off).
     """
     from core.filters import _holidays, _saved
     _holidays.delete_holiday(ctx, holiday_id, _saved.drop_default_holiday(ctx))

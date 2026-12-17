@@ -10,11 +10,10 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import FilterId, JobId, Page
+from core.contracts.shapes import FilterId, Page
 from core.db.connection import utc_now
 from core.filters import _query as q
-from core.filters._check import KINDS, check_filter, check_levels, check_sort, small_page, walk_rules
-from core.filters._photos import count
+from core.filters._check import KINDS, check_filter, check_levels, check_sort, small_page
 from core.filters._system import SYSTEM_FILTERS
 from core.filters.service import (DEFAULT_SHORTCUTS, AlbumEffect, Filter, FilterBarShortcuts, FilterDefaults,
                                   FilterDefaultsChange, FilterUsage, SavedFilter, SavedFilterInfo, SavedFilterSaved,
@@ -88,12 +87,8 @@ def album_path(comp: q.Compiler, album_id: int) -> list[str]:
 def usage(filter_id: int, comp: q.Compiler | None = None) -> list[FilterUsage]:
     comp = comp or q.Compiler()
     out: list[FilterUsage] = []
-    for r in _db().query("SELECT id, membership, filter_id, suggest_filter_id FROM Albums "
-                         "WHERE filter_id = ? OR suggest_filter_id = ? ORDER BY id", (filter_id, filter_id)):
-        if r["membership"] == "filter" and r["filter_id"] == filter_id:
-            out.append({"album_id": r["id"], "path": album_path(comp, r["id"]), "role": "filter"})
-        if r["suggest_filter_id"] == filter_id:
-            out.append({"album_id": r["id"], "path": album_path(comp, r["id"]), "role": "suggestion"})
+    for r in _db().query("SELECT id FROM Albums WHERE suggest_filter_id = ? ORDER BY id", (filter_id,)):
+        out.append({"album_id": r["id"], "path": album_path(comp, r["id"]), "role": "suggestion"})
     return out
 
 
@@ -190,54 +185,11 @@ def _not_system(r: Any) -> None:
                            {"filter_id": r["id"]})
 
 
-def _members(comp: q.Compiler, album_id: int) -> q.Sql:
-    return q.join_sql([(q.base(True, comp.counting), []), comp.album_own(album_id)], "AND")
-
-
-def album_effect(comp_before: q.Compiler, comp_after: q.Compiler, album_id: int) -> AlbumEffect:
-    before, after = _members(comp_before, album_id), _members(comp_after, album_id)
-    joined = count(q.join_sql([after, (f"NOT {before[0]}", before[1])], "AND"))
-    left = count(q.join_sql([before, (f"NOT {after[0]}", after[1])], "AND"))
-    return {"album_id": album_id, "path": album_path(comp_before, album_id), "join": joined, "leave": left,
-            "before": count(before), "after": count(after)}
-
-
 def preview_update_saved_filter(ctx: RequestContext, filter_id: FilterId, filter: Filter) -> Page[AlbumEffect]:
-    r = _row(filter_id)
-    _not_system(r)
-    f = check_filter(filter)
-    before, after = q.Compiler(counting=True), q.Compiler(counting=True)
-    after.use_instead(filter_id, f)
-    rows = [album_effect(before, after, u["album_id"]) for u in usage(filter_id, before) if u["role"] == "filter"]
-    return {"items": rows, "next_cursor": "", "total": len(rows)}
-
-
-def refers_to_itself(filter_id: int, new: Filter) -> bool:
-    """Would an album using this filter reach itself through In album (directly, through sub-albums, or through
-    the filters of the filter albums it names)?"""
-    comp = q.Compiler()
-    users = {u["album_id"] for u in usage(filter_id, comp) if u["role"] == "filter"}
-    todo: list[Filter] = [new]
-    seen_albums: set[int] = set()
-    while todo:
-        f = todo.pop()
-        for r in walk_rules(f):
-            if r["kind"] != "in_album":
-                continue
-            for a in r["album_ids"]:
-                reach = comp.subtree(a) if r.get("include_sub_albums") else [a]
-                for b in reach:
-                    if b in users:
-                        return True
-                    row = comp.albums().get(b)
-                    if b in seen_albums or row is None:
-                        continue
-                    seen_albums.add(b)
-                    if row["membership"] == "filter":
-                        other = comp.saved_filter(row["filter_id"])
-                        if other is not None:
-                            todo.append(other)
-    return False
+    """No album takes its photos from a saved filter any more (CC-020): nothing to show but the checks."""
+    _not_system(_row(filter_id))
+    check_filter(filter)
+    return {"items": [], "next_cursor": "", "total": 0}
 
 
 def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | None, filter: Filter | None,
@@ -251,9 +203,6 @@ def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | No
     keys = check_sort(sort) if sort is not None else None
     if description is not None and not isinstance(description, str):
         raise invalid("description", "text or nothing")
-    if f is not None and refers_to_itself(filter_id, f):
-        raise ServiceError(ErrorCode.CONFLICT, "an album using this filter would refer to itself through In album",
-                           {"filter_id": filter_id})
 
     def update(conn: sqlite3.Connection) -> bool:
         row = _row(filter_id, conn)
@@ -276,12 +225,8 @@ def update_saved_filter(ctx: RequestContext, filter_id: FilterId, name: str | No
             for field, old, new in changes:
                 record_change(ctx, conn, "saved_filter", filter_id, field, old, new)
         return new_filter != old_filter
-    tree_changed = _db().write(update)
-    job_id: JobId | None = None
-    if tree_changed and any(u["role"] == "filter" for u in usage(filter_id)):
-        import core.albums.service as albums
-        job_id = albums.start_update_filter_albums(ctx, filter_id)
-    return {"saved_filter": _full(_row(filter_id)), "job_id": job_id}
+    _db().write(update)
+    return {"saved_filter": _full(_row(filter_id)), "job_id": None}   # no album uses a saved filter (CC-020)
 
 
 def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
@@ -289,7 +234,7 @@ def delete_saved_filter(ctx: RequestContext, filter_id: FilterId) -> None:
     _not_system(r)
     users = usage(filter_id)
     if users:
-        raise ServiceError(ErrorCode.CONFLICT, "albums use this filter; change them first",
+        raise ServiceError(ErrorCode.CONFLICT, "albums suggest photos from this filter; change them first",
                            {"albums": sorted({u["album_id"] for u in users})})
 
     def delete(conn: sqlite3.Connection) -> None:

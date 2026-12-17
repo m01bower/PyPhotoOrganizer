@@ -188,10 +188,7 @@ function ui(win, notes) {
       }
       if (key === 'Import › Utilities…') return tab('Utilities');
       if (key === 'Albums › Album editor…') return tab('Albums');
-      if (key === 'Albums › Save as album…') {
-        await api.click({ selector: '.filter-bar button', name: 'Save' });
-        return api.click({ selector: 'button', name: 'Save as album…' });
-      }
+      if (key === 'Albums › Save as album…') return api.click({ selector: '.filter-bar button', name: 'Save as smart album' });
       if (name === 'Settings') {
         await api.click({ selector: '.top-icon', name: 'Settings' });
         return api.click({ selector: '.st-nav-item', name: item });
@@ -204,7 +201,7 @@ function ui(win, notes) {
       }
       if (key === 'Review › Map') return api.click({ selector: '.sidebar .box-toggle', name: 'Map' });
       if (key === 'Review › Delete vault') return openSide('Trash', 'Delete vault');
-      if (key === 'Review › Saved filters…') return openSide('Saved filters', 'Manage saved filters…');
+      if (key === 'Review › Saved filters…') return tab('Albums');   // saved searches are smart albums (D-44)
       if (key === 'Review › Duplicate rules…') {
         await side('Duplicates');
         return api.click({ selector: 'button', name: 'Rules' });

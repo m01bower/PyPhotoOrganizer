@@ -7,36 +7,43 @@ album history and Undo; filter albums (where they look, grouping into
 generated sub-albums, Refresh, Save as album); suggestion filters; albums made
 from groups, from a tag and from an imported folder tree; and an album's
 export settings (running exports is L1's).
-Why: there is one kind of album, getting its photos by hand (hand-picked),
-from one saved filter (filter) or not at all (none), and every screen and
-device changes the tree the same way (Spec 3, Viewer and albums; Spec 7,
-Album tree editor, Saved filters and Add to album).
+Why: there are two kinds of album: hand-picked (you put photos in) and smart
+(membership "filter": it fills itself from its own rules), and every screen
+and device changes the tree the same way (Spec 3, Viewer and albums; D-44,
+the Albums tab that replaced the album tree editor and saved filters).
 Outcome: one set of functions behind the sidebar, the Add to album picker, the
 album tree editor and the phone, each change recorded through the audit route
 and in AlbumHistory.
 
 Rules every function here follows:
-- One source per album: hand-picked or filter, never both. A filter album
-  points to one saved filter (C8) and must have a scope (where it looks):
-  "parent" (the photos hand-picked into the parent or any hand-picked album
-  below it; a filter-album parent's worked-out photos), "album" (the same,
-  from the top-level album) or "archive". Top-level filter albums allow only
-  "archive". Filter album members are worked out, never stored.
-- Nothing hand-picked or none may sit inside a filter album (CONFLICT); a
-  filter album may sit under any album. An album cannot go inside itself or
-  its own branch, and cannot refer to itself through an in_album rule,
-  directly or through a chain (CONFLICT).
+- One source per album: hand-picked or smart ("filter"), never both. A smart
+  album OWNS its rules (a C8 Filter kept with the album, CC-018): no saved
+  filter is involved, and changing one album's rules never changes another.
+  It looks in the whole archive; to look only inside other albums its rules
+  name them (an in_album rule, "Album Italy, and inside it"). Smart album
+  members are worked out, never stored. A hand-picked album with no photos
+  of its own that holds albums is how a "folder" of albums is made (the old
+  third kind, "none", is gone).
+- Nothing hand-picked may sit inside a smart album (CONFLICT); a smart album
+  may sit under any album. An album cannot go inside itself or its own
+  branch. A smart album's rules may name an album above it (with what is
+  inside: the album itself is then left out), but not the album itself, an
+  album inside it, or reach it through another smart album's rules (CONFLICT).
 - Album names have text, no '|', at most 100 characters, and are unique among
-  every other album, ignoring case (D-23; CONFLICT).
+  every other album, ignoring case (D-23 as changed by the operator: across
+  the archive, so also among the albums of one parent; CONFLICT).
 - Protect: a protected album, or any album inside a protected one, cannot be
   deleted, changed, moved, converted, merged or have photos removed (CONFLICT)
   until Protect is switched off. Adding photos, Pin and Protect itself are
   allowed. Pin only shows the album in the Pinned section and first on the
   phone.
-- Add to album refuses filter and none albums (CONFLICT); manual order exists
-  only for hand-picked albums.
+- Add to album refuses smart albums (CONFLICT); manual order exists only for
+  hand-picked albums.
+- Who can see it (CC-019): each album keeps the people it is shared with
+  (shared_with); the operator always sees every album and is never listed.
+  Stored only: sharing to other computers and phones starts with 4.0.
 - Album tags: hand-picked albums always write tags (write_tags is always on
-  for them); filter albums only with Write as tags on. The album's path goes
+  for them); smart albums only with Write as tags on. The album's path goes
   under the Albums branch (or its custom tag_path) plus each level as a plain
   keyword, recorded as written by the album (C10 PhotoTags origin album); a
   plain keyword stays while anything else wants it. Rename or move retags the
@@ -59,24 +66,26 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from core.albums import _drafts, _make, _ops, _preview, _read, _refresh, _undo
 from core.contracts.context import RequestContext
-from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PhotoId, PhotoSummary,
-                                   RootId, SessionId)
+from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PersonId, PhotoId,
+                                   PhotoSummary, RootId, SessionId)
 from core.filters.service import Filter, GroupLevel, SortKey
 from core.shared.runtime import contract
 
-Membership = Literal["hand_picked", "filter", "none"]
-Scope = Literal["parent", "album", "archive"]
+Membership = Literal["hand_picked", "filter"]     # "filter": a smart album (CC-018)
 MAX_GROUP_LEVELS = 3
+MAX_SHARED_WITH = 100
 
 
 class AlbumNode(Album):
     """An album as the tree shows it."""
     has_children: bool
     path: list[str]                        # names from the top, ending with this album
+    photo_count_with_sub_albums: int       # distinct photos of the album and every album inside it (CC-021)
 
 
 class AlbumDetail(AlbumNode):
-    """Everything the album tree editor shows for one album."""
+    """Everything the Albums tab shows for one album."""
+    rules: Filter | None                   # a smart album's own rules (CC-018); None for hand-picked
     suggest_filter_id: FilterId | None
     sort: list[SortKey]                    # empty: manual order (hand-picked) or date taken
     tag_mode: Literal["album_path", "custom"]
@@ -88,7 +97,6 @@ class AlbumDetail(AlbumNode):
     copy_name_mode: Literal["archive", "template"]
     copy_name_template: str | None
     sync_deletions: bool
-    photo_count_with_sub_albums: int
     last_refresh: str | None
 
 
@@ -96,10 +104,9 @@ class NewAlbum(TypedDict):
     name: str
     parent_id: NotRequired[AlbumId | None]
     membership: NotRequired[Membership]    # default hand_picked
-    filter_id: NotRequired[FilterId | None]
-    scope: NotRequired[Scope | None]
+    rules: NotRequired[Filter | None]      # a smart album's own rules: required for "filter", refused otherwise
     group_by: NotRequired[list[GroupLevel]]
-    write_tags: NotRequired[bool]          # filter albums; default off
+    write_tags: NotRequired[bool]          # smart albums; default off
     suggest_filter_id: NotRequired[FilterId | None]
     sort: NotRequired[list[SortKey]]
     tag_mode: NotRequired[Literal["album_path", "custom"]]
@@ -110,11 +117,10 @@ class NewAlbum(TypedDict):
 
 
 class AlbumChange(TypedDict, total=False):
-    """Settings update_album changes; keys not given are kept. Parent, membership, Protect
-    and Pin have their own calls."""
+    """Settings update_album changes; keys not given are kept. Parent, membership, Protect,
+    Pin and who can see it have their own calls."""
     name: str
-    filter_id: FilterId
-    scope: Scope
+    rules: Filter                          # smart albums: replaces the album's own rules (CC-018)
     group_by: list[GroupLevel]
     write_tags: bool
     suggest_filter_id: FilterId | None
@@ -132,7 +138,7 @@ class AlbumChange(TypedDict, total=False):
 
 
 class GeneratedAlbum(TypedDict):
-    """A generated sub-album of a grouped filter album (shown in italics)."""
+    """A generated sub-album of a grouped smart album (shown in italics)."""
     keys: list[str]                        # the group keys down to this one (C8 PhotoGroup.keys)
     label: str
     count: int
@@ -143,9 +149,7 @@ class PhotoAlbum(TypedDict):
     """Why a photo is in an album, for the details panel."""
     album_id: AlbumId
     path: list[str]
-    membership: Literal["hand_picked", "filter"]
-    filter_id: FilterId | None             # filter albums: the filter that matched
-    scope: Scope | None                    # and where it searched
+    membership: Literal["hand_picked", "filter"]   # "filter": its rules matched the photo
 
 
 class AlbumEffect(TypedDict):
@@ -231,7 +235,7 @@ class NewDraftChange(TypedDict):
     """One change waiting in a draft. album_ref is an album ID as text, or "new:<n>" for an
     album created earlier in the same draft. payload by change_type:
     create: NewAlbum (its parent_id may be given as payload["parent_ref"]); rename: {name};
-    move: {parent_ref: str | None, position}; delete: {}; convert: {membership, filter_id, scope};
+    move: {parent_ref: str | None, position}; delete: {}; convert: {membership, rules};
     merge: {into_ref}; set_settings: AlbumChange; add_photos / remove_photos: {photo_ids};
     reorder: {photo_ids}."""
     change_type: DraftChangeType
@@ -269,7 +273,7 @@ class DraftPreview(TypedDict):
 class DraftWriteResult(TypedDict):
     albums_changed: int
     created: dict[str, AlbumId]            # "new:<n>" -> the album ID given
-    job_id: JobId | None                   # refresh of filter albums the draft affected
+    job_id: JobId | None                   # refresh of smart albums the draft affected
 
 
 # --- Reading the tree ------------------------------------------------------------------------
@@ -279,9 +283,9 @@ def list_albums(ctx: RequestContext, parent_id: AlbumId | None = None, include_f
                 cursor: str | None = None, page_size: int | None = None) -> Page[AlbumNode]:
     """One level of the album tree, in the operator's order: the top level when parent_id is None.
 
-    Why: the Albums sidebar section, the album tree editor and, with
-    include_filter_albums False, the Add to album picker (filter albums are left
-    out because a filter decides what they hold).
+    Why: the Albums sidebar section, the Albums tab and, with
+    include_filter_albums False, the Add to album picker (smart albums are left
+    out because their rules decide what they hold).
     Errors: NOT_FOUND (unknown parent).
     """
     return _read.list_albums(ctx, parent_id, include_filter_albums, cursor, page_size)  # type: ignore[return-value]
@@ -327,8 +331,8 @@ def list_album_photos(ctx: RequestContext, album_id: AlbumId, include_sub_albums
     """The photos of an album: its own, or with everything below it (the view switch).
 
     Outcome: hand-picked albums in their manual order unless a sort is given or
-    set; filter albums worked out now from their filter and scope, in their sort
-    rule (date taken by default). Each photo once.
+    set; smart albums worked out now from their own rules, in their sort rule
+    (date taken by default). Each photo once.
     Errors: NOT_FOUND, INVALID_INPUT (more than 3 sort keys, bad cursor).
     """
     return _read.photos(ctx, album_id, include_sub_albums, sort, cursor, page_size)  # type: ignore[return-value]
@@ -337,12 +341,12 @@ def list_album_photos(ctx: RequestContext, album_id: AlbumId, include_sub_albums
 @contract
 def list_generated_sub_albums(ctx: RequestContext, album_id: AlbumId, keys: list[str] | None = None,
                               cursor: str | None = None, page_size: int | None = None) -> Page[GeneratedAlbum]:
-    """The generated sub-albums of a grouped filter album, one level at a time (keys None is the first).
+    """The generated sub-albums of a grouped smart album, one level at a time (keys None is the first).
 
     Why: "Spain 2025 > Nerja > July" builds itself from the album's grouping.
     A generated sub-album's photos are listed with C8 list_photos, using the
     filter "In album <album_id>" with the album's group_by and the keys.
-    Errors: NOT_FOUND, CONFLICT (not a filter album, or it has no grouping),
+    Errors: NOT_FOUND, CONFLICT (not a smart album, or it has no grouping),
     INVALID_INPUT (more keys than grouping levels).
     """
     return _read.generated(ctx, album_id, keys, cursor, page_size)  # type: ignore[return-value]
@@ -352,8 +356,8 @@ def list_generated_sub_albums(ctx: RequestContext, album_id: AlbumId, keys: list
 def list_photo_albums(ctx: RequestContext, photo_id: PhotoId) -> list[PhotoAlbum]:
     """Every album a photo is in and why (never more than a few hundred).
 
-    Why: the details panel says which album put a photo there and, for a filter
-    album, which filter matched and where it searched; C11 uses albums as a date clue.
+    Why: the details panel says which album put a photo there and whether a smart
+    album's rules matched it; C11 uses albums as a date clue.
     Errors: NOT_FOUND.
     """
     return _read.photo_albums(ctx, photo_id)  # type: ignore[return-value]
@@ -384,32 +388,30 @@ def list_album_history(ctx: RequestContext, album_id: AlbumId, cursor: str | Non
 
 @contract
 def create_album(ctx: RequestContext, album: NewAlbum) -> AlbumDetail:
-    """Make an album anywhere in the tree (+ Album in the picker or the editor).
+    """Make an album anywhere in the tree (New album, New smart album, + New album in the picker).
 
-    Outcome: the album, recorded in its history. A filter album starts with
-    the filter's photos.
-    Errors: INVALID_INPUT (bad name; a filter album without filter_id or scope:
-    "Choose where its filter looks"; scope other than archive at the top level;
-    filter_id or scope on a hand-picked or none album; write_tags False on a
-    hand-picked album; tag_mode custom without tag_path; more than 3 group
-    levels or sort keys), NOT_FOUND (parent, saved filter or suggestion
-    filter), CONFLICT (name taken by another album; hand-picked or none inside
-    a filter album; the filter refers to the album through in_album).
+    Outcome: the album, recorded in its history. A smart album keeps its own
+    copy of the rules and starts with the photos they match.
+    Errors: INVALID_INPUT (bad name; a smart album without rules or with a bad
+    filter; rules on a hand-picked album; write_tags False on a hand-picked
+    album; tag_mode custom without tag_path; more than 3 group levels or sort
+    keys), NOT_FOUND (parent, suggestion filter, an album its rules name is
+    not an error: such a rule matches nothing), CONFLICT (name taken by another
+    album; hand-picked inside a smart album; its rules refer to the album itself).
     """
     return get_album(ctx, _ops.run(ctx, lambda op: _ops.create(op, album)))
 
 
 @contract
 def create_album_from_filter(ctx: RequestContext, name: str, filter: Filter, parent_id: AlbumId | None,
-                             scope: Scope | None, group_by: list[GroupLevel] | None = None) -> AlbumDetail:
-    """Save as album (from the filter bar): save the filter as a saved filter and make a filter album pointing to it.
+                             group_by: list[GroupLevel] | None = None) -> AlbumDetail:
+    """Save as smart album (from the filter bar): a smart album whose own rules are a copy of the filter.
 
-    Outcome: a saved filter named after the album (C8 create_saved_filter) and the album.
-    Errors: INVALID_INPUT (scope None: "Choose where its filter looks", as
-    create_album; a bad filter), CONFLICT (a saved filter or sibling album has
+    Outcome: the album; no saved filter is made (CC-018).
+    Errors: INVALID_INPUT (bad name, a bad filter), CONFLICT (another album has
     the name), NOT_FOUND (parent).
     """
-    return get_album(ctx, _make.from_filter(ctx, name, filter, parent_id, scope, group_by))
+    return get_album(ctx, _make.from_filter(ctx, name, filter, parent_id, group_by))
 
 
 @contract
@@ -417,10 +419,10 @@ def create_album_from_generated(ctx: RequestContext, album_id: AlbumId, keys: li
                                 name: str | None = None) -> AlbumDetail:
     """Make a separate album from a generated sub-album ("Spain 2025, Nerja").
 
-    Outcome: a new saved filter, the album's filter with the group's limit
-    added, and a filter album using it beside the source album, with the same
-    scope. name None uses "<album>, <group label>".
-    Errors: NOT_FOUND (album or group), CONFLICT (not a grouped filter album; name taken).
+    Outcome: a smart album beside the source album whose own rules are the
+    source album's rules with the group's limit added. name None uses
+    "<album>, <group label>".
+    Errors: NOT_FOUND (album or group), CONFLICT (not a grouped smart album; name taken).
     """
     return get_album(ctx, _make.from_generated(ctx, album_id, keys, name))
 
@@ -435,7 +437,7 @@ def create_albums_from_groups(ctx: RequestContext, filter: Filter | None, group_
     Outcome: a re-run finds the albums it made before by their grouping key
     (christmas-2025) and adds only new photos, so nothing is duplicated.
     Errors: INVALID_INPUT (no groups, a bad filter), NOT_FOUND (parent, or a
-    group the filter does not have), CONFLICT (the parent is a filter album).
+    group the filter does not have), CONFLICT (the parent is a smart album).
     """
     return _make.from_groups(ctx, filter, group_by, groups, parent_id)  # type: ignore[return-value]
 
@@ -455,10 +457,10 @@ def create_albums_from_tag(ctx: RequestContext, tag_path: str, membership: Liter
     """Make album from this tag: a deliberate action, never automatic.
 
     Outcome: one album for the tag (hand-picked: its photos added; filter: a
-    saved filter "tagged <path>" with scope archive) and, with mirror_branch,
+    smart album whose own rules are "tagged <path>") and, with mirror_branch,
     one sub-album per tag below it. An album of the same name under the same
     parent is reused (in updated); one elsewhere is a CONFLICT (D-23).
-    Errors: NOT_FOUND (tag or parent), CONFLICT (hand-picked under a filter
+    Errors: NOT_FOUND (tag or parent), CONFLICT (hand-picked under a smart
     album, or a name taken elsewhere), NOT_AVAILABLE (tags off).
     """
     return _make.from_tag(ctx, tag_path, membership, parent_id, mirror_branch)  # type: ignore[return-value]
@@ -467,12 +469,12 @@ def create_albums_from_tag(ctx: RequestContext, tag_path: str, membership: Liter
 @contract
 def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, original_folder: str,
                              name: str | None = None) -> AlbumDetail:
-    """The filter album an import makes for a folder tree it brought in (called by C5).
+    """The smart album an import makes for a folder tree it brought in (called by C5).
 
-    Outcome: a saved filter "original folder under <folder>" and a top-level
-    filter album (name None: the folder's last part) grouped by original folder,
-    scope archive, Write as tags on, marked as a folder-tree album. A second
-    import of the same tree reuses it.
+    Outcome: a top-level smart album (name None: the folder's last part) whose
+    own rules are "original folder under <folder>", grouped by original folder,
+    Write as tags on, marked as a folder-tree album. A second import of the
+    same tree reuses it.
     Errors: NOT_FOUND (session, or no photo came from that folder), CONFLICT
     (name taken by another top-level album).
     """
@@ -481,16 +483,17 @@ def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, origina
 
 @contract
 def update_album(ctx: RequestContext, album_id: AlbumId, changes: AlbumChange) -> AlbumDetail:
-    """Rename an album or change its settings (filter, scope, grouping, Write as tags, suggestion
-    filter, sort, tag target, export settings).
+    """Rename an album or change its settings (a smart album's rules, grouping, Write as tags,
+    suggestion filter, sort, tag target, export settings).
 
     Outcome: the album as saved, recorded in its history for a rename. A rename
-    or tag target change retags its photos (pending for the write job). Values
-    it already has are not changes.
-    Errors: NOT_FOUND (album, saved filter, export root), INVALID_INPUT (as
-    create_album; filter settings on a hand-picked or none album; sort on a
-    filter album with no keys; Meural or Google Photos target without target_ref),
-    CONFLICT (protected; name taken; self-reference through in_album).
+    or tag target change retags its photos (pending for the write job); new
+    rules change only this album (Save rules on the Albums tab). Values it
+    already has are not changes.
+    Errors: NOT_FOUND (album, suggestion filter, export root), INVALID_INPUT (as
+    create_album; rules or grouping on a hand-picked album; a bad filter; sort
+    on a smart album with no keys; Meural or Google Photos target without
+    target_ref), CONFLICT (protected; name taken; its rules refer to itself).
     """
     _ops.run(ctx, lambda op: _ops.update(op, album_id, changes))
     return get_album(ctx, album_id)
@@ -501,13 +504,13 @@ def set_album_parent(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumId 
                      position: int | None = None) -> AlbumDetail:
     """Move an album (and everything below it) under another album, or to the top; position orders it among the siblings.
 
-    Outcome: the album has its one new parent; a filter album keeps where it
-    looks; the moved albums' photos are retagged (pending). Moving within the
-    same parent only reorders.
-    Errors: NOT_FOUND, CONFLICT (into itself or its own branch; hand-picked or
-    none into a filter album; out of or into a protected album; name taken
-    among the new siblings; a filter album with scope parent or album moved to
-    the top level).
+    Outcome: the album has its one new parent (drag an album onto another on the
+    Albums tab); a smart album keeps its rules; the moved albums' photos are
+    retagged (pending). Moving within the same parent only reorders.
+    Errors: NOT_FOUND, CONFLICT (into itself or its own branch; hand-picked
+    into a smart album; out of or into a protected album; name taken; a smart
+    album moved under an album its rules leave out of reach, so that its rules
+    would refer to itself).
     """
     _ops.run(ctx, lambda op: _ops.move(op, album_id, parent_id, position))
     return get_album(ctx, album_id)
@@ -515,7 +518,7 @@ def set_album_parent(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumId 
 
 @contract
 def preview_album_move(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumId | None) -> AlbumMoveImpact:
-    """What a move would change before it is made, including filter albums whose scope sees new photos.
+    """What a move would change before it is made, including smart albums whose rules see new photos.
 
     Errors: NOT_FOUND, CONFLICT (a move set_album_parent would refuse).
     """
@@ -524,18 +527,17 @@ def preview_album_move(ctx: RequestContext, album_id: AlbumId, parent_id: AlbumI
 
 @contract
 def set_album_membership(ctx: RequestContext, album_id: AlbumId, membership: Membership,
-                         filter_id: FilterId | None = None, scope: Scope | None = None) -> AlbumDetail:
-    """Convert an album between hand-picked, filter and none.
+                         rules: Filter | None = None) -> AlbumDetail:
+    """Change kind: hand-picked to smart (with its new rules) or smart to hand-picked.
 
-    Outcome: filter to hand-picked keeps the photos it matches now as its hand-
-    picked photos; hand-picked to filter or none drops its hand-picked photos
-    (and their album tags). Recorded in its history as a convert.
-    Errors: NOT_FOUND, INVALID_INPUT (filter without filter_id or scope; filter_id
-    or scope for another membership), CONFLICT (protected; to hand-picked or
-    none inside a filter album; to filter while it holds hand-picked or none
-    sub-albums; self-reference through in_album).
+    Outcome: smart to hand-picked keeps the photos it matches now as its hand-
+    picked photos and forgets its rules; hand-picked to smart drops its
+    hand-picked photos (and their album tags). Recorded in its history as a convert.
+    Errors: NOT_FOUND, INVALID_INPUT (smart without rules, a bad filter; rules
+    for hand-picked), CONFLICT (protected; to hand-picked inside a smart album;
+    to smart while it holds hand-picked sub-albums; its rules refer to itself).
     """
-    _ops.run(ctx, lambda op: _ops.convert(op, album_id, membership, filter_id, scope))
+    _ops.run(ctx, lambda op: _ops.convert(op, album_id, membership, rules))
     return get_album(ctx, album_id)
 
 
@@ -560,6 +562,23 @@ def set_album_pinned(ctx: RequestContext, album_id: AlbumId, pinned: bool) -> Al
 
 
 @contract
+def set_album_shared_with(ctx: RequestContext, album_id: AlbumId, person_ids: list[PersonId]) -> AlbumDetail:
+    """Who can see it (CC-019): the people the album is shared with, besides the operator.
+
+    Why: the Albums tab's "Who can see it" chips; they see the album's photos,
+    whoever's photos they are. Stored only: sharing to other computers and
+    phones starts with 4.0.
+    Outcome: shared_with is exactly these people, in the order given, each
+    once; the operator (person 1) is always able to see it and is dropped from
+    the list. Allowed on protected albums. Audited; not album history.
+    Errors: NOT_FOUND (album, or a person that does not exist), INVALID_INPUT
+    (not a list of person IDs, more than MAX_SHARED_WITH).
+    """
+    _ops.run(ctx, lambda op: _ops.share(op, album_id, person_ids))
+    return get_album(ctx, album_id)
+
+
+@contract
 def preview_delete_album(ctx: RequestContext, album_id: AlbumId) -> AlbumDeletePreview:
     """What deleting an album and its branch would take away, before it is done.
 
@@ -573,9 +592,9 @@ def delete_album(ctx: RequestContext, album_id: AlbumId) -> AlbumDeleteResult:
     """Delete an album and every album below it. Photos stay in the archive.
 
     Outcome: the albums are gone (their history kept); tags they wrote are
-    removed (filter albums only if Write as tags was on; plain keywords stay
+    removed (smart albums only if Write as tags was on; plain keywords stay
     while anything else wants them) and the photos queued for the write job.
-    A saved filter's in_album rule naming it then matches no photos.
+    Another smart album's in_album rule naming it then matches no photos.
     Errors: NOT_FOUND, CONFLICT (the album, an album above it or an album below
     it is protected).
     """
@@ -607,7 +626,7 @@ def delete_album_by_merging(ctx: RequestContext, album_id: AlbumId, into_album_i
 
 @contract
 def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
-    """Ctrl+Z in the album tree editor: reverse the newest tree change (move, rename, convert,
+    """Ctrl+Z on the Albums tab: reverse the newest tree change (move, rename, convert,
     protect, merge or delete) made by this user.
 
     Outcome: the change is put back and recorded as a new history entry; the
@@ -627,7 +646,7 @@ def add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId
 
     Outcome: each photo is in the album (at the end of a manual order) and gets
     the album's tags; the album goes to the top of the recent albums.
-    Errors: NOT_FOUND (album), CONFLICT (a filter or none album), INVALID_INPUT
+    Errors: NOT_FOUND (album), CONFLICT (a smart album), INVALID_INPUT
     (empty list, more than 10,000 IDs); per photo NOT_FOUND in failed.
     """
     return _ops.run(ctx, lambda op: _ops.add(op, album_id, photo_ids))
@@ -638,7 +657,7 @@ def remove_from_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[Ph
     """Take photos out of a hand-picked album; they stay in the archive.
 
     Outcome: the album's tags are removed from those photos (pending for the write job).
-    Errors: NOT_FOUND (album), CONFLICT (a filter or none album; protected),
+    Errors: NOT_FOUND (album), CONFLICT (a smart album; protected),
     INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
     """
     return _ops.run(ctx, lambda op: _ops.remove(op, album_id, photo_ids))
@@ -655,24 +674,24 @@ def set_album_order(ctx: RequestContext, album_id: AlbumId, photo_ids: list[Phot
     return _ops.run(ctx, lambda op: _ops.order(op, album_id, photo_ids))
 
 
-# --- Filter albums ---------------------------------------------------------------------------
+# --- Smart albums ----------------------------------------------------------------------------
 
 @contract
 def preview_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> RefreshPreview:
-    """How many photos would join or leave a filter album if it were re-run now.
+    """How many photos would join or leave a smart album if it were re-run now.
 
-    Errors: NOT_FOUND, CONFLICT (not a filter album).
+    Errors: NOT_FOUND, CONFLICT (not a smart album).
     """
     return _refresh.preview(ctx, album_id)  # type: ignore[return-value]
 
 
 @contract
 def start_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> JobId:
-    """Refresh: re-run a filter album by hand (filters based on the passing of time, or repair).
+    """Refresh: re-run a smart album by hand (rules based on the passing of time, or repair).
 
     Outcome: a refresh_album job; its result is {changed, failed, joined, left}
     and the album's last_refresh is set. Write-as-tags albums queue tag changes.
-    Errors: NOT_FOUND, CONFLICT (not a filter album).
+    Errors: NOT_FOUND, CONFLICT (not a smart album).
     """
     _refresh.filter_album(album_id)
     return _refresh.submit(ctx, [album_id])
@@ -680,13 +699,13 @@ def start_refresh_filter_album(ctx: RequestContext, album_id: AlbumId) -> JobId:
 
 @contract
 def start_refresh_filter_albums(ctx: RequestContext) -> JobId:
-    """Refresh every filter album at once (Refresh filter albums utility, CC-004 item 25).
+    """Refresh every smart album at once (Refresh filter albums utility, CC-004 item 25).
 
     Why: filters based on the passing of time ("last 30 days") drift; the
     Utilities window runs this now or on a schedule.
-    Outcome: one refresh_album job over every filter album; its result is
+    Outcome: one refresh_album job over every smart album; its result is
     {changed (albums), failed, joined, left} and each album's last_refresh is
-    set. Write-as-tags albums queue tag changes. With no filter albums the
+    set. Write-as-tags albums queue tag changes. With no smart albums the
     job finishes at once with changed 0.
     Errors: none.
     """
@@ -694,19 +713,8 @@ def start_refresh_filter_albums(ctx: RequestContext) -> JobId:
 
 
 @contract
-def start_update_filter_albums(ctx: RequestContext, filter_id: FilterId) -> JobId:
-    """Apply a changed saved filter to every album that uses it (called by C8 update_saved_filter after its preview).
-
-    Outcome: a refresh_album job; its result is {changed (albums), failed,
-    joined, left}.
-    Errors: NOT_FOUND (saved filter).
-    """
-    return _refresh.start_for_filter(ctx, filter_id)
-
-
-@contract
 def check_filter_albums_for_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> FilterAlbumCheck:
-    """Check changed or newly imported photos against every filter album, never the whole archive.
+    """Check changed or newly imported photos against every smart album, never the whole archive.
 
     Why: called after an import, a date fix, a new position, a rating or a tag
     (C5, C10, C11, L3), starting from the ChangeLog entry each change makes.
@@ -716,11 +724,11 @@ def check_filter_albums_for_photos(ctx: RequestContext, photo_ids: list[PhotoId]
     return _refresh.check_photos(ctx, photo_ids)  # type: ignore[return-value]
 
 
-# --- Album tree editor drafts ----------------------------------------------------------------
+# --- Album drafts (the retired album tree editor; kept for batch changes) ---------------------
 
 @contract
 def create_album_draft(ctx: RequestContext) -> AlbumDraft:
-    """Start a draft for the album tree editor. Every change is a draft until Write."""
+    """Start a draft: changes collected and applied together on Write (the Albums tab saves at once, D-44)."""
     return _drafts.create(ctx)  # type: ignore[return-value]
 
 
@@ -777,8 +785,8 @@ def update_albums_from_draft(ctx: RequestContext, draft_id: str) -> DraftWriteRe
 
     Outcome: all changes are made and recorded in history, or none are.
     Errors: NOT_FOUND, CONFLICT (any change breaks a rule; details["seq"] and
-    details["problem"] say which; the draft is kept), INVALID_INPUT (a filter
-    album still needs where it looks: "Choose where its filter looks").
+    details["problem"] say which; the draft is kept), INVALID_INPUT (a smart
+    album without rules).
     """
     return _drafts.write(ctx, draft_id)  # type: ignore[return-value]
 

@@ -277,3 +277,47 @@ folders), the right-click menu and the selection bar for photo actions, and thei
 can be resized and hidden (Ctrl+B). The map's photo panel can be resized and browsed in place.
 Albums and saved filters are to merge into hand-picked and smart albums; that screen is still being
 designed from mockups.
+
+**D-44 · Two kinds of album; saved filters become smart albums (operator, 2026-12-17, from the
+approved album mockup).** Completes D-43's merge. There are only **hand-picked** albums (photos put
+in by hand or dragged in) and **smart** albums (photos chosen by rules; new photos that match join
+by themselves). A smart album owns its rules; no saved filter is shared between albums, and the
+"None" kind is gone (an album that only holds albums is a hand-picked album with no photos).
+Saved filters are no longer something the operator keeps: Save on the filter bar is **Save as
+smart album** (Name, Inside, the rules as one sentence with today's count, Create), and also offers
+**Update <album>'s rules** when the bar came from a smart album's **Open in Photos**. The sidebar's
+Saved filters section is removed; the system lists stay inside the engine for Needs review and the
+bar's checklist ("Review lists"). Contract changes CC-018 to CC-021. An album's count is the photos its
+view shows (photos still in review included); an album that holds albums counts every distinct photo inside
+it, on the covers, the group headings and the list. A smart album with no rules yet holds no photos (not an
+error), and rules that are on or off read in plain words (Red X not marked, Favourite marked).
+- **The Albums tab** opens on a cover wall grouped by what each album is in (Pinned first, "Not in
+  a group" last), with Smart and Shared marks, New album, New smart album, All / Hand-picked /
+  Smart and Sort. A cover opens the album view: the album list on the left (cover, kind, count),
+  the photos in the middle, the settings on the right. Esc or **All albums** goes back to the wall.
+  Dragging an album onto another puts it inside (with Undo); dragging photos onto a hand-picked
+  album adds them.
+- **A smart album's rules are the same filter bar as Photos**, above its photos. Changing a rule
+  says "N will match, M more/fewer than now" with **Save rules** and **Cancel**; nothing changes
+  until Save rules. Every other album change saves at once (no draft, no Write). Writing album
+  names into photo files keeps its switch (Settings' write-into-files feature and each album's own
+  switch) and the immediate-write limit.
+- **The right panel**, the same for new and existing albums, top to bottom: Name, Inside, for a
+  smart album "Its rules are the bar above the photos" with Group into sub-albums, Who can see it,
+  Protect and Pin, Export, then Change kind and Delete album. A new album or smart album is named
+  there (empty, with focus) and made by Create album / Create smart album; Cancel goes back.
+- **Who can see it** (CC-019): an album keeps a list of people (You always; chips with ×; + Add
+  person… from the people known, ending with New person…). It is stored only; sharing to other
+  computers and phones starts with version 4.0. Covers say Shared when the list is not empty.
+- **Names** stay unique archive-wide ignoring case (stricter than "within the same parent").
+- **Moving an existing library over** (schema 3): each album that used a saved filter gets its own
+  copy of the rules; "where it looks" becomes an Albums rule (the parent or album, with what is
+  inside it); "None" albums become hand-picked; a user saved filter no album used becomes a
+  top-level smart album of the same name ("(smart)" added if the name is taken); user saved filters
+  are then removed unless an album uses one for its suggestions; sidebar shortcuts to removed
+  filters are dropped and open tabs on one show its smart album instead. The upgrade runs once, in
+  one transaction, and is quick (10,000 albums in seconds).
+- Everything that offered saved filters offers smart albums: the filter window's Albums rule,
+  export, album export and Photo Review's "Use the filter from Photo Review".
+Replaces Spec 7's Album tree editor and Saved filters boards; the screenshot tool shoots the
+mockup's frames (scenes "albums" and "fresh-albums", designs Albums*.jpg and SaveSmartAlbum.jpg).

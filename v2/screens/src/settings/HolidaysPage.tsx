@@ -118,17 +118,27 @@ export function HolidaysPage({ onFeatures }: { onFeatures?: () => void }) {
       after();
     } catch (e) {
       setRemoving(null);
-      const ids = e instanceof ApiCallError && e.code === "CONFLICT" ? ((e.details.filters as number[] | undefined) ?? []) : null;
-      if (!ids) return fail(e, `Removing ${h.name}`);
-      let words = ids.map((id) => `filter ${id}`);
-      try {
-        const saved = await call("filters/list_saved_filters", { page_size: 1000 });
-        words = ids.map((id) => `“${saved.items.find((f) => f.filter_id === id)?.name ?? `filter ${id}`}”`);
-      } catch {
-        // the numbers will do
+      // CONFLICT names the smart albums (D-44) and the review lists whose rules use the holiday.
+      const conflict = e instanceof ApiCallError && e.code === "CONFLICT";
+      const albumWords = conflict ? ((e.details.albums as string[] | undefined) ?? []).map((n) => `“${n}”`) : [];
+      const ids = conflict ? ((e.details.filters as number[] | undefined) ?? []) : [];
+      if (!conflict || (!albumWords.length && !ids.length)) return fail(e, `Removing ${h.name}`);
+      let words = ids.map((id) => `list ${id}`);
+      if (ids.length) {
+        try {
+          const saved = await call("filters/list_saved_filters", { page_size: 1000 });
+          words = ids.map((id) => `“${saved.items.find((f) => f.filter_id === id)?.name ?? `list ${id}`}”`);
+        } catch {
+          // the numbers will do
+        }
       }
+      const parts = [
+        albumWords.length ? `the smart ${albumWords.length === 1 ? "album" : "albums"} ${albumWords.join(", ")}` : "",
+        words.length ? `the review ${words.length === 1 ? "list" : "lists"} ${words.join(", ")}` : "",
+      ].filter(Boolean);
+      const n = albumWords.length + words.length;
       notify(
-        `${h.name} is used by the saved ${ids.length === 1 ? "filter" : "filters"} ${words.join(", ")}. Change ${ids.length === 1 ? "it" : "them"} first, or switch the holiday off instead.`,
+        `${h.name} is used by ${parts.join(" and ")}. Change ${n === 1 ? "its rules" : "their rules"} first, or switch the holiday off instead.`,
         "warn",
       );
     }

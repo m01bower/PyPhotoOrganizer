@@ -872,9 +872,9 @@ CREATE TABLE Albums (
     -- new in version 2
     parent_id INTEGER REFERENCES Albums(id),
     owner_id INTEGER NOT NULL DEFAULT 1,
-    membership TEXT NOT NULL DEFAULT 'hand_picked' CHECK (membership IN ('hand_picked', 'filter', 'none')),
-    filter_id INTEGER REFERENCES SavedQueries(id),
-    scope TEXT CHECK (scope IS NULL OR scope IN ('parent', 'album', 'archive')),
+    membership TEXT NOT NULL DEFAULT 'hand_picked' CHECK (membership IN ('hand_picked', 'filter')),  -- filter: a smart album [CC-018]
+    rules_json TEXT,                       -- a smart album's own rules: a C8 Filter as JSON [CC-018]
+    shared_with TEXT NOT NULL DEFAULT '[]',  -- who can see it besides the operator: person IDs as JSON [CC-019]
     group_by TEXT,                         -- JSON list, up to 3 grouping levels
     is_folder_tree INTEGER NOT NULL DEFAULT 0 CHECK (is_folder_tree IN (0, 1)),
     holiday_key TEXT,                      -- re-run key of 'Create albums for selected groups' (holiday and year, or the group) [D-33]
@@ -894,12 +894,11 @@ CREATE TABLE Albums (
     cached_count INTEGER,
     last_refresh TEXT,
     last_rebuild TEXT,
-    CHECK (membership <> 'filter' OR (filter_id IS NOT NULL AND scope IS NOT NULL))
+    CHECK (membership <> 'filter' OR rules_json IS NOT NULL)
 );
 CREATE INDEX idx_albums_active ON Albums(is_active);
 CREATE INDEX idx_albums_name ON Albums(album_name);
 CREATE INDEX idx_albums_parent ON Albums(parent_id, sort_order);
-CREATE INDEX idx_albums_filter ON Albums(filter_id);
 CREATE INDEX idx_albums_suggest ON Albums(suggest_filter_id);
 
 -- AlbumMembers: new. Members of hand-picked albums that do not export.

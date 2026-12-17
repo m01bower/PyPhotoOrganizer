@@ -443,6 +443,89 @@ the engine-only `run_set_review_status`. Owners to build:
   holidays that share a day by rule but not a name (Canada's Thanksgiving, the US's Columbus Day) are not copies.
 - Status: done
 
+### CC-018 · Two kinds of album; a smart album owns its rules
+- Asked by: the operator, through the 3.0 album boards (D-44: hand-picked and smart only; "Who can see it" and the
+  rules sit in the album's own right panel); built by the album-engine builder.
+- Change: `Albums.membership` is `hand_picked` or `filter` (the screens call it Smart); the third kind `none` (an
+  album that only holds albums) is gone: such an album is hand-picked with no photos of its own. A smart album keeps
+  its own rules in the new column `Albums.rules_json` (a C8 `Filter`); `filter_id` and `scope` are gone, and "where
+  its filter looks" is now an ordinary rule: In album <album>, with what is inside it. In `core/albums/service.py`
+  and `core/contracts/shapes.py`: `Album` loses `filter_id` and `scope`; `AlbumDetail`, `NewAlbum` and `AlbumChange`
+  gain `rules: Filter | None`; `PhotoAlbum` loses `filter_id` and `scope`;
+  `create_album_from_filter(name, filter, parent_id, group_by=None)` (no `scope`) makes a smart album with a copy of
+  the filter and no saved filter; `set_album_membership(album_id, membership, rules=None)` (rules needed for smart,
+  refused for hand-picked); draft `create`/`convert`/`set_settings` payloads carry `rules`;
+  `start_update_filter_albums` is removed. Rules are checked like a filter (INVALID_INPUT, field `rules`). The
+  self-reference rule: rules may name an album above the album with what is inside it; naming the album itself or an
+  album inside it, or reaching it through other smart albums' rules, is CONFLICT, on create, change, convert and
+  move (a move is checked as the tree would be after it). Names stay unique across the archive, case ignored. Real
+  module (`_members`, `_ops`, `_make`, `_read`, `_drafts`), stand-in, `core/shared/fakes.py` (Trips hand-picked;
+  Venice 2022 and Best of carry their rules) and the C8 compiler (`core/filters/_query.py` reads `rules_json`).
+  Contract tests `test_only_two_kinds`, `test_smart_album_owns_its_rules`,
+  `test_self_reference_through_in_album_is_refused` and `test_convert_merge_and_save_as_album` (no saved filter
+  made) in `tests/contracts/test_albums.py`; module tests `tests/modules/albums/test_smart_rules.py`.
+- Why: with a shared saved filter, editing one album's rules silently changed every album using the filter, and
+  "where it looks" was a second, hidden filter; the boards show one album, one set of rules.
+- Who is affected: albums (C9), filters (C8: `In album` evaluation, saved filter usage), the screens (album editor,
+  Save as album), albumexport only through `membership` (unchanged values `hand_picked`/`filter`).
+- Status: done
+
+### CC-019 · Who can see an album
+- Asked by: the operator, through the album boards' "Who can see it" (shared with Anna and Sam); built by the
+  album-engine builder.
+- Change: new column `Albums.shared_with` (JSON list of person IDs, default `[]`); `Album` (so `AlbumNode` and
+  `AlbumDetail`) gains `shared_with: list[PersonId]`; new call
+  `set_album_shared_with(album_id, person_ids) -> AlbumDetail` in `core/albums/service.py`, real module and stand-in:
+  the list is kept in order without repeats and without the operator (person 1); every person must exist
+  (NOT_FOUND); at most `MAX_SHARED_WITH` (100, INVALID_INPUT); audited; allowed on a protected album (it changes who
+  sees, not what is in it). A person later removed drops out of the list as read. Stored only: nothing reads it to
+  hide photos yet (the 4.0 server will). Contract test `test_set_album_shared_with` in
+  `tests/contracts/test_albums.py`; module tests `tests/modules/albums/test_shared_with.py`.
+- Why: the per-person archive views (partner, family) start from albums shared with someone.
+- Who is affected: albums (C9), the screens (album right panel).
+- Status: done
+
+### CC-020 · Saved filters become smart albums (schema 3)
+- Asked by: the operator, with CC-018 (a saved filter is now only a suggestion filter or a system filter).
+- Change: schema version 3 (`core/db/schema.sql`, `SCHEMA_VERSION = 3`); `open_database` upgrades a schema 2
+  database in place in one transaction (`core/db/upgrade_v3.py`): (a) each filter album gets its own copy of its
+  saved filter's rules, its scope folded in as "and In album <parent> (or <top album>), with what is inside it" (a
+  top-level album looked everywhere already; a missing saved filter gives rules that match nothing); (b) `none`
+  albums become hand-picked (Write as tags on); (c) each of the operator's saved filters that no album used, as its
+  filter or suggestion filter, becomes a top-level smart album with the same name ("<name> (smart)",
+  "(smart 2)"... when taken), last at the top level, Write as tags off, no grouping; (d) the operator's saved filters
+  are deleted except suggestion filters and ones this app cannot read (2.x query formats copied by the migration
+  tool); system filters stay; (e) filter-bar shortcuts to a deleted filter are dropped, and a viewer tab on one
+  opens the album made from it or the first album that used it. Anything failing leaves the database at schema 2.
+  10,000 albums upgrade in well under a second. In C8 (`core/filters/service.py`): `list_filter_usage` and
+  `used_in_count` count suggestion use only; `preview_update_saved_filter` returns an empty page after its checks
+  and `update_saved_filter` never starts a job (`job_id` always None); `delete_saved_filter` refuses while a
+  hand-picked album takes suggestions from it (details `albums`); `find_search_suggestions` offers system filters
+  only; `delete_holiday` also refuses while a smart album's rules use the holiday (details `filters`: saved filter
+  IDs, `albums`: smart album names). Tests: `tests/modules/albums/test_upgrade_v3.py` (every rule, a failed
+  upgrade, 10,000 albums), `tests/contracts/test_filters.py` (`test_saved_filters_system_locked_and_in_use`,
+  `test_changing_a_saved_filter_never_changes_an_album`, `test_holidays_calendar_and_rule`),
+  `tests/db/test_schema.py`.
+- Why: CC-018 leaves a saved filter with no album to drive; the operator's own filters should not be lost, so each
+  becomes the smart album it would have been.
+- Who is affected: the database (schema 3), filters (C8), albums (C9), the screens (Saved filters page, sidebar).
+  The migration tool (L9) is unchanged: it copies 2.x SavedQueries as they are, so after a migration they are left
+  as saved filters (step d keeps what it cannot read).
+- Status: done
+
+### CC-021 · Every listed album carries its count with what is inside it
+- Asked by: the operator, through the album mockup ("Italy 486": an album that only holds albums shows the
+  photos inside it); built by the albums builder (D-44).
+- Change: `photo_count_with_sub_albums: int` moves from `AlbumDetail` to `AlbumNode`, so `list_albums`,
+  `list_pinned_albums`, `list_recent_albums` and `find_albums` carry it: the distinct photos of the album and of
+  every album inside it, by the same rule the album's view uses (not in the vault; photos still in review
+  count). An album with nothing inside it has the same number as `photo_count`. `AlbumDetail` keeps it
+  through `AlbumNode`. A branch of hand-picked albums is counted in one query.
+- Why: the cover wall, its group headings and the album list show it; without it an album that only holds
+  albums read 0.
+- Who is affected: albums (C9, real module and stand-in), the Albums tab.
+- Status: done
+
 ### CC-025 · Album export: two Refresh modes, set by sync deletions
 - Asked by: the operator, 2026-12-17 ("If SYNC is on then I would do the changes 1-3. If Sync is off, then dump and
   ignore what is there"); built by the album-export builder.

@@ -1,17 +1,22 @@
+/**
+ * The Albums tab and the album windows (D-44), frame by frame of the approved mockup: the cover wall
+ * (2), a smart album (3), changing its rules (4), a new smart album from nothing (5) and built (6), a
+ * hand-picked album (7), Save as smart album from Photos (8) and no albums yet (9); plus Who can see
+ * it, dragging, Esc, Add to album and the Photos window's ways in.
+ */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { makeFilter } from "../api/filters";
-import type { AlbumNode, DraftChange, Filter } from "../api/types";
+import type { AlbumDetail, AlbumNode, Filter } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
-import { FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
+import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { AddToAlbum } from "./AddToAlbum";
-import { AlbumEditor } from "./AlbumEditor";
-import { NewAlbumDialog } from "./NewAlbumDialog";
-import { SaveAsAlbum } from "./SaveAsAlbum";
-import { applyDraft, fromNode, scopeOptions, visibleRows } from "./tree";
+import { AlbumsTab, DRAG_ALBUM, DRAG_PHOTOS, type AlbumsStart } from "./AlbumsTab";
+import { SaveSmartAlbum } from "./SaveSmartAlbum";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
+const rating = (min: number) => makeFilter([{ type: "rule", kind: "rating", number_ranges: [{ min, max: null }] }]);
 
 function album(album_id: number, name: string, parent: AlbumNode | null, extra: Partial<AlbumNode> = {}): AlbumNode {
   return {
@@ -19,8 +24,6 @@ function album(album_id: number, name: string, parent: AlbumNode | null, extra: 
     name,
     parent_id: parent?.album_id ?? null,
     membership: "hand_picked",
-    filter_id: null,
-    scope: null,
     group_by: [],
     write_tags: true,
     is_protected: false,
@@ -30,30 +33,46 @@ function album(album_id: number, name: string, parent: AlbumNode | null, extra: 
     target_type: null,
     owner_id: 1,
     photo_count: 2,
+    shared_with: [],
     has_children: false,
     path: [...(parent?.path ?? []), name],
+    photo_count_with_sub_albums: extra.photo_count ?? 2,
     ...extra,
   };
 }
 
 let engine: FakeEngine;
 let albums: AlbumNode[];
-let draftChanges: DraftChange[];
+let rules: Map<number, Filter>;
 
 function treeOf(): AlbumNode[] {
-  const events = album(1, "Events", null, { membership: "none", has_children: true, is_protected: true, is_pinned: true });
-  const birthday = album(2, "Birthday dinner", events);
-  const italy = album(3, "Italy", null, { has_children: true });
-  const rome = album(4, "Rome", italy);
-  const best = album(5, "Best of", italy, { membership: "filter", filter_id: 7, scope: "album", write_tags: false });
-  const family = album(6, "Family", null, { membership: "none" });
-  return [events, birthday, italy, rome, best, family];
+  const grandkids = album(1, "Grandkids", null, { is_pinned: true, shared_with: [2], photo_count: 2310 });
+  const italy = album(2, "Italy", null, { has_children: true, is_protected: true, photo_count: 0, photo_count_with_sub_albums: 486 });
+  const best = album(3, "Best of Italy", italy, { membership: "filter", write_tags: false, shared_with: [2, 3], photo_count: 24 });
+  const venice = album(4, "Venice", italy, { photo_count: 142 });
+  const sunsets = album(5, "Sunsets", null, { membership: "filter", write_tags: false, photo_count: 318 });
+  const family = album(6, "Family", null, { photo_count: 1940 });
+  return [grandkids, italy, best, venice, sunsets, family];
 }
 
-/** The Saved filter box: open its list, choose a filter by name. */
-async function chooseSaved(name: string) {
-  fireEvent.click(await screen.findByRole("button", { name: "Saved filter" }));
-  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+function detailOf(a: AlbumNode): AlbumDetail {
+  return {
+    ...a,
+    rules: a.membership === "filter" ? rules.get(a.album_id) ?? rating(4) : null,
+    suggest_filter_id: null,
+    sort: [],
+    tag_mode: "album_path",
+    tag_path: null,
+    is_folder_tree: false,
+    holiday_key: null,
+    export_root_id: null,
+    target_ref: null,
+    copy_name_mode: "archive",
+    copy_name_template: null,
+    sync_deletions: false,
+    photo_count_with_sub_albums: a.photo_count,
+    last_refresh: null,
+  };
 }
 
 function shown(ui: JSX.Element) {
@@ -65,410 +84,439 @@ function shown(ui: JSX.Element) {
   );
 }
 
-function ctrlKey(k: string) {
+function tab(start: AlbumsStart = { kind: "wall" }, extra: Partial<Parameters<typeof AlbumsTab>[0]> = {}) {
+  const props = { onChanged: vi.fn(), onOpenLarge: vi.fn(), onOpenInPhotos: vi.fn(), ...extra };
+  shown(<AlbumsTab start={start} {...props} />);
+  return props;
+}
+
+function key(k: string) {
   act(() => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: true, bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
   });
+}
+
+/** A drag with the given data, as the browser carries it from dragstart to drop. */
+function dataTransfer(data: Record<string, string>) {
+  return { types: Object.keys(data), getData: (t: string) => data[t] ?? "", setData: vi.fn(), effectAllowed: "" };
 }
 
 beforeEach(() => {
   localStorage.clear();
   engine = fakeEngine(6);
   albums = treeOf();
-  draftChanges = [];
+  rules = new Map([[3, rating(4)], [5, makeFilter([{ type: "rule", kind: "tag", tag_paths: ["Sunset"], include_below: false }])]]);
   engine.on("albums/list_albums", (p) => {
     let list = albums.filter((a) => a.parent_id === (p.parent_id ?? null));
     if (p.include_filter_albums === false) list = list.filter((a) => a.membership !== "filter");
     return page(list);
   });
-  engine.on("albums/list_recent_albums", () => page([albums[3]]));
+  engine.on("albums/get_album", (p) => detailOf(albums.find((a) => a.album_id === p.album_id)!));
+  engine.on("albums/list_album_photos", () => page([photo(1)]));
+  engine.on("albums/list_recent_albums", () => page([]));
   engine.on("albums/find_albums", (p) => page(albums.filter((a) => a.name.toLowerCase().includes(String(p.text).toLowerCase()) && a.membership !== "filter")));
-  engine.on("filters/list_saved_filters", () => page([{ filter_id: 7, name: "4 stars or more", description: null, is_system: false, used_in_count: 1 }]));
-  engine.on("filters/get_saved_filter", () => ({ filter_id: 7, name: "4 stars or more", description: null, is_system: false, used_in_count: 1, filter: makeFilter([{ type: "rule", kind: "rating", number_ranges: [{ min: 4, max: 5 }] }]), group_by: [], sort: [] }));
-  engine.on("filters/preview_filter", (p) => {
-    const f = p.filter as Filter;
-    // In an album: 4; the whole archive: 9.
-    return { count: f.root.items.length > 1 ? 4 : 9, description: "Italy, 4 stars or more" };
+  engine.on("settings/list_people", () => [
+    { person_id: 1, name: "Michael", is_operator: true, created: "now" },
+    { person_id: 2, name: "Anna", is_operator: false, created: "now" },
+    { person_id: 3, name: "Sam", is_operator: false, created: "now" },
+  ]);
+  // The rules decide the count: 3 stars or more finds 31, anything else 24.
+  engine.on("filters/list_photos", (p) => {
+    const f = p.filter as Filter | null;
+    const r = f?.root.items[0]?.node;
+    const n = r && r.type === "rule" && r.kind === "rating" && r.number_ranges?.[0]?.min === 3 ? 31 : r && r.type === "rule" && r.kind === "photo_ids" ? 0 : 24;
+    return { items: Array.from({ length: Math.min(n, 6) }, (_, i) => photo(i + 1)), next_cursor: "", total: n };
   });
-  engine.on("albums/list_album_drafts", () => page([]));
-  engine.on("albums/create_album_draft", () => {
-    draftChanges = [];
-    return { draft_id: "d1", changes: [], created: "now" };
-  });
-  engine.on("albums/add_album_draft_change", (p) => {
-    const c = p.change as DraftChange;
-    draftChanges = [...draftChanges, { ...c, seq: Math.max(0, ...draftChanges.map((d) => d.seq)) + 1, created: "now" }];
-    return { draft_id: "d1", changes: draftChanges, created: "now" };
-  });
-  engine.on("albums/remove_album_draft_change", (p) => {
-    draftChanges = draftChanges.filter((c) => c.seq !== p.seq);
-    return { draft_id: "d1", changes: draftChanges, created: "now" };
-  });
-  engine.on("albums/preview_album_draft", () => ({
-    draft_id: "d1",
-    changes: draftChanges.map((c) => ({ seq: c.seq, description: `${c.change_type} ${c.album_ref ?? ""}`.trim(), effect: c.change_type === "set_settings" ? "5 photos join (4 to 9)" : "", knock_on: [], problem: null })),
-    can_write: true,
-    photo_count: 2,
-    photo_ids: [1, 2],
-  }));
-  engine.on("albums/delete_album_draft", () => null);
-  engine.on("albums/update_albums_from_draft", () => ({ albums_changed: draftChanges.length, created: {}, job_id: null }));
+  engine.on("filters/preview_filter", () => ({ count: 318, description: "Tag is Sunset" }));
 });
 afterEach(() => engine.restore());
 
-describe("the draft laid over the tree", () => {
-  it("shows new, renamed, moved and deleted albums before Write", () => {
-    const base = treeOf().map(fromNode);
-    const changes: DraftChange[] = [
-      { seq: 1, change_type: "create", album_ref: null, payload: { name: "Venice", parent_ref: "3" }, created: "" },
-      { seq: 2, change_type: "rename", album_ref: "4", payload: { name: "Roma" }, created: "" },
-      { seq: 3, change_type: "move", album_ref: "2", payload: { parent_ref: "6" }, created: "" },
-      { seq: 4, change_type: "delete", album_ref: "3", payload: {}, created: "" },
-    ];
-    const nodes = applyDraft(base, changes);
-    const rows = visibleRows(nodes, new Set());
-    const byName = (n: string) => nodes.find((x) => x.name === n)!;
-    expect(byName("Venice")).toMatchObject({ isNew: true, parentRef: "3", deleted: true });
-    expect(byName("Roma").deleted).toBe(true);
-    expect(byName("Birthday dinner").parentRef).toBe("6");
-    expect(rows.map((r) => r.node.name)).toEqual(["Events", "Italy", "Roma", "Best of", "Venice", "Family", "Birthday dinner"]);
+describe("the cover wall (frame 2)", () => {
+  it("groups albums by what they sit in, with Smart and Shared marks", async () => {
+    tab();
+    expect(await screen.findByText("All albums")).toBeInTheDocument();
+    const pinned = await screen.findByRole("region", { name: "Pinned" });
+    expect(within(pinned).getByText("Grandkids")).toBeInTheDocument();
+    expect(within(pinned).getByText("Shared")).toBeInTheDocument();
+    // a pinned top-level album is shown once, under Pinned
+    expect(within(screen.getByRole("region", { name: "Not in a group" })).queryByText("Grandkids")).toBeNull();
+    const italy = screen.getByRole("region", { name: "Italy" });
+    expect(within(italy).getByText("Best of Italy")).toBeInTheDocument();
+    expect(within(italy).getByText("Smart")).toBeInTheDocument();
+    // an album that only holds albums counts the photos inside it (CC-021)
+    expect(within(italy).getByText(/486 photos/)).toBeInTheDocument();
+    const loose = screen.getByRole("region", { name: "Not in a group" });
+    expect(within(loose).getByText("Sunsets")).toBeInTheDocument();
+    expect(within(loose).getByText("Family")).toBeInTheDocument();
+    expect(within(loose).queryByText("Italy")).toBeNull();
+    expect(screen.getByRole("button", { name: /New album/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /New smart album/ })).toBeInTheDocument();
   });
 
-  it("offers only the whole archive at the top level", () => {
-    expect(scopeOptions(null, null).map((o) => o.scope)).toEqual(["archive"]);
-    expect(scopeOptions("Rome", "Italy").map((o) => o.note)).toEqual(["Only photos of Rome", "Anywhere in Italy", "Every photo"]);
+  it("the switch shows only smart albums, and Sort orders by photos", async () => {
+    tab();
+    await screen.findByRole("region", { name: "Pinned" });
+    fireEvent.click(screen.getByRole("button", { name: "Smart" }));
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Not in a group" })).queryByText("Family")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: /Sort/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Most photos" }));
+    const loose = screen.getByRole("region", { name: "Not in a group" });
+    const names = [...loose.querySelectorAll(".al-cover")].map((b) => b.textContent);
+    expect(names.map((n) => n?.replace(/^\s*(Smart|Shared)*/, ""))).toEqual(["Family 1,940", "Sunsets 318"]);
+  });
+
+  it("clicking a cover opens the album; Esc and All albums come back", async () => {
+    tab();
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Not in a group" })).findByText("Family"));
+    expect(await screen.findByLabelText("Album settings")).toBeInTheDocument();
+    key("Escape");
+    expect(await screen.findByRole("region", { name: "Pinned" })).toBeInTheDocument();
+    fireEvent.click(await within(screen.getByRole("region", { name: "Italy" })).findByText("Venice"));
+    fireEvent.click(await screen.findByRole("button", { name: /All albums/ }));
+    expect(await screen.findByRole("region", { name: "Pinned" })).toBeInTheDocument();
+  });
+
+  it("drags an album onto another to put it inside", async () => {
+    engine.on("albums/set_album_parent", () => detailOf(albums[5]));
+    tab();
+    const loose = await screen.findByRole("region", { name: "Not in a group" });
+    const target = within(screen.getByRole("region", { name: "Italy" })).getByText("Venice").closest("button")!;
+    fireEvent.drop(target, { dataTransfer: dataTransfer({ [DRAG_ALBUM]: "6" }) });
+    await waitFor(() => expect(engine.callsTo("albums/set_album_parent")).toEqual([{ album_id: 6, parent_id: 4 }]));
+    expect(await screen.findByText(/Moved Family into Venice/)).toBeInTheDocument();
+    expect(loose).toBeInTheDocument();
+  });
+});
+
+describe("a smart album (frames 3 and 4)", () => {
+  it("lists albums with kind and count, shows its rules on the filter bar and the right panel in order", async () => {
+    tab({ kind: "album", id: 3 });
+    const panel = await screen.findByLabelText("Album settings");
+    await waitFor(() => expect(within(panel).getByLabelText("Name")).toHaveValue("Best of Italy"));
+    expect(within(panel).getByLabelText("Inside")).toHaveValue("2");
+    const text = panel.textContent ?? "";
+    const order = ["Smart album", "Name", "Inside", "Its rules are the bar above the photos", "Who can see it", "Protect", "Pin", "Export", "Change to hand-picked", "Delete album"];
+    const at = order.map((w) => text.indexOf(w));
+    expect(at.every((x) => x >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(within(panel).getByText("Anna")).toBeInTheDocument();
+    expect(within(panel).getByText(/Sharing to other computers and phones starts with version 4.0/)).toBeInTheDocument();
+    // the list on the left: kind and count
+    expect(screen.getAllByRole("button", { name: /^Italy/ })[0].textContent).toMatch(/486/);
+    const row = screen.getAllByRole("button", { name: /Best of Italy/ })[0];
+    expect(row.textContent).toMatch(/Smart/);
+    expect(row.textContent).toMatch(/24/);
+    // the rules are the filter bar's chips
+    expect(await screen.findByText("4 stars or more")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add a rule/ })).toBeInTheDocument();
+    expect(await screen.findByText(/24 photos · inside Italy/)).toBeInTheDocument();
+  });
+
+  it("changing a rule says 31 will match, 7 more than now; Save rules saves this album's rules", async () => {
+    engine.on("albums/update_album", (p) => {
+      rules.set(3, (p.changes as { rules: Filter }).rules);
+      albums[2] = { ...albums[2], photo_count: 31 };
+      return detailOf(albums[2]);
+    });
+    tab({ kind: "album", id: 3 });
+    await screen.findByText("4 stars or more");
+    fireEvent.click(screen.getByRole("button", { name: "Marks" }));
+    const pop = await screen.findByRole("dialog", { name: "Marks" });
+    fireEvent.click(within(pop).getByRole("button", { name: "Rating: 3 or more" }));
+    fireEvent.click(within(pop).getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(/31 will match, 7 more than now\./)).toBeInTheDocument();
+    expect(screen.getByText(/31 photos would match, was 24/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Save rules/ }));
+    await waitFor(() => expect(engine.callsTo("albums/update_album")).toEqual([{ album_id: 3, changes: { rules: rating(3) } }]));
+    await waitFor(() => expect(screen.queryByText(/Nothing changes until you save/)).toBeNull());
+    expect(engine.callsTo("filters/update_saved_filter")).toEqual([]);
+  });
+
+  it("Cancel puts the rules back; with no rules Save rules says one is needed; the filter window has no Save", async () => {
+    tab({ kind: "album", id: 3 });
+    await screen.findByText("4 stars or more");
+    fireEvent.click(screen.getByRole("button", { name: "Remove this filter" }));
+    expect(await screen.findByText(/Nothing changes until you save/)).toBeInTheDocument();
+    expect(screen.getByText("No rules yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Save rules/ }));
+    expect(await screen.findByText(/needs at least one rule/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("4 stars or more")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing changes until you save/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Add a rule/ }));
+    const win = await screen.findByRole("dialog", { name: "Filter" });
+    expect(within(win).queryByRole("button", { name: "Save as smart album" })).toBeNull();
+    expect(within(win).getByRole("button", { name: "Use these rules" })).toBeInTheDocument();
+    expect(engine.callsTo("albums/update_album")).toEqual([]);
+  });
+
+  it("Esc with unsaved rules says to save or cancel first", async () => {
+    tab({ kind: "album", id: 3 });
+    await screen.findByText("4 stars or more");
+    fireEvent.click(screen.getByRole("button", { name: "Remove this filter" }));
+    await screen.findByText(/Nothing changes until you save/);
+    key("Escape");
+    expect(await screen.findByText(/changed but not saved: Save rules or Cancel first/)).toBeInTheDocument();
+  });
+
+  it("Change to hand-picked keeps its photos after asking; a protected album says why it can't be deleted", async () => {
+    engine.on("albums/set_album_membership", () => detailOf({ ...albums[2], membership: "hand_picked" }));
+    tab({ kind: "album", id: 3 });
+    const panel = await screen.findByLabelText("Album settings");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Change to hand-picked" }));
+    const dlg = await screen.findByRole("dialog", { name: "Change to hand-picked" });
+    expect(dlg.textContent).toMatch(/keeps the 24 photos/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Change to hand-picked" }));
+    await waitFor(() => expect(engine.callsTo("albums/set_album_membership")).toEqual([{ album_id: 3, membership: "hand_picked" }]));
+  });
+
+  it("Open in Photos hands over the album and its rules", async () => {
+    const props = tab({ kind: "album", id: 3 });
+    fireEvent.click(await screen.findByRole("button", { name: /Open in Photos/ }));
+    expect(props.onOpenInPhotos).toHaveBeenCalledWith(expect.objectContaining({ album_id: 3 }), rating(4));
+  });
+});
+
+describe("a new smart album (frames 5 and 6)", () => {
+  it("starts with an empty bar, the hint and the Name empty with focus", async () => {
+    tab({ kind: "new", smart: true });
+    const panel = await screen.findByLabelText("Album settings");
+    const name = within(panel).getByLabelText("Name");
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(name).toHaveValue("");
+    expect(screen.getByText("No rules yet")).toBeInTheDocument();
+    expect(screen.getByText(/Click a word in the row above/)).toBeInTheDocument();
+    expect(screen.getByText("Pick what it holds")).toBeInTheDocument();
+    // no rules yet holds no photos: nothing is asked of the engine, and no error is shown
+    expect(engine.callsTo("filters/list_photos").filter((p) => JSON.stringify(p.filter).includes("photo_ids"))).toEqual([]);
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(screen.getAllByText("Untitled smart album").length).toBeGreaterThan(0);
+    expect(within(panel).getByLabelText("Inside")).toHaveValue("");
+    expect(within(panel).getByText("You")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Create smart album/ }));
+    expect(await screen.findByText(/Type a name for the smart album first/)).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: "Beach days" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create smart album/ }));
+    expect(await screen.findByText(/Pick what it holds first/)).toBeInTheDocument();
+    expect(engine.callsTo("albums/create_album")).toEqual([]);
+  });
+
+  it("shows live results as rules are added, and Create makes it with its own rules and the people", async () => {
+    const photos = rating(4);
+    engine.on("albums/create_album", (p) => {
+      const a = album(9, "Beach days", null, { membership: "filter", photo_count: 24 });
+      albums = [...albums, a];
+      rules.set(9, (p.album as { rules: Filter }).rules);
+      return detailOf(a);
+    });
+    engine.on("albums/set_album_shared_with", (p) => detailOf({ ...albums.at(-1)!, shared_with: p.person_ids as number[] }));
+    tab({ kind: "new", smart: true }, { photosFilter: photos });
+    fireEvent.click(await screen.findByRole("button", { name: "Start from the search in Photos" }));
+    expect(await screen.findByText("4 stars or more")).toBeInTheDocument();
+    expect(await screen.findByText(/24 photos match\./)).toBeInTheDocument();
+    expect(screen.getByText(/New ones that match join by themselves/)).toBeInTheDocument();
+    const panel = screen.getByLabelText("Album settings");
+    fireEvent.change(within(panel).getByLabelText("Name"), { target: { value: "Beach days" } });
+    expect(await screen.findByText(/new smart album · 24 photos/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: /Add person/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Anna/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create smart album/ }));
+    await waitFor(() =>
+      expect(engine.callsTo("albums/create_album")).toEqual([
+        { album: { name: "Beach days", parent_id: null, membership: "filter", rules: photos, group_by: [], is_protected: false, is_pinned: false } },
+      ]),
+    );
+    await waitFor(() => expect(engine.callsTo("albums/set_album_shared_with")).toEqual([{ album_id: 9, person_ids: [2] }]));
+    expect(engine.callsTo("filters/create_saved_filter")).toEqual([]);
+  });
+
+  it("Cancel goes back to the cover wall without making anything", async () => {
+    tab({ kind: "new", smart: true });
+    await screen.findByText("No rules yet");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("region", { name: "Pinned" })).toBeInTheDocument();
+    expect(engine.callsTo("albums/create_album")).toEqual([]);
+  });
+});
+
+describe("a hand-picked album (frame 7)", () => {
+  it("says how photos get in, takes dragged photos, and offers Change to smart album", async () => {
+    engine.on("albums/add_to_album", () => ({ changed: 2, failed: [] }));
+    tab({ kind: "album", id: 4 });
+    expect(await screen.findByText(/add photos from Photos with Add to album, or drag them here/)).toBeInTheDocument();
+    const panel = screen.getByLabelText("Album settings");
+    await waitFor(() => expect(within(panel).getByLabelText("Name")).toHaveValue("Venice"));
+    expect(panel.textContent).toMatch(/Hand-picked album/);
+    // its photos still in review are in it too, as its count says (the list and the grid agree)
+    expect(engine.callsTo("filters/list_photos").some((p) => (p.filter as Filter | null)?.include_in_review === true)).toBe(true);
+    expect(panel.textContent).not.toMatch(/Its rules are the bar/);
+    const family = screen.getAllByRole("button", { name: /Family/ })[0];
+    fireEvent.drop(family, { dataTransfer: dataTransfer({ [DRAG_PHOTOS]: "[1,2]" }) });
+    await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 6, photo_ids: [1, 2] }]));
+    const sunsets = screen.getAllByRole("button", { name: /Sunsets/ })[0];
+    fireEvent.drop(sunsets, { dataTransfer: dataTransfer({ [DRAG_PHOTOS]: "[1]" }) });
+    expect(await screen.findByText(/Sunsets is a smart album: its rules decide what it holds/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Change to smart album" }));
+    expect(await screen.findByText(/When you save, its 142 photos put in by hand are let go/)).toBeInTheDocument();
+    expect(screen.getByText("No rules yet")).toBeInTheDocument();
+  });
+
+  it("renames when the name is changed, and Protect and Pin save at once", async () => {
+    engine.on("albums/update_album", (p) => detailOf({ ...albums[3], name: String((p.changes as { name: string }).name) }));
+    engine.on("albums/set_album_pinned", () => detailOf({ ...albums[3], is_pinned: true }));
+    tab({ kind: "album", id: 4 });
+    const panel = await screen.findByLabelText("Album settings");
+    const name = await within(panel).findByDisplayValue("Venice");
+    fireEvent.change(name, { target: { value: "Venice 2019" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(engine.callsTo("albums/update_album")).toEqual([{ album_id: 4, changes: { name: "Venice 2019" } }]));
+    fireEvent.click(within(panel).getByRole("switch", { name: /Pin/ }));
+    await waitFor(() => expect(engine.callsTo("albums/set_album_pinned")).toEqual([{ album_id: 4, pinned: true }]));
+  });
+});
+
+describe("the right panel's Export (CC-025)", () => {
+  it("Refresh shows its preview first and removes only the files confirmed there; the setting keeps the folder exactly like the album", async () => {
+    let sync = true;
+    engine.on("albumexport/get_album_export", () => ({
+      album_id: 4, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
+      copy_name_template: null, sync_deletions: sync, new: 2, changed: 0, gone: 0, exported_count: 4, last_refresh: null, last_rebuild: null,
+    }));
+    engine.on("albumexport/update_album_export", (p) => {
+      sync = Boolean((p.changes as { sync_deletions?: boolean }).sync_deletions);
+      return { album_id: 4, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
+        copy_name_template: null, sync_deletions: sync, new: 2, changed: 0, gone: 0, exported_count: 4, last_refresh: null, last_rebuild: null };
+    });
+    engine.on("albumexport/preview_copy_names", () => ({ sample: [], clashes: 0 }));
+    engine.on("albumexport/preview_refresh_export", () => ({ add: 2, replace: 0, remove: 1, missing: 0, extra_files: ["notes.txt"], left_alone: [], mirror: true }));
+    engine.on("albumexport/start_refresh_export", () => 11);
+    engine.on("jobs/get_job", () => ({ job_id: 11, type: "export_album", state: "succeeded", progress_done: 3, progress_total: null, message: null,
+      result: { added: 2, replaced: 0, removed: 2 }, errors: [], created: "", started: "", finished: "" }));
+    tab({ kind: "album", id: 4 });
+    const panel = await screen.findByLabelText("Album settings");
+    fireEvent.click(await within(panel).findByRole("button", { name: /Set up export/ }));
+    expect(await screen.findByLabelText("Keep the folder exactly like the album")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /^Refresh$/ }));
+    const preview = await screen.findByRole("dialog", { name: "Refresh the copies" });
+    expect(within(preview).getByText("notes.txt")).toBeInTheDocument();
+    expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([]);
+    fireEvent.click(within(preview).getByRole("button", { name: "Refresh and remove 1 file" }));
+    await waitFor(() => expect(engine.callsTo("albumexport/start_refresh_export")).toEqual([{ album_id: 4, remove_files: ["notes.txt"] }]));
+  });
+});
+
+describe("who can see it", () => {
+  it("removes a person with ×, and New person… adds one and shares with them", async () => {
+    engine.on("albums/set_album_shared_with", (p) => detailOf({ ...albums[2], shared_with: p.person_ids as number[] }));
+    engine.on("settings/add_person", (p) => ({ person_id: 7, name: p.name, is_operator: false, created: "now" }));
+    tab({ kind: "album", id: 3 });
+    const panel = await screen.findByLabelText("Album settings");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Stop sharing with Sam" }));
+    await waitFor(() => expect(engine.callsTo("albums/set_album_shared_with")).toEqual([{ album_id: 3, person_ids: [2] }]));
+    fireEvent.click(within(panel).getByRole("button", { name: /Add person/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /New person/ }));
+    fireEvent.change(screen.getByLabelText("New person's name"), { target: { value: "Ben" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(engine.callsTo("settings/add_person")).toEqual([{ name: "Ben" }]));
+    await waitFor(() => expect(engine.callsTo("albums/set_album_shared_with").at(-1)).toEqual({ album_id: 3, person_ids: [2, 7] }));
+  });
+});
+
+describe("no albums yet (frame 9)", () => {
+  it("explains both kinds and starts either one", async () => {
+    albums = [];
+    tab();
+    expect(await screen.findByRole("heading", { name: "No albums yet" })).toBeInTheDocument();
+    expect(screen.getByText("Your albums will be listed here.")).toBeInTheDocument();
+    expect(screen.getByText(/set up a search there and press Save as smart album/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /New smart album/ })[1]);
+    expect(await screen.findByText("No rules yet")).toBeInTheDocument();
+  });
+
+  it("a new album from an empty library is named on the right and made by Create album", async () => {
+    albums = [];
+    engine.on("albums/create_album", () => {
+      const a = album(1, "Holiday", null, { photo_count: 0 });
+      albums = [a];
+      return detailOf(a);
+    });
+    engine.on("filters/list_photos", () => page([]));
+    tab();
+    fireEvent.click((await screen.findAllByRole("button", { name: /^New album/ }))[0]);
+    const panel = await screen.findByLabelText("Album settings");
+    fireEvent.change(within(panel).getByLabelText("Name"), { target: { value: "Holiday" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create album/ }));
+    await waitFor(() => expect(engine.callsTo("albums/create_album")).toEqual([{ album: { name: "Holiday", parent_id: null, membership: "hand_picked", is_protected: false, is_pinned: false } }]));
+    expect(await screen.findByText(/No photos in this album yet/)).toBeInTheDocument();
+  });
+});
+
+describe("Save as smart album (frame 8)", () => {
+  const sunset: Filter = makeFilter([
+    { type: "rule", kind: "tag", tag_paths: ["Sunset"], include_below: false },
+    { type: "rule", kind: "date_window", ranges: [{ start: "2019-06-01", end: "2019-08-31" }] },
+  ]);
+  it("reads the rules as one sentence with today's count, and Create makes the album", async () => {
+    engine.on("albums/create_album_from_filter", (p) => detailOf(album(9, String(p.name), null, { membership: "filter", photo_count: 318 })));
+    const made = vi.fn();
+    shown(<SaveSmartAlbum filter={sunset} onMade={made} onClose={vi.fn()} />);
+    expect(await screen.findByText("tagged Sunset")).toBeInTheDocument();
+    expect(screen.getByText(/318 photos today, and new ones join by themselves/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Inside")).toHaveValue("");
+    expect(screen.getByText("Want to choose photos by hand? Select them and pick Add to album.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Create smart album/ }));
+    expect(await screen.findByText(/Type a name for the album first/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Summer sunsets" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create smart album/ }));
+    await waitFor(() => expect(engine.callsTo("albums/create_album_from_filter")).toEqual([{ name: "Summer sunsets", filter: sunset, parent_id: null }]));
+    expect(made).toHaveBeenCalled();
+  });
+
+  it("offers Update <album>'s rules when the bar came from a smart album", async () => {
+    engine.on("albums/update_album", () => detailOf(albums[2]));
+    shown(<SaveSmartAlbum filter={sunset} fromAlbum={{ id: 3, name: "Best of Italy" }} onMade={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Update Best of Italy’s rules/ }));
+    await waitFor(() => expect(engine.callsTo("albums/update_album")).toEqual([{ album_id: 3, changes: { rules: sunset } }]));
+  });
+
+  it("with no search on the bar says what to do", async () => {
+    shown(<SaveSmartAlbum filter={null} onMade={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Create smart album/ }));
+    expect(await screen.findByText(/Set up a search on the bar first/)).toBeInTheDocument();
   });
 });
 
 describe("Add to album", () => {
-  it("adds the photos not in yet, and Undo takes only those out", async () => {
+  it("lists hand-picked albums only, adds the photos not in yet, and Undo takes only those out", async () => {
     engine.on("filters/list_photos", () => page([photo(1)]));
     engine.on("albums/add_to_album", () => ({ changed: 1, failed: [] }));
     engine.on("albums/remove_from_album", () => ({ changed: 1, failed: [] }));
     const done = vi.fn();
     shown(<AddToAlbum ids={[1, 2]} onDone={done} onClose={vi.fn()} />);
     const list = await screen.findByRole("list", { name: "Albums" });
-    expect(within(list).queryByText("Best of")).toBeNull(); // filter albums are left out
-    expect(screen.getByText(/Filter albums aren't listed/)).toBeInTheDocument();
-    fireEvent.click(within(list).getByText("Rome"));
+    expect(within(list).queryByText("Best of Italy")).toBeNull();
+    expect(screen.getByText(/Smart albums aren't listed/)).toBeInTheDocument();
+    fireEvent.click(within(list).getByText("Venice"));
     expect(await within(list).findByText("1 of 2 in")).toBeInTheDocument();
-    expect(screen.getByText("Writes the tag Albums › Italy › Rome")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add 1 photo to Rome" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 photo to Venice" }));
     await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 4, photo_ids: [1, 2] }]));
     expect(done).toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(engine.callsTo("albums/remove_from_album")).toEqual([{ album_id: 4, photo_ids: [2] }]));
   });
 
-  it("an album that only holds albums offers a new album inside it", async () => {
+  it("+ New album makes a hand-picked album inside the one chosen", async () => {
     engine.on("filters/list_photos", () => page([]));
     shown(<AddToAlbum ids={[1]} onDone={vi.fn()} onClose={vi.fn()} />);
     const list = await screen.findByRole("list", { name: "Albums" });
-    fireEvent.click(within(list).getByText("Family"));
-    fireEvent.click(screen.getByRole("button", { name: "Make a new album inside Family" }));
+    fireEvent.click(within(list).getByText("Italy"));
+    fireEvent.click(screen.getByRole("button", { name: /New album/ }));
     const dialog = await screen.findByRole("dialog", { name: "New album" });
-    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Family" })).toHaveAttribute("aria-checked", "true"));
-  });
-
-  it("says to choose an album, and finds one by name", async () => {
-    shown(<AddToAlbum ids={[1]} onDone={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Choose an album" }));
-    expect(await screen.findByText(/Choose an album first/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Find an album"), { target: { value: "bir" } });
-    expect(await screen.findByText("Events › Birthday dinner", {}, { timeout: 1000 })).toBeInTheDocument();
-  });
-});
-
-describe("New album", () => {
-  it("a filter album waits for where its filter looks, then is made", async () => {
-    engine.on("albums/create_album", (p) => ({ ...albums[3], ...(p.album as object), album_id: 9, path: ["Italy", "Sunsets"] }));
-    const made = vi.fn();
-    shown(<NewAlbumDialog onMade={made} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Make album" }));
-    expect(await screen.findByText("Type a name for the album first.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Album name"), { target: { value: "Sunsets" } });
-    fireEvent.click(await screen.findByRole("radio", { name: "Italy" }));
-    fireEvent.click(screen.getByRole("radio", { name: /Filter/ }));
-    await chooseSaved("4 stars or more");
-    expect(await screen.findByLabelText("Within the parent count")).toHaveTextContent("4");
-    expect(screen.getByLabelText("The whole archive count")).toHaveTextContent("9");
-    fireEvent.click(screen.getByRole("button", { name: "Choose where its filter looks" }));
-    expect(await screen.findAllByText("Choose where its filter looks.")).not.toHaveLength(0);
-    expect(engine.callsTo("albums/create_album")).toEqual([]);
-    fireEvent.click(screen.getByRole("radio", { name: /Within the whole album/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Make album Sunsets" }));
-    await waitFor(() =>
-      expect(engine.callsTo("albums/create_album")).toEqual([
-        { album: { name: "Sunsets", parent_id: 3, membership: "filter", filter_id: 7, scope: "album", write_tags: false } },
-      ]),
-    );
-    expect(made).toHaveBeenCalled();
-  });
-
-  it("explains why nothing hand-picked can go inside a filter album", async () => {
-    shown(<NewAlbumDialog onMade={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText("Album name"), { target: { value: "Picks" } });
-    fireEvent.click(await screen.findByRole("radio", { name: "Italy › Best of" }));
-    fireEvent.click(screen.getByRole("button", { name: "Make album Picks" }));
-    expect(await screen.findByText(/only filter albums can go inside it/)).toBeInTheDocument();
-  });
-});
-
-describe("Save as album", () => {
-  it("counts each place before choosing and will not finish until one is chosen", async () => {
-    engine.on("albums/create_album_from_filter", (p) => ({ ...albums[4], name: p.name, path: [String(p.name)], photo_count: 9 }));
-    const filter = makeFilter([{ type: "rule", kind: "rating", number_ranges: [{ min: 4, max: 5 }] }]);
-    shown(<SaveAsAlbum filter={filter} onMade={vi.fn()} onClose={vi.fn()} />);
-    await waitFor(() => expect(screen.getByLabelText("Album name")).toHaveValue("Italy, 4 stars or more"));
-    expect(await screen.findByLabelText("The whole archive count")).toHaveTextContent("9");
-    expect(screen.queryByText("Within the parent")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Choose where its filter looks" }));
-    expect(engine.callsTo("albums/create_album_from_filter")).toEqual([]);
-    fireEvent.click(screen.getByRole("radio", { name: /The whole archive/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save as album" }));
-    await waitFor(() =>
-      expect(engine.callsTo("albums/create_album_from_filter")).toEqual([{ name: "Italy, 4 stars or more", filter, parent_id: null, scope: "archive" }]),
-    );
-    expect(await screen.findByText(/Saved as the filter album/)).toBeInTheDocument();
-  });
-});
-
-describe("Album editor", () => {
-  async function openEditor(onChanged = vi.fn()) {
-    shown(<AlbumEditor onClose={vi.fn()} onChanged={onChanged} onOpenLarge={vi.fn()} />);
-    const tree = await screen.findByRole("tree", { name: "Album tree" });
-    await waitFor(() => expect(engine.callsTo("albums/create_album_draft")).toHaveLength(1));
-    return tree;
-  }
-
-  it("keeps a new album, named before Write, in the draft, then writes it (Ctrl+S)", async () => {
-    const changed = vi.fn();
-    const tree = await openEditor(changed);
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(screen.getByRole("button", { name: "New album" }));
-    await waitFor(() => expect(within(tree).getByText("New album")).toBeInTheDocument());
-    expect(engine.callsTo("albums/add_album_draft_change")[0]).toEqual({
-      draft_id: "d1",
-      change: { change_type: "create", album_ref: null, payload: { name: "New album", membership: "hand_picked", parent_ref: "4" } },
-    });
-    const name = screen.getByLabelText("Album name");
-    fireEvent.change(name, { target: { value: "Trastevere" } });
-    fireEvent.blur(name);
-    await waitFor(() => expect(within(tree).getByText("Trastevere")).toBeInTheDocument());
-    // A name given before Write is the new album's own (its "New album" line), not a rename.
-    expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({
-      change_type: "create",
-      album_ref: null,
-      payload: { name: "Trastevere", membership: "hand_picked", parent_ref: "4" },
-    });
-    expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
-    ctrlKey("s");
-    await waitFor(() => expect(engine.callsTo("albums/update_albums_from_draft")).toEqual([{ draft_id: "d1" }]));
-    expect(await screen.findByText(/Written: 1 album changed/)).toBeInTheDocument();
-    expect(changed).toHaveBeenCalled();
-  });
-
-  it("refuses to delete or move out of a protected album, and says why", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Birthday dinner"));
-    fireEvent.click(screen.getByRole("button", { name: "Delete album" }));
-    expect(await screen.findByText("Events is protected, and Birthday dinner is inside it: turn Protect off on Events to delete it.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "top" } });
-    expect(await screen.findByText(/turn Protect off on Events to move albums out of it\./)).toBeInTheDocument();
-    expect(engine.callsTo("albums/add_album_draft_change")).toEqual([]);
-  });
-
-  it("says why and what to do when an album inside a protected album cannot change its kind", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Birthday dinner"));
-    fireEvent.click(screen.getByRole("radio", { name: /^None/ }));
-    expect(await screen.findByText("Events is protected, and Birthday dinner is inside it: turn Protect off on Events to change how it gets its photos.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
-    expect(screen.getByRole("radio", { name: /^Hand-picked/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getAllByText(/turn Protect off on Events to change how it gets its photos/).length).toBeGreaterThan(0);
-    expect(engine.callsTo("albums/add_album_draft_change")).toEqual([]);
-  });
-
-  it("an album cannot go inside itself, and nothing hand-picked into a filter album", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Italy"));
-    expect(within(screen.getByLabelText("Move to")).queryByText("Italy › Rome")).toBeNull();
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "5" } });
-    expect(await screen.findByText(/Best of is a filter album: nothing hand-picked can go inside it/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "6" } });
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "move", album_ref: "4", payload: { parent_ref: "6", position: null } }));
-  });
-
-  it("making an album a filter album waits for where it looks; Ctrl+Z and Discard take changes back", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
-    expect(await screen.findByRole("button", { name: /Choose where “Rome” looks to write/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Choose where “Rome” looks to write/ }));
-    expect(await screen.findByText(/before writing/)).toBeInTheDocument();
-    await chooseSaved("4 stars or more");
-    expect(await screen.findByLabelText("Within the parent count")).toHaveTextContent("4");
-    fireEvent.click(screen.getByRole("radio", { name: /The whole archive/ }));
-    await waitFor(() =>
-      expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "convert", album_ref: "4", payload: { membership: "filter", filter_id: 7, scope: "archive" } }),
-    );
-    expect(await screen.findByRole("button", { name: /Write 1 change/ })).toBeInTheDocument();
-    ctrlKey("z");
-    await waitFor(() => expect(engine.callsTo("albums/remove_album_draft_change")).toEqual([{ draft_id: "d1", seq: 1 }]));
-    fireEvent.click(screen.getByRole("radio", { name: /^None/ }));
-    await waitFor(() => expect(screen.getByText("1 change not written yet")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(engine.callsTo("albums/delete_album_draft")).toEqual([{ draft_id: "d1" }]));
-    expect(await screen.findByText(/Discarded 1 change/)).toBeInTheDocument();
-  });
-
-  it("a filter album's settings, Protect and Pin, the photos and Ctrl+Z after Write", async () => {
-    engine.on("filters/list_photos", () => page([photo(1), photo(2)]));
-    engine.on("albums/set_album_pinned", () => ({ ...albums[4], is_pinned: true }));
-    engine.on("albums/undo_album_change", () => ({ album_id: 4, action: "rename", old_name: "Rome", new_name: "Roma", old_parent: 3, new_parent: 3, when: "", description: "previously the album Rome" }));
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Best of"));
-    expect(await screen.findByRole("grid", { name: "Photos in the album" })).toBeInTheDocument();
-    expect(screen.getByText("2 photos match")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Write as tags" }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "set_settings", album_ref: "5", payload: { write_tags: true } }));
-    expect(await screen.findByText("5 photos join (4 to 9)")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Pin" }));
-    await waitFor(() => expect(engine.callsTo("albums/set_album_pinned")).toEqual([{ album_id: 5, pinned: true }]));
-    fireEvent.click(screen.getByRole("button", { name: "Take back change 1" }));
-    await waitFor(() => expect(screen.getByText(/Nothing waiting/)).toBeInTheDocument());
-    ctrlKey("z");
-    await waitFor(() => expect(engine.callsTo("albums/undo_album_change")).toHaveLength(1));
-    expect(await screen.findByText(/Undone: previously the album Rome/)).toBeInTheDocument();
-  });
-
-  it("arrow keys move through the tree and Delete adds a delete", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Italy"));
-    act(() => {
-      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    });
-    await waitFor(() => expect(screen.getByLabelText("Album name")).toHaveValue("Rome"));
-    act(() => {
-      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
-    });
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "delete", album_ref: "4", payload: {} }));
-  });
-
-  it("shows the engine's refusal when Write fails", async () => {
-    engine.on("albums/update_albums_from_draft", () => {
-      throw new FakeError(409, "CONFLICT", "change 1: the name is taken");
-    });
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(screen.getByRole("button", { name: "New album" }));
-    await waitFor(() => expect(screen.getByText("1 change not written yet")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /Write 1 change/ }));
-    expect(await screen.findByText(/the name is taken/)).toBeInTheDocument();
-  });
-});
-
-describe("Album editor, as on the boards", () => {
-  async function openEditor() {
-    shown(<AlbumEditor onClose={vi.fn()} onChanged={vi.fn()} onOpenLarge={vi.fn()} />);
-    const tree = await screen.findByRole("tree", { name: "Album tree" });
-    await waitFor(() => expect(engine.callsTo("albums/create_album_draft")).toHaveLength(1));
-    return tree;
-  }
-
-  it("groups a filter album into sub-albums and says so in the changes", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Best of"));
-    expect(await screen.findByText("Not grouped")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Add a level/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Location" }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "set_settings", album_ref: "5", payload: { group_by: ["city"] } }));
-    expect(await screen.findByText("Group “Best of” by Location")).toBeInTheDocument();
-  });
-
-  it("shows generated sub-albums in italics and makes a separate album from one", async () => {
-    albums[4] = { ...albums[4], group_by: ["year"] };
-    engine.on("albums/list_generated_sub_albums", () => page([{ keys: ["2019"], label: "2019", count: 3, has_children: false }]));
-    engine.on("filters/list_photos", () => page([photo(1)]));
-    engine.on("albums/create_album_from_generated", () => ({ ...albums[4], album_id: 9, name: "Best of, 2019", path: ["Italy", "Best of, 2019"], photo_count: 3 }));
-    const tree = await openEditor();
-    const gen = await within(tree).findByText("2019");
-    expect(gen.closest(".al-row")).toHaveClass("al-gen");
-    fireEvent.click(gen);
-    fireEvent.click(await screen.findByRole("button", { name: "Make a separate album from this" }));
-    await waitFor(() => expect(engine.callsTo("albums/create_album_from_generated")).toEqual([{ album_id: 5, keys: ["2019"] }]));
-    expect(await screen.findByText(/Made the album Italy › Best of, 2019/)).toBeInTheDocument();
-  });
-
-  it("a hand-picked album suggests photos from a filter, and ticked ones join through the draft", async () => {
-    engine.on("albums/get_album", (p) => ({ ...albums.find((a) => a.album_id === p.album_id), suggest_filter_id: 7, photo_count_with_sub_albums: 3 }));
-    engine.on("filters/list_photos", () => page([photo(3), photo(4)]));
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Rome"));
-    expect(await screen.findByText("Tags it writes")).toBeInTheDocument();
-    expect(await screen.findByText(/2 suggestions from “4 stars or more”/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Tick all" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add 2 photos" }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "add_photos", album_ref: "4", payload: { photo_ids: [3, 4] } }));
-    expect(await screen.findByText("Add 2 photos to “Rome”")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Suggest photos" }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "set_settings", album_ref: "4", payload: { suggest_filter_id: null } }));
-  });
-
-  it("finds photos to add", async () => {
-    engine.on("filters/list_photos", () => page([photo(5)]));
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(await screen.findByRole("tab", { name: "Find photos to add" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Tick photo 5" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add 1 photo to Rome" }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[0].change).toEqual({ change_type: "add_photos", album_ref: "4", payload: { photo_ids: [5] } }));
-  });
-
-  it("sets up export inside the album's settings", async () => {
-    const exp = { album_id: 4, enabled: false, target_type: null, target_name: null, shape: "one_folder", copy_name_mode: "archive", copy_name_template: null, sync_deletions: true, new: 0, changed: 0, gone: 0, exported_count: 0, last_refresh: null, last_rebuild: null };
-    engine.on("albumexport/get_album_export", () => exp);
-    engine.on("albumexport/update_album_export", (p) => ({ ...exp, ...(p.changes as object), enabled: true, target_type: "google_photos", target_name: "Rome" }));
-    engine.on("albumexport/preview_copy_names", () => ({ sample: [{ photo_id: 1, copy_name: "0001_IMG_1001.jpg" }], clashes: 0 }));
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(await screen.findByRole("button", { name: "Set up export…" }));
-    fireEvent.click(await screen.findByRole("radio", { name: "Google Photos album" }));
-    await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toEqual([{ album_id: 4, changes: { target_type: "google_photos", enabled: true } }]));
-    expect(await screen.findByText(/Since the last Refresh/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Stop exporting" })).toBeInTheDocument();
-  });
-
-  it("a new filter album reads as one line until where it looks is chosen", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Rome"));
-    fireEvent.click(screen.getByRole("button", { name: "New album" }));
-    await screen.findByText(/New album “New album” in Italy › Rome/);
-    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
-    await chooseSaved("4 stars or more");
-    expect(await screen.findByText("Choose where its filter looks")).toBeInTheDocument();
-    expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: /Within the parent/ }));
-    await waitFor(() => expect(engine.callsTo("albums/remove_album_draft_change")).toEqual([{ draft_id: "d1", seq: 1 }]));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change")[1].change).toEqual({ change_type: "create", album_ref: null, payload: { name: "New album", parent_ref: "4", membership: "filter", filter_id: 7, scope: "parent" } }));
-    expect(await screen.findByText("1 change not written yet")).toBeInTheDocument();
-  });
-
-  it("a new album inside a protected album switches to Filter and shows the saved filter choice", async () => {
-    const tree = await openEditor();
-    fireEvent.click(within(tree).getByText("Events"));
-    fireEvent.click(screen.getByRole("button", { name: "New album" }));
-    await screen.findByText(/New album “New album” in Events/);
-    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
-    expect(screen.getByRole("radio", { name: /^Filter/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByText(/is protected/)).toBeNull();
-    await chooseSaved("4 stars or more");
-    fireEvent.click(await screen.findByRole("radio", { name: /Within the parent/ }));
-    await waitFor(() => expect(engine.callsTo("albums/add_album_draft_change").at(-1)?.change).toEqual({ change_type: "create", album_ref: null, payload: { name: "New album", parent_ref: "1", membership: "filter", filter_id: 7, scope: "parent" } }));
-    expect(within(tree).getByText("New album")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /^Filter/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("1 change not written yet")).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByLabelText("Inside")).toHaveValue("2"));
+    // a hand-picked album can't go in a smart album, so smart albums are not offered
+    expect(within(within(dialog).getByLabelText("Inside")).queryByText(/Best of Italy/)).toBeNull();
   });
 });
 
@@ -477,55 +525,37 @@ describe("in Photo Review", () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
   }
-  // The filter bar's Save › Save as album… (there are no menus; the top bar has plain tabs).
-  const saveAsAlbum = () => {
-    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Save as album/ }));
-  };
 
-  it("A opens Add to album for the selection, and asks for photos first", async () => {
+  it("has no Saved filters in the sidebar; the Albums tab opens on the cover wall", async () => {
     await start();
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-    });
-    expect(await screen.findByText(/Choose photos first/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1002/ }));
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "A", bubbles: true }));
-    });
-    expect(await screen.findByRole("dialog", { name: "Add 1 photo to an album" })).toBeInTheDocument();
-    // Keys inside the dialog stay there: D does not mark the photo.
-    act(() => {
-      screen.getByLabelText("Find an album").dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
-    });
-    expect(engine.callsTo("ratings/toggle_red_x")).toEqual([]);
-  });
-
-  it("right-click › Add to album…, the sidebar's New album and the Albums tab open their windows", async () => {
-    await start();
-    fireEvent.contextMenu(screen.getByRole("gridcell", { name: /IMG_1001/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^Add to album/ }));
-    expect(await screen.findByRole("dialog", { name: "Add 1 photo to an album" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await within(screen.getByRole("navigation", { name: "Sidebar" })).findByRole("button", { name: /^New album/ }));
-    expect(await screen.findByRole("dialog", { name: "New album" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const side = screen.getByRole("navigation", { name: "Sidebar" });
+    expect(within(side).queryByText("Saved filters")).toBeNull();
     fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Albums" }));
-    expect(await screen.findByRole("dialog", { name: "Albums" })).toBeInTheDocument();
-    expect(await screen.findByRole("tree", { name: "Album tree" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Pinned" })).toBeInTheDocument();
   });
 
-  it("the filter bar's Save as album… asks for a filter first", async () => {
-    await start();
-    saveAsAlbum();
-    expect(await screen.findByText(/Set a filter first/)).toBeInTheDocument();
-  });
-
-  it("the filter bar's Save as album… saves the filter in use", async () => {
+  it("the filter bar's Save as smart album opens under the button", async () => {
     engine.on("filters/get_node_filter", () => makeFilter([{ type: "rule", kind: "favourite" }]));
     await start();
-    saveAsAlbum();
-    expect(await screen.findByRole("dialog", { name: "Save as album" })).toBeInTheDocument();
-    await waitFor(() => expect(engine.callsTo("filters/preview_filter").at(-1)).toEqual({ filter: makeFilter([{ type: "rule", kind: "favourite" }]) }));
+    fireEvent.click(screen.getByRole("button", { name: /Save as smart album/ }));
+    const pop = await screen.findByRole("dialog", { name: "Save as smart album" });
+    expect(within(pop).getByText("marked favourite")).toBeInTheDocument();
+  });
+
+  it("a smart album's Open in Photos puts its rules on the bar, and Save then offers to update them", async () => {
+    await start();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Albums" }));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Italy" })).findByText("Best of Italy"));
+    fireEvent.click(await screen.findByRole("button", { name: /Open in Photos/ }));
+    expect(await screen.findByText("Best of Italy", { selector: ".grid-title" })).toBeInTheDocument();
+    expect(screen.getByText("4 stars or more")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Save as smart album/ }));
+    expect(await screen.findByRole("button", { name: /Update Best of Italy’s rules/ })).toBeInTheDocument();
+  });
+
+  it("the sidebar's New album opens the Albums tab with a new album", async () => {
+    await start();
+    fireEvent.click(await within(screen.getByRole("navigation", { name: "Sidebar" })).findByRole("button", { name: /^New album/ }));
+    expect(await screen.findByRole("button", { name: /Create album/ })).toBeInTheDocument();
   });
 });

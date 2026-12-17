@@ -8,8 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { FilterLine } from "../components/FilterLine";
 import { GridEmpty } from "../components/GridEmpty";
-import { SavedFiltersWindow } from "../albums/SavedFilters";
-import { NoticeProvider } from "../state/notices";
 import { fakeEngine, type FakeEngine } from "../test/fakeEngine";
 
 let engine: FakeEngine;
@@ -52,7 +50,7 @@ describe("the very first start", () => {
   it("the Pinned section says how an album gets there", async () => {
     engine.on("storage/list_storage_roots", () => page([]));
     render(<App />);
-    expect(await screen.findByText(/No pinned albums. Pin an album in the album editor/)).toBeInTheDocument();
+    expect(await screen.findByText(/No pinned albums. Pin an album on the Albums tab/)).toBeInTheDocument();
   });
 });
 
@@ -90,7 +88,7 @@ describe("a fresh library", () => {
     expect(await screen.findByText(/By day, oldest first/)).toBeInTheDocument();
   });
 
-  it("the sidebar's closed Tags and Saved filters headings show their counts (the system filters listed, not counted)", async () => {
+  it("the sidebar's closed Tags heading shows its count, and there is no Saved filters section (D-44)", async () => {
     engine = (engine.restore(), fakeEngine(3));
     engine.on("storage/list_storage_roots", () => page([disk]));
     const filter = (filter_id: number, name: string, is_system: boolean) => ({ filter_id, name, description: null, is_system, used_in_count: 0 });
@@ -102,7 +100,7 @@ describe("a fresh library", () => {
     const head = (name: string) => within(sidebar).getByRole("button", { name }).parentElement!;
     await waitFor(() => expect(head("Tags").querySelector(".box-summary")).toHaveTextContent("2"));
     expect(within(sidebar).getByRole("button", { name: "Tags" })).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(head("Saved filters").querySelector(".box-summary")).toHaveTextContent(/^1$/));
+    expect(within(sidebar).queryByRole("button", { name: "Saved filters" })).toBeNull();
   });
 
   it("a filter line whose list is empty says so", async () => {
@@ -122,22 +120,5 @@ describe("a fresh library", () => {
     expect(screen.getByRole("button", { name: "All 4 Year" })).toBeInTheDocument();
     fireEvent.click(picks[0]);
     expect(change).toHaveBeenCalledWith(expect.objectContaining({ kind: "years", years: [2024] }));
-  });
-
-  it("Saved filters with only the system lists opens on one with photos and says Yours is empty", async () => {
-    const sys = (filter_id: number, name: string) => ({ filter_id, name, description: null, is_system: true, used_in_count: 0 });
-    const filter = (n: number) => ({ version: 1, include_in_review: true, root: { type: "group", negate: false, items: n ? [{ join: "and", node: { type: "rule", kind: "issue", issues: ["similar_stack"] } }] : [] } });
-    engine.on("filters/list_saved_filters", () => page([sys(1, "Before 1900"), sys(2, "Similar photos")]));
-    engine.on("filters/get_saved_filter", (p) => ({ ...sys(p.filter_id as number, p.filter_id === 1 ? "Before 1900" : "Similar photos"), filter: filter(p.filter_id === 2 ? 1 : 0), group_by: [], sort: [] }));
-    engine.on("filters/preview_filter", (p) => ({ count: ((p.filter as ReturnType<typeof filter>).root.items.length ? 2 : 0), description: "Similar-photo stacks" }));
-    engine.on("filters/list_filter_usage", () => page([]));
-    render(
-      <NoticeProvider>
-        <SavedFiltersWindow onClose={vi.fn()} onOpen={vi.fn()} />
-      </NoticeProvider>,
-    );
-    expect(await screen.findByRole("heading", { name: "Similar photos" })).toBeInTheDocument();
-    const yours = screen.getByRole("list", { name: "Your filters" });
-    expect(within(yours).getByText("None yet")).toBeInTheDocument();
   });
 });

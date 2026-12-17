@@ -10,9 +10,22 @@ from core.jobs import service as jobs
 from core.ratings import service as ratings
 from core.shared import runtime
 
-# The sample tree: 1 Trips (none) > 2 Tuscany 2019 (hand-picked: photos 1-6) and 3 Venice 2022
-# (filter: saved filter 2, Venice, 13 photos); 4 Best of (top level, filter: saved filter 3, four
-# stars and up: photos 3, 4, 9, 10, 15, 16).
+# The sample tree: 1 Trips (hand-picked, no photos of its own) > 2 Tuscany 2019 (hand-picked:
+# photos 1-6) and 3 Venice 2022 (smart: its own rule, city Venice, 13 photos); 4 Best of (top
+# level, smart: its own rule, four stars and up: photos 3, 4, 9, 10, 15, 16). Only two kinds
+# (CC-018); a smart album owns its rules (no saved filter).
+
+
+def _rules(*nodes, join="and"):
+    return {"version": filters.FILTER_VERSION, "include_in_review": False,
+            "root": {"type": "group", "negate": False, "items": [{"join": join, "node": n} for n in nodes]}}
+
+
+def _in_album(*ids, below=False):
+    return {"type": "rule", "kind": "in_album", "album_ids": list(ids), "include_sub_albums": below}
+
+
+FOUR_UP = {"type": "rule", "kind": "rating", "number_ranges": [{"min": 4, "max": None}]}
 
 
 def code_of(call):
@@ -27,10 +40,14 @@ def test_tree_levels_and_counts(impl, ctx):
     kids = {a["name"]: a for a in albums.list_albums(ctx, 1)["items"]}
     assert kids["Tuscany 2019"]["photo_count"] == 6 and kids["Venice 2022"]["photo_count"] == 13
     assert kids["Venice 2022"]["path"] == ["Trips", "Venice 2022"]
+    # CC-021: every listed album carries its count with what is inside it (distinct photos)
+    assert top[0]["photo_count_with_sub_albums"] == 19 and top[1]["photo_count_with_sub_albums"] == top[1]["photo_count"]
+    assert kids["Tuscany 2019"]["photo_count_with_sub_albums"] == 6
     picker = albums.list_albums(ctx, 1, include_filter_albums=False)["items"]
     assert [a["name"] for a in picker] == ["Tuscany 2019"]
     detail = albums.get_album(ctx, 1)
-    assert detail["membership"] == "none" and detail["photo_count_with_sub_albums"] == 19
+    assert detail["membership"] == "hand_picked" and detail["photo_count"] == 0
+    assert detail["photo_count_with_sub_albums"] == 19 and detail["rules"] is None
     assert code_of(lambda: albums.get_album(ctx, 999)) is ErrorCode.NOT_FOUND
 
 
@@ -44,17 +61,49 @@ def test_names_unique_across_the_archive(impl, ctx):
     assert code_of(lambda: albums.update_album(ctx, rome["album_id"], {"name": "Tuscany 2019"})) is ErrorCode.CONFLICT
 
 
-def test_filter_album_rules(impl, ctx):
-    no_scope = {"name": "Stars", "parent_id": 1, "membership": "filter", "filter_id": 3}
-    assert code_of(lambda: albums.create_album(ctx, no_scope)) is ErrorCode.INVALID_INPUT
-    top_parent = {"name": "Stars", "membership": "filter", "filter_id": 3, "scope": "parent"}
-    assert code_of(lambda: albums.create_album(ctx, top_parent)) is ErrorCode.INVALID_INPUT
+def test_only_two_kinds(impl, ctx):
+    assert code_of(lambda: albums.create_album(ctx, {"name": "Holder", "membership": "none"})) \
+        is ErrorCode.INVALID_INPUT
+    assert code_of(lambda: albums.set_album_membership(ctx, 2, "none")) is ErrorCode.INVALID_INPUT
+    kinds = {a["membership"] for a in albums.find_albums(ctx, "e")["items"]} | \
+        {a["membership"] for a in albums.list_albums(ctx)["items"]}
+    assert kinds <= {"hand_picked", "filter"}
+
+
+def test_smart_album_owns_its_rules(impl, ctx):
+    _no_stars_on_22(ctx)
+    no_rules = {"name": "Stars", "parent_id": 1, "membership": "filter"}
+    assert code_of(lambda: albums.create_album(ctx, no_rules)) is ErrorCode.INVALID_INPUT
+    bad = {**no_rules, "rules": {"version": filters.FILTER_VERSION, "root": {"type": "rule"}}}
+    assert code_of(lambda: albums.create_album(ctx, bad)) is ErrorCode.INVALID_INPUT
+    picked_with_rules = {"name": "Picked", "rules": _rules(FOUR_UP)}
+    assert code_of(lambda: albums.create_album(ctx, picked_with_rules)) is ErrorCode.INVALID_INPUT
     inside = {"name": "Picked", "parent_id": 3}
     assert code_of(lambda: albums.create_album(ctx, inside)) is ErrorCode.CONFLICT
-    stars = albums.create_album(ctx, {**no_scope, "scope": "parent"})
+    # "Within Trips" is now a rule of its own: In album Trips, with what is inside it.
+    stars = albums.create_album(ctx, {**no_rules, "rules": _rules(FOUR_UP, _in_album(1, below=True))})
     assert stars["photo_count"] == 2              # four stars and up, within Trips: photos 3 and 4
-    assert code_of(lambda: albums.create_album(ctx, {**no_scope, "name": "X", "scope": "archive", "filter_id": 999})) \
-        is ErrorCode.NOT_FOUND
+    detail = albums.get_album(ctx, stars["album_id"])
+    assert detail["rules"]["root"]["items"][0]["node"]["kind"] == "rating"
+    before = [s["filter_id"] for s in filters.list_saved_filters(ctx, page_size=200)["items"]]
+    albums.update_album(ctx, stars["album_id"], {"rules": _rules(FOUR_UP)})
+    assert albums.get_album(ctx, stars["album_id"])["photo_count"] == 6
+    assert albums.get_album(ctx, 4)["photo_count"] == 6            # another album's rules are its own
+    assert [s["filter_id"] for s in filters.list_saved_filters(ctx, page_size=200)["items"]] == before
+    assert code_of(lambda: albums.update_album(ctx, 2, {"rules": _rules(FOUR_UP)})) is ErrorCode.INVALID_INPUT
+
+
+def test_set_album_shared_with(impl, ctx):
+    assert albums.get_album(ctx, 2)["shared_with"] == []
+    shared = albums.set_album_shared_with(ctx, 2, [2, 1, 2])         # the operator (1) and repeats drop out
+    assert shared["shared_with"] == [2]
+    assert [a["shared_with"] for a in albums.list_albums(ctx, 1)["items"] if a["album_id"] == 2] == [[2]]
+    assert code_of(lambda: albums.set_album_shared_with(ctx, 2, [999])) is ErrorCode.NOT_FOUND
+    assert code_of(lambda: albums.set_album_shared_with(ctx, 2, list(range(2, 2 + albums.MAX_SHARED_WITH + 1)))) \
+        in (ErrorCode.INVALID_INPUT, ErrorCode.NOT_FOUND)
+    assert code_of(lambda: albums.set_album_shared_with(ctx, 999, [])) is ErrorCode.NOT_FOUND
+    albums.set_album_protected(ctx, 2, True)                         # allowed on a protected album
+    assert albums.set_album_shared_with(ctx, 2, [])["shared_with"] == []
 
 
 def test_add_and_remove_photos(impl, ctx):
@@ -63,11 +112,12 @@ def test_add_and_remove_photos(impl, ctx):
     assert albums.add_to_album(ctx, 2, [7]) == {"changed": 0, "failed": []}
     assert [a["album_id"] for a in albums.list_recent_albums(ctx)["items"]][0] == 2
     assert code_of(lambda: albums.add_to_album(ctx, 3, [1])) is ErrorCode.CONFLICT
-    assert code_of(lambda: albums.add_to_album(ctx, 1, [1])) is ErrorCode.CONFLICT
+    assert code_of(lambda: albums.add_to_album(ctx, 4, [1])) is ErrorCode.CONFLICT
     assert code_of(lambda: albums.add_to_album(ctx, 2, [])) is ErrorCode.INVALID_INPUT
     assert albums.remove_from_album(ctx, 2, [7, 8])["changed"] == 1
     in_photo = {a["album_id"]: a for a in albums.list_photo_albums(ctx, 3)}
-    assert in_photo[2]["membership"] == "hand_picked" and in_photo[4]["filter_id"] == 3
+    assert in_photo[2]["membership"] == "hand_picked" and in_photo[4]["membership"] == "filter"
+    assert "filter_id" not in in_photo[4] and "scope" not in in_photo[4]
 
 
 def test_manual_order(impl, ctx):
@@ -115,14 +165,16 @@ def test_undo_with_nothing_to_undo(impl, ctx):
 
 
 def test_self_reference_through_in_album_is_refused(impl, ctx):
-    f = {"version": filters.FILTER_VERSION, "include_in_review": False,
-         "root": {"type": "group", "negate": False, "items": [
-             {"join": "and", "node": {"type": "rule", "kind": "in_album", "album_ids": [3]}}]}}
-    saved = filters.create_saved_filter(ctx, "In Venice album", f)
-    assert code_of(lambda: albums.update_album(ctx, 3, {"filter_id": saved["filter_id"]})) is ErrorCode.CONFLICT
-    other = albums.create_album(ctx, {"name": "Copy of Venice", "membership": "filter",
-                                      "filter_id": saved["filter_id"], "scope": "archive"})
+    _no_stars_on_22(ctx)
+    assert code_of(lambda: albums.update_album(ctx, 3, {"rules": _rules(_in_album(3))})) is ErrorCode.CONFLICT
+    other = albums.create_album(ctx, {"name": "Copy of Venice", "membership": "filter", "rules": _rules(_in_album(3))})
     assert other["photo_count"] == 13
+    # Venice 2022 reaching itself through Copy of Venice
+    assert code_of(lambda: albums.update_album(ctx, 3, {"rules": _rules(_in_album(other["album_id"]))})) \
+        is ErrorCode.CONFLICT
+    # naming the album above it, with what is inside, is allowed
+    inside_trips = albums.update_album(ctx, 3, {"rules": _rules(FOUR_UP, _in_album(1, below=True))})
+    assert inside_trips["photo_count"] == 2
 
 
 def test_convert_merge_and_save_as_album(impl, ctx):
@@ -138,10 +190,10 @@ def test_convert_merge_and_save_as_album(impl, ctx):
     fav = {"version": filters.FILTER_VERSION, "include_in_review": False,
            "root": {"type": "group", "negate": False, "items": [
                {"join": "and", "node": {"type": "rule", "kind": "favourite"}}]}}
-    assert code_of(lambda: albums.create_album_from_filter(ctx, "Favourites", fav, None, None)) is ErrorCode.INVALID_INPUT
-    made = albums.create_album_from_filter(ctx, "Favourites", fav, None, "archive")
-    assert made["membership"] == "filter" and made["photo_count"] == 2
-    assert filters.get_saved_filter(ctx, made["filter_id"])["name"] == "Favourites"
+    saved_before = filters.list_saved_filters(ctx, page_size=200)["items"]
+    made = albums.create_album_from_filter(ctx, "Favourites", fav, None)
+    assert made["membership"] == "filter" and made["photo_count"] == 2 and made["rules"] == fav
+    assert filters.list_saved_filters(ctx, page_size=200)["items"] == saved_before   # no saved filter made
 
 
 def _no_stars_on_22(ctx):
@@ -171,7 +223,8 @@ def test_albums_from_groups_rerun_adds_only_new(impl, ctx):
 def test_suggestions_strip(impl, ctx):
     _no_stars_on_22(ctx)
     assert code_of(lambda: albums.list_album_suggestions(ctx, 2)) is ErrorCode.CONFLICT
-    albums.update_album(ctx, 2, {"suggest_filter_id": 3})
+    four_up = filters.create_saved_filter(ctx, "Four stars and up", _rules(FOUR_UP))
+    albums.update_album(ctx, 2, {"suggest_filter_id": four_up["filter_id"]})
     suggested = [p["photo_id"] for p in albums.list_album_suggestions(ctx, 2)["items"]]
     assert sorted(suggested) == [9, 10, 15, 16]          # four stars and up, not already in the album
 

@@ -52,11 +52,6 @@ describe("the one switch", () => {
     expect(styles).toMatch(/\.pill\.on \{ background: var\(--accent\)/);
     expect(styles).toMatch(/input\[type="checkbox"\], input\[type="radio"\] \{ accent-color: var\(--switch-on\)/);
   });
-
-  it("the album editor's switches use it", async () => {
-    const { Switch: AlbumSwitch } = await import("../albums/parts");
-    expect(AlbumSwitch).toBe(Switch);
-  });
 });
 
 /** WCAG contrast of two #rrggbb colours. */

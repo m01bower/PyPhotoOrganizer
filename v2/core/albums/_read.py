@@ -5,9 +5,9 @@ albums, an album's photos (own or with everything below, in its order),
 generated sub-albums, the albums a photo is in, suggestions and history.
 Why: the sidebar, the Add to album picker, the album tree editor and the phone
 all read albums the same way.
-Outcome: pages built from the database; filter albums worked out through C8.
+Outcome: pages built from the database; smart albums worked out through C8.
 
-Counts: a tree node shows a filter album's cached count (Spec 3: sidebar counts
+Counts: a tree node shows a smart album's cached count (Spec 3: sidebar counts
 are cached and may lag a change by moments); get_album works it out now.
 """
 from __future__ import annotations
@@ -45,28 +45,39 @@ def node(ctx: RequestContext, a: dict[str, Any], *, live: bool = False) -> dict[
     if a["membership"] == "filter":
         count = len(mem.members(ctx, a)) if live else _sync.cached_count(ctx, a)
     else:
-        count = st.stored_count(a["id"]) if a["membership"] == "hand_picked" else 0
-    return {
+        count = st.stored_count(a["id"])
+    out = {
         "album_id": a["id"], "name": a["album_name"], "parent_id": a["parent_id"], "membership": a["membership"],
-        "filter_id": a["filter_id"], "scope": a["scope"], "group_by": st.group_by(a),
+        "group_by": st.group_by(a),
         "write_tags": _bool(a["write_tags"]), "is_protected": _bool(a["is_protected"]),
         "is_pinned": _bool(a["is_pinned"]), "export_enabled": _bool(a["export_enabled"]),
         "export_shape": a["export_shape"], "target_type": a["target_type"], "owner_id": a["owner_id"],
-        "photo_count": count, "has_children": st.has_children(a["id"]), "path": st.path(a["id"]),
+        "photo_count": count, "shared_with": st.shared_with(a), "has_children": st.has_children(a["id"]),
+        "path": st.path(a["id"]),
     }
+    out["photo_count_with_sub_albums"] = count if not out["has_children"] else below_count(ctx, a["id"])
+    return out
+
+
+def below_count(ctx: RequestContext, album_id: int) -> int:
+    """Distinct photos of an album and every album inside it (CC-021). A branch of hand-picked albums
+    is counted in SQL; one with a smart album in it asks for the smart albums' photos."""
+    ids = [album_id, *st.descendants(album_id)]
+    marks = ", ".join("?" for _ in ids)
+    if st.q1(f"SELECT COUNT(*) FROM Albums WHERE id IN ({marks}) AND membership = 'filter'", tuple(ids))[0]:
+        return len(mem.members_below(ctx, album_id))
+    return st.stored_count_of(ids)
 
 
 def detail(ctx: RequestContext, album_id: int) -> dict[str, Any]:
     a = st.album(album_id)
     d = node(ctx, a, live=True)
     d.update({
-        "suggest_filter_id": a["suggest_filter_id"], "sort": st.sort_keys(a), "tag_mode": a["tag_mode"],
+        "rules": st.rules(a), "suggest_filter_id": a["suggest_filter_id"], "sort": st.sort_keys(a), "tag_mode": a["tag_mode"],
         "tag_path": a["tag_path"], "is_folder_tree": _bool(a["is_folder_tree"]), "holiday_key": a["holiday_key"],
         "export_root_id": a["storage_root_id"], "target_ref": a["target_ref"],
         "copy_name_mode": a["copy_name_mode"], "copy_name_template": a["copy_name_template"],
         "sync_deletions": _bool(a["sync_deletions"]),
-        "photo_count_with_sub_albums": d["photo_count"] if not d["has_children"]
-        else len(mem.members_below(ctx, album_id)),
         "last_refresh": a["last_refresh"],
     })
     return d
@@ -126,7 +137,7 @@ def generated(ctx: RequestContext, album_id: int, keys: Any, cursor: str | None,
     a = st.album(album_id)
     levels = st.group_by(a)
     if a["membership"] != "filter" or not levels:
-        raise st.conflict("only a grouped filter album has generated sub-albums")
+        raise st.conflict("only a grouped smart album has generated sub-albums")
     keys = list(keys or [])
     if any(not isinstance(k, str) for k in keys):
         raise invalid("keys", "group keys are text")
@@ -152,8 +163,7 @@ def photo_albums(ctx: RequestContext, photo_id: Any) -> list[dict[str, Any]]:
                 continue
         elif photo_id not in mem.members(ctx, a):
             continue
-        out.append({"album_id": a["id"], "path": st.path(a["id"]), "membership": a["membership"],
-                    "filter_id": a["filter_id"], "scope": a["scope"]})
+        out.append({"album_id": a["id"], "path": st.path(a["id"]), "membership": a["membership"]})
     out.sort(key=lambda p: [n.lower() for n in p["path"]])
     return out
 

@@ -197,13 +197,12 @@ class Compiler:
         self.db = runtime.db()
         self.counting = counting
         self._albums: dict[int, dict[str, Any]] | None = None
-        self._saved: dict[int, Filter | None] = {}
         self._stack: list[int] = []
 
     # albums -----------------------------------------------------------------------------------
     def albums(self) -> dict[int, dict[str, Any]]:
         if self._albums is None:
-            rows = self.db.query("SELECT id, album_name, parent_id, membership, filter_id, scope FROM Albums")
+            rows = self.db.query("SELECT id, album_name, parent_id, membership, rules_json FROM Albums")
             self._albums = {r["id"]: dict(r) for r in rows}
             for a in self._albums.values():
                 a["children"] = []
@@ -222,44 +221,20 @@ class Compiler:
                 todo.extend(albums[a]["children"])
         return out
 
-    def top_of(self, album_id: int) -> int:
-        albums, a, seen = self.albums(), album_id, set()
-        while albums[a]["parent_id"] in albums and a not in seen:
-            seen.add(a)
-            a = albums[a]["parent_id"]
-        return a
-
-    def use_instead(self, filter_id: int, f: Filter) -> None:
-        """Compile albums that use this saved filter as if it held f (to preview a change)."""
-        self._saved[filter_id] = f
-
-    def saved_filter(self, filter_id: int | None) -> Filter | None:
-        if filter_id not in self._saved:
-            row = self.db.query_one("SELECT query_json FROM SavedQueries WHERE id = ?", (filter_id,))
-            self._saved[filter_id] = stored_filter(row["query_json"]) if row else None  # type: ignore[index]
-        return self._saved[filter_id]
-
     def album_own(self, album_id: int) -> Sql:
         """The photos an album holds itself (not its sub-albums)."""
         a = self.albums().get(album_id)
-        if a is None or a["membership"] == "none" or album_id in self._stack:
+        if a is None or album_id in self._stack:      # an album working itself out leaves itself out
             return "0", []
         if a["membership"] != "filter":
             return (f"({among('SELECT photo_id FROM AlbumMembers WHERE album_id = ?')} "
                     f"OR {among('SELECT photo_id FROM AlbumPhotos WHERE album_id = ?')})", [album_id, album_id])
-        f = self.saved_filter(a["filter_id"])
-        if f is None:
-            return "0", []
+        f = stored_filter(a["rules_json"])            # a smart album's own rules (CC-018)
         self._stack.append(album_id)
         try:
             parts = [self.group(f["root"])]  # type: ignore[arg-type]
             if not f.get("include_in_review"):
                 parts.append((base(False, self.counting), []))
-            scope = a["scope"] or "archive"
-            if scope == "parent" and a["parent_id"] in self.albums():
-                parts.append(self.in_album(a["parent_id"], True))
-            elif scope == "album" and a["parent_id"] in self.albums():
-                parts.append(self.in_album(self.top_of(album_id), True))
             return join_sql(parts, "AND")
         finally:
             self._stack.pop()

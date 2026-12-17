@@ -100,16 +100,22 @@ def _build() -> FakeLibrary:
         place=("Italy", "Tuscany", "Siena"), latlon=(43.32, 11.33), camera="Canon EOS 80D",
         folder="D:/Cards/2019 Tuscany", media_kind="video", date_level=1, date_score=90)
 
-    albums = {
-        1: {"album_id": 1, "name": "Trips", "parent_id": None, "membership": "none"},
+    def rules(rule: dict[str, Any]) -> dict[str, Any]:
+        """A smart album's own rules (CC-018): one rule."""
+        return {"version": 1, "include_in_review": False,
+                "root": {"type": "group", "negate": False, "items": [{"join": "and", "node": rule}]}}
+
+    albums = {    # album 1 holds albums only: a hand-picked album with no photos of its own (CC-018)
+        1: {"album_id": 1, "name": "Trips", "parent_id": None, "membership": "hand_picked"},
         2: {"album_id": 2, "name": "Tuscany 2019", "parent_id": 1, "membership": "hand_picked"},
-        3: {"album_id": 3, "name": "Venice 2022", "parent_id": 1, "membership": "filter", "filter_id": 2},
-        4: {"album_id": 4, "name": "Best of", "parent_id": None, "membership": "filter", "filter_id": 3},
+        3: {"album_id": 3, "name": "Venice 2022", "parent_id": 1, "membership": "filter",
+            "rules": rules({"type": "rule", "kind": "gps_area",
+                            "area": {"shape": "place", "place_level": "city", "place_name": "Venice"}})},
+        4: {"album_id": 4, "name": "Best of", "parent_id": None, "membership": "filter",
+            "rules": rules({"type": "rule", "kind": "rating", "number_ranges": [{"min": 4, "max": None}]})},
     }
-    saved = {
+    saved = {     # the operator's own saved filters are smart albums now (CC-020): only a system filter
         1: {"filter_id": 1, "name": "Needs a date", "is_system": True, "query": {"version": 1}},
-        2: {"filter_id": 2, "name": "Venice", "is_system": False, "query": {"version": 1}},
-        3: {"filter_id": 3, "name": "Four stars and up", "is_system": False, "query": {"version": 1}},
     }
     photos[1].title, photos[1].caption = "Siena from the tower", "The Piazza del Campo at ten in the morning"
     people = {1: {"person_id": 1, "name": "Me", "is_operator": True, "created": PEOPLE_STAMP},
@@ -182,12 +188,12 @@ def album_shape(a: dict[str, Any]) -> Album:
     members = _library.album_members.get(a["album_id"], [])
     return {
         "album_id": a["album_id"], "name": a["name"], "parent_id": a.get("parent_id"),
-        "membership": a.get("membership", "hand_picked"), "filter_id": a.get("filter_id"),
-        "scope": a.get("scope", "archive" if a.get("membership") == "filter" else None),
+        "membership": a.get("membership", "hand_picked"),
         "group_by": a.get("group_by", []), "write_tags": a.get("write_tags", a.get("membership") == "hand_picked"),
         "is_protected": a.get("is_protected", False), "is_pinned": a.get("is_pinned", False),
         "export_enabled": a.get("export_enabled", False), "export_shape": a.get("export_shape", "one_folder"),
         "target_type": a.get("target_type"), "owner_id": 1, "photo_count": len(members),
+        "shared_with": list(a.get("shared_with", [])),
     }
 
 

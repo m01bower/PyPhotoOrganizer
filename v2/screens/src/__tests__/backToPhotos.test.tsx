@@ -1,9 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AlbumEditor } from "../albums/AlbumEditor";
 import { ExportWindow } from "../albumexport/ExportWindow";
 import { BackToPhotos } from "../components/BackToPhotos";
-import { Modal, SavedFiltersWindow } from "../components/Dialogs";
+import { Modal } from "../components/Dialogs";
 import { DeleteMarked } from "../delete/DeleteMarked";
 import { DeleteVault } from "../delete/DeleteVault";
 import { EditView } from "../edit/EditView";
@@ -45,7 +44,6 @@ afterEach(() => engine.restore());
 const nothing = () => undefined;
 const windows: [string, (back: () => void) => JSX.Element][] = [
   ["Import", (b) => <ImportWindow onClose={b} onShowPhotos={nothing} onOpenUtilities={nothing} />],
-  ["Album editor", (b) => <AlbumEditor onClose={b} onChanged={nothing} onOpenLarge={nothing} />],
   ["Needs review", (b) => <NeedsReviewWindow onClose={b} onOther={nothing} onCompareSidecar={nothing} onOpenLarge={nothing} onChanged={nothing} />],
   ["Duplicates", (b) => <DuplicatesWindow onClose={b} onCompare={nothing} onOpenLarge={nothing} onChanged={nothing} />],
   ["Edit view", (b) => <EditView ids={[1]} startId={1} onClose={b} onUnderwater={nothing} />],
@@ -59,7 +57,6 @@ const windows: [string, (back: () => void) => JSX.Element][] = [
   ["Settings", (b) => <SettingsWindow page="appearance" onPage={nothing} theme={{ choice: "system", setChoice: nothing }} onClose={b} />],
   ["People", (b) => <PeopleWindow onClose={b} />],
   ["Migration", (b) => <MigrationWindow onClose={b} />],
-  ["Saved filters", (b) => <SavedFiltersWindow onOpen={nothing} onClose={b} />],
   ["Export to a photo frame", (b) => <ExportWindow onClose={b} />],
   ["Export", (b) => <ExportDialog photoIds={[1]} onClose={b} onShowCheckOuts={nothing} />],
   ["Checked-out photos", (b) => <CheckOutsWindow onClose={b} />],

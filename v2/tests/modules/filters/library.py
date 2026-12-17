@@ -73,11 +73,13 @@ def add_photo(conn: sqlite3.Connection, photo_id: int, *, taken: str | None = No
 
 
 def add_album(conn: sqlite3.Connection, album_id: int, name: str, *, parent_id: int | None = None,
-              membership: str = "hand_picked", filter_id: int | None = None, scope: str | None = None,
+              membership: str = "hand_picked", rules: dict[str, Any] | None = None,
               members: tuple[int, ...] = (), suggest_filter_id: int | None = None) -> None:
-    conn.execute("INSERT INTO Albums (id, album_name, created_timestamp, parent_id, membership, filter_id, scope, "
-                 "suggest_filter_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                 (album_id, name, NOW, parent_id, membership, filter_id, scope, suggest_filter_id))
+    """A smart album (membership "filter") carries its own rules (CC-018)."""
+    conn.execute("INSERT INTO Albums (id, album_name, created_timestamp, parent_id, membership, rules_json, "
+                 "suggest_filter_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (album_id, name, NOW, parent_id, membership, json.dumps(rules) if rules is not None else None,
+                  suggest_filter_id))
     for photo_id in members:
         conn.execute("INSERT INTO AlbumMembers (album_id, photo_id, added_timestamp) VALUES (?, ?, ?)",
                      (album_id, photo_id, NOW))
