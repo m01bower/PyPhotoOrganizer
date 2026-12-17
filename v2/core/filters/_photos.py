@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from typing import Any, get_args
 
+import core.images.service as images
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
@@ -52,21 +53,38 @@ _SUMMARY = (f"SELECT p.photo_id, p.media_kind, p.taken_local, p.taken_utc_offset
             "(SELECT i.thumbnail_version FROM PhotoIds i WHERE i.photo_id = p.photo_id) AS thumbnail_version, "
             "EXISTS (SELECT 1 FROM PhotoIssues pi WHERE pi.photo_id = p.photo_id) AS has_issue, "
             "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
+            "EXISTS (SELECT 1 FROM ChangeLog c WHERE c.target_type = 'photo' AND c.target_id = CAST(p.photo_id AS TEXT) "
+            "AND c.field IN ('orientation', 'applied_rotation')) AS turned, "
             f"{STACK} AS stack_id "
             "FROM PhotoFields p WHERE p.photo_id IN ({ids})")
 
 
-def summaries(ids: list[int]) -> list[PhotoSummary]:
+def summaries(ctx: RequestContext, ids: list[int]) -> list[PhotoSummary]:
     """Grid cells for the photos, in the order given."""
     rows: dict[int, Any] = {}
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
         for r in runtime.db().query(_SUMMARY.format(ids=", ".join("?" * len(chunk))), chunk):
             rows[r["photo_id"]] = r
-    return [_summary(rows[i]) for i in ids if i in rows]
+    return [_summary(rows[i], _edited(ctx, rows[i])) for i in ids if i in rows]
 
 
-def _summary(r: Any) -> PhotoSummary:
+def _edited(ctx: RequestContext, r: Any) -> bool:
+    """Has edits (CC-040): an active instruction, or an edit state that is not "" (images.run_get_edit_state,
+    CC-029), so a photo only turned or flipped counts. Only a photo that was ever turned in the app is asked
+    (its file is read), so a camera's own orientation flag is never an edit; a file that cannot be read now
+    counts as not edited."""
+    if r["is_edited"]:
+        return True
+    if not r["turned"] or r["media_kind"] == "video":
+        return False
+    try:
+        return images.run_get_edit_state(ctx, r["photo_id"]) != ""
+    except ServiceError:
+        return False
+
+
+def _summary(r: Any, edited: bool) -> PhotoSummary:
     taken = None
     if r["taken_local"]:
         source = r["date_source"] if r["date_source"] in DATE_SOURCES else "camera"
@@ -77,17 +95,17 @@ def _summary(r: Any) -> PhotoSummary:
             "taken": taken, "rating": r["rating"], "colour_label": r["label"], "favourite": bool(r["favourite"]),
             "red_x": bool(r["red_x"]), "review_status": r["review"], "date_level": r["date_level"],
             "stage": "archived" if r["archived"] else "queued", "thumbnail_version": r["thumbnail_version"] or 1,
-            "file_hash": r["file_hash"], "has_issue": bool(r["has_issue"]), "is_edited": bool(r["is_edited"]),
+            "file_hash": r["file_hash"], "has_issue": bool(r["has_issue"]), "is_edited": edited,
             "stack_id": r["stack_id"]}
 
 
-def find_next_issue(after_photo_id: Any) -> PhotoSummary | None:
+def find_next_issue(ctx: RequestContext, after_photo_id: Any) -> PhotoSummary | None:
     """The first photo after after_photo_id, in photo ID order, with an issue; archived or waiting, not in the vault."""
     after = after_photo_id if isinstance(after_photo_id, int) and not isinstance(after_photo_id, bool) else 0
     row = runtime.db().query_one(
         f"SELECT p.photo_id FROM PhotoFields p WHERE p.photo_id IN (SELECT photo_id FROM PhotoIssues "
         f"WHERE photo_id > ?) AND {q.SHOWN} ORDER BY p.photo_id LIMIT 1", (after,))
-    return summaries([row[0]])[0] if row else None
+    return summaries(ctx, [row[0]])[0] if row else None
 
 
 # --- Sorting and keyset paging ---------------------------------------------------------------
@@ -180,7 +198,7 @@ def page_ids(where_for: Callable[[q.Compiler], q.Sql], sort: list[SortKey], curs
 
 # --- Listing ---------------------------------------------------------------------------------
 
-def list_photos(f: Filter | None, group_by: list[str] | None, group_keys: list[str] | None,
+def list_photos(ctx: RequestContext, f: Filter | None, group_by: list[str] | None, group_keys: list[str] | None,
                 sort: list[SortKey] | None, cursor: str | None, page_size: int | None) -> Page[PhotoSummary]:
     keys = check_sort(sort)
     check_page_size(page_size)
@@ -198,7 +216,7 @@ def list_photos(f: Filter | None, group_by: list[str] | None, group_keys: list[s
         return q.join_sql([comp.filter(flt)] + [q.level(n, comp).has(k) for n, k in zip(levels, group_keys or [])],
                        "AND")
     page = page_ids(where, keys, cursor, page_size)
-    return {"items": summaries(page["items"]), "next_cursor": page["next_cursor"], "total": page["total"]}
+    return {"items": summaries(ctx, page["items"]), "next_cursor": page["next_cursor"], "total": page["total"]}
 
 
 def list_group_photo_ids(f: Filter | None, group_by: list[str], groups: list[list[str]], cursor: str | None,
@@ -387,14 +405,14 @@ def _day_places(made: list, levels: list[str], where: tuple[str, list]) -> dict[
 
 # --- One photo -------------------------------------------------------------------------------
 
-def get_photo(photo_id: PhotoId) -> PhotoDetail:
+def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
     db = runtime.db()
     if not isinstance(photo_id, int) or isinstance(photo_id, bool):
         raise not_found("photo", photo_id)
     shown = db.query_one(f"SELECT 1 FROM PhotoFields p WHERE p.photo_id = ? AND {q.SHOWN}", (photo_id,))
     if shown is None:
         raise not_found("photo", photo_id)
-    summary = summaries([photo_id])[0]
+    summary = summaries(ctx, [photo_id])[0]
     f = db.query_one("SELECT * FROM PhotoFields WHERE photo_id = ?", (photo_id,))
     extra = db.query_one(f"SELECT {q.DATE_SCORE} AS score, {q.SESSION} AS session, {q.CAMERA} AS camera "
                          "FROM PhotoFields p WHERE p.photo_id = ?", (photo_id,))

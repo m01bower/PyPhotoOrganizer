@@ -127,3 +127,35 @@ def test_an_original_check_out_keeps_the_edits(lib, ctx, tmp_path, monkeypatch):
     runtime.jobs().wait(checkout.start_check_in(ctx, [cid]))
     checkout.approve_check_in(ctx, [cid])
     assert calls == ["revision"]
+
+
+# --- CC-040: "has edits" is the edit state, so a turn alone counts and the camera's flag does not ---
+
+def _preview_original(ctx, pid):
+    return checkout.preview_export(ctx, [pid], mode="original", picture="original")["sample"][0]
+
+
+def test_originals_warn_for_a_photo_only_turned(lib, ctx):
+    pid = lib.photo()
+    write_photo(lib.file(pid))
+    lib.sql("UPDATE PhotoFields SET orientation = ? WHERE photo_id = ?", (TURNED_RIGHT, pid))   # turned, no instruction
+    item = _preview_original(ctx, pid)
+    assert item["image_action"] == "copy"
+    assert item["warnings"] == ["The original picture goes out, without the edits made in the app"]
+    assert checkout.preview_export(ctx, [pid], mode="original")["sample"][0]["image_action"] == "copy_edited"
+
+
+def test_originals_do_not_warn_for_the_cameras_own_flag(lib, ctx):
+    pid = lib.photo()
+    write_photo(lib.file(pid), flag=6)
+    lib.sql("UPDATE PhotoFields SET orientation = 6 WHERE photo_id = ?", (pid,))
+    assert _preview_original(ctx, pid)["warnings"] == []
+
+
+def test_originals_do_not_warn_once_a_turn_is_turned_back(lib, ctx):
+    pid = lib.photo()
+    write_photo(lib.file(pid), flag=6)
+    lib.sql("UPDATE PhotoFields SET orientation = 3 WHERE photo_id = ?", (pid,))                # turned right
+    assert _preview_original(ctx, pid)["warnings"]
+    lib.sql("UPDATE PhotoFields SET orientation = 6 WHERE photo_id = ?", (pid,))                # and back
+    assert _preview_original(ctx, pid)["warnings"] == []
