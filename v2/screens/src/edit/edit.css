@@ -124,3 +124,45 @@
 .ed-sugg-item.on svg { color: var(--accent); }
 .ed-offer { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: var(--radius); }
 .ed-offer svg { flex: none; margin-top: 1px; color: var(--accent); }
+/* Crop for me: the print found (CC-044), drawn as a thin bright line with corner dots over the picture */
+.ed-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ed-outline polygon { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ed-outline .halo { stroke: rgba(0, 0, 0, 0.55); stroke-width: 4; }
+.ed-outline .line { stroke: #3ee0ff; stroke-width: 2; }
+.ed-outline-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #3ee0ff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.ed-outline-note { position: absolute; max-width: 60%; background: rgba(20, 22, 26, 0.85); color: #ffd479; padding: 4px 8px; border-radius: 3px; font-size: 12.5px; font-weight: 600; pointer-events: none; }
+.ed-found-none, .ed-looking { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 80%; display: inline-flex; align-items: center; gap: 6px; background: rgba(20, 22, 26, 0.85); color: #f2f3f5; padding: 6px 12px; border-radius: 4px; font-size: 13px; font-weight: 600; pointer-events: none; text-align: center; }
+.ed-spin { animation: ed-spin 1s linear infinite; flex: none; }
+@keyframes ed-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ed-spin { animation: none; } }
+.ed-asking { display: flex; align-items: center; gap: 6px; }
+.btn.ed-busy { border-color: var(--accent); }
+/* The crop box's sides: a bar in the middle of each edge that moves only that edge */
+.ed-side { position: absolute; touch-action: none; z-index: 1; }
+.ed-side::after { content: ""; position: absolute; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.ed-side.t, .ed-side.b { left: 24px; right: 24px; height: 16px; cursor: ns-resize; }
+.ed-side.t { top: -8px; }
+.ed-side.b { bottom: -8px; }
+.ed-side.l, .ed-side.r { top: 24px; bottom: 24px; width: 16px; cursor: ew-resize; }
+.ed-side.l { left: -8px; }
+.ed-side.r { right: -8px; }
+.ed-side.t::after, .ed-side.b::after { left: calc(50% - 18px); top: 6px; width: 36px; height: 4px; }
+.ed-side.l::after, .ed-side.r::after { top: calc(50% - 18px); left: 6px; width: 4px; height: 36px; }
+.ed-corner, .ed-side { outline: none; }
+.ed-corner.chosen, .ed-corner:focus-visible { border-color: var(--accent); }
+.ed-side.chosen::after, .ed-side:focus-visible::after { background: var(--accent); }
+.ed-corner { z-index: 2; }
+.ed-frame.spacing, .ed-frame.spacing .ed-crop, .ed-frame.spacing .ed-corner, .ed-frame.spacing .ed-side { cursor: grab; }
+/* The loupe: the picture under the pointer, magnified, away from the pointer while a corner or side is dragged */
+.ed-loupe { position: absolute; z-index: 5; overflow: hidden; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 8px 28px rgba(0, 0, 0, 0.5); background: var(--photo-backdrop); pointer-events: none; }
+.ed-loupe-world { position: absolute; }
+.ed-loupe-world img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ed-loupe-crop { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.ed-loupe-cross { position: absolute; background: #ff4fa3; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.ed-loupe-cross.h { left: calc(50% - 14px); top: calc(50% - 0.5px); width: 28px; height: 1px; }
+.ed-loupe-cross.v { top: calc(50% - 14px); left: calc(50% - 0.5px); width: 1px; height: 28px; }
+/* The photo's state beside its name (Edited / Not edited), and the "Show:" label of the view switch */
+.ed-state { flex: none; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line-strong); color: var(--text-2); background: var(--surface-2); }
+.ed-state.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.ed-show-label { color: var(--text-2); font-size: 13px; }
+.ed-same { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(20, 22, 26, 0.82); color: #f2f3f5; padding: 4px 10px; border-radius: 3px; font-size: 12.5px; font-weight: 600; pointer-events: none; white-space: nowrap; }
