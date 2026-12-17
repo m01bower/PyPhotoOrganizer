@@ -18,6 +18,8 @@ export interface GridGroup {
   count: number;
   /** Holds photos (the deepest level); a heading above it only holds sub-headings. */
   leaf: boolean;
+  /** Day headings: the city most of its photos were taken in (CC-008). */
+  place?: string | null;
 }
 
 export interface GroupPhotos {
@@ -134,6 +136,7 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
               level: x.level,
               count: x.count,
               leaf: x.level >= g.length,
+              place: x.place ?? null,
             })),
           );
         }

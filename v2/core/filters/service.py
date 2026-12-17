@@ -188,6 +188,7 @@ class PhotoGroup(TypedDict):
     label: str                             # "June 2019", "Christmas 2019", "No tags", "July 1988, day not known"
     level: int                             # 1, 2 or 3
     count: int
+    place: NotRequired[str | None]         # day groups: the city most of its photos were taken in (CC-008)
 
 
 class PhotoGroups(TypedDict):

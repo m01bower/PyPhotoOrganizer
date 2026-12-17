@@ -98,6 +98,14 @@ def test_grouping_counts_and_missing_group_last(impl, ctx):
     assert e.value.code is ErrorCode.INVALID_INPUT
 
 
+def test_day_groups_name_their_place(impl, ctx):
+    # CC-008: a day heading carries the city most of its photos were taken in; other levels have none
+    days = filters.list_photo_groups(ctx, flt(group(rule("years", years=[2019]))), ["year", "day"])["groups"]["items"]
+    june = [g for g in days if g["level"] == 2]
+    assert june and all(isinstance(g.get("place"), str) and g["place"] for g in june)
+    assert all(g.get("place") is None for g in days if g["level"] == 1)
+
+
 def test_get_photo_and_preview(impl, ctx):
     d = filters.get_photo(ctx, 33)
     assert d["summary"]["photo_id"] == 33 and "partial_date" in d["issues"] and "Family" in d["tags"]
