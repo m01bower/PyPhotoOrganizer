@@ -26,12 +26,15 @@ function cell(id: number) {
 }
 
 describe("thumbnail indicators", () => {
-  it("shows the waiting date level, else a warning sign for an issue, and the edited mark", () => {
+  it("shows a warning sign for an issue, else the waiting date level, and the edited mark", () => {
     const { rerender, container } = render(
-      <PhotoCell photo={photo(1, { date_level: 2, review_status: "Pending", has_issue: true })} photoId={1} size="medium" selected={false} focused={false} />,
+      <PhotoCell photo={photo(1, { date_level: 2, review_status: "Pending", has_issue: false })} photoId={1} size="medium" selected={false} focused={false} />,
     );
     expect(container.querySelector(".badge.level-2")).toHaveTextContent("2");
     expect(container.querySelector(".badge.warn")).toBeNull();
+    rerender(<PhotoCell photo={photo(1, { date_level: 3, review_status: "Pending", has_issue: true })} photoId={1} size="medium" selected={false} focused={false} />);
+    expect(container.querySelector(".badge.level")).toBeNull();
+    expect(container.querySelector(".badge.warn")).not.toBeNull();
     rerender(<PhotoCell photo={photo(1, { date_level: 2, review_status: "Approved", has_issue: true, is_edited: true })} photoId={1} size="medium" selected={false} focused={false} />);
     expect(container.querySelector(".badge.level")).toBeNull();
     expect(screen.getByLabelText("Has an issue")).toBeInTheDocument();
@@ -58,8 +61,8 @@ describe("day headings", () => {
       total: 1,
     }));
     render(<App />);
-    expect(await screen.findByText("Friday 14 June 2019")).toBeInTheDocument();
-    expect(screen.getByText("Venice")).toHaveClass("group-place");
+    await waitFor(() => expect(screen.getByText("Friday 14 June 2019")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Venice")).toHaveClass("group-place"));
   });
 });
 

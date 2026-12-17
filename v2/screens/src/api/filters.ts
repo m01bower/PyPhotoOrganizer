@@ -38,8 +38,10 @@ export function isEmptyFilter(f: Filter | null | undefined): boolean {
 /** The sidebar node's filter and the filter bar's rules together ("and"). */
 export function combineFilters(...filters: (Filter | null | undefined)[]): Filter | null {
   const used = filters.filter((f): f is Filter => !isEmptyFilter(f));
-  if (used.length === 0) return null;
-  if (used.length === 1) return used[0];
+  // An empty filter with the in-review switch on (All photos, CC-010) still turns it on.
+  const inReview = filters.some((f) => !!f?.include_in_review);
+  if (used.length === 0) return inReview ? { ...makeFilter(), include_in_review: true } : null;
+  if (used.length === 1) return inReview && !used[0].include_in_review ? { ...used[0], include_in_review: true } : used[0];
   const items: FilterItem[] = used.map((f) => ({ join: "and", node: f.root }));
   return {
     version: FILTER_VERSION,

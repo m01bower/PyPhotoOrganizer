@@ -58,7 +58,7 @@ interface View {
 const START_VIEW: View = {
   title: "All photos",
   nodeRef: "library:all",
-  nodeFilter: null,
+  nodeFilter: { ...makeFilter(), include_in_review: true }, // All photos: photos in Needs review too (CC-010)
   barFilter: null,
   groupBy: ["day"],
   newestFirst: false,

@@ -98,6 +98,14 @@ def test_grouping_counts_and_missing_group_last(impl, ctx):
     assert e.value.code is ErrorCode.INVALID_INPUT
 
 
+def test_all_photos_includes_photos_in_review(impl, ctx):
+    # CC-010: the All photos node shows photos whose dates still wait in Needs review (33, 20), with their levels
+    node = filters.get_node_filter(ctx, "library:all")
+    assert node["include_in_review"] is True and not node["root"]["items"]
+    shown = filters.list_photos(ctx, node, page_size=500)
+    assert {20, 33} <= set(ids(shown))
+
+
 def test_day_groups_name_their_place(impl, ctx):
     # CC-009: a day heading carries the city most of its photos were taken in; other levels have none
     days = filters.list_photo_groups(ctx, flt(group(rule("years", years=[2019]))), ["year", "day"])["groups"]["items"]
