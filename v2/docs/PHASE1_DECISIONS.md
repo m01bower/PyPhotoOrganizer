@@ -321,3 +321,28 @@ error), and rules that are on or off read in plain words (Red X not marked, Favo
   export, album export and Photo Review's "Use the filter from Photo Review".
 Replaces Spec 7's Album tree editor and Saved filters boards; the screenshot tool shoots the
 mockup's frames (scenes "albums" and "fresh-albums", designs Albums*.jpg and SaveSmartAlbum.jpg).
+
+**D-48 · Compare fits the window, and marking says what Apply does (operator, 2026-12-17).** Every
+compare view (Compare, key C; Similar photos; Duplicates' Compare copies; Waiting for approval's
+Similar shots, Side by side) is the one compare screen, and behaves the same:
+- **Layout.** Two to four photos side by side, as the boards show. Five or more fill a grid that
+  fits the window, the columns and rows chosen so each photo is as big as it can be; it never
+  scrolls sideways. **Side by side / Grid** (key G) overrides the choice and is remembered.
+- **Details.** Side by side shows every detail under each photo. The grid shows one short line
+  (when, how big, and what this photo has that the others lack: larger, sharpest, has GPS; smaller
+  as a warning). **Details** (I) shows every detail for all photos; the photo under the mouse, or
+  the chosen one, shows its details on the right.
+- **Marks.** K keeps, D marks to delete and D again unmarks, Enter or O keeps only this one (every
+  other photo marked to delete), arrows move, Space opens it large, Esc goes back, Ctrl+Z takes back
+  a mark, Ctrl+Enter applies. Right-click: Keep this one, Keep only this one, Mark to delete, Unmark,
+  Open large. Once photos are marked with D, the unmarked ones are the keepers ("D all but three");
+  while only keepers are chosen, the others go. A mark never flips another photo the operator can
+  see. The red X, the Trash button and the status line read one outcome, so they always agree.
+- **Apply.** A quiet line says exactly what Apply does ("Keeping 3, 9 marked to delete"); long
+  lists of letters become counts, the names on hover. Nothing changes until Apply, which is one
+  action with one Undo: the group's own merge (`merge.approve_merge`: the keepers kept, the others to
+  the delete vault). Every photo marked says "All 12 are marked to delete — nothing will be kept"
+  and asks once more on screen; then the photos go through the Delete flow (red X, Delete marked
+  photos; Waiting for approval rejects its own), with Undo.
+- **Brought back.** A photo a stack decision sent to the delete vault rejoins its stack undecided
+  when brought back, so it can be compared again (CC-043).

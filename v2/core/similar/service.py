@@ -126,10 +126,13 @@ def start_find_similar(ctx: RequestContext, scope: Literal["archive", "date_rang
 def list_similar_groups(ctx: RequestContext, status: GroupStatus | None = None, photo_id: PhotoId | None = None,
                         cursor: str | None = None, page_size: int | None = None) -> Page[SimilarGroup]:
     """The similar groups (stacks), oldest first; only one status, or only the group a photo is in.
+    A photo a stack decision sent to the delete vault and that was brought back rejoins its stack
+    undecided, and the stack is open again (CC-043).
 
     Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE (similar_photos off).
     """
     _common.on()
+    _groups.rejoin_restored(ctx)
     return _groups.list_groups(status, photo_id, cursor, page_size)  # type: ignore[return-value]
 
 
@@ -142,6 +145,7 @@ def get_similar_group(ctx: RequestContext, group_id: int) -> SimilarGroupDetail:
     Errors: NOT_FOUND, NOT_AVAILABLE (similar_photos off).
     """
     _common.on()
+    _groups.rejoin_restored(ctx)
     return _groups.get_group(group_id)  # type: ignore[return-value]
 
 

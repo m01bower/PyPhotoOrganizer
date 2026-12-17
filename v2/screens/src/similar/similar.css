@@ -123,3 +123,34 @@
 .stack-strip img { width: 44px; height: 33px; object-fit: cover; border-radius: 2px; background: var(--photo-backdrop); display: block; }
 .stack-words { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .similar-detail > .empty-state { margin: auto; }
+
+/* D-48: compare fits the window. Two to four side by side; five or more in a grid that never
+   scrolls sideways; one short line per photo, the full details with I or on the right. */
+.compare-left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.compare-left .compare-columns { flex: 1; overflow-x: hidden; overflow-y: auto; }
+.compare-columns.grid { align-content: start; }
+.compare-columns.grid .compare-col { min-height: 0; }
+.compare-columns.grid .compare-stage { height: auto; flex: 1; min-height: 60px; }
+.compare-columns.grid.with-details .compare-stage { flex: none; height: 26vh; }
+.compare-columns.grid .compare-photo { width: 100%; height: 100%; }
+.compare-columns.grid .compare-photo img { max-height: 100%; }
+.compare-columns.grid .compare-col-head { padding: 4px 8px; min-height: 28px; }
+.compare-col { cursor: default; }
+.compare-line { display: flex; align-items: center; gap: 6px; padding: 4px 8px; min-height: 26px; font-size: 12px; white-space: nowrap; overflow: hidden; border-top: 1px solid var(--line); }
+.compare-line-text { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.diff { border-radius: 3px; padding: 0 5px; font-weight: 600; flex-shrink: 0; }
+.diff.better { color: var(--green); background: var(--green-soft); }
+.diff.worse { color: var(--amber); background: var(--amber-soft); }
+.compare-status { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text-2); background: var(--surface); }
+.compare-status.warn { color: var(--red); font-weight: 600; }
+.compare-top .seg button { white-space: nowrap; }
+.keep-box.photo-details { padding: 0; }
+.keep-box.photo-details .keep-box-head { padding: 8px 10px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keep-box.photo-details .compare-row { grid-template-columns: 80px 1fr; }
+.keep-box.all-marked { border-color: var(--red); }
+.keep-box.all-marked .keep-box-head { color: var(--red); display: flex; gap: 6px; align-items: flex-start; }
+.compare-panel .btn.danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; justify-content: center; }
+.compare-menu { z-index: 49; }
+.compare-finish { position: sticky; bottom: -12px; background: var(--surface); padding-bottom: 12px; }
+.compare-columns.grid.with-details .compare-col { min-height: auto; }
+.compare-columns.grid.with-details .compare-rows { overflow: visible; }

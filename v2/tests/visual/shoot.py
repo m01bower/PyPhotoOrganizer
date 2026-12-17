@@ -145,6 +145,16 @@ SCENES: dict[str, dict] = {
             ("StraightenAgain", "EditView", "The crooked print turned, Straighten for me, Crop for me in 4 : 3 accepted, then Straighten for me again: still drawn"),
         ],
     },
+    "compare-grid": {
+        "library": "boards",
+        "prepare": "scene_compare:twelve",
+        "title": "Compare with twelve similar photos (D-48): a grid that fits the window, D on nine, the details on",
+        "shots": [  # (script in boards/compare.js, board compared, what the shot shows)
+            ("CompareGrid12", "ComparePhotos", "Twelve similar photos open with C: a grid, every photo as big as it can be, one short line each"),
+            ("CompareGrid12Marked", "CompareKeep", "D on nine photos: the three left unmarked are kept, the status line says so"),
+            ("CompareGrid12Details", "ComparePhotos", "Details on (I): every detail under each photo; the grid scrolls down, never sideways"),
+        ],
+    },
     "sidebar": {
         "library": "fresh",
         "title": "The sidebar's width: dragged wider, and hidden with Ctrl+B",
