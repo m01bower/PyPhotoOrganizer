@@ -23,6 +23,9 @@ const DEFAULT_DB_NAME = 'PyPhotoOrganizer.pyphoto.db';
 // The frozen engine (v2/packaging) inside the packaged app: <resources>/engine/pyphoto-engine,
 // its screens in <resources>/engine/_internal/screens, ExifTool in <resources>/exiftool.
 const ENGINE_EXE_NAME = process.platform === 'win32' ? 'pyphoto-engine.exe' : 'pyphoto-engine';
+// The wait for the ready line restarts whenever the engine reports progress ("progress: ..." on its
+// output), so a long start-up step such as the safety copy before a schema update never times out
+// while it still moves; an engine that goes quiet for this long is given up on.
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 
@@ -49,6 +52,11 @@ function parseReadyLine(line) {
   }
   return { url: msg.url, port: Number(msg.port), key: String(msg.key), launchUrl: msg.launch_url,
            origin: url.origin };
+}
+
+/** Is this engine output line a progress report from a start-up step that is still working? */
+function isProgressLine(line) {
+  return /^progress: /.test(String(line));
 }
 
 /** Read "--name value" or "--name=value" from an argument list. */
@@ -171,7 +179,7 @@ function whichOnPath(name, env = process.env) {
  * opts: python and engineDir (the source engine), or exe (the frozen engine program, run from
  * its own folder); dbPath, createDb (make the database if missing), standins ('all' or a comma
  * list), screensDir (or null), exiftoolDir (put first on the engine's PATH, or null), port
- * (0 = free), timeoutMs, onLog(line) for engine output.
+ * (0 = free), timeoutMs (restarted by each progress line), onLog(line) for engine output.
  * Resolves to { ready, child, stop(), exited } where exited is a promise of { code, signal }.
  */
 function startEngine(opts) {
@@ -239,8 +247,14 @@ function startEngine(opts) {
       err.engineOutput = tail.join('\n');
       reject(err);
     };
-    const timer = setTimeout(() => fail(new Error(`the engine did not start within ${timeoutMs / 1000} s`)),
-                             timeoutMs);
+    let timer = null;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fail(new Error(`the engine did not start within ${timeoutMs / 1000} s`)),
+                         timeoutMs);
+    };
+    wait();
+    const heard = (line) => { if (!settled && isProgressLine(line)) wait(); };
 
     // Output is split into lines with a bounded buffer: a long job's output never piles up here.
     const out = lineSplitter((line) => {
@@ -257,10 +271,11 @@ function startEngine(opts) {
         clearTimeout(timer);
         resolve({ ready, child, stop, exited });
       } else {
+        heard(line);
         remember(line);
       }
     });
-    const err = lineSplitter((line) => { if (line) remember(line); });
+    const err = lineSplitter((line) => { if (line) { heard(line); remember(line); } });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => out.push(chunk));
     child.stdout.on('end', () => out.end());
@@ -274,6 +289,6 @@ function startEngine(opts) {
   });
 }
 
-module.exports = { parseReadyLine, argValue, resolveEngineDir, resolvePython, resolveDbPath,
+module.exports = { parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };
