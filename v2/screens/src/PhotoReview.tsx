@@ -544,7 +544,7 @@ export function PhotoReview() {
   const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   const deleteScreens = useDeleteScreens({ onChanged: data.reload });
   // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
-  const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review") });
+  const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
   // Help: F1 in any window, Help › Help, Copy or Move: your originals, Show log folder (src/help).
   const help = useHelp();
 
@@ -610,7 +610,13 @@ export function PhotoReview() {
   return (
     <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`}>
       <MenuBar menus={menus} onSearch={search} />
-      {showSidebar && <Sidebar activeKey={view.activeKey} onPick={onPick} refreshToken={sideToken} />}
+      {showSidebar && (
+        <Sidebar
+          activeKey={reviewScreens.activeKey ?? view.activeKey}
+          onPick={(p, inNewTab) => reviewScreens.pickFromSidebar(p) || void onPick(p, inNewTab)}
+          refreshToken={sideToken}
+        />
+      )}
       <main className="centre">
         <TabsBar tabs={tabs} active={activeTab} onSelect={(id) => void switchTab(id)} onClose={(id) => void closeTab(id)} onNew={() => void newTab()} />
         <FilterBar

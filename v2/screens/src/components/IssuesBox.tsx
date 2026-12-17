@@ -11,7 +11,7 @@ import { issueSeriousness, issueWords, plainDate, sortIssues } from "../api/filt
 import type { DateAnswer, DateReview, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { openCopies } from "../review/copies";
-import { openStack } from "../similar/stacks";
+import { SimilarIssue } from "../similar/SimilarIssue";
 
 const DATE_ISSUES = new Set([
   "no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date", "batch_stamped_time",
@@ -200,15 +200,10 @@ export function IssuesBox({ detail, onChanged, onNext }: SingleProps) {
             {buttonWords}
           </button>
         </>
+      ) : worst === "similar_stack" ? (
+        <SimilarIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : (
-        <button
-          className="btn wide"
-          onClick={() =>
-            worst === "similar_stack"
-              ? openStack(id)
-              : openCopies(id)
-          }
-        >
+        <button className="btn wide" onClick={() => openCopies(id)}>
           Compare side by side
         </button>
       )}

@@ -2,7 +2,7 @@
  * Plain words for Needs review, Duplicates and the duplicate rules (Spec 7), kept apart from the
  * components so they can be tested on their own.
  */
-import type { DateFlag, DuplicateGroupSummary, DuplicateRules, GroupBy, KeepRule, ReviewCounts, ReviewQueue, TimeShift } from "../api/types";
+import type { DateFlag, DateSource, DuplicateGroupSummary, DuplicateRules, GroupBy, KeepRule, ReviewCounts, ReviewQueue, TakenDate, TimeShift } from "../api/types";
 
 export const QUEUES: { key: ReviewQueue; label: string; why: string }[] = [
   { key: "quick_review", label: "Quick review", why: "These dates are probably right. A quick look settles each group." },
@@ -113,4 +113,93 @@ export const TIE_WORDS: Record<DuplicateRules["tie_order"][number], string> = {
 
 export function rulesCountWords(nothing: number, need: number): string {
   return `${plural(nothing, "group")} can be settled together, ${need.toLocaleString("en-GB")} need${need === 1 ? "s" : ""} you`;
+}
+
+/**
+ * The sidebar's Needs review lists (Spec 3 system filters, or the names the boards give them) and
+ * what each opens in the Needs review view: a date list, or another view.
+ */
+export type ReviewList = { kind: "queue"; queue: ReviewQueue } | { kind: "duplicates" } | { kind: "sidecars" } | { kind: "other"; label: string };
+
+const LIST_BY_LABEL: Record<string, ReviewList> = {
+  "quick review": { kind: "queue", queue: "quick_review" },
+  "level 2 dates": { kind: "queue", queue: "quick_review" },
+  "needs review": { kind: "queue", queue: "needs_review" },
+  "level 3 dates": { kind: "queue", queue: "needs_review" },
+  problems: { kind: "queue", queue: "problems" },
+  "level 4 dates": { kind: "queue", queue: "problems" },
+  "no idea": { kind: "queue", queue: "no_idea" },
+  "level 5 dates": { kind: "queue", queue: "no_idea" },
+  "before 1900": { kind: "queue", queue: "before_1900" },
+  "spot-check": { kind: "queue", queue: "spot_check" },
+  duplicates: { kind: "duplicates" },
+  "notes files disagree": { kind: "sidecars" },
+  "places disagree": { kind: "other", label: "Places disagree" },
+  "similar photos": { kind: "other", label: "Similar photos" },
+  "underwater check": { kind: "other", label: "Underwater check" },
+};
+
+export function listForLabel(label: string): ReviewList | null {
+  return LIST_BY_LABEL[label.trim().toLowerCase()] ?? null;
+}
+
+/** The tab's words: "Needs review", "Needs review: Problems", "Needs review: Duplicates". */
+export function tabWords(list: ReviewList): string {
+  if (list.kind === "queue") return list.queue === "needs_review" ? "Needs review" : `Needs review: ${QUEUES.find((q) => q.key === list.queue)?.label}`;
+  if (list.kind === "duplicates") return "Needs review: Duplicates";
+  if (list.kind === "sidecars") return "Needs review: Notes files disagree";
+  return `Needs review: ${list.label}`;
+}
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Under a thumbnail: "1987", "Aug 1987", "14 Jun 2019", "14 Jun 2019, 10:02" or "No date yet". */
+export function shortDate(t: TakenDate | null | undefined): string {
+  if (!t) return "No date yet";
+  const m = /^(\d{4})(?:-(\d\d))?(?:-(\d\d))?(?:T(\d\d:\d\d))?/.exec(t.value);
+  if (!m) return t.value;
+  const [, y, mo, d, hm] = m;
+  if (t.precision === "year" || !mo) return y;
+  const month = SHORT_MONTHS[Number(mo) - 1] ?? mo;
+  if (t.precision === "month" || !d) return `${month} ${y}`;
+  const day = `${Number(d)} ${month} ${y}`;
+  return t.precision === "time" && hm ? `${day}, ${hm}` : day;
+}
+
+const SOURCE_WORDS: Record<DateSource, string> = {
+  camera: "Camera date",
+  iptc: "Written by a program",
+  xmp: "Notes file",
+  video: "Video date",
+  gps: "GPS time",
+  sidecar: "Notes file",
+  filename: "The file name",
+  folder: "Folder name",
+  neighbours: "Photos taken around it",
+  os: "File dates",
+  operator: "Your date",
+};
+
+/** Where a suggested date comes from, and how exact it is: "Folder name, year only". */
+export function sourceWords(t: TakenDate): string {
+  const exact = t.precision === "year" ? ", year only" : t.precision === "month" ? ", month only" : "";
+  return `${SOURCE_WORDS[t.source] ?? "Found in the photo"}${exact}`;
+}
+
+/** "Move forward 9 years", and the hours and minutes as a clock: "… 13 days and 9:50". */
+export function shiftShort(shift: TimeShift): string {
+  const hm = (shift.hours ?? 0) * 60 + (shift.minutes ?? 0);
+  if (!hm || shift.seconds) return shiftWords(shift);
+  const days = shiftWords({ years: shift.years, months: shift.months, days: shift.days });
+  const clock = `${Math.floor(Math.abs(hm) / 60)}:${String(Math.abs(hm) % 60).padStart(2, "0")}`;
+  if (days === "Keep the dates") return `Move ${hm < 0 ? "back" : "forward"} ${clock}`;
+  return days.includes(" and ") ? `${days.replace(" and ", ", ")} and ${clock}` : `${days} and ${clock}`;
+}
+
+/** The right-hand words of a date found: points, Limit, or Clash. */
+export function foundVerdict(row: { is_conflict: boolean; role: string; points: number | null }): { text: string; bad: boolean } {
+  if (row.is_conflict) return { text: "Clash", bad: true };
+  if (row.role === "limit") return { text: "Limit", bad: false };
+  if (row.role === "ignored") return { text: "Not used", bad: false };
+  return { text: row.points === null ? "" : String(Math.round(row.points)), bad: false };
 }

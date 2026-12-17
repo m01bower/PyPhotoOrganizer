@@ -6,7 +6,8 @@ import { NoticeArea, NoticeProvider } from "../state/notices";
 import { detail, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { DuplicatesWindow } from "./DuplicatesWindow";
 import { NeedsReviewWindow } from "./NeedsReviewWindow";
-import { differWords, fillWords, keepWords, rulesCountWords, shiftWords } from "./words";
+import { typedAnswer } from "./NeedsReviewWindow";
+import { differWords, fillWords, foundVerdict, keepWords, listForLabel, rulesCountWords, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 const COUNTS = { quick_review: 0, needs_review: 2, problems: 1, no_idea: 0, before_1900: 0, spot_check: 0, total: 3 };
@@ -122,11 +123,31 @@ describe("review words", () => {
     expect(differWords(["Stars"])).toBe("Not the same: stars");
     expect(rulesCountWords(17, 5)).toBe("17 groups can be settled together, 5 need you");
   });
+
+  it("names dates, lists and clues the way the boards do", () => {
+    expect(shortDate({ value: "1987", precision: "year", source: "folder" })).toBe("1987");
+    expect(shortDate({ value: "1987-08", precision: "month", source: "folder" })).toBe("Aug 1987");
+    expect(shortDate({ value: "2019-06-14T10:02:00", precision: "time", source: "camera" })).toBe("14 Jun 2019, 10:02");
+    expect(shortDate(null)).toBe("No date yet");
+    expect(shiftShort({ years: 9, months: 5, days: 13, hours: 9, minutes: 50 })).toBe("Move forward 9 years, 5 months, 13 days and 9:50");
+    expect(shiftShort({ years: 1 })).toBe("Move forward 1 year");
+    expect(sourceWords({ value: "1987", precision: "year", source: "folder" })).toBe("Folder name, year only");
+    expect(listForLabel("Level 4 dates")).toEqual({ kind: "queue", queue: "problems" });
+    expect(listForLabel("No idea")).toEqual({ kind: "queue", queue: "no_idea" });
+    expect(listForLabel("Duplicates")).toEqual({ kind: "duplicates" });
+    expect(listForLabel("All photos")).toBeNull();
+    expect(tabWords({ kind: "queue", queue: "problems" })).toBe("Needs review: Problems");
+    expect(tabWords({ kind: "queue", queue: "needs_review" })).toBe("Needs review");
+    expect(foundVerdict({ is_conflict: true, role: "candidate", points: 3 })).toEqual({ text: "Clash", bad: true });
+    expect(foundVerdict({ is_conflict: false, role: "limit", points: 3 })).toEqual({ text: "Limit", bad: false });
+    expect(typedAnswer("day", "1988-07-14")).toEqual({ value: "1988-07-14", precision: "day" });
+    expect(typedAnswer("year", "88")).toBeNull();
+  });
 });
 
 describe("Needs review window", () => {
   function open(extra: Partial<Parameters<typeof NeedsReviewWindow>[0]> = {}) {
-    const props = { onClose: vi.fn(), onOther: vi.fn(), onCompareSidecar: vi.fn(), onOpenLarge: vi.fn(), onChanged: vi.fn(), ...extra };
+    const props = { onClose: vi.fn(), onOther: vi.fn(), onCompareSidecar: vi.fn(), onOpenLarge: vi.fn(), onChanged: vi.fn(), onQueue: vi.fn(), ...extra };
     render(
       <NoticeProvider>
         <NeedsReviewWindow {...props} />
@@ -136,14 +157,20 @@ describe("Needs review window", () => {
     return props;
   }
 
-  it("lists the queues and other lists with counts, opens the first group ticked, and Enter uses the suggestion for the whole group", async () => {
+  it("opens on the first list with photos, in a tab, with the first group ticked; Enter uses the suggestion for the whole group", async () => {
     reviewEngine(engine);
     const props = open();
-    expect(await screen.findByText("3 photos waiting")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Similar photos\s*94/ })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Use 1987, month not known for 2 photos" })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: "Needs review" })).toBeTruthy();
+    expect(await screen.findByText("3 photos in 2 groups")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Use 1987 for 2 photos" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /1987, month not known\s*Folder name, year only/ })).toBeTruthy();
     expect(screen.getAllByRole("checkbox").every((c) => (c as HTMLInputElement).checked)).toBe(true);
     expect(engine.callsTo("review/list_review_groups")[0]).toMatchObject({ filter: { queue: "needs_review" }, group_by: "folder" });
+    expect(engine.callsTo("review/list_review_photos")[0]).toMatchObject({ group_id: "folder:1", filter: { queue: "needs_review" } });
+    expect(props.onQueue).toHaveBeenCalledWith("needs_review");
+    // the closed group shows a strip of its photos and what holds it together
+    const closed = await screen.findByRole("button", { name: /Picasa › Kitchen\s*Folder, 1 photo/ });
+    await waitFor(() => expect(closed.querySelectorAll("img").length).toBe(1));
     key("Enter");
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toHaveLength(1));
     expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [1, 2], use_suggestion: true });
@@ -153,47 +180,74 @@ describe("Needs review window", () => {
     await waitFor(() => expect(engine.callsTo("review/undo_last_decision")).toHaveLength(1));
   });
 
-  it("an unticked photo is left out; a typed date and No date apply to the ticked photos", async () => {
+  it("an unticked photo is left out; a date entered as a day, month or year, and There is no date, apply to the ticked photos", async () => {
     reviewEngine(engine);
-    open();
-    await screen.findByRole("button", { name: "Use 1987, month not known for 2 photos" });
+    open({ queue: "needs_review" });
+    await screen.findByRole("button", { name: "Use 1987 for 2 photos" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Include IMG_1002.jpg" }));
     fireEvent.click(screen.getByRole("radio", { name: /Another date/ }));
     fireEvent.click(screen.getByRole("button", { name: "Use this date" })); // never greyed out: explains
-    expect(await screen.findByText(/Type a year, a month or a day/)).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox", { name: "Another date" }), { target: { value: "1987-08" } });
+    expect(await screen.findByText(/Choose a day, or switch to Month or Year/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    fireEvent.change(screen.getByLabelText("The date"), { target: { value: "1987-08" } });
     fireEvent.click(screen.getByRole("button", { name: "Use August 1987 for 1 photo" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [1], date: { value: "1987-08", precision: "month" } }));
-    // the next group: No date
+    // the next group: There is no date acts at once
+    await screen.findByRole("button", { name: /Picasa › Kitchen/ });
     fireEvent.click(await screen.findByRole("button", { name: "There is no date" }));
-    fireEvent.click(await screen.findByRole("button", { name: /There is no date for/ }));
     await waitFor(() => expect(engine.callsTo("review/set_no_date")).toHaveLength(1));
+    expect(engine.callsTo("review/set_no_date")[0]).toEqual({ photo_ids: [3] });
   });
 
-  it("uses one found date for one photo by its evidence, and shows what the app found", async () => {
+  it("uses one found date for one photo by its evidence, and shows what the app found with points and clashes", async () => {
     reviewEngine(engine, [groups[1]]);
-    open();
+    engine.on("review/get_date_review", (p) => ({
+      photo: photo(p.photo_id as number),
+      issue: "dates_disagree",
+      question: "Which date is right?",
+      why: "Two dates disagree.",
+      suggested: null,
+      answers: [{ evidence_id: 44, date: { value: "2009-03-14", precision: "day", source: "file" }, label: "Written by the scanner", is_suggestion: false }],
+      date_score: 35,
+      date_level: 3,
+      review_status: "Pending",
+      flags: ["impossible_date"],
+      in_spot_check: false,
+      sidecars: [],
+      evidence: {
+        photo_id: 3, suggested: null, date_score: 35, date_level: 3, conflicts: 1, reasons: [], folder: null, rules_version: 1,
+        dates_found: [
+          { value: "2009-03-14", precision: "day", family: "os", label: "Scanner date", role: "candidate", points: 0, is_conflict: true, note: null, evidence_id: 44 },
+          { value: "1987", precision: "year", family: "folder", label: "Original folder", role: "candidate", points: 35, is_conflict: false, note: null, evidence_id: 45 },
+        ],
+      },
+      last_decision: null,
+    }));
+    open({ queue: "needs_review" });
     const scanner = await screen.findByRole("radio", { name: /14 March 2009\s*Written by the scanner/ });
     expect(screen.getByText("Impossible date")).toBeTruthy();
+    expect(screen.getByText("Date Score 35")).toBeTruthy();
+    expect(screen.getAllByText("Clash").length).toBeGreaterThan(0);
+    expect(screen.getByText("35")).toBeTruthy();
     fireEvent.click(scanner);
-    fireEvent.click(screen.getByRole("button", { name: "Use 14 March 2009 for 1 photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use 14 Mar 2009 for 1 photo" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [3], evidence_id: 44 }));
   });
 
   it("L leaves a group for later, arrows and N change group, Space opens the large view, Esc closes", async () => {
     reviewEngine(engine);
-    const props = open();
-    await screen.findByRole("button", { name: "Use 1987, month not known for 2 photos" });
+    const props = open({ queue: "needs_review" });
+    await screen.findByRole("button", { name: "Use 1987 for 2 photos" });
     key("l");
     expect(await screen.findByText("Left for later")).toBeTruthy();
     expect(await screen.findByRole("button", { name: /^Use this date$/ })).toBeTruthy(); // Kitchen opened: no suggestion
     expect(engine.callsTo("review/set_taken_date")).toHaveLength(0); // nothing stored
     key("ArrowDown");
-    await screen.findByRole("button", { name: "Use 1987, month not known for 2 photos" });
+    await screen.findByRole("button", { name: "Use 1987 for 2 photos" });
     key("ArrowUp");
     await waitFor(() => expect(screen.getByRole("button", { name: /Picasa › Kitchen/ }).getAttribute("aria-expanded")).toBe("true"));
     key("n");
-    await screen.findByRole("button", { name: "Use 1987, month not known for 2 photos" });
+    await screen.findByRole("button", { name: "Use 1987 for 2 photos" });
     await waitFor(() => expect(engine.callsTo("review/get_date_review").length).toBeGreaterThan(0));
     key(" ");
     expect(props.onOpenLarge).toHaveBeenCalledWith([1, 2], 1);
@@ -201,30 +255,56 @@ describe("Needs review window", () => {
     expect(props.onClose).toHaveBeenCalled();
   });
 
-  it("a camera with a wrong clock moves every ticked photo by the same amount in one job", async () => {
+  it("a camera with a wrong clock shows each date crossed out and moved, and moves every ticked photo by the same amount in one job", async () => {
     reviewEngine(engine, [clockGroup]);
+    engine.on("review/preview_time_shift", (p) => ({
+      rows: page((p.photo_ids as number[]).map((id) => ({ photo_id: id, old: { value: `2010-01-01T00:1${id}:00`, precision: "time", source: "camera" }, new: { value: `2019-06-14T10:0${id}:00`, precision: "time", source: "operator" } }))),
+      count: 2,
+      failed: [],
+    }));
     engine.on("review/start_time_shift", () => 5);
     engine.on("jobs/get_job", () => ({ job_id: 5, type: "time_shift", state: "succeeded", progress_done: 2, progress_total: 2, message: null, result: { changed: 2, failed: [] }, errors: [], created: "", started: null, finished: null }));
-    open();
+    open({ queue: "problems" });
+    expect(await screen.findByText("Move all of them by the same amount?")).toBeTruthy();
     expect(await screen.findByRole("radio", { name: /Move forward 9 years, 5 months and 13 days/ })).toBeTruthy();
+    expect(await screen.findByText("1 Jan 2010, 00:11")).toBeTruthy();
+    expect(screen.getByText("14 Jun 2019, 10:01")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "There is no date" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Move 2 photos" }));
     await waitFor(() => expect(engine.callsTo("review/start_time_shift")[0]).toEqual({ photo_ids: [1, 2], shift: { years: 9, months: 5, days: 13 } }));
     expect(await screen.findByText(/Moved forward 9 years, 5 months and 13 days for 2 photos/)).toBeTruthy();
   });
 
-  it("the other lists open their own windows; notes files open side by side", async () => {
+  it("No idea asks for the date as a day, a month or a year", async () => {
+    reviewEngine(engine, [{ ...groups[1], suggested: { value: "2016-03-02", precision: "day", source: "os", is_limit: true } }]);
+    engine.on("review/get_date_review", (p) => ({ photo: photo(p.photo_id as number), issue: "nothing_says_when", question: "When?", why: "", suggested: null, answers: [], date_score: 12, date_level: 5, review_status: "Pending", flags: [], in_spot_check: false, sidecars: [], evidence: { dates_found: [] }, last_decision: null }));
+    open({ queue: "no_idea" });
+    expect(await screen.findByText("Do you know the date?")).toBeTruthy();
+    expect(screen.getByText(/taken before 2 March 2016, when the files were saved/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Year" }));
+    fireEvent.change(screen.getByLabelText("The date"), { target: { value: "1994" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Use 1994 for 1 photo" }));
+    await waitFor(() => expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [3], date: { value: "1994", precision: "year" } }));
+  });
+
+  it("notes files open side by side; without the sidebar a list picker chooses the list", async () => {
     reviewEngine(engine, []);
+    engine.on("filters/get_node_filter", () => ({ version: 1, root: { type: "group", op: "and", children: [] }, include_in_review: true }));
     engine.on("filters/list_photos", () => page([photo(2)]));
-    const props = open();
-    expect(await screen.findByText(/Nothing waits in this list/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Duplicates/ }));
-    expect(props.onOther).toHaveBeenCalledWith("Duplicates", expect.objectContaining({ count: 0 }));
-    fireEvent.click(screen.getByRole("button", { name: /^Similar photos/ }));
-    expect(props.onOther).toHaveBeenCalledWith("Similar photos", expect.objectContaining({ count: 94 }));
-    fireEvent.click(screen.getByRole("button", { name: /^Notes files disagree/ }));
+    const props = open({ sidecars: true, showLists: true });
+    expect(await screen.findByRole("tab", { name: "Needs review: Notes files disagree" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Compare" }));
     expect(props.onCompareSidecar).toHaveBeenCalledWith(2);
+    fireEvent.change(screen.getByRole("combobox", { name: "List" }), { target: { value: "problems" } });
+    expect(props.onQueue).toHaveBeenCalledWith("problems");
     key("Enter"); // nothing to accept: says so, never breaks
+  });
+
+  it("an empty list says so", async () => {
+    reviewEngine(engine, []);
+    open({ queue: "before_1900" });
+    expect(await screen.findByText(/Nothing waits in this list/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Needs review: Before 1900" })).toBeTruthy();
   });
 });
 
@@ -345,8 +425,17 @@ describe("Duplicates window", () => {
 });
 
 describe("Photo Review menu", () => {
-  it("Review › Needs review, Duplicates and Duplicate rules… open their windows; the grid keys wait", async () => {
+  it("Review › Needs review opens beside the sidebar, whose Needs review lists choose what it shows; the grid keys wait", async () => {
     reviewEngine(engine);
+    engine.on("filters/list_tree_nodes", (p) =>
+      p.tree === "library"
+        ? page([{ node_ref: "library:all", label: "All photos", count: 3, has_children: false }])
+        : page([
+            { node_ref: "filter:9", label: "Problems", count: 77, has_children: false },
+            { node_ref: "filter:11", label: "Duplicates", count: 0, has_children: false },
+            { node_ref: "filter:13", label: "Underwater check", count: 1, has_children: false },
+          ]),
+    );
     engine.on("merge/list_duplicate_groups", () => page([]));
     engine.on("merge/get_duplicate_rules", () => RULES);
     render(<App />);
@@ -355,13 +444,21 @@ describe("Photo Review menu", () => {
       fireEvent.click(screen.getByRole("button", { name: "Review" }));
       fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${item}`) }));
     };
+    const side = (label: string) => within(screen.getByRole("navigation", { name: "Sidebar" })).getAllByRole("button", { name: new RegExp(`^${label}`) })[0];
     menu("Needs review");
     const win = await screen.findByRole("dialog", { name: "Needs review" });
-    await within(win).findByRole("button", { name: "Use 1987, month not known for 2 photos" });
+    await within(win).findByRole("button", { name: "Use 1987 for 2 photos" });
+    expect(screen.getByRole("navigation", { name: "Sidebar" })).toBeTruthy(); // the sidebar stays
     key("f"); // F is Favourite in the grid; it must not reach it
     expect(engine.callsTo("ratings/toggle_favourite")).toHaveLength(0);
-    fireEvent.click(within(win).getByRole("button", { name: /^Duplicates/ }));
+    // a Needs review list in the sidebar: shown in Needs review, camera batches first for Problems
+    await waitFor(() => expect(side("Problems")).toBeTruthy());
+    fireEvent.click(side("Problems"));
+    expect(await screen.findByRole("tab", { name: "Needs review: Problems" })).toBeTruthy();
+    await waitFor(() => expect(engine.callsTo("review/list_review_groups").at(-1)).toMatchObject({ filter: { queue: "problems" }, group_by: "camera_batch" }));
+    fireEvent.click(side("Duplicates"));
     expect(await screen.findByRole("dialog", { name: "Duplicates" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Needs review: Duplicates" })).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Needs review" })).toBeNull();
     key("Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Duplicates" })).toBeNull());
@@ -369,11 +466,17 @@ describe("Photo Review menu", () => {
     expect(await screen.findByRole("region", { name: "Duplicate rules" })).toBeTruthy();
     key("Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Duplicates" })).toBeNull());
+    // any other sidebar node goes back to the photos
+    menu("Needs review");
+    await screen.findByRole("dialog", { name: "Needs review" });
+    const notReview = within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("button", { name: /^All photos/ });
+    fireEvent.click(notReview);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Needs review" })).toBeNull());
     // Underwater check opens the Underwater fix screen on the photos waiting for a check
     engine.on("filters/list_photos", (p) => page(p.filter && (p.page_size as number) === 500 ? [photo(3)] : [photo(1), photo(2), photo(3)]));
     menu("Needs review");
-    const again = await screen.findByRole("dialog", { name: "Needs review" });
-    fireEvent.click(within(again).getByRole("button", { name: /^Underwater check/ }));
+    await screen.findByRole("dialog", { name: "Needs review" });
+    fireEvent.click(side("Underwater check"));
     expect(await screen.findByRole("dialog", { name: "Underwater fix" })).toBeTruthy();
   });
 

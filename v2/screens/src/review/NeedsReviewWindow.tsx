@@ -1,33 +1,49 @@
 /**
- * Needs review (Spec 7): one decision settles a whole group, not photo by photo. The date lists
- * (Quick review, Needs review, Problems, No idea, Before 1900, Spot-check) are on the left with
- * their counts, then the other lists the engine reports (places, notes files, duplicates, similar
- * photos). The groups of the chosen list are in the middle, the open one with every photo ticked:
- * untick a photo and it stays in the list for its own decision. The question and its answers are on
- * the right, the suggestion already picked, the button saying exactly what it does.
+ * Needs review (Spec 7): one decision settles a whole group, not photo by photo. It opens in Photo
+ * Review's own layout (ReviewPane): the sidebar's Needs review lists choose the list (Quick review,
+ * Needs review, Problems, No idea, Before 1900, Spot-check, Notes files disagree), a tab names it,
+ * the groups take the middle and the decision takes the details column.
+ *
+ * The open group shows every photo ticked, with the date it will get (a moved date shows the old
+ * one crossed out above the new one); untick a photo and it stays in the list for its own decision.
+ * Closed groups show a strip of their first photos, what holds them together and the suggestion.
+ * The decision column shows the photo, the question with its answers (the suggestion already
+ * picked, the button saying exactly what it does) and what the app found, with each date's points.
+ * A camera batch whose clock was wrong is moved by one amount, each photo keeping its own time.
  *
  * Keys: up and down change group, Enter accepts, L leaves the group for later (screen only: the
- * photos stay waiting), N goes to the next group, Space opens the large view, Esc closes.
+ * photos stay waiting), N goes to the next group, Space opens the large view, Esc goes back.
  * Every decision is one Undo step. Controls are never greyed out: one that cannot act says why.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Maximize2 } from "lucide-react";
 import { call, photoImage } from "../api/client";
 import { plainDate } from "../api/filters";
-import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, TreeNode } from "../api/types";
-import { parseAnswer, takenWords } from "../components/IssuesBox";
+import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
+import { takenWords } from "../components/IssuesBox";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
-import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, plural, shiftWords } from "./words";
+import { KeyHint, ReviewPane } from "./ReviewPane";
+import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, foundVerdict, plural, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 import "./review.css";
-import { BackToPhotos } from "../components/BackToPhotos";
 
 /** The other Needs review lists, by the name the engine gives them (Spec 3, System filters). */
 export type OtherList = "Places disagree" | "Notes files disagree" | "Duplicates" | "Similar photos" | "Underwater check";
-const OTHER: OtherList[] = ["Places disagree", "Notes files disagree", "Duplicates", "Similar photos", "Underwater check"];
+
+/** Closed groups shown below the open one before "and N more groups". */
+const SHOWN = 6;
 
 interface Props {
+  /** The list shown; null: the first list with photos waiting. */
+  queue?: ReviewQueue | null;
+  /** Notes files disagree instead of a date list. */
+  sidecars?: boolean;
+  /** A list was chosen here (the list picker, shown when the sidebar is hidden, or the first list on opening). */
+  onQueue?: (q: ReviewQueue) => void;
+  /** Show a list picker in the heading: the sidebar, which normally chooses the list, is hidden. */
+  showLists?: boolean;
   onClose: () => void;
-  /** Another list chosen on the left: Photo Review opens its own window for it. */
+  /** Another list chosen in the picker: Photo Review opens its own view for it. */
   onOther: (list: OtherList, node: TreeNode | null) => void;
   /** Compare a photo with its notes file (merge view of kind sidecar_conflict). */
   onCompareSidecar: (photoId: number) => void;
@@ -38,12 +54,12 @@ interface Props {
   refreshToken?: number;
 }
 
-type Choice = "suggested" | "shift" | "keep" | "other" | "nodate" | `a${number}`;
+type Choice = "suggested" | "shift" | "other" | `a${number}`;
+type Exactness = "day" | "month" | "year";
 
-function defaultChoice(queue: ReviewQueue, g: ReviewGroup | undefined): Choice {
-  if (queue === "spot_check") return "keep";
+function defaultChoice(g: ReviewGroup | undefined): Choice {
   if (g?.shift) return "shift";
-  if (g?.suggested) return "suggested";
+  if (g?.suggested && !g.suggested.is_limit) return "suggested";
   return "other";
 }
 
@@ -54,51 +70,70 @@ function answerOf(value: string, precision: string): DateAnswer {
   return { value: value.slice(0, 10), precision: "day" };
 }
 
-export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLarge, onChanged, refreshToken = 0 }: Props) {
+/** The typed date as an answer, or null while it is not a whole day, month or year. */
+export function typedAnswer(exact: Exactness, text: string): DateAnswer | null {
+  const s = text.trim();
+  if (exact === "year") return /^\d{4}$/.test(s) ? { value: s, precision: "year" } : null;
+  if (exact === "month") return /^\d{4}-\d\d$/.test(s) ? { value: s, precision: "month" } : null;
+  return /^\d{4}-\d\d-\d\d$/.test(s) ? { value: s, precision: "day" } : null;
+}
+
+export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQueue, showLists = false, onClose, onOther, onCompareSidecar, onOpenLarge, onChanged, refreshToken = 0 }: Props) {
   const { notify, fail } = useNotices();
   const [counts, setCounts] = useState<ReviewCounts | null>(null);
-  const [others, setOthers] = useState<TreeNode[]>([]);
-  const [queue, setQueue] = useState<ReviewQueue | null>(null);
-  const [pane, setPane] = useState<"dates" | "sidecars">("dates");
-  const [groupBy, setGroupBy] = useState<GroupBy>("folder");
+  const [firstQueue, setFirstQueue] = useState<ReviewQueue | null>(null);
+  const queue = wanted ?? firstQueue;
+  const [groupBy, setGroupBy] = useState<GroupBy>(queue === "problems" ? "camera_batch" : "folder");
   const [groups, setGroups] = useState<ReviewGroup[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [later, setLater] = useState<Set<string>>(new Set());
   const [index, setIndex] = useState(0);
   const [photos, setPhotos] = useState<ReviewPhoto[] | null>(null);
+  const [moved, setMoved] = useState<Map<number, ShiftRow>>(new Map());
+  const [strips, setStrips] = useState<Record<string, PhotoSummary[]>>({});
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
   const [focusId, setFocusId] = useState<number | null>(null);
   const [review, setReview] = useState<DateReview | null>(null);
   const [choice, setChoice] = useState<Choice>("other");
+  const [exact, setExact] = useState<Exactness>("day");
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState(0);
 
-  // Counts for the left: the date lists from review, the other lists from the Needs review tree.
+  // How many wait in each list; on opening with no list chosen, the first list with photos.
   useEffect(() => {
     let live = true;
     call("review/get_review_counts", {})
       .then((c) => {
         if (!live) return;
         setCounts(c);
-        setQueue((q) => q ?? QUEUES.find((x) => c[x.key] > 0)?.key ?? "needs_review");
+        setFirstQueue((q) => q ?? QUEUES.find((x) => c[x.key] > 0)?.key ?? "needs_review");
       })
       .catch((e) => {
         if (!live) return;
-        setQueue((q) => q ?? "needs_review");
+        setFirstQueue((q) => q ?? "needs_review");
         fail(e, "Counting what needs review");
       });
-    call("filters/list_tree_nodes", { tree: "needs_review", page_size: 100 })
-      .then((p) => live && setOthers(p.items.filter((n) => (OTHER as string[]).includes(n.label))))
-      .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [token, refreshToken, fail]);
 
+  useEffect(() => {
+    if (!wanted && firstQueue) onQueue?.(firstQueue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstQueue]);
+
+  // A new list starts at its first group, grouped the way its photos usually belong together.
+  useEffect(() => {
+    setIndex(0);
+    setLater(new Set());
+    setGroupBy(queue === "problems" ? "camera_batch" : "folder");
+  }, [queue]);
+
   // The groups of the chosen list.
   useEffect(() => {
-    if (!queue) return;
+    if (!queue || sidecars) return;
     let live = true;
     setGroups(null);
     call("review/list_review_groups", { filter: { queue }, group_by: groupBy, page_size: 200 })
@@ -115,40 +150,69 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
     return () => {
       live = false;
     };
-  }, [queue, groupBy, token, refreshToken, fail]);
+  }, [queue, sidecars, groupBy, token, refreshToken, fail]);
 
   // Groups left for later go to the end.
   const ordered = useMemo(() => {
     const all = groups ?? [];
     return [...all.filter((g) => !later.has(g.group_id)), ...all.filter((g) => later.has(g.group_id))];
   }, [groups, later]);
-  const current = ordered[Math.min(index, Math.max(0, ordered.length - 1))] as ReviewGroup | undefined;
+  const at = Math.min(index, Math.max(0, ordered.length - 1));
+  const current = ordered[at] as ReviewGroup | undefined;
   const currentId = current?.group_id ?? null;
+  const shown = ordered.slice(0, Math.max(SHOWN + 1, at + 1));
 
-  // The open group's photos, all ticked.
+  // The open group's photos, all ticked; a camera batch also gets each photo's moved date.
   useEffect(() => {
     setPhotos(null);
+    setMoved(new Map());
     setUnticked(new Set());
     setTyped("");
     if (!currentId) return;
     let live = true;
-    call("review/list_review_photos", { group_id: currentId, page_size: 500 })
-      .then((p) => {
+    const shift = current?.shift ?? null;
+    call("review/list_review_photos", { group_id: currentId, filter: queue ? { queue } : undefined, page_size: 500 })
+      .then(async (p) => {
         if (!live) return;
         setPhotos(p.items);
         setFocusId(p.items[0]?.photo.photo_id ?? null);
+        if (shift && p.items.length) {
+          const pv = await call("review/preview_time_shift", { photo_ids: p.items.map((x) => x.photo.photo_id), shift, page_size: 500 });
+          if (live) setMoved(new Map(pv.rows.items.map((r) => [r.photo_id, r])));
+        }
       })
       .catch((e) => {
         if (!live) return;
-        setPhotos([]);
+        setPhotos((ph) => ph ?? []);
         fail(e, "Opening the group");
       });
     return () => {
       live = false;
     };
-  }, [currentId, fail]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, queue, token, fail]);
 
-  useEffect(() => setChoice(defaultChoice(queue ?? "needs_review", current)), [current, queue]);
+  // A strip of photos for each closed group shown.
+  const stripKey = shown.map((g) => g.group_id).join(",");
+  useEffect(() => {
+    const need = shown.filter((g) => g.group_id !== currentId && !strips[g.group_id]);
+    if (!need.length) return;
+    let live = true;
+    Promise.all(
+      need.map((g) =>
+        call("review/list_review_photos", { group_id: g.group_id, filter: queue ? { queue } : undefined, page_size: 5 })
+          .then((p) => [g.group_id, p.items.map((x) => x.photo)] as const)
+          .catch(() => [g.group_id, [] as PhotoSummary[]] as const),
+      ),
+    ).then((got) => live && setStrips((s) => ({ ...s, ...Object.fromEntries(got) })));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stripKey, currentId]);
+  useEffect(() => setStrips({}), [token, refreshToken, queue, groupBy]);
+
+  useEffect(() => setChoice(defaultChoice(current)), [current]);
 
   // What the app found for the focused photo: its dates and their sources.
   useEffect(() => {
@@ -164,20 +228,23 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
   }, [focusId]);
 
   const ticked = useMemo(() => (photos ?? []).map((p) => p.photo.photo_id).filter((id) => !unticked.has(id)), [photos, unticked]);
-  const answers = useMemo(() => (review?.answers ?? []).filter((a) => !a.is_suggestion || !current?.suggested), [review, current]);
-  const typedAnswer = parseAnswer(typed);
+  const answers = useMemo(
+    () => (current?.shift ? [] : (review?.answers ?? []).filter((a) => !a.is_suggestion && a.date.value !== current?.suggested?.value)),
+    [review, current],
+  );
+  const typedDate = typedAnswer(exact, typed);
   const n = ticked.length;
   const forN = `for ${plural(n, "photo")}`;
+  const noIdea = queue === "no_idea" && !current?.shift && !(current?.suggested && !current.suggested.is_limit) && !answers.length;
+  const cameraClash = review?.evidence?.dates_found?.some((d) => d.family === "camera" && d.is_conflict) ?? false;
 
   let buttonWords: string;
-  if (choice === "suggested") buttonWords = current?.suggested ? `Use ${takenWords(current.suggested)} ${forN}` : "Use the suggested date";
+  if (choice === "suggested") buttonWords = current?.suggested ? `${current.shift ? "Keep the camera dates" : `Use ${shortDate(current.suggested)}`} ${forN}` : "Use the suggested date";
   else if (choice === "shift") buttonWords = `Move ${plural(n, "photo")}`;
-  else if (choice === "keep") buttonWords = `The date is right ${forN}`;
-  else if (choice === "nodate") buttonWords = `There is no date ${forN}`;
-  else if (choice === "other") buttonWords = typedAnswer ? `Use ${plainDate(typedAnswer.value)} ${forN}` : "Use this date";
+  else if (choice === "other") buttonWords = typedDate ? `Use ${plainDate(typedDate.value)} ${forN}` : "Use this date";
   else {
     const a = answers[Number(choice.slice(1))];
-    buttonWords = a ? `Use ${takenWords(a.date)} ${forN}` : "Use this date";
+    buttonWords = a ? `Use ${shortDate(a.date)} ${forN}` : "Use this date";
   }
 
   const goTo = useCallback((i: number) => setIndex(Math.max(0, Math.min(i, Math.max(0, ordered.length - 1)))), [ordered.length]);
@@ -202,72 +269,76 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
     }
   }, [notify, fail, onChanged]);
 
+  const settle = useCallback(
+    async (run: () => Promise<{ changed: number; failed: { reason: string }[] }>, done: string) => {
+      setBusy(true);
+      try {
+        const r = await run();
+        const failedWords = r.failed.length ? `; ${plural(r.failed.length, "photo")} could not: ${r.failed[0].reason}` : "";
+        notify(`${done} for ${plural(r.changed, "photo")}${failedWords}`, r.failed.length ? "warn" : "done", { label: "Undo", run: () => void undo() });
+        onChanged();
+        setToken((t) => t + 1);
+      } catch (e) {
+        fail(e, "Settling the group");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [notify, fail, onChanged, undo],
+  );
+
+  const noDate = useCallback(() => {
+    if (busy) return;
+    if (!current || !n) {
+      notify(current ? "Every photo is unticked. Tick the photos that have no date." : "Nothing waits in this list.", "info");
+      return;
+    }
+    void settle(() => call("review/set_no_date", { photo_ids: ticked }), "Marked as No date");
+  }, [busy, current, n, ticked, settle, notify]);
+
   const accept = useCallback(async () => {
     if (busy) return;
     if (!current) {
-      notify("Nothing waits in this list. Choose another list on the left.", "info");
+      notify("Nothing waits in this list. Choose another list in the sidebar.", "info");
       return;
     }
     if (!n) {
       notify("Every photo is unticked. Tick the photos this answer is for.", "info");
       return;
     }
-    let run: () => Promise<{ changed: number; failed: { reason: string }[] }>;
-    let done: string;
     if (choice === "suggested") {
       if (!current.suggested) {
-        notify("This group has no suggested date. Choose another answer or type a date.", "info");
+        notify("This group has no suggested date. Choose another answer or enter a date.", "info");
         return;
       }
-      run = () => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true });
-      done = `${takenWords(current.suggested)} used`;
-    } else if (choice === "shift") {
+      if (queue === "spot_check") return settle(() => call("review/remove_from_spot_check", { photo_ids: ticked }), "Checked");
+      return settle(() => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true }), `${takenWords(current.suggested)} used`);
+    }
+    if (choice === "shift") {
       if (!current.shift) {
         notify("No clock correction was found for this group. Choose another answer.", "info");
         return;
       }
       const shift = current.shift;
-      run = async () => {
+      return settle(async () => {
         const end = await waitForJob(await call("review/start_time_shift", { photo_ids: ticked, shift }));
         if (end.state !== "succeeded") throw new Error(jobFailures(end)[0] ?? `The move ended: ${end.state}`);
         const r = end.result as { changed?: number } | null;
         return { changed: r?.changed ?? 0, failed: jobFailures(end).map((reason) => ({ reason })) };
-      };
-      done = shiftWords(shift).replace(/^Move/, "Moved");
-    } else if (choice === "keep") {
-      run = () => call("review/remove_from_spot_check", { photo_ids: ticked });
-      done = "Checked";
-    } else if (choice === "nodate") {
-      run = () => call("review/set_no_date", { photo_ids: ticked });
-      done = "Marked as No date";
-    } else if (choice === "other") {
-      if (!typedAnswer) {
-        notify("Type a year, a month or a day, such as 1988, 1988-07 or 1988-07-14.", "info");
+      }, shiftWords(shift).replace(/^Move/, "Moved"));
+    }
+    if (choice === "other") {
+      if (!typedDate) {
+        notify(exact === "year" ? "Enter a year, such as 1988." : exact === "month" ? "Choose a month and year." : "Choose a day, or switch to Month or Year.", "info");
         return;
       }
-      run = () => call("review/set_taken_date", { photo_ids: ticked, date: typedAnswer });
-      done = `${plainDate(typedAnswer.value)} used`;
-    } else {
-      const a = answers[Number(choice.slice(1))];
-      if (!a) return;
-      if (a.is_suggestion) run = () => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true });
-      else if (n === 1 && a.evidence_id !== null) run = () => call("review/set_taken_date", { photo_ids: ticked, evidence_id: a.evidence_id });
-      else run = () => call("review/set_taken_date", { photo_ids: ticked, date: answerOf(a.date.value, a.date.precision) });
-      done = `${takenWords(a.date)} used`;
+      return settle(() => call("review/set_taken_date", { photo_ids: ticked, date: typedDate }), `${plainDate(typedDate.value)} used`);
     }
-    setBusy(true);
-    try {
-      const r = await run();
-      const failedWords = r.failed.length ? `; ${plural(r.failed.length, "photo")} could not: ${r.failed[0].reason}` : "";
-      notify(`${done} for ${plural(r.changed, "photo")}${failedWords}`, r.failed.length ? "warn" : "done", { label: "Undo", run: () => void undo() });
-      onChanged();
-      setToken((t) => t + 1);
-    } catch (e) {
-      fail(e, "Settling the group");
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, current, n, choice, ticked, typedAnswer, answers, notify, fail, onChanged, undo]);
+    const a = answers[Number(choice.slice(1))];
+    if (!a) return;
+    if (n === 1 && a.evidence_id !== null) return settle(() => call("review/set_taken_date", { photo_ids: ticked, evidence_id: a.evidence_id }), `${takenWords(a.date)} used`);
+    return settle(() => call("review/set_taken_date", { photo_ids: ticked, date: answerOf(a.date.value, a.date.precision) }), `${takenWords(a.date)} used`);
+  }, [busy, current, n, choice, queue, ticked, typedDate, exact, answers, notify, settle]);
 
   const openLarge = useCallback(() => {
     const ids = (photos ?? []).map((p) => p.photo.photo_id);
@@ -278,8 +349,8 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
     onOpenLarge(ids, focusId ?? ids[0]);
   }, [photos, focusId, onOpenLarge, notify]);
 
-  const keyState = useRef({ goTo, index, accept, leaveForLater, openLarge, onClose });
-  keyState.current = { goTo, index, accept, leaveForLater, openLarge, onClose };
+  const keyState = useRef({ goTo, index: at, accept, leaveForLater, openLarge, onClose });
+  keyState.current = { goTo, index: at, accept, leaveForLater, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".large-view, .compare-view, .similar-back, .modal-back")) return;
@@ -305,236 +376,343 @@ export function NeedsReviewWindow({ onClose, onOther, onCompareSidecar, onOpenLa
   }, []);
 
   const queueInfo = QUEUES.find((q) => q.key === queue);
-  const groupCount = groups?.length ?? 0;
+  const groupCount = total ?? groups?.length ?? 0;
   const photoCount = groups?.reduce((s, g) => s + g.photo_count, 0) ?? 0;
+  const restGroups = ordered.slice(shown.length);
+  const restPhotos = restGroups.reduce((s, g) => s + g.photo_count, 0);
+  const restCount = restGroups.length + Math.max(0, (total ?? 0) - (groups?.length ?? 0));
 
-  const pickOther = (label: OtherList) => {
-    if (label === "Notes files disagree") setPane("sidecars");
-    else onOther(label, others.find((o) => o.label === label) ?? null);
-  };
+  const picker = showLists && (
+    <select
+      className="input"
+      aria-label="List"
+      value={sidecars ? "sidecars" : queue ?? ""}
+      onChange={(e) => {
+        if (e.target.value === "sidecars") onOther("Notes files disagree", null);
+        else onQueue?.(e.target.value as ReviewQueue);
+      }}
+    >
+      {QUEUES.map((q) => (
+        <option key={q.key} value={q.key}>
+          {q.label} {counts ? `(${counts[q.key]})` : ""}
+        </option>
+      ))}
+      <option value="sidecars">Notes files disagree</option>
+    </select>
+  );
+
+  if (sidecars) {
+    return (
+      <ReviewPane
+        label="Needs review"
+        tab={tabWords({ kind: "sidecars" })}
+        onClose={onClose}
+        head={
+          <>
+            <strong className="rv-title">Notes files disagree</strong>
+            <span className="spacer" />
+            {picker}
+          </>
+        }
+        why="A photo and its notes file say different things. Nothing changes until you finish in compare."
+        asideLabel="Decision"
+        aside={
+          <div className="rv-box">
+            <div className="title">Which details are right?</div>
+            <span className="muted">The photo and its notes file (.xmp) say different things. Compare shows them side by side; you choose each detail.</span>
+          </div>
+        }
+      >
+        <SidecarList onCompare={onCompareSidecar} refreshToken={refreshToken + token} />
+      </ReviewPane>
+    );
+  }
 
   return (
-    <div className="rv-window" role="dialog" aria-label="Needs review">
-      <header className="rv-top">
-        <BackToPhotos onBack={onClose} escHint />
-        <strong>Needs review</strong>
-        {counts && <span className="muted">{plural(counts.total, "photo")} waiting</span>}
-        <span className="spacer" />
-        <span className="keys">
-          <span><span className="kbd">↑</span> <span className="kbd">↓</span> Change group</span>
-          <span><span className="kbd">Enter</span> Accept</span>
-          <span><span className="kbd">L</span> Later</span>
-          <span><span className="kbd">Space</span> Full view</span>
-        </span>
-        <button className="btn ghost" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </header>
-      <div className="rv-main">
-        <nav className="rv-lists" aria-label="Lists">
-          <h3>Dates</h3>
-          {QUEUES.map((q) => (
-            <button
-              key={q.key}
-              className={`rv-list-item${pane === "dates" && queue === q.key ? " on" : ""}`}
-              onClick={() => {
-                setPane("dates");
-                setQueue(q.key);
-                setIndex(0);
-              }}
-            >
-              <span>{q.label}</span>
-              <span className="count">{counts ? counts[q.key].toLocaleString("en-GB") : ""}</span>
-            </button>
-          ))}
-          <h3>Other things to look at</h3>
-          {OTHER.map((label) => {
-            const node = others.find((o) => o.label === label);
-            return (
-              <button key={label} className={`rv-list-item${label === "Notes files disagree" && pane === "sidecars" ? " on" : ""}`} onClick={() => pickOther(label)}>
-                <span>{label}</span>
-                <span className="count">{node ? node.count.toLocaleString("en-GB") : ""}</span>
-              </button>
-            );
-          })}
-          <h3>Group by</h3>
-          <select className="input" aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
-            {GROUP_BY.map((g) => (
-              <option key={g.key} value={g.key}>
-                {g.label}
-              </option>
-            ))}
-          </select>
-        </nav>
-        {pane === "sidecars" ? (
-          <SidecarList node={others.find((o) => o.label === "Notes files disagree") ?? null} onCompare={onCompareSidecar} refreshToken={refreshToken + token} />
+    <ReviewPane
+      label="Needs review"
+      tab={tabWords({ kind: "queue", queue: queue ?? "needs_review" })}
+      onClose={onClose}
+      head={
+        <>
+          <strong className="rv-title">{queueInfo?.label ?? "Needs review"}</strong>
+          <span className="muted">{groups ? `${plural(photoCount, "photo")} in ${plural(groupCount, "group")}` : "Loading…"}</span>
+          {picker}
+          <span className="spacer" />
+          <label className="rv-groupby muted">
+            Group by{" "}
+            <select className="input" aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+              {GROUP_BY.map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <KeyHint keys={[<ArrowUp key="u" size={11} aria-label="Up" />, <ArrowDown key="d" size={11} aria-label="Down" />]}>Change group</KeyHint>
+          <KeyHint keys={["Enter"]}>Accept</KeyHint>
+          <KeyHint keys={["L"]}>Later</KeyHint>
+          <KeyHint keys={["Space"]}>Full view</KeyHint>
+        </>
+      }
+      why={queueInfo?.why}
+      asideLabel="Decision"
+      aside={
+        !current ? (
+          <div className="rv-box">
+            <div className="title">Nothing to decide here</div>
+            <span className="muted">Choose another list in the sidebar.</span>
+          </div>
         ) : (
-          <section className="rv-middle" aria-label="Groups">
-            <div className="rv-head">
-              <span>
-                <strong>{queueInfo?.label ?? "Needs review"}</strong>{" "}
-                <span className="muted">
-                  {groups ? `${plural(photoCount, "photo")} in ${plural(total ?? groupCount, "group")}` : "Loading…"}
-                </span>
-              </span>
-              <span className="muted">{queueInfo?.why}</span>
-            </div>
-            {groups && !ordered.length && <p className="rv-empty">Nothing waits in this list. Choose another list on the left.</p>}
-            {ordered.map((g, i) => {
-              const open = g.group_id === currentId;
-              return (
-                <div key={g.group_id} className={`rv-group${open ? " open" : ""}`}>
-                  <button className="rv-group-head" aria-expanded={open} onClick={() => setIndex(i)}>
-                    <span>{open ? "▾" : "›"}</span>
-                    <strong>{g.heading}</strong>
-                    <span className="muted">
-                      {GROUP_BY_WORDS[g.group_by]}, {plural(g.photo_count, "photo")}
-                    </span>
-                    {later.has(g.group_id) && <span className="later">Left for later</span>}
-                    <span className="spacer" />
-                    <span>{g.shift ? shiftWords(g.shift) : g.suggested ? takenWords(g.suggested) : "No suggestion"}</span>
-                  </button>
-                  {open && (
-                    <>
-                      <div className="row-split" style={{ padding: "4px 10px 0" }}>
-                        <span className="muted">Untick a photo to keep it for its own decision.</span>
-                        <span className="spacer" />
-                        <button className="link" onClick={() => setUnticked(unticked.size ? new Set() : new Set((photos ?? []).map((p) => p.photo.photo_id)))}>
-                          {unticked.size ? "Tick all" : "Untick all"}
-                        </button>
-                      </div>
-                      {photos === null ? (
-                        <p className="rv-empty">Loading…</p>
-                      ) : (
-                        <div className="rv-thumbs">
-                          {photos.map((p) => (
-                            <ReviewThumb
-                              key={p.photo.photo_id}
-                              item={p}
-                              ticked={!unticked.has(p.photo.photo_id)}
-                              focused={focusId === p.photo.photo_id}
-                              onTick={(on) =>
-                                setUnticked((s) => {
-                                  const next = new Set(s);
-                                  if (on) next.delete(p.photo.photo_id);
-                                  else next.add(p.photo.photo_id);
-                                  return next;
-                                })
-                              }
-                              onFocus={() => setFocusId(p.photo.photo_id)}
-                              onOpen={() => onOpenLarge(photos.map((x) => x.photo.photo_id), p.photo.photo_id)}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
-            {total !== null && groups && total > groups.length && (
-              <p className="muted">and {plural(total - groups.length, "more group")}; they come up as these are settled.</p>
-            )}
-          </section>
-        )}
-        <aside className="rv-panel" aria-label="Decision">
-          {pane === "sidecars" ? (
-            <div className="rv-box">
-              <div className="title">Which details are right?</div>
-              <span className="muted">The photo and its notes file (.xmp) say different things. Compare shows them side by side; you choose each detail.</span>
-            </div>
-          ) : !current ? (
-            <div className="rv-box">
-              <div className="title">Nothing to decide here</div>
-              <span className="muted">Choose another list on the left.</span>
-            </div>
-          ) : (
-            <>
-              {focusId !== null && photos?.length ? (
-                <img
-                  alt="The photo"
-                  style={{ width: "100%", borderRadius: 6, cursor: "zoom-in" }}
-                  src={photoImage((photos.find((p) => p.photo.photo_id === focusId) ?? photos[0]).photo, "medium")}
-                  onDoubleClick={openLarge}
-                />
-              ) : null}
-              <div className="rv-box">
-                <div className="dr-line">
-                  <span className="title">{current.question}</span>
-                  <span className="muted">{plural(n, "photo")}</span>
-                </div>
-                {review?.why && <span className="muted">{review.why}</span>}
+          <>
+            {focusId !== null && photos?.length ? (
+              <div className="preview rv-preview">
+                <img alt="The photo" src={photoImage((photos.find((p) => p.photo.photo_id === focusId) ?? photos[0]).photo, "medium")} onDoubleClick={openLarge} />
+                <button className="preview-btn" aria-label="Open large" title="Open large (Space)" onClick={openLarge}>
+                  <Maximize2 size={14} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+            <div className="rv-box rv-question">
+              <div className="dr-line">
+                <span className="title">{noIdea ? "Do you know the date?" : current.shift ? "Move all of them by the same amount?" : current.question}</span>
+                <span className="muted rv-n">{plural(n, "photo")}</span>
+              </div>
+              <span className="rv-why-text">{whyWords(current, review, noIdea)}</span>
+              {noIdea ? (
+                <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} />
+              ) : (
                 <div className="answers" role="radiogroup" aria-label={current.question}>
-                  {queue === "spot_check" && (
-                    <Answer id="keep" choice={choice} setChoice={setChoice} title="The date is right" note="Keep the date it has" />
+                  {current.shift && <Answer id="shift" choice={choice} setChoice={setChoice} title={shiftShort(current.shift)} note="Each photo keeps its own time" tag="Suggested" />}
+                  {current.suggested && !current.suggested.is_limit && (
+                    <Answer
+                      id="suggested"
+                      choice={choice}
+                      setChoice={setChoice}
+                      title={current.shift ? "Keep the camera dates" : queue === "spot_check" ? `${takenWords(current.suggested)} is right` : takenWords(current.suggested)}
+                      note={current.shift ? takenWords(current.suggested) : sourceWords(current.suggested)}
+                      tag={current.shift ? (review?.flags.includes("unset_clock") ? "Clock never set" : cameraClash ? "Clash" : undefined) : "Suggested"}
+                      bad={!!current.shift}
+                    />
                   )}
-                  {current.shift && (
-                    <Answer id="shift" choice={choice} setChoice={setChoice} title={shiftWords(current.shift)} note="Each photo keeps its own time" suggested />
-                  )}
-                  {current.suggested && (
-                    <Answer id="suggested" choice={choice} setChoice={setChoice} title={takenWords(current.suggested)} note="The date most of the group would get" suggested={!current.shift} />
-                  )}
-                  {answers.map((a, i) => (
-                    <Answer key={i} id={`a${i}`} choice={choice} setChoice={setChoice} title={takenWords(a.date)} note={a.label} suggested={a.is_suggestion} />
-                  ))}
+                  {answers.map((a, i) => {
+                    const clash = review?.evidence?.dates_found?.some((d) => d.value === a.date.value && d.is_conflict);
+                    return <Answer key={i} id={`a${i}`} choice={choice} setChoice={setChoice} title={takenWords(a.date)} note={a.label} tag={clash ? "Clash" : undefined} bad={clash} />;
+                  })}
                   <label className={`answer${choice === "other" ? " picked" : ""}`}>
                     <input type="radio" name="rv-answer" checked={choice === "other"} onChange={() => setChoice("other")} />
                     <span className="answer-text">
                       <strong>Another date</strong>
-                      {choice === "other" ? (
-                        <input className="input" aria-label="Another date" placeholder="1988, 1988-07 or 1988-07-14" value={typed} onChange={(e) => setTyped(e.target.value)} />
-                      ) : (
-                        <span className="muted">Day, month or year</span>
-                      )}
                     </span>
+                    {choice !== "other" && <span className="muted rv-tag-plain">Day, month or year</span>}
                   </label>
+                  {choice === "other" && <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} />}
                 </div>
+              )}
+              {(!noIdea || typedDate) && (
                 <button className="btn primary wide" onClick={() => void accept()}>
                   {busy ? "Working…" : buttonWords}
                 </button>
-                <div className="rv-row-split">
-                  <button className="btn" onClick={() => setChoice("nodate")}>
+              )}
+              <div className="rv-row-split">
+                {!current.shift && (
+                  <button className="btn" onClick={noDate}>
                     There is no date
                   </button>
-                  <button className="btn" onClick={leaveForLater}>
-                    Leave for later <span className="kbd">L</span>
-                  </button>
-                </div>
+                )}
+                <button className="btn" onClick={leaveForLater}>
+                  Leave for later <span className="kbd">L</span>
+                </button>
               </div>
-              {review && (
-                <div className="rv-box">
-                  <div className="dr-line">
-                    <strong>What the app found</strong>
-                    <span className="muted">{review.date_score !== null ? `Date score ${review.date_score}` : ""}</span>
-                  </div>
-                  <div className="rv-facts">
-                    {review.answers.map((a, i) => (
-                      <FactRow key={i} label={a.label} value={takenWords(a.date)} />
-                    ))}
-                    {review.flags.map((f) => (
-                      <FactRow key={f} label="Warning" value={FLAG_WORDS[f]} bad />
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </aside>
+            </div>
+            {review && <Found review={review} />}
+          </>
+        )
+      }
+    >
+      {groups && !ordered.length && <p className="rv-empty">Nothing waits in this list. Choose another list in the sidebar.</p>}
+      {shown.map((g) => {
+        const i = ordered.indexOf(g);
+        const open = g.group_id === currentId;
+        const kind = `${GROUP_BY_WORDS[g.group_by]}, ${plural(g.photo_count, "photo")}`;
+        const right = g.shift ? shiftShort(g.shift) : g.suggested ? (g.suggested.is_limit ? "No suggestion" : takenWords(g.suggested).replace(", month not known", "").replace(", day not known", "")) : "No suggestion";
+        if (!open) {
+          return (
+            <button key={g.group_id} className="rv-group closed" aria-expanded={false} onClick={() => setIndex(i)}>
+              <ChevronRight size={14} className="rv-chev" aria-hidden="true" />
+              <span className="rv-strip">
+                {(strips[g.group_id] ?? []).map((p) => (
+                  <img key={p.photo_id} alt="" src={photoImage(p, "small")} />
+                ))}
+              </span>
+              <span className="rv-group-words">
+                <strong>{pathWords(g.heading)}</strong>
+                <span className="muted">
+                  {kind}
+                  {later.has(g.group_id) && (
+                    <>
+                      {" · "}
+                      <span className="later">Left for later</span>
+                    </>
+                  )}
+                </span>
+              </span>
+              <span className="spacer" />
+              <span className="rv-group-right">{right}</span>
+            </button>
+          );
+        }
+        return (
+          <div key={g.group_id} className="rv-group open">
+            <div className="rv-group-head">
+              <button className="rv-fold" aria-expanded onClick={() => setIndex(i)} aria-label={g.heading}>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              <strong>{pathWords(g.heading)}</strong>
+              <span className="muted">{kind}</span>
+              {later.has(g.group_id) && <span className="later">Left for later</span>}
+              <span className="spacer" />
+              <button
+                className="link"
+                title="Untick a photo and it stays in the list for its own decision"
+                onClick={() => setUnticked(unticked.size ? new Set() : new Set((photos ?? []).map((p) => p.photo.photo_id)))}
+              >
+                {unticked.size ? "Tick all" : "Untick all"}
+              </button>
+            </div>
+            {photos === null ? (
+              <p className="rv-empty">Loading…</p>
+            ) : (
+              <div className="rv-thumbs">
+                {photos.map((p) => (
+                  <ReviewThumb
+                    key={p.photo.photo_id}
+                    item={p}
+                    move={moved.get(p.photo.photo_id) ?? null}
+                    ticked={!unticked.has(p.photo.photo_id)}
+                    focused={focusId === p.photo.photo_id}
+                    onTick={(on) =>
+                      setUnticked((s) => {
+                        const next = new Set(s);
+                        if (on) next.delete(p.photo.photo_id);
+                        else next.add(p.photo.photo_id);
+                        return next;
+                      })
+                    }
+                    onFocus={() => setFocusId(p.photo.photo_id)}
+                    onOpen={() => onOpenLarge(photos.map((x) => x.photo.photo_id), p.photo.photo_id)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {restCount > 0 && (
+        <p className="rv-more muted">
+          and {plural(restCount, "more group")}
+          {restPhotos ? `, ${plural(restPhotos, "photo")}` : ""}
+        </p>
+      )}
+    </ReviewPane>
+  );
+}
+
+/** A folder path in the boards' words: "Laptop › Scans › Greece 1987". */
+function pathWords(heading: string): string {
+  return heading.replace(/\s*[/\\]\s*/g, " › ");
+}
+
+/** Why the question is asked, in plain words. */
+function whyWords(g: ReviewGroup, review: DateReview | null, noIdea: boolean): string {
+  if (g.shift) {
+    const ref = review?.evidence?.dates_found?.find((d) => d.family === "gps" && !d.is_conflict);
+    return `The camera clock was wrong. ${ref ? "The GPS times of these photos show" : "The photos around them show"} how far it is out.`;
+  }
+  if (noIdea) {
+    const limit = g.suggested?.is_limit ? ` They were taken before ${plainDate(g.suggested.value)}, when the files were saved.` : "";
+    return `Nothing says when these were taken.${limit}`;
+  }
+  return review?.why ?? "";
+}
+
+/** What the app found: each date with where it came from and its points (or Clash, or Limit). */
+function Found({ review }: { review: DateReview }) {
+  const rows = review.evidence?.dates_found ?? [];
+  return (
+    <div className="rv-box rv-found">
+      <div className="rv-found-head">
+        <strong>What the app found</strong>
+        <span className="muted">{review.date_score !== null ? `Date Score ${review.date_score}` : ""}</span>
+      </div>
+      <div className="rv-found-rows">
+        {rows.map((r, i) => {
+          const v = foundVerdict(r);
+          return (
+            <div key={i} className="rv-found-row">
+              <span className="muted">{r.label}</span>
+              <span className={r.is_conflict ? "bad" : ""}>{takenWords({ value: r.value, precision: r.precision, source: r.family })}</span>
+              <span className={v.bad ? "bad" : "muted"}>{v.text}</span>
+            </div>
+          );
+        })}
+        {!rows.length &&
+          review.answers.map((a, i) => (
+            <div key={`a${i}`} className="rv-found-row">
+              <span className="muted">{a.label}</span>
+              <span>{takenWords(a.date)}</span>
+              <span />
+            </div>
+          ))}
+        {review.flags.map((f) => (
+          <div key={f} className="rv-found-row">
+            <span className="muted">Warning</span>
+            <span className="bad">{FLAG_WORDS[f]}</span>
+            <span />
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function FactRow({ label, value, bad }: { label: string; value: string; bad?: boolean }) {
+/** Enter the date: Day, Month or Year, then the date at that exactness. */
+function DateEntry({ exact, setExact, value, setValue }: { exact: Exactness; setExact: (e: Exactness) => void; value: string; setValue: (v: string) => void }) {
   return (
-    <>
-      <span className="muted">{label}</span>
-      <span className={bad ? "bad" : ""}>{value}</span>
-    </>
+    <div className="rv-date-entry">
+      <div className="dr-line">
+        <strong>Enter the date</strong>
+        <div className="seg" role="group" aria-label="How exact">
+          {(["day", "month", "year"] as const).map((k) => (
+            <button
+              key={k}
+              className={exact === k ? "on" : ""}
+              aria-pressed={exact === k}
+              onClick={() => {
+                setExact(k);
+                setValue(k === "year" ? value.slice(0, 4) : k === "month" ? value.slice(0, 7) : "");
+              }}
+            >
+              {k[0].toUpperCase() + k.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <input
+        className="input"
+        aria-label="The date"
+        type={exact === "day" ? "date" : exact === "month" ? "month" : "number"}
+        min={exact === "year" ? 1800 : undefined}
+        max={exact === "year" ? 2100 : undefined}
+        placeholder={exact === "year" ? "Year, such as 1988" : undefined}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+    </div>
   );
 }
 
-function Answer({ id, choice, setChoice, title, note, suggested }: { id: Choice; choice: Choice; setChoice: (c: Choice) => void; title: string; note: string; suggested?: boolean }) {
+function Answer({ id, choice, setChoice, title, note, tag, bad }: { id: Choice; choice: Choice; setChoice: (c: Choice) => void; title: string; note: string; tag?: string; bad?: boolean }) {
   return (
     <label className={`answer${choice === id ? " picked" : ""}`}>
       <input type="radio" name="rv-answer" checked={choice === id} onChange={() => setChoice(id)} />
@@ -542,48 +720,53 @@ function Answer({ id, choice, setChoice, title, note, suggested }: { id: Choice;
         <strong>{title}</strong>
         <span className="muted">{note}</span>
       </span>
-      {suggested && <span className="tag-suggested">Suggested</span>}
+      {tag && <span className={bad ? "rv-tag bad" : "rv-tag good"}>{tag}</span>}
     </label>
   );
 }
 
-function ReviewThumb({ item, ticked, focused, onTick, onFocus, onOpen }: {
+function ReviewThumb({ item, move, ticked, focused, onTick, onFocus, onOpen }: {
   item: ReviewPhoto;
+  move: ShiftRow | null;
   ticked: boolean;
   focused: boolean;
   onTick: (on: boolean) => void;
   onFocus: () => void;
   onOpen: () => void;
 }) {
-  const changes = item.will_get && item.current && item.will_get.value !== item.current.value;
+  const from = move?.old ?? item.current;
+  const to = move?.new ?? item.will_get;
+  const changes = !!(to && from && to.value !== from.value);
   return (
     <div className={`rv-thumb${ticked ? "" : " off"}${focused ? " focused" : ""}`}>
-      <img alt={item.photo.file_name} src={photoImage(item.photo, "small")} onClick={onFocus} onDoubleClick={onOpen} />
-      <input type="checkbox" aria-label={`Include ${item.photo.file_name}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} />
+      <span className="rv-thumb-pic">
+        <img alt={item.photo.file_name} src={photoImage(item.photo, "small")} onClick={onFocus} onDoubleClick={onOpen} />
+        <input type="checkbox" aria-label={`Include ${item.photo.file_name}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} />
+      </span>
       {changes ? (
         <>
-          <span className="old">{takenWords(item.current)}</span>
-          <span className="new">{takenWords(item.will_get)}</span>
+          <span className="old">{shortDate(from)}</span>
+          <span className="new">{shortDate(to)}</span>
         </>
       ) : (
-        <span className={item.will_get ? "new" : "muted"}>{takenWords(item.will_get ?? item.current)}</span>
+        <span className={to ? "new" : "muted"}>{shortDate(to ?? from)}</span>
       )}
     </div>
   );
 }
 
 /** Notes files disagree: each photo opens side by side with its notes file. */
-function SidecarList({ node, onCompare, refreshToken }: { node: TreeNode | null; onCompare: (id: number) => void; refreshToken: number }) {
+function SidecarList({ onCompare, refreshToken }: { onCompare: (id: number) => void; refreshToken: number }) {
   const { fail } = useNotices();
   const [items, setItems] = useState<PhotoSummary[] | null>(null);
   useEffect(() => {
-    if (!node) {
-      setItems([]);
-      return;
-    }
     let live = true;
-    call("filters/get_node_filter", { node_ref: node.node_ref })
-      .then((filter) => call("filters/list_photos", { filter, page_size: 500 }))
+    call("filters/list_tree_nodes", { tree: "needs_review", page_size: 100 })
+      .then((p) => {
+        const node = p.items.find((x) => x.label === "Notes files disagree");
+        if (!node) return { items: [] as PhotoSummary[] };
+        return call("filters/get_node_filter", { node_ref: node.node_ref }).then((filter) => call("filters/list_photos", { filter, page_size: 500 }));
+      })
       .then((p) => live && setItems(p.items))
       .catch((e) => {
         if (!live) return;
@@ -593,35 +776,25 @@ function SidecarList({ node, onCompare, refreshToken }: { node: TreeNode | null;
     return () => {
       live = false;
     };
-  }, [node, refreshToken, fail]);
+  }, [refreshToken, fail]);
+  if (items === null) return <p className="rv-empty">Loading…</p>;
+  if (!items.length) return <p className="rv-empty">No notes files disagree with their photos.</p>;
   return (
-    <section className="rv-middle" aria-label="Notes files disagree">
-      <div className="rv-head">
-        <strong>Notes files disagree</strong>
-        <span className="muted">A photo and its notes file say different things. Nothing changes until you finish in compare.</span>
-      </div>
-      {items === null ? (
-        <p className="rv-empty">Loading…</p>
-      ) : !items.length ? (
-        <p className="rv-empty">No notes files disagree with their photos.</p>
-      ) : (
-        <div className="dp-cards">
-          {items.map((p) => (
-            <div key={p.photo_id} className="dp-card">
-              <span className="dp-photo">
-                <img alt={p.file_name} src={photoImage(p, "small")} />
-              </span>
-              <span className="words">
-                <strong>{p.file_name}</strong>
-                <span className="muted">{takenWords(p.taken)}</span>
-              </span>
-              <button className="btn" onClick={() => onCompare(p.photo_id)}>
-                Compare
-              </button>
-            </div>
-          ))}
+    <div className="dp-cards">
+      {items.map((p) => (
+        <div key={p.photo_id} className="dp-card">
+          <span className="dp-photo">
+            <img alt={p.file_name} src={photoImage(p, "small")} />
+          </span>
+          <span className="words">
+            <strong>{p.file_name}</strong>
+            <span className="muted">{takenWords(p.taken)}</span>
+          </span>
+          <button className="btn" onClick={() => onCompare(p.photo_id)}>
+            Compare
+          </button>
         </div>
-      )}
-    </section>
+      ))}
+    </div>
   );
 }
