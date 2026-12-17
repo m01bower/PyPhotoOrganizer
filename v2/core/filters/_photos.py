@@ -509,8 +509,21 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
         return f"{no}date level {_either(r['levels'])}"
     if k == "review_status":
         return f"{no}review status {_either(r['statuses'])}"
-    if k == "issue":
-        return f"{no}with issue {_either([ISSUE_NAMES[i].lower() for i in r['issues']])}"
+    if k in ("issue", "date_flag"):
+        return f"{no}with {'issue' if k == 'issue' else 'date flag'} {_either([ISSUE_NAMES[i].lower() for i in r['issues']])}"
+    if k == "library":
+        names = {row[0]: row[1] for row in runtime.db().query("SELECT id, name FROM StorageRoots")}
+        return f"{no}from library {_either([names.get(i, f'{i} (removed)') for i in r['root_ids']])}"
+    if k == "date_conflict":
+        return "Dates agree" if neg else "Dates disagree"
+    if k == "folder_reliability":
+        return f"{no}in a folder " + " or ".join(_range_text(rg, "%") for rg in r["number_ranges"]) + " reliable"
+    if k == "folder_photos":
+        return f"{no}in a folder with " + " or ".join(_range_text(rg, "dated photos") for rg in r["number_ranges"])
+    if k == "accepted_by":
+        return f"{no}date accepted by {_either(r['words'])}"
+    if k == "status_keyword":
+        return f"{no}with status keyword {_either(r['words'])}"
     if k == "in_album":
         if not r["album_ids"]:
             return f"{no}in no album"

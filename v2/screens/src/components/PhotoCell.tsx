@@ -1,6 +1,6 @@
 /**
- * One photo in a grid or strip with its marks in the corners (Spec 7, Grid): the tick, the review
- * level (or an orange warning sign for a photo with an issue and no level waiting) top left,
+ * One photo in a grid or strip with its marks in the corners (Spec 7, Grid): the tick, then an
+ * orange warning sign for a photo with an issue, else its date level (2-5) while it waits for review, top left;
  * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X crosses the whole
  * photo and fades when pointed at. Badges keep a dark backing in both themes.
  */
@@ -92,7 +92,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
                 <Check size={12} strokeWidth={3} />
               </span>
             )}
-            {waitingLevel(photo) ? <LevelBadge level={waitingLevel(photo)} /> : photo.has_issue && <IssueBadge />}
+            {photo.has_issue ? <IssueBadge /> : <LevelBadge level={waitingLevel(photo)} />}
             {photo.media_kind === "video" && (
               <span className="badge" title="Video">
                 <Play size={11} fill="currentColor" aria-hidden="true" />

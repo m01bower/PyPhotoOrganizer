@@ -5,13 +5,16 @@
  * go saves the change (there is no Save button). Every change is listed with its own remove
  * button; Back to the original removes them all. The original file is never changed.
  */
+import { ChevronLeft, ChevronRight, Crop as CropIcon, Eye, Redo2, RotateCcw, RotateCw, Ruler, Sparkles, Undo2, WandSparkles, Waves } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { call, photoImage } from "../api/client";
 import type { BatchResult, EditKind, EditList } from "../api/types";
 import { usePhotoSummaries } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
-import { editWords, isNeutral, proposed, signed } from "./engine";
+import { ChangesBox, type ChangeLine } from "./ChangesBox";
+import { changeWords, editWords, isNeutral, proposed, signed } from "./engine";
+import { FitPicture, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
 import { usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -32,10 +35,10 @@ const SHAPES: { shape: Shape; label: string; ratio: number | null }[] = [
   { shape: "free", label: "Free", ratio: null },
   { shape: "as_taken", label: "As taken", ratio: null },
   { shape: "square", label: "Square", ratio: 1 },
-  { shape: "4:3", label: "4:3", ratio: 4 / 3 },
-  { shape: "3:2", label: "3:2", ratio: 3 / 2 },
-  { shape: "7:5", label: "7:5", ratio: 7 / 5 },
-  { shape: "16:9", label: "16:9", ratio: 16 / 9 },
+  { shape: "4:3", label: "4 : 3", ratio: 4 / 3 },
+  { shape: "3:2", label: "3 : 2", ratio: 3 / 2 },
+  { shape: "7:5", label: "7 : 5", ratio: 7 / 5 },
+  { shape: "16:9", label: "16 : 9", ratio: 16 / 9 },
 ];
 
 const FULL: Crop = { shape: "free", orientation: "wide", left: 0, top: 0, right: 1, bottom: 1 };
@@ -44,7 +47,7 @@ const LIGHT: { kind: EditKind; label: string }[] = [
   { kind: "contrast", label: "Contrast" },
   { kind: "saturation", label: "Saturation" },
 ];
-const TURN_WORDS = ["", "Turned right", "Turned upside down", "Turned left"];
+const TURN_WORDS = ["", "Right", "Upside down", "Left"];
 
 /** Width ÷ height of the crop, as fractions of the picture; null when free. */
 function fractionRatio(c: Crop, size: { w: number; h: number }): number | null {
@@ -90,6 +93,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const [redEyeClicks, setRedEyeClicks] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [size, setSize] = useState({ w: 4, h: 3 });
+  const [zoom, setZoom] = useState(1);
+  const [title, setTitle] = useState<string | null>(null);
   const changed = useRef(new Set<number>());
   const frame = useRef<HTMLDivElement>(null);
   usePhotoSummaries(ids);
@@ -110,8 +115,21 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     setDraft({});
     setCrop(null);
     setRedEyeClicks(false);
+    setZoom(1);
     void load();
   }, [load]);
+
+  // The photo's title, when it has one, names it in the top bar (board EditView: "Edit Boat home").
+  useEffect(() => {
+    let live = true;
+    setTitle(null);
+    call("filters/get_photo", { photo_id: photoId })
+      .then((d) => live && setTitle(d.title?.trim() || null))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [photoId]);
 
   const edits = useMemo(() => list?.edits ?? [], [list]);
   const find = (kind: EditKind) => edits.find((e) => e.kind === kind);
@@ -293,8 +311,9 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   };
 
   // Keys: captured so Photo Review's own keys wait while the edit view is open.
-  const keys = useRef({ close, go, undo, redo, quickFix, turn, startCrop, useCrop, straightenForMe, toUnderwater, crop, redEyeClicks });
-  keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, straightenForMe, toUnderwater, crop, redEyeClicks };
+  const onZoom = (dir: 1 | -1 | 0) => setZoom((z) => zoomStep(z, dir));
+  const keys = useRef({ close, go, undo, redo, quickFix, turn, startCrop, useCrop, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom });
+  keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".uw-view")) return; // the underwater fix opened from here has the keys
@@ -307,6 +326,9 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       let handled = true;
       if (ctrl && key === "z" && !e.shiftKey) void k.undo();
       else if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) void k.redo();
+      else if (ctrl && (key === "+" || key === "=")) k.onZoom(1);
+      else if (ctrl && (key === "-" || key === "_")) k.onZoom(-1);
+      else if (ctrl && key === "0") k.onZoom(0);
       else if (ctrl) handled = false;
       else if (e.key === "Escape") {
         if (k.crop) setCrop(null);
@@ -395,29 +417,31 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     if (loadError) return <div className="ed-message error">This photo could not be opened: {loadError}</div>;
     if (st.error && !st.picture) return <div className="ed-message error">The picture could not be drawn: {st.error}</div>;
     if (!st.picture) return <div className="ed-message">Drawing the photo…</div>;
+    const mine = which === "edited";
     return (
-      <div
-        className={`ed-frame${redEyeClicks && which === "edited" ? " clicking" : ""}`}
-        ref={which === "edited" ? frame : undefined}
-        onClick={which === "edited" ? onPictureClick : undefined}
-        onPointerMove={which === "edited" ? onCropMove : undefined}
-        onPointerUp={which === "edited" ? onCropUp : undefined}
+      <FitPicture
+        src={st.picture.url}
+        alt={mine ? `${name}, edited` : `${name}, original`}
+        zoom={zoom}
+        label={look === "side" ? (mine ? "Edited" : "Original") : undefined}
+        frameRef={mine ? frame : undefined}
+        frameClass={redEyeClicks && mine ? "clicking" : ""}
+        onClick={mine ? onPictureClick : undefined}
+        onPointerMove={mine ? onCropMove : undefined}
+        onPointerUp={mine ? onCropUp : undefined}
+        onSize={mine ? setSize : undefined}
+        pan={!(mine && (crop || redEyeClicks))}
       >
-        <img
-          src={st.picture.url}
-          alt={which === "edited" ? `${name}, edited` : `${name}, original`}
-          draggable={false}
-          onLoad={(e) => {
-            const img = e.currentTarget;
-            if (which === "edited" && img.naturalWidth) setSize({ w: img.naturalWidth, h: img.naturalHeight });
-          }}
-        />
-        {which === "edited" && crop && (
+        {mine && crop && (
           <div
             className="ed-crop"
             style={{ left: `${crop.left * 100}%`, top: `${crop.top * 100}%`, width: `${(crop.right - crop.left) * 100}%`, height: `${(crop.bottom - crop.top) * 100}%` }}
             onPointerDown={onCropDown("move")}
           >
+            <span className="ed-third v1" />
+            <span className="ed-third v2" />
+            <span className="ed-third h1" />
+            <span className="ed-third h2" />
             {["tl", "tr", "bl", "br"].map((c) => (
               <span key={c} className={`ed-corner ${c}`} onPointerDown={onCropDown(c)} />
             ))}
@@ -425,14 +449,17 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         )}
         {st.drawing && <span className="ed-drawing">Drawing…</span>}
         {st.error && st.picture && <span className="ed-drawing error">{st.error}</span>}
-      </div>
+      </FitPicture>
     );
   };
 
-  const changes = [
-    ...edits.map((e) => ({ key: `e${e.edit_id}`, label: e.name, remove: () => guard() && void change(`Remove ${e.name}`, () => call("edits/remove_edit", { photo_id: photoId, edit_id: e.edit_id })) })),
+  const changes: ChangeLine[] = [
+    ...edits.map((e) => {
+      const w = changeWords(e);
+      return { key: `e${e.edit_id}`, ...w, remove: () => guard() && void change(`Remove ${w.label}`, () => call("edits/remove_edit", { photo_id: photoId, edit_id: e.edit_id })) };
+    }),
     ...(list?.quarter_turns
-      ? [{ key: "turn", label: TURN_WORDS[list.quarter_turns], remove: () => turn((4 - list.quarter_turns) % 4) }]
+      ? [{ key: "turn", label: "Turned", detail: TURN_WORDS[list.quarter_turns], remove: () => turn((4 - list.quarter_turns) % 4) }]
       : []),
   ];
 
@@ -440,17 +467,18 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     <div className="ed-view" role="dialog" aria-label="Edit view">
       <header className="ed-top">
         <BackToPhotos onBack={close} escHint />
-        <strong className="ed-title">Edit {name}</strong>
+        <strong className="ed-title">Edit {title ?? name}</strong>
         <span className="muted">
           {index + 1} of {ids.length}
         </span>
         <span className="ed-spacer" />
         <button className="btn" onClick={() => void undo()} title="Undo the last change (Ctrl+Z)">
-          ↶ Undo
+          <Undo2 size={14} aria-hidden="true" /> Undo
         </button>
         <button className="btn" onClick={() => void redo()} title="Redo (Ctrl+Y)">
-          ↷ Redo
+          <Redo2 size={14} aria-hidden="true" /> Redo
         </button>
+        <ZoomButtons zoom={zoom} onZoom={onZoom} />
         <div className="seg" role="group" aria-label="Show">
           {(["edited", "original", "side"] as Look[]).map((l) => (
             <button key={l} className={look === l ? "on" : ""} aria-pressed={look === l} onClick={() => setLook(l)}>
@@ -462,24 +490,18 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       <div className="ed-main">
         <div className="ed-stage">
           <button className="ed-arrow left" aria-label="Previous photo" onClick={() => go(-1)}>
-            ‹
+            <ChevronLeft size={20} aria-hidden="true" />
           </button>
           {look === "side" ? (
             <div className="ed-side">
-              <figure>
-                {picture("original")}
-                <figcaption>Original</figcaption>
-              </figure>
-              <figure>
-                {picture("edited")}
-                <figcaption>Edited</figcaption>
-              </figure>
+              <div className="ed-side-cell">{picture("original")}</div>
+              <div className="ed-side-cell">{picture("edited")}</div>
             </div>
           ) : (
             picture(look)
           )}
           <button className="ed-arrow right" aria-label="Next photo" onClick={() => go(1)}>
-            ›
+            <ChevronRight size={20} aria-hidden="true" />
           </button>
         </div>
         <aside className="ed-panel">
@@ -489,43 +511,41 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                 <span className="box-title ed-box-title">Crop</span>
               </div>
               <div className="box-body ed-col">
-                <p className="ed-hint">Drag the corners, or pick a shape.</p>
+                <p className="ed-hint">Drag a corner, or drag the middle to move it.</p>
                 <div className="ed-shapes">
                   {SHAPES.map((s) => (
-                    <button key={s.shape} className={`pill${crop.shape === s.shape ? " on" : ""}`} onClick={() => setCrop(fitShape({ ...crop, shape: s.shape }, size))}>
+                    <button key={s.shape} className={`btn${crop.shape === s.shape ? " on" : ""}`} aria-pressed={crop.shape === s.shape} onClick={() => setCrop(fitShape({ ...crop, shape: s.shape }, size))}>
                       {s.label}
                     </button>
                   ))}
                 </div>
-                <div className="seg" role="group" aria-label="Crop direction">
-                  {(["wide", "tall"] as const).map((o) => (
-                    <button
-                      key={o}
-                      className={crop.orientation === o ? "on" : ""}
-                      onClick={() => {
-                        if (crop.shape === "free" || crop.shape === "as_taken" || crop.shape === "square") {
-                          notify("Wide or tall is for the 4:3, 3:2, 7:5 and 16:9 shapes. Pick one of those first.", "info");
-                          return;
-                        }
-                        setCrop(fitShape({ ...crop, orientation: o }, size));
-                      }}
-                    >
-                      {o === "wide" ? "Wide" : "Tall"}
-                    </button>
-                  ))}
+                <button
+                  className="link ed-back"
+                  onClick={() => {
+                    if (crop.shape === "free" || crop.shape === "as_taken" || crop.shape === "square") {
+                      notify("Tall or wide is for the 4 : 3, 3 : 2, 7 : 5 and 16 : 9 shapes. Pick one of those first.", "info");
+                      return;
+                    }
+                    setCrop(fitShape({ ...crop, orientation: crop.orientation === "wide" ? "tall" : "wide" }, size));
+                  }}
+                >
+                  {crop.orientation === "wide" ? "Make it tall" : "Make it wide"}
+                </button>
+                <div className="ed-pair">
+                  <button className="btn primary" onClick={useCrop}>
+                    Crop <span className="kbd">Enter</span>
+                  </button>
+                  <button className="btn" onClick={() => setCrop(null)}>
+                    Cancel
+                  </button>
                 </div>
-                <button className="btn primary wide" onClick={useCrop}>
-                  Use this crop <span className="kbd">Enter</span>
-                </button>
-                <button className="btn wide" onClick={() => setCrop(null)}>
-                  Cancel the crop
-                </button>
               </div>
             </div>
           ) : (
             <>
               <button className="ed-quick" onClick={quickFix}>
-                <span>
+                <WandSparkles size={18} aria-hidden="true" className="ed-quick-icon" />
+                <span className="ed-quick-words">
                   <strong>Quick Fix</strong>
                   <span className="ed-hint">Levels, contrast and colour</span>
                 </span>
@@ -533,22 +553,22 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
               </button>
               <div className="ed-tools">
                 <button className="btn" onClick={startCrop}>
-                  Crop <span className="kbd">C</span>
+                  <CropIcon size={14} aria-hidden="true" /> Crop <span className="kbd">C</span>
                 </button>
                 <button className="btn" onClick={() => turn(1)}>
-                  Turn <span className="kbd">R</span>
+                  <RotateCw size={14} aria-hidden="true" /> Turn <span className="kbd">R</span>
                 </button>
                 <button className={`btn${redEyeClicks ? " on" : ""}`} onClick={() => void redEye()}>
-                  Red-eye
+                  <Eye size={14} aria-hidden="true" /> Red-eye
                 </button>
-                <button className="btn" onClick={autoEnhance}>
-                  Auto Enhance
+                <button className="btn" onClick={autoEnhance} title="Auto Enhance: light and colour">
+                  <Sparkles size={14} aria-hidden="true" /> Enhance
                 </button>
                 <button className="btn" onClick={() => turn(3)}>
-                  Turn left
+                  <RotateCcw size={14} aria-hidden="true" /> Turn left
                 </button>
-                <button className="btn" onClick={toUnderwater}>
-                  Underwater fix <span className="kbd">U</span>
+                <button className="btn" onClick={toUnderwater} title="Underwater fix (U)">
+                  <Waves size={14} aria-hidden="true" /> Underwater
                 </button>
               </div>
               {redEyeClicks && (
@@ -577,8 +597,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                     }}
                     onSave={(v) => list && save("straighten", { angle: v }, "Straighten")}
                   />
-                  <button className="btn wide" onClick={() => void straightenForMe()}>
-                    Straighten for me <span className="kbd">S</span>
+                  <button className="btn wide ed-left" onClick={() => void straightenForMe()}>
+                    <Ruler size={14} aria-hidden="true" /> <span className="ed-grow">Straighten for me</span> <span className="kbd">S</span>
                   </button>
                 </div>
               </div>
@@ -606,25 +626,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
               </div>
             </>
           )}
-          <div className="box">
-            <div className="box-head">
-              <span className="box-title ed-box-title">What you changed</span>
-            </div>
-            <div className="box-body ed-col">
-              {changes.length === 0 && <p className="ed-hint">No changes yet.</p>}
-              {changes.map((c) => (
-                <div key={c.key} className="ed-change">
-                  <span>{c.label}</span>
-                  <button className="ed-reset" aria-label={`Remove ${c.label}`} title={`Remove ${c.label}`} onClick={c.remove}>
-                    ×
-                  </button>
-                </div>
-              ))}
-              <button className="btn wide" onClick={backToOriginal}>
-                Back to the original
-              </button>
-            </div>
-          </div>
+          <ChangesBox changes={changes} onBackToOriginal={backToOriginal} />
           <p className="ed-hint">{busy ? `Saving: ${busy}…` : "Changes are saved as you make them. Your original photo is never altered."}</p>
         </aside>
       </div>

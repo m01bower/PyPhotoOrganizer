@@ -22,7 +22,9 @@ async function edit(ui) {
 
 /** Photo Review, newest first, the seven photos of dive-1 selected. */
 async function selectDive(ui) {
+  await ui.click({ selector: 'button.view-btn' });
   await ui.click({ selector: '[aria-label=Order] button', name: 'Newest first' });
+  await ui.key('Escape');
   await ui.click({ selector: '[role=gridcell][data-photo-id="25"]' });
   await ui.click({ selector: '[role=gridcell][data-photo-id="19"]' }, { modifiers: ['shift'] });
 }
@@ -55,11 +57,11 @@ module.exports = {
   },
   async EditView(ui) {
     await edit(ui);
-    ui.note('differs: the Edit view shows a photo smaller than the screen at its own size, not fitted to the view');
   },
   async EditCrop(ui) {
     await edit(ui);
     await ui.key('c');
+    await ui.click({ selector: '.ed-shapes button', name: '4 : 3' });
   },
   async EditBeforeAfter(ui) {
     await edit(ui);

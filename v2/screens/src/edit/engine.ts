@@ -96,3 +96,36 @@ export function signed(n: number, unit = ""): string {
   if (n === 0) return `0${unit}`;
   return `${n > 0 ? "+" : "−"}${Math.abs(n)}${unit}`;
 }
+
+const WATER_WORDS: Record<string, string> = { blue_ocean: "Blue ocean", green_lake: "Green lake" };
+const SHAPE_WORDS: Record<string, string> = { free: "Free shape", as_taken: "As taken", square: "Square" };
+
+/** One line of What you changed: the change and its setting ("Straightened", "−3°"). */
+export function changeWords(e: Edit, touchedUp = false): { label: string; detail: string } {
+  const p = e.params;
+  switch (e.kind) {
+    case "quick_fix":
+      return { label: "Quick Fix", detail: "Levels, contrast and colour" };
+    case "auto_enhance":
+      return { label: "Auto Enhance", detail: "Light and colour" };
+    case "straighten":
+      return { label: "Straightened", detail: signed(Number(p.angle ?? 0), "°") };
+    case "brightness":
+    case "contrast":
+    case "saturation":
+      return { label: e.kind[0].toUpperCase() + e.kind.slice(1), detail: signed(Number(p.amount ?? 0)) };
+    case "crop": {
+      const shape = String(p.shape ?? "free");
+      const words = SHAPE_WORDS[shape] ?? `${shape.replace(":", " : ")} ${p.orientation === "tall" ? "tall" : "wide"}`;
+      return { label: "Cropped", detail: words };
+    }
+    case "red_eye": {
+      const n = Array.isArray(p.eyes) ? p.eyes.length : 0;
+      return { label: "Red-eye", detail: `${n} eye${n === 1 ? "" : "s"}` };
+    }
+    case "underwater":
+      return { label: "Underwater fix", detail: `${WATER_WORDS[String(p.water_type)] ?? "On"}${touchedUp ? ", touched up" : ""}` };
+    default:
+      return { label: e.name, detail: "" };
+  }
+}

@@ -625,3 +625,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .heart-icon.on { color: #e5607a; }
 .node { min-height: 24px; }
 .node-label { padding-top: 3px; padding-bottom: 3px; }
+.quick-row { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; border-top: 1px solid var(--line); padding: 7px 4px; margin-top: 4px; color: var(--text); text-align: left; }
+.quick-row:hover { background: var(--surface-3); }
+.quick-row .grow { flex: 1; }
+.dates-check { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--amber); }
+.dates-check.ok { color: var(--text-2); }
+.dates-check.ok svg { color: var(--green); }
+.popover.up { bottom: calc(100% + 6px); top: auto; }
+.correct-many { min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+.correct-many .enter-date { margin: 0; }
+.selection-bar .btn.ghost { display: inline-flex; align-items: center; gap: 6px; }

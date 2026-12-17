@@ -38,8 +38,10 @@ export function isEmptyFilter(f: Filter | null | undefined): boolean {
 /** The sidebar node's filter and the filter bar's rules together ("and"). */
 export function combineFilters(...filters: (Filter | null | undefined)[]): Filter | null {
   const used = filters.filter((f): f is Filter => !isEmptyFilter(f));
-  if (used.length === 0) return null;
-  if (used.length === 1) return used[0];
+  // An empty filter with the in-review switch on (All photos, CC-010) still turns it on.
+  const inReview = filters.some((f) => !!f?.include_in_review);
+  if (used.length === 0) return inReview ? { ...makeFilter(), include_in_review: true } : null;
+  if (used.length === 1) return inReview && !used[0].include_in_review ? { ...used[0], include_in_review: true } : used[0];
   const items: FilterItem[] = used.map((f) => ({ join: "and", node: f.root }));
   return {
     version: FILTER_VERSION,
@@ -127,7 +129,7 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   colour_label: "Colour label",
   favourite: "Favourite",
   red_x: "Red X",
-  date_level: "Review level",
+  date_level: "Date level",
   date_score: "Date Score",
   review_status: "Review status",
   issue: "Issues",
@@ -138,15 +140,34 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   text: "Words",
   owner: "Whose photos",
   photo_ids: "Chosen photos",
+  library: "Library",
+  date_conflict: "Date conflict",
+  date_flag: "Date flags",
+  folder_reliability: "Folder reliability",
+  folder_photos: "Photos in folder",
+  accepted_by: "Accepted by",
+  status_keyword: "Status keywords",
 };
+
+/** The issues a Date flags rule names (the engine's DATE_FLAGS, CC-011); the Issues line has the rest. */
+export const DATE_FLAGS: IssueKind[] = [
+  "midnight", "lone_date", "batch_stamped_time", "stale_sidecar", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier",
+];
+
+/** Library (source) names by root ID, filled as the Library line loads them, for the words on chips. */
+export const LIBRARY_NAMES = new Map<number, string>();
 
 /** The filter window's sections; each one's pin puts "section:<key>" on the bar. */
 export const SECTIONS: { key: string; title: string; kinds: RuleKind[] }[] = [
   { key: "when", title: "When", kinds: ["date_window", "years", "holidays", "duration"] },
-  { key: "where", title: "Where", kinds: ["gps_area", "original_folder", "camera", "import_session"] },
+  { key: "where", title: "Where", kinds: ["gps_area", "original_folder", "camera", "library", "import_session"] },
   { key: "what", title: "What", kinds: ["tag", "in_album", "text"] },
   { key: "marks", title: "Marks", kinds: ["rating", "colour_label", "favourite", "red_x"] },
-  { key: "date_quality", title: "Date quality", kinds: ["issue", "date_level", "date_score", "review_status"] },
+  {
+    key: "date_quality",
+    title: "Date quality",
+    kinds: ["date_level", "date_score", "review_status", "issue", "date_conflict", "date_flag", "folder_reliability", "folder_photos", "accepted_by", "status_keyword"],
+  },
   { key: "whose", title: "Whose photos", kinds: ["owner"] },
 ];
 
@@ -176,6 +197,13 @@ function dateRangeWords(start: string | null | undefined, end: string | null | u
   if (start) return `after ${plainDate(start)}`;
   if (end) return `before ${plainDate(end)}`;
   return "any date";
+}
+
+/** "90% or more", "under 50%", "5 to 19 dated photos". */
+function numberWords(min: number | null | undefined, max: number | null | undefined, unit: string): string {
+  if (max == null) return `${min ?? 0}${unit} or more`;
+  if (min == null) return `${max}${unit} or less`;
+  return min === max ? `${min}${unit}` : `${min} to ${max}${unit}`;
 }
 
 /** The value on a filter bar chip, such as "14 to 21 June 2019" or "4 stars or more". */
@@ -221,6 +249,19 @@ export function ruleValue(r: FilterRule): string {
       return (r.person_ids ?? []).map(personName).join(" or ");
     case "photo_ids":
       return `${r.photo_ids?.length ?? 0} chosen photo${r.photo_ids?.length === 1 ? "" : "s"}`;
+    case "library":
+      return (r.root_ids ?? []).map((id) => LIBRARY_NAMES.get(id) ?? `library ${id}`).join(" or ");
+    case "date_conflict":
+      return "yes";
+    case "date_flag":
+      return (r.issues ?? []).map(issueWords).join(" or ");
+    case "folder_reliability":
+      return (r.number_ranges ?? []).map((g) => numberWords(g.min, g.max, "%")).join(" or ");
+    case "folder_photos":
+      return (r.number_ranges ?? []).map((g) => numberWords(g.min, g.max, " dated photos")).join(" or ");
+    case "accepted_by":
+    case "status_keyword":
+      return (r.words ?? []).join(" or ");
     default:
       return "set";
   }
@@ -262,7 +303,7 @@ export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
  * Favourite and Red X read "yes" or "no" rather than "is not yes".
  */
 export function ruleWords(r: FilterRule): { name: string; not: boolean; value: string } {
-  if (r.kind === "favourite" || r.kind === "red_x") return { name: RULE_WORDS[r.kind], not: false, value: r.negate ? "no" : "yes" };
+  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict") return { name: RULE_WORDS[r.kind], not: false, value: r.negate ? "no" : "yes" };
   return { name: RULE_WORDS[r.kind], not: !!r.negate, value: ruleValue(r) };
 }
 

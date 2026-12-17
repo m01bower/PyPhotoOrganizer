@@ -2,9 +2,11 @@
  * Everything Photo Review needs from the edit screens in one hook, so its own code holds one small block:
  * - openEdit(): key E and Actions › Edit, on the focused photo (the selection, one after another);
  * - openUnderwater(): key U and Actions › Underwater fix, on the selection or the focused photo's dive;
- * - element: the open window, rendered once at the end of Photo Review.
+ * - element: the open window, rendered once at the end of Photo Review;
+ * - selectionButton: "Underwater fix U" for the selection bar (board UnderwaterStart).
  * The callbacks never change, so Photo Review's key handler can hold them.
  */
+import { Waves } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { call } from "../api/client";
 import { useNotices } from "../state/notices";
@@ -84,5 +86,11 @@ export function useEditScreens({ ids, focus, onChanged }: Options) {
     )
   );
 
-  return { openEdit, openUnderwater, element };
+  const selectionButton = (
+    <button className="btn ghost" onClick={openUnderwater} title="Fix the colours of underwater photos">
+      <Waves size={14} aria-hidden="true" /> Underwater fix <span className="kbd">U</span>
+    </button>
+  );
+
+  return { openEdit, openUnderwater, element, selectionButton };
 }
