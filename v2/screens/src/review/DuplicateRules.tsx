@@ -4,6 +4,7 @@
  * list counts change with it; nothing is settled until the operator presses Settle.
  */
 import { useEffect, useState } from "react";
+import { ChevronUp } from "lucide-react";
 import { call } from "../api/client";
 import type { DuplicateRules, DuplicateRulesSaved } from "../api/types";
 import { useNotices } from "../state/notices";
@@ -94,19 +95,17 @@ export function DuplicateRulesPanel({ onDone, onSaved }: Props) {
 
   return (
     <section className="rv-panel-inner" aria-label="Duplicate rules" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="dr-line">
-        <span className="title" style={{ fontSize: 16, fontWeight: 600 }}>
-          Duplicate rules
-        </span>
+      <div className="dr-head">
+        <h2>Duplicate rules</h2>
         <button className="btn primary" onClick={onDone}>
           Done
         </button>
       </div>
       {counts && <span style={{ color: "var(--accent)" }}>{rulesCountWords(counts.nothing, counts.need)}</span>}
 
-      <div className="rv-box">
-        <strong>What counts as the same picture</strong>
-        <div className="seg" role="group" aria-label="What counts as the same picture">
+      <div className="rv-box dr-box">
+        <div className="dp-panel-head">What counts as the same picture</div>
+        <div className="seg full" role="group" aria-label="What counts as the same picture">
           {SAME_PICTURE.map((s) => (
             <button key={s.key} className={rules.same_picture === s.key ? "on" : ""} onClick={() => void save({ ...rules, same_picture: s.key })}>
               {s.label}
@@ -116,8 +115,8 @@ export function DuplicateRulesPanel({ onDone, onSaved }: Props) {
         <span className="muted">{same?.why} The same file, or exactly the same picture, is always a duplicate.</span>
       </div>
 
-      <div className="rv-box">
-        <strong>Which copy to keep</strong>
+      <div className="rv-box dr-box">
+        <div className="dp-panel-head">Which copy to keep</div>
         <div className="dr-order">
           <div>
             <span className="n">1</span> Largest picture <span className="fixed">Always first</span>
@@ -125,14 +124,16 @@ export function DuplicateRulesPanel({ onDone, onSaved }: Props) {
           {rules.tie_order.map((t, i) => (
             <div key={t}>
               <span className="n">{i + 2}</span> {TIE_WORDS[t]}
-              <button className="btn ghost" style={{ marginLeft: "auto" }} aria-label={`Move up: ${TIE_WORDS[t]}`} onClick={() => move(i)}>
-                ↑
-              </button>
+              {i > 0 && (
+                <button className="btn dr-up" aria-label={`Move up: ${TIE_WORDS[t]}`} title="Move up" onClick={() => move(i)}>
+                  <ChevronUp size={12} aria-hidden="true" />
+                </button>
+              )}
             </div>
           ))}
         </div>
         <span className="muted">Preferred folder</span>
-        <div className="seg" role="group" aria-label="Preferred folder" style={{ flexWrap: "wrap" }}>
+        <div className="seg full" role="group" aria-label="Preferred folder" style={{ flexWrap: "wrap" }}>
           {folders.length ? (
             folders.map((f) => (
               <button key={f} className={rules.preferred_folder === f ? "on" : ""} onClick={() => void save({ ...rules, preferred_folder: rules.preferred_folder === f ? null : f })}>
@@ -145,8 +146,8 @@ export function DuplicateRulesPanel({ onDone, onSaved }: Props) {
         </div>
       </div>
 
-      <div className="rv-box">
-        <strong>When details are different</strong>
+      <div className="rv-box dr-box">
+        <div className="dp-panel-head">When details are different</div>
         <div className="dr-line">
           <span>Stars</span>
           <div className="seg" role="group" aria-label="Stars">
@@ -175,10 +176,10 @@ export function DuplicateRulesPanel({ onDone, onSaved }: Props) {
         </div>
       </div>
 
-      <div className="rv-box">
-        <strong>Similar photos</strong>
+      <div className="rv-box dr-box">
+        <div className="dp-panel-head">Similar photos</div>
         <span className="muted">Shots taken within</span>
-        <div className="seg" role="group" aria-label="Shots taken within">
+        <div className="seg full" role="group" aria-label="Shots taken within">
           {([2, 10, 60] as const).map((s) => (
             <button key={s} className={rules.similar_seconds === s ? "on" : ""} onClick={() => void save({ ...rules, similar_seconds: s })}>
               {s === 60 ? "1 minute" : `${s} seconds`}
