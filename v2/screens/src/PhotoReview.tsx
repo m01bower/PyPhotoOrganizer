@@ -35,6 +35,7 @@ import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
+import { readShowMarks } from "./settings/appearance";
 import { SETTINGS_PAGES } from "./settings/SettingsWindow";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
@@ -132,7 +133,7 @@ export function PhotoReview() {
   const [showSidebar, setShowSidebar] = useState(true);
   const [groupPicker, setGroupPicker] = useState(false);
   const [themePicker, setThemePicker] = useState(false);
-  const [showMarks, setShowMarks] = useState(true);
+  const [showMarks, setShowMarks] = useState(readShowMarks);
   const cols = useRef(4);
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
@@ -521,13 +522,13 @@ export function PhotoReview() {
   // L5 export and check-out: Albums › Export… and Checked-out photos (src/export).
   const exportScreens = useExportScreens(targetIds(selection));
   // L2 Utilities window: Import › Utilities…, and the scheduler notice at start (src/utilities).
-  const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"));
+  const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"), (id) => setLarge({ ids: [id], start: id }));
   // L9 Migration: Import › Migrate from 2.x… (src/migration).
   const migrationScreen = useMigrationScreen();
   // CC-004 People: Settings › People… and Review › Set owner… (src/people).
   const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
   // The Settings window: the Settings menu, Ctrl+, and links from other windows (src/settings).
-  const settingsScreens = useSettingsScreens(theme);
+  const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks });
   // C9 Albums: Album editor…, New album…, Add to album… (A) and Save as album… (src/albums).
   const albumScreens = useAlbumScreens({ selectedIds: targetIds(selection), filter, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   const deleteScreens = useDeleteScreens({ onChanged: data.reload });

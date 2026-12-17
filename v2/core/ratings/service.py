@@ -61,11 +61,23 @@ class PhotoTag(TypedDict):
     album_id: int | None     # the album that wrote it, for album tags
 
 
+class RedXReason(TypedDict):
+    """Why one photo has the red X, for grouping the last look (CC-012)."""
+    photo_id: PhotoId
+    reason: Literal["similar", "copy", "marked"]   # a similar shot or copy whose group kept another photo; else marked with D
+    kept_photo_id: PhotoId | None                  # the photo kept instead (similar, copy)
+    kept_name: str | None                          # its title, else its file name
+    title: str | None
+    file_size: int | None                          # bytes of its archive file; None while it waits for approval
+    marked: str | None                             # when it got the red X (ISO 8601)
+
+
 class RedXList(TypedDict):
     """The last look before Delete marked photos."""
     photos: Page[PhotoSummary]
     count: int
     total_bytes: int
+    reasons: list[RedXReason]   # one per photo of this page, in the same order (CC-012)
 
 
 @contract
@@ -247,7 +259,8 @@ def list_red_x_photos(ctx: RequestContext, cursor: str | None = None,
                       page_size: int | None = None) -> RedXList:
     """Every photo with the red X, for the last look before deleting (Delete marked photos).
 
-    Outcome: the photos, oldest first, with their count and total size.
+    Outcome: the photos, oldest first, with their count and total size, and why each
+    one is marked (CC-012).
     """
     return _flags.list_marked(cursor, page_size)  # type: ignore[return-value]
 

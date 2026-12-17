@@ -289,3 +289,30 @@ the engine-only `run_set_review_status`. Owners to build:
   the photo summaries.
 - Who is affected: filters (C8), the screens' grid headings.
 - Status: done
+
+### CC-012 · Delete marked photos says why each photo is marked
+- Asked by: the Delete/Utilities/Map/Settings/Help board-parity build, 2026-12-16 (boards
+  DeleteMarked, DeleteKept: "Similar shots you decided on · Kept 'X' instead", "Copies of photos
+  you keep · Copy of 'X'", "Marked with D in Photo Review · Marked 14 Dec 2026")
+- Change: `ratings.RedXList` gains `reasons: list[RedXReason]`, one per item in the same order.
+  `RedXReason` = photo_id, reason ("similar" | "copy" | "marked"), kept_photo_id, kept_name,
+  title, file_size, marked. "similar"/"copy" when the photo is in a similar or duplicate group
+  (SimilarGroups) with a photo that is kept (no red X, not in the vault; the one decided "keep"
+  first); otherwise "marked". Real module, stand-in (all "marked"), contract test
+  (`test_red_x_list_says_why_each_photo_is_marked`), module tests and types.ts.
+- Why: the boards group the photos by why they are marked and name the kept photo and the size.
+- Who is affected: ratings (C10), the Delete marked photos window. No schema change.
+- Status: done
+
+### CC-013 · Settings › Keys: changed keys are kept
+- Asked by: the same build (Spec 7, Settings › Keys: "every key can be changed")
+- Change: `settings.get_key_bindings(ctx) -> dict[str, str]` and
+  `settings.set_key_bindings(ctx, bindings) -> dict[str, str]`: the action → key map of keys the
+  operator changed (empty means every key is standard). Kept under "key_bindings" in
+  DatabaseMetadata.photo_review_state, so no schema change; a change is audited once. INVALID_INPUT
+  for more than 200 entries, empty or over-long names or keys, or one key given to two actions
+  (case ignored). Real module, stand-in, contract tests, module test and types.ts.
+- Why: Spec 7 lists a Keys page; no setting held changed keys.
+- Who is affected: settings (C14), Photo Review's key handling (the screens pass a changed key on
+  as the standard one).
+- Status: done

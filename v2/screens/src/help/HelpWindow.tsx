@@ -3,6 +3,7 @@
  * left, the page on the right. Pages link to each other and end with a button into the app and
  * their See also list. It is part of the app, so it works offline.
  */
+import { ChevronDown, ChevronRight, CircleHelp, Keyboard, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Markdown } from "./markdown";
 import { PAGES, TOPICS, pageById, type HelpPage } from "./pages";
@@ -24,7 +25,7 @@ interface Props {
 const START: { id: string; words: string }[] = [
   { id: "getting-started", words: "Your first import" },
   { id: "finding", words: "Finding photos" },
-  { id: "copy-or-move", words: "Copy or Move: your originals" },
+  { id: "settings", words: "Dark, light or match the system" },
 ];
 
 export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props) {
@@ -60,28 +61,33 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props)
     <div className="hp-window" role="dialog" aria-label="Help">
       <header className="hp-head">
         <BackToPhotos onBack={onClose} escHint />
-        <strong>? Help</strong>
+        <strong className="hp-title">
+          <CircleHelp size={16} aria-hidden /> Help
+        </strong>
         <span className="muted small">works offline · F1 opens the page for the window you are in</span>
         <span className="spacer" />
-        <button className="btn ghost" onClick={() => go("keys")}>
-          ⌨ Keyboard shortcuts
+        <button className="btn ghost hp-icon-btn" onClick={() => go("keys")}>
+          <Keyboard size={15} aria-hidden /> Keyboard shortcuts
         </button>
         <button className="btn ghost" aria-label="Close Help" onClick={onClose}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </header>
       <div className="hp-body">
         <nav className="hp-nav" aria-label="Help contents">
+          <span className="hp-search">
+          <Search size={14} aria-hidden className="hp-search-icon" />
           <input
             id="help-search"
             className="input"
             type="search"
             autoFocus
             aria-label="Search help"
-            placeholder="⌕ Search help"
+            placeholder="Search help"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          </span>
           {query.trim() ? (
             <ul className="hp-results" aria-label="Search results">
               {!hits.length && <li className="muted small">Nothing in Help matches “{query.trim()}”.</li>}
@@ -101,7 +107,7 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter }: Props)
                 return (
                   <li key={topic}>
                     <button className="hp-topic" aria-expanded={isOpen} onClick={() => toggle(topic)}>
-                      <span className="hp-caret">{isOpen ? "▾" : "▸"}</span> {topic}
+                      <span className="hp-caret">{isOpen ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}</span> {topic}
                     </button>
                     {isOpen && (
                       <ul>
@@ -132,7 +138,7 @@ function Start({ go }: { go: (id: string) => void }) {
   return (
     <article className="hp-article">
       <h1>How can we help?</h1>
-      <p className="muted">Search on the left, pick a topic, or start with one of these.</p>
+      <p className="muted">Search above, pick a topic, or start with one of these.</p>
       <div className="hp-cards">
         {START.map((s) => (
           <button key={s.id} className="hp-card" onClick={() => go(s.id)}>
@@ -142,8 +148,8 @@ function Start({ go }: { go: (id: string) => void }) {
         ))}
       </div>
       <p className="hp-box">
-        <strong>Help in every window.</strong> F1 in any window opens the page about that window. Help is part of the app, so it
-        works without the internet.
+        <strong>Help in every window.</strong> The ? or F1 in any window opens the page about that window. Help is part of the app,
+        so it works without the internet, and the same pages are in the web and phone apps.
       </p>
     </article>
   );

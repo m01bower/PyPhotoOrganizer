@@ -34,3 +34,68 @@
 .st-facts dt { color: var(--text-2); }
 .st-facts dd { margin: 0; }
 .st-error { color: var(--red); margin: 0; }
+
+/* The pages (boards SettingsAppearance, SettingsFeatures, SettingsMap): one column of sections. */
+.st-head .st-title-words, .st-icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+.st-doc { display: flex; flex-direction: column; gap: 22px; padding: 22px 40px 40px; }
+.st-doc > * { max-width: 860px; }
+.st-section { display: flex; flex-direction: column; gap: 8px; }
+.st-section > .st-h + .st-note, .st-section > .st-note:last-child { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.st-h { margin: 0; font-size: 15px; font-weight: 600; }
+.st-doc > .st-section:first-child .st-h { font-size: 16px; }
+.st-note { margin: 0; color: var(--text-2); font-size: 13px; }
+.st-accent-note { display: block; color: var(--accent); margin-top: 2px; }
+.st-section-body { display: flex; flex-direction: column; gap: 10px; }
+.st-row-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.st-row-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.st-row-label { color: var(--text); }
+.st-row-control { display: flex; align-items: center; gap: 8px; flex: none; }
+.st-radios { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.st-section-body > .st-radios { flex-direction: column; }
+.st-small { width: 110px; }
+.st-wide { width: 420px; }
+.st-pair { display: inline-flex; align-items: center; gap: 6px; }
+.st-list { display: flex; flex-direction: column; }
+/* Switches on these pages: words on the left, the switch on the right, a line between rows. */
+.switch-row.st-switch { flex-direction: row-reverse; justify-content: space-between; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); gap: 24px; }
+.switch-row.st-switch .switch-label { font-weight: 600; }
+.switch-row.st-switch .switch-text { display: flex; flex-direction: column; gap: 3px; }
+.switch-row.st-switch .muted.small { color: var(--text-2); font-size: 13px; }
+.st-section-body > .switch-row.st-switch { padding: 6px 0; border-bottom: none; }
+
+/* Appearance: the three theme cards with a small picture each, the accent swatches. */
+.st-themes { display: flex; gap: 12px; flex-wrap: wrap; }
+.st-theme { display: flex; flex-direction: column; gap: 8px; width: 196px; padding: 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; }
+.st-theme.on { border-color: var(--accent); }
+.st-theme-words { display: flex; gap: 8px; align-items: flex-start; }
+.st-theme-words > span { display: flex; flex-direction: column; }
+.st-preview { display: flex; height: 96px; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+.st-mini { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 14px 5px 5px; }
+.st-mini.dark { background: #1b1c20; }
+.st-mini.light { background: #ffffff; }
+.st-mini-tile { border-radius: 2px; }
+.st-mini-tile.t1 { background: linear-gradient(#c9a25a, #7d8a4a); }
+.st-mini-tile.t2 { background: linear-gradient(#c58a5c, #a0643f); }
+.st-mini-tile.t3 { background: linear-gradient(#6b8fb0, #c0603c); }
+.st-mini-tile.t4 { background: linear-gradient(#9fb3c8, #56708a); }
+.st-accents { display: flex; gap: 12px; }
+.st-accent { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.st-accent.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+
+/* Keys: a table per group. */
+.st-keys { width: 100%; border-collapse: collapse; }
+.st-keys td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.st-keys-key { width: 220px; }
+.st-keys-do { text-align: right; white-space: nowrap; }
+.st-keys-do .btn + .btn { margin-left: 6px; }
+
+/* This device's accent colour (Settings › Appearance), tuned for each theme; blue is theme.css's own. */
+:root[data-accent="violet"] { --accent: #b3b9f0; --accent-soft: rgba(179, 185, 240, 0.16); --focus: #b3b9f0; --switch-on: #5c63c4; }
+:root[data-accent="green"] { --accent: #8fd0a3; --accent-soft: rgba(143, 208, 163, 0.16); --focus: #8fd0a3; --switch-on: #2f8a4d; }
+:root[data-accent="amber"] { --accent: #e3bf86; --accent-soft: rgba(227, 191, 134, 0.16); --focus: #e3bf86; --switch-on: #a8741c; }
+:root[data-theme="light"][data-accent="violet"] { --accent: #4b51a8; --accent-soft: rgba(75, 81, 168, 0.13); --focus: #4b51a8; --switch-on: #4b51a8; }
+:root[data-theme="light"][data-accent="green"] { --accent: #23693a; --accent-soft: rgba(35, 105, 58, 0.12); --focus: #23693a; --switch-on: #23693a; }
+:root[data-theme="light"][data-accent="amber"] { --accent: #7f5a00; --accent-soft: rgba(127, 90, 0, 0.12); --focus: #7f5a00; --switch-on: #7f5a00; }
+/* Large text: the whole page a size up. */
+:root[data-text-size="large"] body { zoom: 1.125; }
+.st-section-body > .switch-row.st-switch .switch-label { font-weight: 400; }

@@ -147,3 +147,19 @@ def update_person(ctx: RequestContext, person_id: PersonId, name: str) -> Person
         p = fakes.get_person(person_id)
         p["name"] = _check_name(name, person_id)
         return _person(p)
+
+
+def get_key_bindings(ctx: RequestContext) -> dict[str, str]:
+    from core.settings import _keys
+    return _keys.read(runtime.db().connection())
+
+
+def set_key_bindings(ctx: RequestContext, bindings: dict[str, str]) -> dict[str, str]:
+    from core.settings import _keys
+    new = _keys.check(bindings)
+    row = runtime.db().query_one("SELECT photo_review_state FROM DatabaseMetadata WHERE id = 1")
+    state = json.loads(row[0] or "{}")
+    state[_keys.FIELD] = new
+    runtime.db().write(lambda c: c.execute("UPDATE DatabaseMetadata SET photo_review_state = ? WHERE id = 1",
+                                           (json.dumps(state),)))
+    return new

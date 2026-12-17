@@ -52,6 +52,8 @@ beforeEach(() => {
   engine.on("archive/preview_rename_archive_files", () => ({
     files_to_rename: 2, files_unchanged: 3, sample: [{ photo_id: 1, old_name: "IMG_4471.JPG", new_name: "2019-06-16_18-42-07.jpg" }],
   }));
+  engine.on("archive/get_filename_template", () => ({ template: "{year}-{month}-{day}-{hour}{minute}{second}", placeholders: [] }));
+  engine.on("archive/set_filename_template", (p) => ({ template: p.template as string, placeholders: [] }));
   engine.on("filewriter/preview_write_to_files", () => ({ files: 12, videos: 0, sidecars: 0, by_kind: { rating: 12 } }));
   engine.on("utilities/get_scheduler_status", () => ({ running: false, last_seen: null, running_job_id: null, waiting: [] }));
 });
@@ -103,6 +105,48 @@ describe("Utilities window", () => {
     show({ start: "rename_archive_files" });
     expect(await screen.findByText("IMG_4471.JPG")).toBeInTheDocument();
     expect(screen.getByText(/2 of 5 files change name/)).toBeInTheDocument();
+  });
+
+  it("the rename template is chosen from three and saved at once; the preview reads again", async () => {
+    show({ start: "rename_archive_files" });
+    const own = await screen.findByRole("radio", { name: "Date and time" });
+    expect(own).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the original name" }));
+    await waitFor(() => expect(engine.callsTo("archive/set_filename_template")).toEqual([{ template: "{original_name}" }]));
+    await waitFor(() => expect(engine.callsTo("archive/preview_rename_archive_files").length).toBe(2));
+  });
+
+  it("Find similar photos asks where to look and passes it on", async () => {
+    engine.on("utilities/start_utility", () => 9);
+    engine.on("utilities/list_utilities", () => page([util("find_similar", "Find similar photos", "Archive maintenance")]));
+    render(
+      <NoticeProvider>
+        <UtilitiesWindow start="find_similar" selectedIds={[4, 5]} onOpenImportHistory={() => undefined} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    fireEvent.click(await screen.findByRole("radio", { name: /The 2 selected photos/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
+    await waitFor(() =>
+      expect(engine.callsTo("utilities/start_utility")).toEqual([{ utility: "find_similar", options: { scope: "photos", photo_ids: [4, 5] } }]),
+    );
+  });
+
+  it("a check's problems show the file and what is wrong, with a way to the photo", async () => {
+    const shown: number[] = [];
+    engine.on("jobs/get_job", (p) =>
+      job(p.job_id as number, { errors: [{ id: 41, code: "NOT_FOUND", reason: "2009/11/26/a.jpg is missing" }], result: { changed: 0, checked: 10 } }),
+    );
+    render(
+      <NoticeProvider>
+        <UtilitiesWindow start="check_archive" onShowPhoto={(id) => shown.push(id)} onOpenImportHistory={() => undefined} onClose={() => undefined} />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText("2009/11/26/a.jpg")).toBeInTheDocument();
+    expect(screen.getByText("Missing")).toBeInTheDocument();
+    expect(screen.getByText("9 files fine, 1 problem")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show the photo" }));
+    expect(shown).toEqual([41]);
   });
 
   it("a failed start is explained in plain words", async () => {

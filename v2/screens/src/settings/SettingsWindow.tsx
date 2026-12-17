@@ -1,11 +1,19 @@
 /**
- * The Settings window (Spec 7, Settings): File › Settings… or Ctrl+, with its pages down the left.
- * Changes are saved as they are made; there is no OK button. Pages not built yet say so when
- * clicked (controls are never greyed out).
+ * The Settings window (Spec 7, Settings; boards SettingsAppearance, SettingsFeatures, SettingsMap):
+ * the Settings menu or Ctrl+, with its pages down the left. Changes are saved as they are made;
+ * there is no OK button. Help opens the page about the page shown (F1 does the same).
  */
+import { CircleHelp, Settings as SettingsIcon, X } from "lucide-react";
 import { useEffect } from "react";
 import type { ThemeChoice } from "../theme/useTheme";
+import { AppearancePage } from "./AppearancePage";
 import { ArchiveDisks } from "./ArchiveDisks";
+import { FeaturesPage } from "./FeaturesPage";
+import { GeneralPage } from "./GeneralPage";
+import { ImportPage } from "./ImportPage";
+import { capture } from "./keyBindings";
+import { KeysPage } from "./KeysPage";
+import { AccountsPage, AdvancedPage, BackupPage, MapPage } from "./MorePages";
 import "./settings.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 
@@ -30,13 +38,15 @@ interface Props {
   page: SettingsPage;
   onPage: (p: SettingsPage) => void;
   theme: { choice: ThemeChoice; setChoice: (c: ThemeChoice) => void };
+  /** Photo Review's marks on photos, which Appearance turns on and off. */
+  marks?: { on: boolean; set: (on: boolean) => void };
   onClose: () => void;
 }
 
-export function SettingsWindow({ page, onPage, theme, onClose }: Props) {
+export function SettingsWindow({ page, onPage, theme, marks, onClose }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".modal-back")) {
+      if (e.key === "Escape" && !capture.on && !document.querySelector(".modal-back, .pp-window")) {
         e.stopPropagation();
         onClose();
       }
@@ -45,15 +55,20 @@ export function SettingsWindow({ page, onPage, theme, onClose }: Props) {
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
 
-  const label = SETTINGS_PAGES.find((p) => p.key === page)?.label ?? "";
   return (
     <div className="st-window" role="dialog" aria-label="Settings">
       <header className="st-head">
         <BackToPhotos onBack={onClose} escHint />
-        <strong>⚙ Settings</strong>
+        <strong className="st-title-words">
+          <SettingsIcon size={15} aria-hidden /> Settings
+        </strong>
+        <span className="muted">saved as you change them</span>
         <span className="spacer" />
+        <button className="btn ghost st-icon-btn" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true }))}>
+          <CircleHelp size={15} aria-hidden /> Help
+        </button>
         <button className="btn ghost" aria-label="Close Settings" onClick={onClose}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </header>
       <div className="st-body">
@@ -68,39 +83,25 @@ export function SettingsWindow({ page, onPage, theme, onClose }: Props) {
           {page === "disks" ? (
             <ArchiveDisks />
           ) : page === "appearance" ? (
-            <Appearance choice={theme.choice} onChoose={theme.setChoice} />
+            <AppearancePage choice={theme.choice} onChoose={theme.setChoice} marks={marks} />
+          ) : page === "general" ? (
+            <GeneralPage />
+          ) : page === "import" ? (
+            <ImportPage />
+          ) : page === "map" ? (
+            <MapPage />
+          ) : page === "features" ? (
+            <FeaturesPage />
+          ) : page === "keys" ? (
+            <KeysPage />
+          ) : page === "accounts" ? (
+            <AccountsPage />
+          ) : page === "backup" ? (
+            <BackupPage />
           ) : (
-            <div className="st-pad">
-              <h2>{label}</h2>
-              <p className="muted">This page is not built yet. Its settings keep their defaults for now.</p>
-            </div>
+            <AdvancedPage />
           )}
         </main>
-      </div>
-    </div>
-  );
-}
-
-function Appearance({ choice, onChoose }: { choice: ThemeChoice; onChoose: (c: ThemeChoice) => void }) {
-  const options: [ThemeChoice, string, string][] = [
-    ["system", "Match the system", "Follows this computer's light or dark setting"],
-    ["dark", "Dark", "The app's own look"],
-    ["light", "Light", "A full light theme"],
-  ];
-  return (
-    <div className="st-pad">
-      <h2>Appearance</h2>
-      <div className="muted small">Saved as you change it, on this device only.</div>
-      <div className="answers st-narrow" role="radiogroup" aria-label="Theme">
-        {options.map(([v, label, why]) => (
-          <label key={v} className={`answer${choice === v ? " picked" : ""}`}>
-            <input type="radio" name="theme" checked={choice === v} onChange={() => onChoose(v)} />
-            <span className="answer-text">
-              <strong>{label}</strong>
-              <span className="muted">{why}</span>
-            </span>
-          </label>
-        ))}
       </div>
     </div>
   );

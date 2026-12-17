@@ -82,12 +82,11 @@ module.exports = {
   },
   async DeleteMarked(ui) {
     await ui.menu('Review', 'Delete marked photos…');
-    ui.note('differs: one list of marked photos, not grouped by why they were marked (similar shots, copies, marked with D)');
   },
   async DeleteKept(ui) {
     await ui.menu('Review', 'Delete marked photos…');
-    await ui.click({ selector: '[aria-label="Marked photos"] [aria-label$=": delete"]', nth: 0 });
-    await ui.click({ selector: '[aria-label="Marked photos"] [aria-label$=": delete"]', nth: -1 });
+    await ui.click({ selector: '.dl-cell[aria-label$=": delete"]', nth: 1 });
+    await ui.click({ selector: '.dl-cell[aria-label$=": delete"]', nth: -1 });
   },
   async DeleteVault(ui) {
     await ui.menu('Review', 'Delete vault');

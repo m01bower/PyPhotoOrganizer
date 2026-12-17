@@ -3,9 +3,9 @@
  * screens so Help works offline. This list gives each page its title, its topic in the contents,
  * the pages it links to under See also, and the app window its button opens.
  *
- * The Keyboard shortcuts page is made from the same key list the ? window shows (Dialogs KEYS).
+ * The Keyboard shortcuts page is made from the same key list the ? window shows (keys.ts).
  */
-import { KEYS } from "../components/Dialogs";
+import { KEY_LIST as KEYS } from "./keys";
 import albums from "./pages/albums.md?raw";
 import archiveDisks from "./pages/archive-disks.md?raw";
 import compare from "./pages/compare.md?raw";
@@ -48,32 +48,32 @@ const keysText = [
   "Other windows have their own keys; each window's Help page lists them (press `F1` in the window).",
 ].join("\n");
 
-/** In the order of the contents. */
+/** In the order of the contents: Spec 7's ten topics. */
 export const PAGES: HelpPage[] = [
   { id: "getting-started", title: "Getting started", topic: "Getting started", text: gettingStarted, related: ["copy-or-move", "archive-disks", "photo-review"], opens: { label: "Open the Settings window", command: "file.settings" } },
-  { id: "where-kept", title: "Where things are kept", topic: "Getting started", text: whereKept, related: ["utilities", "archive-disks"] },
   { id: "migration", title: "Moving from PyPhotoOrganizer 2.x", topic: "Getting started", text: migration, related: ["getting-started", "where-kept"] },
+  { id: "settings", title: "Settings", topic: "Getting started", text: settings, related: ["archive-disks", "people"], opens: { label: "Open the Settings window", command: "file.settings" } },
+  { id: "archive-disks", title: "Settings › Archive and disks", topic: "Getting started", text: archiveDisks, related: ["getting-started", "utilities", "deleting"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "importing", title: "Importing", topic: "Importing", text: importing, related: ["copy-or-move", "import-waiting", "import-history"], opens: { label: "Open the Import window", command: "file.import" } },
   { id: "copy-or-move", title: "Copy or Move: your originals", topic: "Importing", text: copyOrMove, related: ["importing", "import-history", "getting-started"], opens: { label: "Open the Import window", command: "file.import" } },
   { id: "import-running", title: "While an import runs", topic: "Importing", text: importRunning, related: ["importing", "import-history"] },
   { id: "import-waiting", title: "Waiting for approval", topic: "Importing", text: importWaiting, related: ["copies", "needs-review", "deleting"], opens: { label: "Open Waiting for approval", command: "file.waiting-for-approval" } },
   { id: "import-history", title: "Import history", topic: "Importing", text: importHistory, related: ["copy-or-move", "importing"], opens: { label: "Open Import history", command: "file.import-history" } },
-  { id: "photo-review", title: "Photo Review", topic: "Photo Review", text: photoReview, related: ["finding", "large-view", "keys"] },
-  { id: "large-view", title: "The large view", topic: "Photo Review", text: largeView, related: ["photo-review", "keys"] },
-  { id: "finding", title: "Finding and filtering", topic: "Photo Review", text: finding, related: ["photo-review", "albums"], opens: { label: "Open the filter window", command: "filter.window" } },
-  { id: "needs-review", title: "Needs review and dates", topic: "Photo Review", text: needsReview, related: ["import-waiting", "copies"], opens: { label: "Open Needs review", command: "actions.needs-review" } },
-  { id: "keys", title: "Keyboard shortcuts", topic: "Photo Review", text: keysText, related: ["photo-review", "large-view"] },
-  { id: "copies", title: "Copies, duplicates and similar shots", topic: "Copies and similar shots", text: copies, related: ["compare", "import-waiting", "deleting"], opens: { label: "Open Duplicates", command: "actions.duplicates" } },
-  { id: "compare", title: "Compare side by side", topic: "Copies and similar shots", text: compare, related: ["copies", "deleting"] },
-  { id: "editing", title: "Editing and the underwater fix", topic: "Editing", text: editing, related: ["utilities"] },
+  { id: "photo-review", title: "Photo Review", topic: "Finding photos", text: photoReview, related: ["finding", "large-view", "keys"] },
+  { id: "large-view", title: "The large view", topic: "Finding photos", text: largeView, related: ["photo-review", "keys"] },
+  { id: "finding", title: "Finding and filtering", topic: "Finding photos", text: finding, related: ["photo-review", "albums"], opens: { label: "Open the filter window", command: "filter.window" } },
+  { id: "people", title: "People and whose photos", topic: "Finding photos", text: people, related: ["importing", "finding"] },
+  { id: "needs-review", title: "Needs review and dates", topic: "Dates and Needs review", text: needsReview, related: ["import-waiting", "copies"], opens: { label: "Open Needs review", command: "actions.needs-review" } },
+  { id: "copies", title: "Copies, duplicates and similar shots", topic: "Copies and similar photos", text: copies, related: ["compare", "import-waiting", "deleting"], opens: { label: "Open Duplicates", command: "actions.duplicates" } },
+  { id: "compare", title: "Compare side by side", topic: "Copies and similar photos", text: compare, related: ["copies", "deleting"] },
+  { id: "deleting", title: "Deleting and the delete vault", topic: "Copies and similar photos", text: deleting, related: ["compare", "import-waiting", "archive-disks"], opens: { label: "Open the delete vault", command: "file.delete-vault" } },
   { id: "albums", title: "Albums and photo frames", topic: "Albums and exports", text: albums, related: ["finding", "export"], opens: { label: "Open the album editor", command: "albums.editor" } },
   { id: "export", title: "Export and check-out", topic: "Albums and exports", text: exporting, related: ["albums"] },
-  { id: "deleting", title: "Deleting and the delete vault", topic: "Deleting", text: deleting, related: ["compare", "import-waiting", "archive-disks"], opens: { label: "Open the delete vault", command: "file.delete-vault" } },
+  { id: "editing", title: "Editing and the underwater fix", topic: "Editing", text: editing, related: ["utilities"] },
   { id: "map", title: "Map and places", topic: "Map and places", text: map, related: ["finding"], opens: { label: "Open the map", command: "view.map" } },
-  { id: "people", title: "People and whose photos", topic: "People", text: people, related: ["importing", "finding"] },
-  { id: "settings", title: "Settings", topic: "Settings and utilities", text: settings, related: ["archive-disks", "people"], opens: { label: "Open the Settings window", command: "file.settings" } },
-  { id: "archive-disks", title: "Settings › Archive and disks", topic: "Settings and utilities", text: archiveDisks, related: ["getting-started", "utilities", "deleting"], opens: { label: "Open the Settings window", command: "file.settings" } },
-  { id: "utilities", title: "Backups and Utilities", topic: "Settings and utilities", text: utilities, related: ["archive-disks", "where-kept"], opens: { label: "Open the Utilities window", command: "file.utilities" } },
+  { id: "where-kept", title: "Where things are kept", topic: "Utilities", text: whereKept, related: ["utilities", "archive-disks"] },
+  { id: "utilities", title: "Backups and Utilities", topic: "Utilities", text: utilities, related: ["archive-disks", "where-kept"], opens: { label: "Open the Utilities window", command: "file.utilities" } },
+  { id: "keys", title: "Keyboard shortcuts", topic: "Keys", text: keysText, related: ["photo-review", "large-view"] },
 ];
 
 export const TOPICS: string[] = PAGES.map((p) => p.topic).filter((t, i, all) => all.indexOf(t) === i);

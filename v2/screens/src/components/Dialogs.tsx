@@ -7,6 +7,8 @@ import { COLOURS } from "../api/filters";
 import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
 import { BackToPhotos } from "./BackToPhotos";
+import { KEY_LIST } from "../help/keys";
+import { KeysWindow } from "../help/KeysWindow";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   tabs: ViewerTab[];
@@ -68,50 +70,12 @@ export function Modal({ title, onClose, children, foot, className, back = false 
 /** The Saved filters window lives with the album screens (boards FilterList…FilterDelete). */
 export { SavedFiltersWindow } from "../albums/SavedFilters";
 
-/** Every Photo Review key, by task: the ? window and Help's Keyboard shortcuts page both show this list. */
-export const KEYS: [string, string][] = [
-  ["Arrow keys", "Move between photos"],
-  ["Click, Ctrl+click, Shift+click", "Select one, add one, select a range"],
-  ["Esc", "Clear the selection, or go back from the large view"],
-  ["Space, double-click", "Open or close the large view"],
-  ["1–5, 0", "Set stars, clear stars"],
-  ["F", "Favourite on or off"],
-  ["D", "Red X on or off"],
-  ["Ctrl+F", "Filter window"],
-  ["Ctrl+K", "Search"],
-  ["Ctrl+,", "Settings"],
-  ["F1, ?", "Help; ? shows every key"],
-  ["I", "Show or hide details in the large view"],
-  ["N", "Next photo with an issue"],
-  ["Ctrl + and Ctrl −", "Thumbnail size in the grid; zoom in the large view"],
-  ["Ctrl 0", "Medium thumbnails; fit to screen in the large view"],
-  ["Ctrl+A", "Select every loaded photo"],
-  ["Ctrl+Z", "Undo the last marks change"],
-  ["Ctrl+I", "Import window"],
-  ["E", "Edit the photo"],
-  ["U", "Underwater fix"],
-  ["C", "Compare side by side"],
-  ["A", "Add to album"],
-  ["M", "Map"],
-];
+/** Every Photo Review key, by task (help/keys.ts): the ? window and Help's Keyboard shortcuts page both show this list. */
+export const KEYS: [string, string][] = KEY_LIST;
 
+/** The ? window: every key by task, as a full window (help/KeysWindow.tsx, board HelpKeys). */
 export function KeysHelp({ onClose }: { onClose: () => void }) {
-  return (
-    <Modal title="Keyboard shortcuts" onClose={onClose}>
-      <table className="table keys">
-        <tbody>
-          {KEYS.map(([k, w]) => (
-            <tr key={k}>
-              <td>
-                <span className="kbd big">{k}</span>
-              </td>
-              <td>{w}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Modal>
-  );
+  return <KeysWindow onClose={onClose} />;
 }
 
 export interface ContextActions {
