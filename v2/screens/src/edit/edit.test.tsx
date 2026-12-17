@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Edit, EditList, Touchups, UnderwaterFix } from "../api/types";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
-import { proposed } from "./engine";
+import { changeWords, proposed } from "./engine";
+import { depthColour, zoomStep } from "./Stage";
 
 
 let engine: FakeEngine;
@@ -99,6 +100,27 @@ describe("the preview list", () => {
   });
 });
 
+describe("board helpers", () => {
+  it("words each change with its setting, as What you changed lists it", () => {
+    const e = (kind: Edit["kind"], params: Record<string, unknown>): Edit => ({ edit_id: 1, kind, name: "x", position: 1, params });
+    expect(changeWords(e("straighten", { angle: -3 }))).toEqual({ label: "Straightened", detail: "−3°" });
+    expect(changeWords(e("saturation", { amount: 12 }))).toEqual({ label: "Saturation", detail: "+12" });
+    expect(changeWords(e("quick_fix", {}))).toEqual({ label: "Quick Fix", detail: "Levels, contrast and colour" });
+    expect(changeWords(e("crop", { shape: "4:3", orientation: "tall" })).detail).toBe("4 : 3 tall");
+    expect(changeWords(e("underwater", { water_type: "blue_ocean" }), true).detail).toBe("Blue ocean, touched up");
+  });
+
+  it("zooms in steps from fit and back, and colours the depth map near light, far dark", () => {
+    expect(zoomStep(1, 1)).toBe(1.5);
+    expect(zoomStep(4, 1)).toBe(4);
+    expect(zoomStep(2, -1)).toBe(1.5);
+    expect(zoomStep(3, 0)).toBe(1);
+    const near = depthColour(1);
+    const far = depthColour(0);
+    expect(near.reduce((a, b) => a + b)).toBeGreaterThan(far.reduce((a, b) => a + b) + 400);
+  });
+});
+
 describe("Edit view", () => {
   it("opens from Review › Edit and from the E key, and asks for a photo first", async () => {
     editsEngine();
@@ -137,7 +159,8 @@ describe("Edit view", () => {
     expect(engine.callsTo("edits/add_edit")).toHaveLength(0); // nothing saved while it moves
     fireEvent.pointerUp(slider);
     await waitFor(() => expect(engine.callsTo("edits/add_edit")).toEqual([{ photo_ids: [1], edit: { kind: "brightness", params: { amount: 20 } } }]));
-    expect(await screen.findByText("Brightness +20")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Remove Brightness" })).toBeInTheDocument();
+    expect(screen.getByText("+20", { selector: ".ed-change-detail" })).toBeInTheDocument();
 
     // A second move changes the same instruction rather than adding another.
     fireEvent.change(slider, { target: { value: "35" } });
@@ -157,11 +180,11 @@ describe("Edit view", () => {
     fireEvent.click(within(view).getByRole("button", { name: /Quick Fix/ }));
     await within(view).findByRole("button", { name: "Remove Quick Fix" });
     key("r");
-    await within(view).findByText("Turned right");
+    await within(view).findByText("Right", { selector: ".ed-change-detail" });
     expect(engine.callsTo("edits/update_orientation")).toEqual([{ photo_ids: [1], quarter_turns: 1 }]);
 
     fireEvent.click(within(view).getByRole("button", { name: /Undo/ }));
-    await waitFor(() => expect(within(view).queryByText("Turned right")).toBeNull());
+    await waitFor(() => expect(within(view).queryByText("Right", { selector: ".ed-change-detail" })).toBeNull());
     key("z", { ctrlKey: true });
     await waitFor(() => expect(within(view).queryByText("Quick Fix", { selector: ".ed-change span" })).toBeNull());
     expect(engine.callsTo("edits/undo_edit")).toEqual([{ photo_id: 1 }, { photo_id: 1 }]);
@@ -176,6 +199,37 @@ describe("Edit view", () => {
     fireEvent.click(await within(view).findByRole("button", { name: "Remove Quick Fix" }));
     await waitFor(() => expect(engine.callsTo("edits/remove_edit")).toHaveLength(1));
     expect(eng.edits()).toEqual([]);
+  });
+
+  it("fits the photo, zooms in with the button and Ctrl +, and Fit or Ctrl 0 goes back", async () => {
+    editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    fireEvent.click(within(view).getByRole("button", { name: "Zoom in" }));
+    expect(within(view).getByRole("button", { name: "150%" })).toBeInTheDocument();
+    key("+", { ctrlKey: true });
+    expect(within(view).getByRole("button", { name: "200%" })).toBeInTheDocument();
+    fireEvent.click(within(view).getByRole("button", { name: "Zoom out" }));
+    expect(within(view).getByRole("button", { name: "150%" })).toBeInTheDocument();
+    key("0", { ctrlKey: true });
+    expect(within(view).getByRole("button", { name: "Fit" })).toBeInTheDocument();
+    expect(within(view).queryByRole("button", { name: "Zoom out" })).toBeNull();
+  });
+
+  it("shows Original and Edited side by side, each labelled on the photo", async () => {
+    editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    fireEvent.click(within(view).getByRole("button", { name: "Side by side" }));
+    await within(view).findByRole("img", { name: "IMG_1001.jpg, original" });
+    await within(view).findByRole("img", { name: "IMG_1001.jpg, edited" });
+    expect(within(view).getByText("Original", { selector: ".ed-badge" })).toBeInTheDocument();
+    expect(within(view).getByText("Edited", { selector: ".ed-badge" })).toBeInTheDocument();
   });
 
   it("explains failures in plain words", async () => {
@@ -296,6 +350,22 @@ describe("Underwater fix", () => {
     expect(await within(view).findByText(/Mostly open water/)).toBeInTheDocument();
     key("m");
     expect(await within(view).findByText(/depth map is not ready yet/)).toBeInTheDocument();
+  });
+
+  it("opens from the selection bar, and lists the fix under What you changed with its water type", async () => {
+    underwaterEngine();
+    await start();
+    fireEvent.click(cell(1));
+    fireEvent.click(cell(2), { shiftKey: true });
+    fireEvent.click(within(screen.getByRole("region", { name: "Selection" })).getByRole("button", { name: /Underwater fix/ }));
+    const view = await screen.findByRole("dialog", { name: "Underwater fix" });
+    expect(await within(view).findByText(/2 photos fixed/)).toBeInTheDocument();
+    fireEvent.click(within(view).getByRole("button", { name: "Touch up IMG_1001.jpg" }));
+    await within(view).findByRole("img", { name: /with the underwater fix/ });
+    expect(await within(view).findByText("Blue ocean", { selector: ".ed-change-detail" })).toBeInTheDocument();
+    expect(within(view).getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+    fireEvent.click(within(view).getByRole("button", { name: "Side by side" }));
+    await within(view).findByRole("img", { name: "IMG_1001.jpg, original" });
   });
 
   it("downloads the depth model first, with a progress bar", async () => {
