@@ -19,7 +19,7 @@ from core.contracts.errors import ErrorCode, ServiceError, feature_off, invalid,
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId
 from core.db.connection import utc_now
-from core.imports.service import (ClueType, EventClue, EvidenceLine, EvidenceOrigin, FileId, FileStatus,
+from core.imports.service import (DEFAULT_SKIPPED_FOLDERS, ClueType, EventClue, EvidenceLine, EvidenceOrigin, FileId, FileStatus,
                                   ImportFile, ImportPreview, ImportRequest, ImportSession, ImportSettings,
                                   ImportSource, ImportSpeed, SessionState, SidecarInfo, SourceKind)
 from core.shared import fakes, features, runtime
@@ -109,7 +109,7 @@ def _reset() -> None:
                  "last_imported": "2024-03-02T12:00:00Z", "new": None, "owner_id": 1},
         },
         "settings": {"file_endings": list(DEFAULT_ENDINGS), "sidecar_extensions": list(DEFAULT_SIDECARS),
-                     "import_speed": "normal", "skipped_folder_names": []},
+                     "import_speed": "normal", "skipped_folder_names": list(DEFAULT_SKIPPED_FOLDERS)},
         "next_root": 20,
         "next_session": 1,
     })

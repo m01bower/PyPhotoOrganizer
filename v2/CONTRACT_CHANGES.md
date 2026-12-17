@@ -263,6 +263,13 @@ the engine-only `run_set_review_status`. Owners to build:
     the date folder once filed or the staging folder while it waits; None when not copied.
   - `archive.WaitingPhoto` gains `staged_in` (the staging folder its copy waits in, relative to its
     disk) and `album` (the folder-tree album it joins, "Source › Sub-album", or None).
+  - `imports.DEFAULT_SKIPPED_FOLDERS` (added later the same day): the 15 folder names on the
+    ImportStart board (@eaDir, .git, node_modules, $RECYCLE.BIN, Thumbnails, .thumbnails, __MACOSX,
+    System Volume Information, .Trash*, cache, tmp, Previews, Lightroom Previews.lrdata,
+    .picasaoriginals, Backup*). Spec 3 has no list. `get_import_settings` returns them, and a scan
+    skips them, while the stored list is empty and has never been changed (no ChangeLog row for the
+    setting), so new and never-edited databases get them; an edited list, even an empty one, stands.
+    A name with * or ? matches as a pattern. No schema change: `ignored_directories` stays '[]'.
   Real code, stand-ins, contract tests and types.ts updated together.
 - Why: the ImportStart, ImportRunning, ImportHistory and ImportApprove boards show these (the new
   album "with 6 folders", "about 3.2 GB needed", "Dates to check", the Went to column, "Now in"

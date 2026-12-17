@@ -16,7 +16,7 @@ from typing import Any
 
 from core.contracts.context import RequestContext
 from core.contracts.errors import invalid
-from core.imports.service import ImportSettings, ImportSpeed
+from core.imports.service import DEFAULT_SKIPPED_FOLDERS, ImportSettings, ImportSpeed
 from core.shared import audit_route, runtime
 
 SPEEDS = ("background", "normal", "full")
@@ -43,7 +43,15 @@ def load() -> Settings:
         "SELECT file_endings, sidecar_extensions, import_speed, ignored_directories FROM DatabaseMetadata "
         "WHERE id = 1")
     assert row is not None
-    return Settings(tuple(json.loads(row[0])), tuple(json.loads(row[1])), row[2], tuple(json.loads(row[3] or "[]")))
+    skipped = tuple(json.loads(row[3] or "[]"))
+    if not skipped and not _edited("skipped_folder_names"):
+        skipped = DEFAULT_SKIPPED_FOLDERS      # a new database, or one whose list was never edited
+    return Settings(tuple(json.loads(row[0])), tuple(json.loads(row[1])), row[2], skipped)
+
+
+def _edited(setting: str) -> bool:
+    return runtime.db().query_one("SELECT 1 FROM ChangeLog WHERE target_type = 'setting' AND target_id = ? LIMIT 1",
+                                  (setting,)) is not None
 
 
 def get(ctx: RequestContext) -> ImportSettings:
@@ -58,6 +66,8 @@ def _save(ctx: RequestContext, setting: str, new: Any) -> None:
     def write(conn: Any) -> None:
         old_raw = conn.execute(f"SELECT {column} FROM DatabaseMetadata WHERE id = 1").fetchone()[0]
         old = old_raw if setting == "import_speed" else json.loads(old_raw or "[]")
+        if setting == "skipped_folder_names" and not old and not _edited(setting):
+            old = list(DEFAULT_SKIPPED_FOLDERS)    # the list the operator saw and changed
         if audit_route.record_change(ctx, conn, "setting", setting, "value", old, new) is None:
             return
         stored = new if setting == "import_speed" else json.dumps(new)

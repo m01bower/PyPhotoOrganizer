@@ -52,7 +52,8 @@ def test_a_restart_in_the_middle_of_parallel_filing_resumes(tmp_path, ctx, monke
         monkeypatch.setattr(archive, "run_file_step", held)
 
         rid = imports.add_import_source(ctx, str(card), name="Card", kind="card")["root_id"]
-        job_id = imports.start_import(ctx, {"sources": [{"root_id": rid}]})
+        # no folders skipped: the card's Backup copy must reach filing as NotKept
+        job_id = imports.start_import(ctx, {"sources": [{"root_id": rid}], "skip_folder_names": []})
         assert entered.wait(60)
         jobs.pause_job(ctx, job_id)
         go.set()

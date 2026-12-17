@@ -185,6 +185,14 @@ class ImportFile(TypedDict):
                                     # folder while it waits; None when it was not copied (CC-008)
 
 
+# Folder names never walked into until the operator changes the list (the ImportStart board): system,
+# thumbnail and preview folders. * stands for any letters, ? for one. Spec 3 gives no list of its own.
+DEFAULT_SKIPPED_FOLDERS: tuple[str, ...] = (
+    "@eaDir", ".git", "node_modules", "$RECYCLE.BIN", "Thumbnails", ".thumbnails", "__MACOSX",
+    "System Volume Information", ".Trash*", "cache", "tmp", "Previews", "Lightroom Previews.lrdata",
+    ".picasaoriginals", "Backup*")
+
+
 class ImportSettings(TypedDict):
     file_endings: list[str]          # media files, lower case with the dot: ".jpg"
     sidecar_extensions: list[str]
