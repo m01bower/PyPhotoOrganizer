@@ -1,0 +1,113 @@
+/**
+ * Settings › Import (Spec 3's import settings): which files are imported and with what companion
+ * files, folders skipped, the import speed, the photo filter that keeps out icons and thumbnails,
+ * finding similar shots at import, and the spot check of approved photos. Each value is its owner's
+ * (imports, copies, similar, review), saved as it is changed.
+ */
+import { call } from "../api/client";
+import type { ImportSettings, ImportSpeed, PhotoFilterChanges, PhotoFilterSettings, SimilarSettings } from "../api/types";
+import { listWords, parseList, Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
+
+const SPEEDS: [ImportSpeed, string][] = [
+  ["background", "In the background (slow, the computer stays quick)"],
+  ["normal", "Normal"],
+  ["full", "Full speed (uses the whole computer)"],
+];
+
+export function ImportPage() {
+  const imp = useSetting<ImportSettings>(() => call("imports/get_import_settings", {}), "Reading the import settings");
+  const filter = useSetting<PhotoFilterSettings>(() => call("copies/get_photo_filter_settings", {}), "Reading the photo filter");
+  const similar = useSetting<SimilarSettings>(() => call("similar/get_similar_settings", {}), "Reading the similar-photo settings");
+  const spot = useSetting<number>(() => call("review/get_spot_check_rate", {}), "Reading the spot check");
+  const s = imp.value;
+  const setList = (key: keyof ImportSettings, fn: "imports/set_file_endings" | "imports/set_sidecar_extensions" | "imports/set_skipped_folder_names", text: string) =>
+    void imp.save(async () => {
+      const arg = fn === "imports/set_skipped_folder_names" ? { names: parseList(text) } : { endings: parseList(text) };
+      const got = (await call(fn, arg as never)) as string[];
+      return { ...(s as ImportSettings), [key]: got };
+    }, "Saving the import setting");
+  const f = filter.value;
+  const setFilter = (changes: PhotoFilterChanges) => void filter.save(() => call("copies/update_photo_filter_settings", { changes }), "Saving the photo filter");
+  const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
+  return (
+    <div className="st-pad st-doc">
+      <Section title="What is imported" note="Files with these endings are imported; companion files with these endings travel with their photo.">
+        <Row label="Photo and video files">
+          <SaveOnBlur wide label="Photo and video file endings" value={s ? listWords(s.file_endings) : ""} onSave={(t) => setList("file_endings", "imports/set_file_endings", t)} />
+        </Row>
+        <Row label="Companion files" note="Sidecars such as .xmp and .aae.">
+          <SaveOnBlur wide label="Companion file endings" value={s ? listWords(s.sidecar_extensions) : ""} onSave={(t) => setList("sidecar_extensions", "imports/set_sidecar_extensions", t)} />
+        </Row>
+        <Row label="Folders skipped" note="Folders with these names are never looked in. * matches any letters.">
+          <SaveOnBlur wide label="Folders skipped" value={s ? listWords(s.skipped_folder_names) : ""} onSave={(t) => setList("skipped_folder_names", "imports/set_skipped_folder_names", t)} />
+        </Row>
+      </Section>
+      <Section title="Import speed" note="Run overnight is chosen in the Import window.">
+        <Radios<ImportSpeed>
+          name="speed"
+          label="Import speed"
+          value={s?.import_speed ?? null}
+          options={SPEEDS}
+          onPick={(speed) =>
+            void imp.save(async () => ({ ...(s as ImportSettings), import_speed: await call("imports/set_import_speed", { speed }) }), "Saving the import speed")
+          }
+        />
+      </Section>
+      <Section title="Photo filter" note="Keeps icons, thumbnails and web graphics out of the archive. Videos are never filtered.">
+        <SwitchLine on={f?.enabled ?? true} label="Leave out small pictures" onToggle={() => f && setFilter({ enabled: !f.enabled })} />
+        <Row label="Smallest file (KB)">
+          <SaveOnBlur type="number" label="Smallest file in KB" value={f ? String(Math.round(f.min_file_size / 1024)) : ""} onSave={(v) => setFilter({ min_file_size: num(v) * 1024 })} />
+        </Row>
+        <Row label="Smallest picture (pixels)">
+          <span className="st-pair">
+            <SaveOnBlur type="number" label="Smallest width" value={f ? String(f.min_width) : ""} onSave={(v) => setFilter({ min_width: num(v) })} />
+            ×
+            <SaveOnBlur type="number" label="Smallest height" value={f ? String(f.min_height) : ""} onSave={(v) => setFilter({ min_height: num(v) })} />
+          </span>
+        </Row>
+        <Row label="Squares smaller than (pixels)" note="Small square pictures are usually icons.">
+          <SaveOnBlur type="number" label="Smallest square" value={f ? String(f.smallest_square) : ""} onSave={(v) => setFilter({ smallest_square: num(v) })} />
+        </Row>
+        <Row label="Names left out" note="Files whose names contain these words, such as icon or thumb.">
+          <SaveOnBlur wide label="Names left out" value={f ? listWords(f.excluded_name_patterns) : ""} onSave={(t) => setFilter({ excluded_name_patterns: parseList(t) })} />
+        </Row>
+        <SwitchLine
+          on={f?.camera_overrides_size ?? true}
+          label="A camera's photo is always imported"
+          note="A photo with a camera make or model is kept even when it is small."
+          onToggle={() => f && setFilter({ camera_overrides_size: !f.camera_overrides_size })}
+        />
+        <SwitchLine on={f?.require_exif ?? false} label="Only photos with camera details" onToggle={() => f && setFilter({ require_exif: !f.require_exif })} />
+      </Section>
+      <Section title="Similar shots" note="Bursts and near-copies are grouped into stacks so you can keep the best (needs Similar photos in Features).">
+        <SwitchLine
+          on={similar.value?.on_import ?? true}
+          label="Find similar photos after each import"
+          onToggle={() => similar.value && void similar.save(() => call("similar/update_similar_settings", { changes: { on_import: !similar.value?.on_import } }))}
+        />
+        <Row label="Shots taken within">
+          <Radios<2 | 10 | 60>
+            name="similar-window"
+            label="Shots taken within"
+            value={similar.value?.time_window_seconds ?? null}
+            options={[[2, "2 seconds"], [10, "10 seconds (standard)"], [60, "1 minute"]]}
+            onPick={(w) => void similar.save(() => call("similar/update_similar_settings", { changes: { time_window_seconds: w } }))}
+          />
+        </Row>
+        <Row label="How alike" note="At most this many of 64 fingerprint bits differ; 10 is standard, lower finds only closer copies.">
+          <SaveOnBlur
+            type="number"
+            label="Fingerprint bits that may differ"
+            value={similar.value ? String(similar.value.threshold_bits) : ""}
+            onSave={(v) => void similar.save(() => call("similar/update_similar_settings", { changes: { threshold_bits: num(v) } }))}
+          />
+        </Row>
+      </Section>
+      <Section title="Spot check" note="One approved photo in this many is shown again in Needs review, to catch dates approved by mistake. 0 turns it off.">
+        <Row label="One in">
+          <SaveOnBlur type="number" label="Spot check one in" value={spot.value === null ? "" : String(spot.value)} onSave={(v) => void spot.save(() => call("review/set_spot_check_rate", { rate: num(v) }))} />
+        </Row>
+      </Section>
+    </div>
+  );
+}

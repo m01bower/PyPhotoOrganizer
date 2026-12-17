@@ -7,6 +7,7 @@
  * again only when the map stops moving (about 0.2 seconds) and keeps answers per view, so going
  * back is instant.
  */
+import { Filter, MapPin, X } from "lucide-react";
 import { Marker, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, callAll, photoImage } from "../api/client";
@@ -31,11 +32,18 @@ interface Props {
   onClose: () => void;
 }
 
+const photoCount = (n: number) => `${n.toLocaleString()} photo${n === 1 ? "" : "s"}`;
+
 export function bubbleClass(b: MapBubble, selected: boolean): string {
   const guessed = b.precision.estimated + b.precision.area > b.count / 2;
   return ["map-bubble", b.count === 1 ? "single" : "", guessed ? "guessed" : "", selected ? "selected" : ""]
     .filter(Boolean)
     .join(" ");
+}
+
+/** True when no photo has a position at all, so the map can only show the base map. */
+export function noPositions(summary: MapSummary): boolean {
+  return !summary.years.some((y) => y.count > 0);
 }
 
 export function MapView({
@@ -124,6 +132,13 @@ export function MapView({
     for (const b of bubbles) {
       const el = document.createElement("button");
       el.className = bubbleClass(b, picked?.key === JSON.stringify(b.bounds));
+      if (b.count > 1) {
+        // Bigger bubbles for more photos: 30 px for 2, up to 54 px for 100 or more.
+        const size = Math.round(30 + Math.min(24, 8 * Math.log10(b.count)));
+        el.style.height = `${size}px`;
+        el.style.minWidth = `${size}px`;
+        el.style.borderRadius = `${size / 2}px`;
+      }
       el.textContent = b.count === 1 ? "" : String(b.count);
       el.title = b.count === 1 ? "1 photo" : `${b.count} photos`;
       el.setAttribute("aria-label", el.title);
@@ -154,8 +169,10 @@ export function MapView({
     <div className="map-window" role="dialog" aria-label="Map">
       <header className="map-head">
         <BackToPhotos onBack={onClose} esc />
-        <strong>Map</strong>
-        <span className="muted">{summary ? `${summary.photos_in_view} photos in view` : "Loading…"}</span>
+        <strong className="map-title">
+          <MapPin size={15} aria-hidden /> Map
+        </strong>
+        <span className="muted">{summary ? `${photoCount(summary.photos_in_view)} in view` : "Loading…"}</span>
         <span className="spacer" />
         <button className="btn" onClick={onLocationReview}>
           Location review
@@ -164,7 +181,7 @@ export function MapView({
           Map storage
         </button>
         <button className="btn ghost" aria-label="Close the map" onClick={onClose}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </header>
       <div className="map-body">
@@ -175,7 +192,7 @@ export function MapView({
               <div className="map-panel-head">
                 <strong>{picked.photos.length === 1 ? "1 photo here" : `${picked.photos.length} photos here`}</strong>
                 <button className="btn ghost" aria-label="Close the photo panel" onClick={() => setPicked(null)}>
-                  ×
+                  <X size={14} aria-hidden />
                 </button>
               </div>
               <div className="map-thumbs">
@@ -205,13 +222,29 @@ export function MapView({
             </>
           ) : (
             <div className="map-panel-info">
-              <p>Click a bubble to see its photos here.</p>
+              {summary && <strong>{photoCount(summary.photos_in_view)} in view</strong>}
+              {summary && noPositions(summary) ? (
+                <p>
+                  No photo has a position yet, so there are no bubbles. Positions are read from the camera when photos
+                  are imported; for photos already in the archive, run{" "}
+                  <button
+                    className="link"
+                    onClick={() => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.utilities" }))}
+                  >
+                    Utilities › Location suggestions
+                  </button>
+                  .
+                </p>
+              ) : (
+                <p>Click a bubble to see its photos. Bubbles split as you zoom in.</p>
+              )}
               {summary && summary.no_position_count > 0 && (
                 <p>
-                  {summary.no_position_count} photos have no position.{" "}
+                  {photoCount(summary.no_position_count)} {summary.no_position_count === 1 ? "has" : "have"} no position. They are listed under{" "}
                   <button className="link" onClick={onLocationReview}>
                     Location review
                   </button>
+                  .
                 </p>
               )}
             </div>
@@ -238,14 +271,14 @@ export function MapView({
         ))}
         <span className="spacer" />
         <button
-          className="btn"
+          className="btn map-icon-btn"
           onClick={() =>
             bounds && onUseArea
               ? onUseArea(bounds)
               : notify("Use visible area as filter is not joined to the filter bar yet.")
           }
         >
-          Use visible area as filter
+          <Filter size={14} aria-hidden /> Use visible area as filter
         </button>
       </footer>
     </div>

@@ -1469,6 +1469,18 @@ export interface RedXList {
   photos: Page<PhotoSummary>;
   count: number;
   total_bytes: number;
+  reasons: RedXReason[];
+}
+
+/** Why one photo has the red X, for grouping the last look (CC-012). */
+export interface RedXReason {
+  photo_id: number;
+  reason: "similar" | "copy" | "marked";
+  kept_photo_id: number | null;
+  kept_name: string | null;
+  title: string | null;
+  file_size: number | null;
+  marked: string | null;
 }
 
 export interface RefreshPreview {
@@ -2675,10 +2687,14 @@ export interface ApiFunctions {
   "settings/get_archive_settings": { params: {  }; result: ArchiveSettings };
   /** Every optional feature with its switch, in the Features page's order. */
   "settings/get_features": { params: {  }; result: FeatureInfo[] };
+  /** The keys the operator changed in Settings › Keys: screen action name to key (CC-013). */
+  "settings/get_key_bindings": { params: {  }; result: Record<string, string> };
   /** Everyone whose photos the archive keeps: the operator first, then the others by name. */
   "settings/list_people": { params: {  }; result: Person[] };
   /** Switch one optional feature on or off. */
   "settings/set_feature": { params: { feature: Feature; on: boolean }; result: FeatureInfo[] };
+  /** Replace the changed keys; an empty map puts every key back to its standard (CC-013). */
+  "settings/set_key_bindings": { params: { bindings: Record<string, string> }; result: Record<string, string> };
   /** Change some of the general archive settings; keys left out stay as they are. */
   "settings/update_archive_settings": { params: { changes: ArchiveSettingsChange }; result: ArchiveSettings };
   /** Rename a person (the operator too). */
@@ -2874,6 +2890,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "review/get_spot_check_rate",
   "settings/get_archive_settings",
   "settings/get_features",
+  "settings/get_key_bindings",
   "settings/list_people",
   "similar/find_similar",
   "similar/get_similar_group",

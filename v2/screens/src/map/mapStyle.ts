@@ -172,7 +172,8 @@ export function basemapLayers(src: string, minzoom = 0): LayerSpecification[] {
       "source-layer": "places",
       filter: ["in", ["get", "kind"], ["literal", ["country", "region", "locality", "neighbourhood"]]],
       layout: {
-        "text-field": ["get", "name"],
+        // Countries and regions in English, as the rest of the app; towns keep their own names.
+        "text-field": ["match", ["get", "kind"], ["country", "region"], ["coalesce", ["get", "name:en"], ["get", "name"]], ["get", "name"]],
         "text-font": ["match", ["get", "kind"], ["country", "region"], ["literal", FONT_BOLD], ["literal", FONT]],
         "text-size": ["match", ["get", "kind"], "country", 13, "region", 11, "locality", 12, 10],
         "text-transform": ["match", ["get", "kind"], "region", "uppercase", "none"],

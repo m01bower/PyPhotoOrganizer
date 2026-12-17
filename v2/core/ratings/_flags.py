@@ -93,12 +93,46 @@ def list_marked(cursor: str | None, page_size: int | None) -> dict[str, Any]:
     rows = db.query(sql + " ORDER BY taken, photo_id LIMIT ?", [*args, size + 1])
     conn = db.connection()
     items = [_common.summary(conn, r["photo_id"]) for r in rows[:size]]
+    reasons = [_why_marked(conn, p["photo_id"]) for p in items]
     nxt = encode_cursor({"t": rows[size - 1]["taken"], "id": rows[size - 1]["photo_id"]}) if len(rows) > size else ""
     totals = db.query_one(
         f"SELECT COUNT(*), COALESCE(SUM(u.file_size), 0) FROM ({keyed}) m LEFT JOIN UniquePhotos u "
         "ON u.photo_id = m.photo_id AND NOT EXISTS (SELECT 1 FROM UniquePhotos r WHERE r.revised_photo = u.file_hash)")
     return {"photos": {"items": items, "next_cursor": nxt, "total": totals[0]}, "count": totals[0],
-            "total_bytes": totals[1]}
+            "total_bytes": totals[1], "reasons": reasons}
+
+
+def _why_marked(conn: sqlite3.Connection, pid: int) -> dict[str, Any]:
+    """Why a photo has the red X (CC-012): a similar shot or a copy whose group kept another photo
+    (the kept one named), else marked with D; with its title, size and when it was marked."""
+    marked = conn.execute("SELECT MAX(marked_timestamp) FROM TriageActions WHERE photo_id = ? AND "
+                          "action_type = 'delete' AND unmarked_timestamp IS NULL", (pid,)).fetchone()[0]
+    fields = conn.execute("SELECT title FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
+    cur = _common.current_revision(conn, pid)
+    out: dict[str, Any] = {"photo_id": pid, "reason": "marked", "kept_photo_id": None, "kept_name": None,
+                           "title": fields["title"] if fields else None,
+                           "file_size": cur["file_size"] if cur is not None else None, "marked": marked}
+    groups = conn.execute("SELECT g.id, g.kind FROM SimilarGroupMembers m JOIN SimilarGroups g ON g.id = m.group_id "
+                          "WHERE m.photo_id = ? ORDER BY g.kind = 'duplicate' DESC, g.id DESC", (pid,)).fetchall()
+    for g in groups:
+        kept = conn.execute(
+            "SELECT m.photo_id FROM SimilarGroupMembers m WHERE m.group_id = ? AND m.photo_id <> ? "
+            f"AND NOT {_common.IN_VAULT.format(col='m.photo_id')} AND NOT EXISTS (SELECT 1 FROM TriageActions t "
+            "WHERE t.photo_id = m.photo_id AND t.action_type = 'delete' AND t.unmarked_timestamp IS NULL) "
+            "ORDER BY m.decision = 'keep' DESC, m.closeness_bits, m.photo_id LIMIT 1", (g["id"], pid)).fetchone()
+        if kept is not None:
+            out.update(reason="copy" if g["kind"] == "duplicate" else "similar", kept_photo_id=kept[0],
+                       kept_name=_name(conn, kept[0]))
+            break
+    return out
+
+
+def _name(conn: sqlite3.Connection, pid: int) -> str:
+    """A photo as the operator knows it: its title, else its file name."""
+    row = conn.execute("SELECT title FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
+    if row is not None and row["title"]:
+        return str(row["title"])
+    return _common.summary(conn, pid)["file_name"]
 
 
 def delete_marked(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:

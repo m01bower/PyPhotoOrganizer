@@ -49,9 +49,23 @@ def build(folder: Path) -> tuple[Path, dict[str, str]]:
         extras(conn)
     world = os.environ.get(WORLD_MAP_ENV)
     if world and Path(world).is_file():
-        _mkdir(folder / "maps")
-        (folder / "maps" / "world.pmtiles").symlink_to(Path(world).resolve())
+        _world_map(Path(world).resolve(), _mkdir(folder / "maps"))
     return db_path, env
+
+
+def _world_map(world: Path, maps: Path) -> None:
+    """Put the world map, and the label fonts beside it, in the test maps folder.
+
+    The engine serves only files whose real path is inside the maps folder, so a symlink to the
+    world map is refused: it is hard-linked (no copy, nothing written to it), or symlinked when it
+    is on another disk (the map then has no base). The fonts (a few MB) are copied.
+    """
+    try:
+        os.link(world, maps / "world.pmtiles")
+    except OSError:
+        (maps / "world.pmtiles").symlink_to(world)
+    if (world.parent / "fonts").is_dir():
+        shutil.copytree(world.parent / "fonts", maps / "fonts")
 
 
 def _mkdir(p: Path) -> Path:

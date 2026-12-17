@@ -35,8 +35,8 @@ export function when(iso: string | null | undefined): string {
   if (!iso) return "Never";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const day = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }).replace(",", "");
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
   return `${day}, ${time}`;
 }
 
@@ -71,6 +71,11 @@ export function resultWords(job: JobStatus | null): { text: string; tone: "fine"
       return { text: `Failed: ${job.errors[0]?.reason ?? "see the job's log"}`, tone: "warn" };
     default: {
       const changed = typeof job.result?.changed === "number" ? (job.result.changed as number) : null;
+      const checked = typeof job.result?.checked === "number" ? (job.result.checked as number) : null;
+      if (checked != null && !changed) {
+        const fine = `${Math.max(0, checked - problems).toLocaleString()} file${checked - problems === 1 ? "" : "s"} fine`;
+        return problems ? { text: `${fine}, ${problems.toLocaleString()} problem${problems === 1 ? "" : "s"}`, tone: "warn" } : { text: fine, tone: "fine" };
+      }
       const done = changed != null ? `${changed.toLocaleString()} done` : "Finished";
       if (problems) return { text: `${done}, ${problems.toLocaleString()} problem${problems === 1 ? "" : "s"}`, tone: "warn" };
       return { text: done, tone: "fine" };
@@ -81,4 +86,12 @@ export function resultWords(job: JobStatus | null): { text: string; tone: "fine"
 /** Check a time typed as HH:MM. */
 export function isTime(t: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+}
+
+/** A problem a run found, split into the file it is about and what is wrong:
+ * "2019/06/a.jpg is missing" gives ["2019/06/a.jpg", "Missing"]. No file named: [null, reason]. */
+export function problemParts(reason: string): [string | null, string] {
+  const m = /^(\S[^:]*?\.[A-Za-z0-9]{2,5})(?::\s*|\s+(?:is\s+)?)(.+)$/.exec(reason);
+  if (!m) return [null, reason];
+  return [m[1], m[2].charAt(0).toUpperCase() + m[2].slice(1)];
 }

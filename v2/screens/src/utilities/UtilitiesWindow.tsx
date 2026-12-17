@@ -5,13 +5,14 @@
  * Run now, Schedule…, the run in progress (Pause, Stop) and its last run and result. At the foot
  * of the list, Schedules: the one list of every schedule, and whether the scheduler service runs.
  */
+import { AlertTriangle, Clock, Play, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
 import type { JobStatus, Schedule, SchedulerStatus, Utility, UtilityGroup, UtilityKey } from "../api/types";
 import { useNotices } from "../state/notices";
 import { UTILITY_PANES, type Options } from "./panes";
 import { ScheduleDialog } from "./ScheduleDialog";
-import { ACTIVE_STATES, duration, resultWords, scheduleWords, schedulesLine, when } from "./words";
+import { ACTIVE_STATES, duration, problemParts, resultWords, scheduleWords, schedulesLine, when } from "./words";
 import "./utilities.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 
@@ -19,10 +20,12 @@ const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and plac
 const POLL_MS = 1000;
 type Chosen = UtilityKey | "schedules";
 
-export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, onClose }: {
+export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, onShowPhoto, onClose }: {
   selectedIds?: number[];
   start?: UtilityKey;
   onOpenImportHistory: () => void;
+  /** Show a photo a run found a problem with (the large view over Photo Review). */
+  onShowPhoto?: (photoId: number) => void;
   onClose: () => void;
 }) {
   const { fail } = useNotices();
@@ -96,11 +99,13 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
     <div className="ut-window" role="dialog" aria-label="Utilities" aria-modal="true">
       <header className="ut-head">
         <BackToPhotos onBack={onClose} escHint />
-        <strong>✱ Utilities</strong>
+        <strong className="ut-name">
+          <Wrench size={15} aria-hidden /> Utilities
+        </strong>
         <span className="muted">every tool that runs on the whole archive</span>
         <span className="spacer" />
         <button className="btn ghost" aria-label="Close" onClick={onClose}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </header>
       <div className="ut-body">
@@ -141,6 +146,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
               onStarted={(j) => started(u.utility, j)}
               onChanged={load}
               onOpenImportHistory={onOpenImportHistory}
+              onShowPhoto={onShowPhoto}
             />
           ) : (
             utilities !== null && <p className="muted ut-pad">Choose a utility on the left.</p>
@@ -159,16 +165,14 @@ function ListMark({ utility, job, scheduled }: { utility: Utility; job: JobStatu
   return (
     <span className="ut-mark">
       {utility.found_problems && (
-        <span className="ut-warn" title="The last run found problems" aria-label="The last run found problems">
-          ⚠
-        </span>
+        <span className="ut-dot" title="The last run found problems" aria-label="The last run found problems" />
       )}
       {scheduled && <span className="muted">Scheduled</span>}
     </span>
   );
 }
 
-function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChanged, onOpenImportHistory }: {
+function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChanged, onOpenImportHistory, onShowPhoto }: {
   utility: Utility;
   job: JobStatus | null;
   schedules: Schedule[];
@@ -176,6 +180,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
   onStarted: (j: JobStatus) => void;
   onChanged: () => void;
   onOpenImportHistory: () => void;
+  onShowPhoto?: (photoId: number) => void;
 }) {
   const { notify, fail } = useNotices();
   const pane = UTILITY_PANES[utility.utility] ?? {};
@@ -230,13 +235,13 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
         </div>
         <div className="row-gap">
           {utility.utility !== "import_logs" && (
-            <button className="btn" onClick={schedule}>
-              ◷ Schedule…
+            <button className="btn ut-icon-btn" onClick={schedule}>
+              <Clock size={14} aria-hidden /> Schedule…
             </button>
           )}
           {!pane.full && (
-            <button className="btn primary" onClick={() => void runNow()}>
-              ▷ Run now
+            <button className="btn primary ut-icon-btn" onClick={() => void runNow()}>
+              <Play size={14} aria-hidden /> Run now
             </button>
           )}
         </div>
@@ -281,12 +286,24 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
         <section aria-label="Found in the last run">
           <strong>Found in the last run</strong>
           <ul className="ut-problems">
-            {problems.map((p, i) => (
-              <li key={`${p.id}-${i}`}>
-                <span className="ut-warn">⚠</span> {p.reason}
-                <span className="muted"> (#{p.id})</span>
-              </li>
-            ))}
+            {problems.map((p, i) => {
+              const [where, what] = problemParts(p.reason);
+              const id = Number(p.id);
+              return (
+                <li key={`${p.id}-${i}`}>
+                  <AlertTriangle size={15} className="ut-warn" aria-hidden />
+                  <span className="ut-problem-text">
+                    {where && <span className="mono ut-problem-where">{where}</span>}
+                    <span className={where ? "muted" : undefined}>{what}</span>
+                  </span>
+                  {onShowPhoto && Number.isInteger(id) && id > 0 && (
+                    <button className="ut-link" onClick={() => onShowPhoto(id)}>
+                      Show the photo
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

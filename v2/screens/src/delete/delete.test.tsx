@@ -44,8 +44,9 @@ describe("Delete marked photos", () => {
     expect(within(dialog).getByRole("button", { name: /Delete 3 photos/ })).toBeInTheDocument();
   });
 
-  it("unticked photos stay; Delete sends only the ticked ones, and Undo restores them", async () => {
+  it("unmarked photos stay and lose the red X; Delete sends only the others, and Undo restores them", async () => {
     marked([1, 2, 3]);
+    engine.on("ratings/toggle_red_x", () => ({ action: "removed", changed: 1, failed: [] }));
     engine.on("ratings/delete_red_x_photos", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
     engine.on("vault/restore_deleted_photos", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
     const onDone = vi.fn();
@@ -53,9 +54,10 @@ describe("Delete marked photos", () => {
     shown(<DeleteMarked offerIds={[]} onClose={onClose} onDone={onDone} />);
     fireEvent.click(await screen.findByRole("listitem", { name: "IMG_1002.jpg: delete" }));
     expect(screen.getByRole("listitem", { name: "IMG_1002.jpg: keep" })).toBeInTheDocument();
-    expect(screen.getByText(/1 photo unticked: they stay in the archive/)).toBeInTheDocument();
+    expect(screen.getByText(/1 photo unmarked: they stay in the archive/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Delete 2 photos/ }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [2] }]);
     expect(engine.callsTo("ratings/delete_red_x_photos")).toEqual([{ photo_ids: [1, 3] }]);
     expect(onDone).toHaveBeenCalledTimes(1);
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
@@ -76,7 +78,27 @@ describe("Delete marked photos", () => {
     await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1] }]));
   });
 
-  it("with nothing marked, says how to mark; with everything unticked, explains instead of deleting", async () => {
+  it("groups the photos by why they were marked, with the photo kept instead and each size", async () => {
+    const why = (photo_id: number, reason: "similar" | "copy" | "marked", kept: string | null, title: string | null = null) => ({
+      photo_id, reason, kept_photo_id: kept ? 50 : null, kept_name: kept, title, file_size: 3 * MB, marked: "2026-12-14T10:00:00",
+    });
+    engine.on("ratings/list_red_x_photos", () => ({
+      photos: page([1, 2, 3].map((id) => photo(id, { red_x: true }))),
+      count: 3,
+      total_bytes: 9 * MB,
+      reasons: [why(1, "similar", "Farmhouse", "Hills in haze"), why(2, "copy", "Canal"), why(3, "marked", null)],
+    }));
+    shown(<DeleteMarked offerIds={[]} onClose={() => {}} onDone={() => {}} />);
+    const similar = await screen.findByRole("region", { name: "Similar shots you decided on" });
+    expect(within(similar).getByRole("listitem", { name: "Hills in haze: delete" })).toBeInTheDocument();
+    expect(within(similar).getByText("Kept “Farmhouse” instead")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Copies of photos you keep" })).getByText("Copy of “Canal”")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Marked with D in Photo Review" })).getByText("Marked 14 Dec 2026")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("listitem", { name: "Hills in haze: delete" }));
+    expect(screen.getByText(/go to the delete vault · 6.0 MB/)).toBeInTheDocument();
+  });
+
+  it("with nothing marked, says how to mark; with everything unmarked, explains instead of deleting", async () => {
     marked([]);
     shown(<DeleteMarked offerIds={[]} onClose={() => {}} onDone={() => {}} />);
     expect(await screen.findByText(/No photo has the red X\. Press/)).toBeInTheDocument();

@@ -5,7 +5,7 @@ import { NoticeProvider } from "../state/notices";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { LocationReview, around, badge } from "./LocationReview";
 import { MapStorage, sizeWords } from "./MapStorage";
-import { bubbleClass } from "./MapView";
+import { bubbleClass, noPositions } from "./MapView";
 import { AREA_FROM_ZOOM, ATTRIBUTION, mapStyle } from "./mapStyle";
 
 // jsdom has no WebGL: the map itself is replaced by a stand-in that never finishes loading.
@@ -56,6 +56,12 @@ describe("map style", () => {
     expect(areaLayers.every((l) => (l.minzoom ?? 0) >= AREA_FROM_ZOOM)).toBe(true);
     const water = style.layers.find((l) => l.id === "world-water");
     expect(water && "filter" in water && water.filter).toEqual(["==", ["geometry-type"], "Polygon"]);
+  });
+
+  it("knows when no photo has a position (a migrated archive before Location suggestions has run)", () => {
+    expect(noPositions({ years: [], photos_in_view: 0, no_position_count: 2916 })).toBe(true);
+    expect(noPositions({ years: [{ year: 2019, count: 0 }], photos_in_view: 0, no_position_count: 5 })).toBe(true);
+    expect(noPositions({ years: [{ year: 2019, count: 3 }], photos_in_view: 0, no_position_count: 5 })).toBe(false);
   });
 
   it("marks single, guessed and opened bubbles", () => {
@@ -113,16 +119,28 @@ describe("map storage", () => {
     expect(sizeWords(3_800_000_000)).toBe("3.8 GB");
   });
 
-  it("explains that the map must be open to add an area", async () => {
+  it("with no map open, finds the place by name and downloads the area around it", async () => {
+    engine.on("places/find_places", () => ({
+      items: [{ name: "Andalusia", level: "region", country: "Spain", region: "Andalusia", city: null, latitude: 37.5, longitude: -4.5, photo_count: 1 }],
+      next_cursor: "",
+      total: 1,
+    }));
+    engine.on("places/start_map_area_download", () => 5);
     render(
       <NoticeProvider>
         <MapStorage visible={null} onClose={() => undefined} />
       </NoticeProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "+ Add an area…" }));
-    fireEvent.change(screen.getByLabelText("Area name"), { target: { value: "Andalusia" } });
-    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add an area…" }));
+    fireEvent.change(screen.getByLabelText("Place to add"), { target: { value: "Andalusia" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
     expect(engine.callsTo("places/start_map_area_download")).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    await waitFor(() =>
+      expect(engine.callsTo("places/start_map_area_download")).toEqual([
+        { name: "Andalusia", bounds: { south: 36, north: 39, west: -6, east: -3 } },
+      ]),
+    );
   });
 });
 
