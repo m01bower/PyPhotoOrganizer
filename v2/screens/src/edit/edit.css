@@ -114,3 +114,13 @@
 .ed-frame.live { overflow: hidden; }
 .ed-frame.live img { will-change: transform, filter; }
 .ed-guide { position: absolute; inset: 0; pointer-events: none; }
+/* Crop for me: the suggested crops in the crop tool, and the live corners offer under Straighten */
+.ed-sugg { display: flex; flex-direction: column; gap: 6px; }
+.ed-sugg-step { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.ed-sugg-step .ed-grow { text-align: center; }
+.ed-sugg-item { display: flex; align-items: flex-start; gap: 8px; text-align: left; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: none; color: var(--text); font-size: 13px; }
+.ed-sugg-item svg { flex: none; margin-top: 2px; color: var(--muted); }
+.ed-sugg-item.on { border-color: var(--accent); background: var(--accent-soft); }
+.ed-sugg-item.on svg { color: var(--accent); }
+.ed-offer { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px dashed var(--accent); border-radius: var(--radius); }
+.ed-offer svg { flex: none; margin-top: 1px; color: var(--accent); }
