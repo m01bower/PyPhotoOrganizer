@@ -253,6 +253,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   }, [draft, node?.ref, node?.deleted, fail, filterTick, genSel]);
 
   // --- changes ------------------------------------------------------------------------------
+  const opening = () => notify("The draft is still opening; try again in a moment.");
+
   const addChange = useCallback(
     async (change: NewDraftChange): Promise<AlbumDraft | null> => {
       if (!draft) {
@@ -271,10 +273,18 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     [draft, notify, fail],
   );
 
-  const guardProtected = (ref: string, doing: string): boolean => {
+  /** Refuse a change to a protected album, or to one inside a protected album, and say why and
+   *  what to do (controls are never refused silently). `what` finishes "turn Protect off on X to …". */
+  const guardProtected = (ref: string, what: string): boolean => {
     const p = protectedBy(nodes, ref);
     if (!p) return false;
-    notify(`${p.name} is protected, so ${doing}. Switch Protect off first.`, "warn");
+    const n = findNode(nodes, ref);
+    notify(
+      p.ref === ref || !n
+        ? `${p.name} is protected: turn Protect off on ${p.name} to ${what}.`
+        : `${p.name} is protected, and ${n.name} is inside it: turn Protect off on ${p.name} to ${what}.`,
+      "warn",
+    );
     return true;
   };
 
@@ -332,7 +342,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       setNameText(node.name);
       return;
     }
-    if (guardProtected(node.ref, "it cannot be renamed")) {
+    if (guardProtected(node.ref, "rename it")) {
       setNameText(node.name);
       return;
     }
@@ -343,7 +353,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     if (!node) return;
     if (m === shownMembership) return;
     const fresh = !!freshCreate(node);
-    if (!fresh && guardProtected(node.ref, "how it gets its photos cannot change")) return;
+    if (!fresh && guardProtected(node.ref, "change how it gets its photos")) return;
     if (m === "filter") {
       if (childrenOf(nodes, node.ref).some((c) => !c.deleted && c.membership !== "filter")) {
         notify(`${node.name} holds albums that are not filter albums, and nothing hand-picked can go inside a filter album. Move them out first.`, "warn");
@@ -383,7 +393,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     if (!node) return;
     if (pend) return finishPending({ ...pend, filterId: id });
     if (freshCreate(node) && node.scope && id !== node.filterId) return void (await remake(node, { membership: "filter", filter_id: id, scope: node.scope }));
-    if (guardProtected(node.ref, "its filter cannot change")) return;
+    if (guardProtected(node.ref, "change its filter")) return;
     if (id !== node.filterId) await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { filter_id: id } });
   };
 
@@ -391,7 +401,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     if (!node) return;
     if (pend) return finishPending({ ...pend, scope: s });
     if (freshCreate(node) && node.filterId !== null && s !== node.scope) return void (await remake(node, { membership: "filter", filter_id: node.filterId, scope: s }));
-    if (guardProtected(node.ref, "where it looks cannot change")) return;
+    if (guardProtected(node.ref, "change where its filter looks")) return;
     if (s !== node.scope) await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { scope: s } });
   };
 
@@ -405,7 +415,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       notify(shownMembership === "none" ? "This album holds other albums only, so it has no photos to tag." : "Choose its saved filter and where it looks first.");
       return;
     }
-    if (guardProtected(node.ref, "its settings cannot change")) return;
+    if (guardProtected(node.ref, "change whether it writes tags")) return;
     await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { write_tags: !node.writeTags } });
   };
 
@@ -415,13 +425,13 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       notify("Choose its saved filter and where it looks first; then group it.");
       return;
     }
-    if (guardProtected(node.ref, "its grouping cannot change")) return;
+    if (guardProtected(node.ref, "change its grouping")) return;
     await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { group_by: levels } });
   };
 
   const setSuggest = async (id: number | null) => {
     if (!node) return;
-    if (guardProtected(node.ref, "its settings cannot change")) return;
+    if (guardProtected(node.ref, "change its suggestions")) return;
     setSuggestOpen(false);
     if (id === shownSuggest) return;
     await addChange({ change_type: "set_settings", album_ref: node.ref, payload: { suggest_filter_id: id } });
@@ -432,7 +442,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
     changes.filter((c) => c.change_type === "add_photos" && c.album_ref === ref).flatMap((c) => ((c.payload as { photo_ids?: number[] }).photo_ids ?? []));
 
   const addPhotos = async (ids: number[]) => {
-    if (!node || !ids.length) return;
+    if (!node) return;
+    if (!ids.length) return notify("Tick the photos to add first: click a photo's tick box.");
     const d = await addChange({ change_type: "add_photos", album_ref: node.ref, payload: { photo_ids: ids } });
     if (d) notify(`${ids.length} photo${ids.length === 1 ? "" : "s"} wait${ids.length === 1 ? "s" : ""} in the draft to join ${node.name}. Write adds them.`);
   };
@@ -485,8 +496,8 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       notify("That album is being deleted in this draft; take the delete back first.", "warn");
       return;
     }
-    if (guardProtected(ref, "nothing can be moved out of it")) return;
-    if (parentRef !== null && guardProtected(parentRef, "nothing can be moved into it")) return;
+    if (guardProtected(ref, "move albums out of it")) return;
+    if (parentRef !== null && guardProtected(parentRef, "move albums into it")) return;
     if (target?.membership === "filter" && n.membership !== "filter") {
       notify(`${target.name} is a filter album: nothing hand-picked can go inside it.`, "warn");
       return;
@@ -508,10 +519,10 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
       notify(`${node.name} is already being deleted in this draft.`);
       return;
     }
-    if (guardProtected(node.ref, "it cannot be deleted")) return;
+    if (guardProtected(node.ref, "delete it")) return;
     const locked = nodes.find((n) => n.isProtected && n.ref !== node.ref && isWithin(nodes, n.ref, node.ref));
     if (locked) {
-      notify(`${locked.name} inside it is protected, so ${node.name} cannot be deleted. Switch Protect off first.`, "warn");
+      notify(`${locked.name} inside ${node.name} is protected: turn Protect off on ${locked.name} to delete ${node.name}.`, "warn");
       return;
     }
     const d = await addChange({ change_type: "delete", album_ref: node.ref, payload: {} });
@@ -519,7 +530,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   };
 
   const removeChange = async (seq: number) => {
-    if (!draft) return;
+    if (!draft) return opening();
     try {
       const made = `new:${seq}`;
       const later = changes.filter((c) => c.seq > seq && (c.album_ref === made || (c.payload as Record<string, unknown>).parent_ref === made)).reverse();
@@ -532,7 +543,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   };
 
   const discard = async () => {
-    if (!draft) return;
+    if (!draft) return opening();
     if (!changes.length && !pending) {
       notify("Nothing waiting to discard.");
       return;
@@ -549,7 +560,7 @@ export function AlbumEditor({ onClose, onChanged, onOpenLarge }: {
   };
 
   const write = async () => {
-    if (!draft) return;
+    if (!draft) return opening();
     if (pend || pending) {
       const n = findNode(nodes, pending?.ref ?? null);
       notify(`Choose ${pending?.filterId === null ? "the saved filter and " : ""}where ${n ? `"${n.name}"` : "the album"}'s filter looks before writing.`, "warn");

@@ -261,9 +261,20 @@ describe("Album editor", () => {
     const tree = await openEditor();
     fireEvent.click(within(tree).getByText("Birthday dinner"));
     fireEvent.click(screen.getByRole("button", { name: "Delete album" }));
-    expect(await screen.findByText(/Events is protected, so it cannot be deleted/)).toBeInTheDocument();
+    expect(await screen.findByText("Events is protected, and Birthday dinner is inside it: turn Protect off on Events to delete it.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "top" } });
-    expect(await screen.findByText(/Events is protected, so nothing can be moved out of it/)).toBeInTheDocument();
+    expect(await screen.findByText(/turn Protect off on Events to move albums out of it\./)).toBeInTheDocument();
+    expect(engine.callsTo("albums/add_album_draft_change")).toEqual([]);
+  });
+
+  it("says why and what to do when an album inside a protected album cannot change its kind", async () => {
+    const tree = await openEditor();
+    fireEvent.click(within(tree).getByText("Birthday dinner"));
+    fireEvent.click(screen.getByRole("radio", { name: /^None/ }));
+    expect(await screen.findByText("Events is protected, and Birthday dinner is inside it: turn Protect off on Events to change how it gets its photos.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /^Filter/ }));
+    expect(screen.getByRole("radio", { name: /^Hand-picked/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getAllByText(/turn Protect off on Events to change how it gets its photos/).length).toBeGreaterThan(0);
     expect(engine.callsTo("albums/add_album_draft_change")).toEqual([]);
   });
 
