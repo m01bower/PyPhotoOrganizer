@@ -509,7 +509,7 @@ def list_event_clues(ctx: RequestContext, photo_id: PhotoId | None = None,
 
 @contract
 def run_read_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
-    """Step 2 for files already listed in a session (status Staged, step 'found'): read each file and its sidecars into MetadataEvidence and EventClues with the import's read code, setting step 'read' (CC-012).
+    """Step 2 for files already listed in a session (status Staged, step 'found'): read each file and its sidecars into MetadataEvidence and EventClues with the import's read code, setting step 'read' (CC-014).
 
     Each file is opened through its source root and relative path and only read; the work runs on
     the lent worker pool (core.shared.workers). A row without file times takes them, and its size,

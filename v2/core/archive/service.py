@@ -247,7 +247,7 @@ def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
 
 @contract
 def run_reread_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
-    """For files read again where they are in the archive (a migration from 2.x, CC-012): each 'scored' file whose file_hash is in UniquePhotos fills its photo's empty PhotoFields from what was read; the photo's current version also sets its date score, level and precision, and a photo at level 3 or worse, with no date found or a date before 1900, gets a Pending UnreliableDates row as filing makes one (a Pending row it has takes the new score and suggestion instead). A photo whose date the operator corrected or accepted keeps its date, score and review rows. No file is read, moved or changed. Sets step 'filed', status Archived.
+    """For files read again where they are in the archive (a migration from 2.x, CC-014): each 'scored' file whose file_hash is in UniquePhotos fills its photo's empty PhotoFields from what was read; the photo's current version also sets its date score, level and precision. A photo that needs a look by filing's rule (level 2 or worse, no date found, before 1900) gets a Pending UnreliableDates row as filing makes one, and so does a photo whose scored date differs from the date it is filed under (flag_reason "filed under a different date", review level at least 2); a Pending row it already has takes the new score and suggestion instead. A photo whose date the operator corrected or accepted keeps its date, score and review rows. No file is read, moved or changed. Sets step 'filed', status Archived.
 
     Engine-only. Errors: NOT_FOUND (session); per file failures in failed (NOT_FOUND: the file is not in the archive).
     """

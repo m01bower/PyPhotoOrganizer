@@ -8,7 +8,7 @@ database into a snapshot beside the PyPhotoOrganizer 3.0 database, and submits a
   tables     every table copied in batches, keeping today's row IDs
   derived    PhotoFields, PhotoFolders and the no-date issue for each photo
   check      row counts, the files, the report
-  archive    every archive file read, as 3.0's import reads it (_archive_read, CC-012)
+  archive    every archive file read, as 3.0's import reads it (_archive_read, CC-014)
 Why: a migration of a large archive must survive a pause or a restart and be
 repeatable; every row of today's database must end up migrated, deliberately
 not copied, or failed with a reason (Spec 3, Schema and migration guarantee).
@@ -355,7 +355,7 @@ def _write_derived(conn: sqlite3.Connection, ids: list[int]) -> None:
 
 
 def run(h: JobHandle) -> dict[str, Any] | None:
-    """The job handler: the copy, then reading the archive's files (CC-012), each resumable."""
+    """The job handler: the copy, then reading the archive's files (CC-014), each resumable."""
     if (h.checkpoint or {}).get("step") != _archive_read.STEP:
         report = _copy(h)
         if report is None:

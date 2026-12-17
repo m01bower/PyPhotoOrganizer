@@ -290,7 +290,7 @@ def _files_to_read(session_id: str, root: Path | None, limit: int) -> list[_read
     return out
 
 
-# -- run_read_step: step 2 for a session another module listed (CC-012) ----------------
+# -- run_read_step: step 2 for a session another module listed (CC-014) ----------------
 
 
 def _read_with_times(files: list[_read.FileToRead]) -> list[_read.ReadResult]:

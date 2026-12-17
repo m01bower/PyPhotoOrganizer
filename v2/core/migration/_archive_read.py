@@ -1,11 +1,13 @@
-"""After the copy: read every archive file as 3.0's import would (CC-012).
+"""After the copy: read every archive file as 3.0's import would (CC-014).
 
 What: the migration job's last step. It lists every archive file (each version of each photo
 outside the delete vault) in an import session of its own, then drives the import's own steps
 on it: imports.run_read_step reads each file where it is in the archive (only reads it) on the
 shared worker pool, dates.run_score_step scores the dates found under 3.0's rules, and
-archive.run_reread_step fills camera, size and the other searchable fields and sends photos at
-date level 3 or worse to Needs review, keeping every date the operator corrected or accepted.
+archive.run_reread_step fills camera, size and the other searchable fields and sends photos to
+Needs review exactly as an import would (level 2 or worse), plus those whose 3.0 date differs
+from the date folder they are filed under, keeping every date the operator corrected or accepted.
+No file is moved: a review decision moves it.
 Why: 2.x stored no camera, size or date evidence, so without this 3.0 cannot filter by camera,
 judge quality or rescore dates. The archive is only read: nothing moves, nothing is written.
 Outcome: the session's files end at step 'filed' (or 'failed' with a problem); the job's result
@@ -38,7 +40,8 @@ STEP = "archive"
 SESSION_NAME = "Archive read after migration"
 LABELS = {"read": "Reading the archive's files", "score": "Judging the dates",
           "fill": "Filling in camera, size and dates"}
-PHASES = ("list", "read", "group", "score", "fill", "done")
+FILED_ELSEWHERE = "filed under a different date"
+"""archive.run_reread_step's review reason for a photo whose 3.0 date is not its date folder's."""
 
 
 class Stalled(RuntimeError):
@@ -74,7 +77,7 @@ def _list(sid: str) -> None:
                      "source_device, review_before_archive, originals_mode, import_speed, skip_videos, notes) "
                      "VALUES (?, ?, 'running', ?, ?, 0, 'copy', 'normal', 0, ?)",
                      (sid, now, json.dumps(sorted({r["root_id"] for r in rows})), SESSION_NAME,
-                      "the archive's files, read where they are after the migration (CC-012)"))
+                      "the archive's files, read where they are after the migration (CC-014)"))
         for r in rows:
             found_at = r["source_path"] or first.get(r["photo_id"]) or r["relative_path"].rsplit("/", 1)[-1]
             kept = not r["replaced"]
@@ -125,6 +128,9 @@ def _summary(sid: str, review_from: int) -> dict[str, Any]:
             "levels": [int(levels.get(n, 0)) for n in range(1, 6)],
             "to_review": int(db.query_one(f"SELECT COUNT(DISTINCT photo_id) FROM UnreliableDates WHERE id > ? "
                                           f"AND photo_id IN ({kept})", (review_from, sid))[0]),
+            "filed_elsewhere": int(db.query_one(f"SELECT COUNT(DISTINCT photo_id) FROM UnreliableDates WHERE id > ? "
+                                                f"AND flag_reason = ? AND photo_id IN ({kept})",
+                                                (review_from, FILED_ELSEWHERE, sid))[0]),
             "kept_dates": int(levels.get(None, 0))}
 
 

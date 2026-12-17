@@ -154,7 +154,7 @@ def test_review_status_follows_the_correction(engine, ctx, old):
     h = old.hashes
     status = {r["file_hash"]: r["review_status"] for r in q("SELECT file_hash, review_status FROM UnreliableDates")}
     assert status == {h["p3"]: "Pending", h["p5"]: "Corrected", h["p6"]: "Reorganized",
-                      h["v4"]: "Pending"}          # the sample video has no date in it: Needs review (CC-012)
+                      h["v4"]: "Pending"}          # the sample video has no date in it: Needs review (CC-014)
 
 
 def test_photos_get_fields_folders_and_the_no_date_issue(engine, ctx, old):

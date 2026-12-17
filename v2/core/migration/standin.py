@@ -74,7 +74,8 @@ def _handler(h: JobHandle) -> dict[str, Any]:
     report["sample_files"] = [{"photo_id": pid, "root_id": 1, "relative_path": f"2019/06/{pid:04d}.jpg", "found": True}
                               for pid in range(1, 101)]
     report["archive_read"] = {"files": 38_412, "failed": 3, "with_camera": 35_102, "with_size": 37_890,
-                              "levels": [30_120, 4_210, 1_904, 388, 1_330], "to_review": 3_416, "kept_dates": 457}
+                              "levels": [30_120, 4_210, 1_904, 388, 1_330], "to_review": 3_416, "filed_elsewhere": 212,
+                              "kept_dates": 457}
     return {"changed": len(report["tables"]), "failed": [], "ok": True}
 
 

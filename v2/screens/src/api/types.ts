@@ -238,7 +238,7 @@ export interface AlbumsMade {
   photos_added: number;
 }
 
-/** What reading the archive's files after the copy gave 3.0 (CC-012). */
+/** What reading the archive's files after the copy gave 3.0 (CC-014). */
 export interface ArchiveRead {
   files: number;
   failed: number;
@@ -246,6 +246,7 @@ export interface ArchiveRead {
   with_size: number;
   levels: number[];
   to_review: number;
+  filed_elsewhere: number;
   kept_dates: number;
 }
 

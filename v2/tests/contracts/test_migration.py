@@ -114,10 +114,11 @@ def test_migration_can_run_again(impl, ctx, old_db):
     assert migration.get_migration_report(ctx)["job_id"] == second
 
 
-def test_report_counts_the_archive_files_read(impl, ctx, old_db):         # CC-012
+def test_report_counts_the_archive_files_read(impl, ctx, old_db):         # CC-014
     job_id = migration.start_migration(ctx, old_db)
     runtime.jobs().wait(job_id)
     read = migration.get_migration_report(ctx, job_id)["archive_read"]
     assert read is not None and len(read["levels"]) == 5
-    assert set(read) == {"files", "failed", "with_camera", "with_size", "levels", "to_review", "kept_dates"}
+    assert set(read) == {"files", "failed", "with_camera", "with_size", "levels", "to_review", "filed_elsewhere",
+                         "kept_dates"}
     assert read["failed"] <= read["files"] and read["with_camera"] <= read["files"]

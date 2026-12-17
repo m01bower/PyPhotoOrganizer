@@ -87,13 +87,14 @@ class SampleFile(TypedDict):
 
 
 class ArchiveRead(TypedDict):
-    """What reading the archive's files after the copy gave 3.0 (CC-012)."""
+    """What reading the archive's files after the copy gave 3.0 (CC-014)."""
     files: int                     # archive files read: every version of every photo outside the delete vault
     failed: int                    # files that could not be read (not there, or unreadable)
     with_camera: int               # photos that now have a camera make or model
     with_size: int                 # photos that now have a width and height
     levels: list[int]              # photos at date levels 1 to 5 (five counts; dates the operator set not counted)
-    to_review: int                 # photos put in Needs review by the read (level 3 or worse, no date, before 1900)
+    to_review: int                 # photos put in Needs review by the read (as an import would, or filed elsewhere)
+    filed_elsewhere: int           # of those, photos whose 3.0 date differs from the date they are filed under
     kept_dates: int                # photos whose date the operator corrected or accepted in 2.x: kept as they are
 
 
@@ -105,7 +106,7 @@ class MigrationReport(TypedDict):
     tables: list[TableReport]
     sample_files: list[SampleFile]  # a fixed-size sample (100 files)
     ok: bool                       # every table matches and every sample file was found
-    archive_read: ArchiveRead | None  # None until the archive's files are read (CC-012)
+    archive_read: ArchiveRead | None  # None until the archive's files are read (CC-014)
 
 
 @contract
@@ -131,7 +132,7 @@ def start_migration(ctx: RequestContext, old_database: str) -> JobId:
     table, then sets the settings to today's behaviour, then reads every
     archive file (only reads it) the way 3.0's import does: camera, size and
     the other searchable fields, and the dates found, scored by 3.0's rules
-    (CC-012); its result is the MigrationReport. A rerun replaces the
+    (CC-014); its result is the MigrationReport. A rerun replaces the
     earlier migration.
     Errors: as preview_migration, plus PRECONDITION_FAILED (PendingOperations
     or CloudUploadQueue is not empty; details name the tables) and CONFLICT

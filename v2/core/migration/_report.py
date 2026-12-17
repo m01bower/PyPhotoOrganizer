@@ -173,13 +173,14 @@ def build(r: "Run") -> dict[str, Any]:
 
 
 def add_archive_read(job_id: int, summary: dict[str, Any]) -> None:
-    """Add what reading the archive's files gave (CC-012) to the end of the text report."""
+    """Add what reading the archive's files gave (CC-014) to the end of the text report."""
     levels = ", ".join(f"level {n}: {c}" for n, c in enumerate(summary["levels"], 1))
     lines = ["", "Archive files read (only read; camera, size and dates as 3.0's import reads them):",
              f"  files read: {summary['files']}, could not be read: {summary['failed']}",
              f"  photos with a camera: {summary['with_camera']}, with a width and height: {summary['with_size']}",
              f"  dates scored by 3.0's rules: {levels}",
-             f"  put in Needs review: {summary['to_review']} (level 3 or worse, no date, or before 1900)",
+             f"  put in Needs review: {summary['to_review']} (as an import would: level 2 or worse, no date, "
+             f"before 1900; {summary['filed_elsewhere']} because 3.0's date is not the date they are filed under)",
              f"  dates the operator corrected or accepted in 2.x, kept as they are: {summary['kept_dates']}"]
     path = _report_path(job_id)
     if path.exists():

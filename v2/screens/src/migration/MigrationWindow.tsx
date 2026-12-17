@@ -113,7 +113,7 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
 }
 
 /** "Copying: n of m rows. Copying UniquePhotos" while tables are copied, then each archive step by name:
- * "Reading the archive's files: n of m" (CC-012). */
+ * "Reading the archive's files: n of m" (CC-014). */
 export function progressText(progress: JobStatus | null): string {
   const done = progress?.progress_done ?? 0;
   const total = progress?.progress_total ?? "?";
@@ -127,7 +127,7 @@ function ArchiveReadText({ read }: { read: ArchiveRead }) {
     <p className="small">
       Archive files read: {read.files}{read.failed ? ` (${read.failed} could not be read)` : ""}. {read.with_camera} photos
       have a camera and {read.with_size} a size. Dates scored by 3.0's rules: {read.levels
-        .map((n, i) => `level ${i + 1}: ${n}`).join(", ")}. {read.to_review} photos were put in Needs review; {read.kept_dates}{" "}
+        .map((n, i) => `level ${i + 1}: ${n}`).join(", ")}. {read.to_review} photos were put in Needs review ({read.filed_elsewhere} filed under a different date); {read.kept_dates}{" "}
       dates you corrected or accepted in 2.x were kept.
     </p>
   );

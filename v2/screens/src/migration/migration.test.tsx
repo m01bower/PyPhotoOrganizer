@@ -15,7 +15,7 @@ const REPORT: MigrationReport = {
   tables: [{ table: "UniquePhotos", old_rows: 8, new_rows: 8, action: "copy_with_photo_ids", matches: true },
     { table: "FavoritesArchive", old_rows: 1, new_rows: 0, action: "dropped", matches: true }],
   sample_files: [{ photo_id: 1, root_id: 1, relative_path: "2019/a.jpg", found: true }],
-  archive_read: { files: 8, failed: 1, with_camera: 6, with_size: 7, levels: [3, 1, 1, 0, 2], to_review: 3, kept_dates: 1 },
+  archive_read: { files: 8, failed: 1, with_camera: 6, with_size: 7, levels: [3, 1, 1, 0, 2], to_review: 3, filed_elsewhere: 1, kept_dates: 1 },
 };
 
 let engine: FakeEngine;
