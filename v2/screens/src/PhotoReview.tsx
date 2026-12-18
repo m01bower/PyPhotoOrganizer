@@ -214,7 +214,8 @@ export function PhotoReview() {
   const act = albumSel ?? selection;
   const similar = useSimilar({ focusId: act.focus, selectedIds: targetIds(act), gridVersion: data.version, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
-  const editScreens = useEditScreens({ ids: targetIds(act), focus: act.focus, onChanged: changed });
+  // Closing them goes back to the photo last shown, focused and in view (an album's grid gives its own way back).
+  const editScreens = useEditScreens({ ids: targetIds(act), focus: act.focus, onChanged: changed, onReturn: (last) => !albumSel && setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last })) });
 
   // --- tabs -------------------------------------------------------------------------------
   const viewFromTab = useCallback(async (t: ViewerTab): Promise<View> => {
