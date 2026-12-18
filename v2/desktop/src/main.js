@@ -222,7 +222,7 @@ async function start() {
         : 'the engine stopped while a database move was pending; starting again once to finish it');
       if (next === 'recover') process.env[engineLauncher.RELAUNCHED_ENV] = '1';
       quitting = true;
-      app.relaunch();
+      app.relaunch(engineLauncher.relaunchOptions(process.env, process.argv));
       app.exit(0);
       return;
     }

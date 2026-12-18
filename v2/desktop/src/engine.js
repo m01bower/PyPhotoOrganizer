@@ -355,6 +355,16 @@ function errorDetail(error) {
   return `${error.message}\n\n${error.engineOutput.slice(-2000)}`;
 }
 
-module.exports = { startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
+// Starting the app again (CC-059's database move). Inside an AppImage, process.execPath lives in
+// the AppImage's temporary mount, which is gone once this app exits, so Electron's default
+// relaunch starts nothing. The AppImage sets APPIMAGE to its own file: start that instead,
+// with the same arguments (argv[0] is the mounted binary, the rest are ours).
+function relaunchOptions(env, argv) {
+  const args = argv.slice(1);
+  if (env.APPIMAGE) return { execPath: env.APPIMAGE, args };
+  return { args };
+}
+
+module.exports = { relaunchOptions, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };
