@@ -29,7 +29,6 @@
 .ex-nothumb { display: inline-block; background: var(--surface-2); flex: none; }
 .ex-item .co-thumb { flex: none; margin-right: 0; }
 .ex-photo-note { color: var(--amber, var(--text)); }
-/* Export: checking out is a separate choice, under "More: edit in another app" */
+/* Export: checking out is a separate tick box, never ticked by default */
 .ex-more { gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
-.ex-more-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
 .co-intro { margin: 0 0 4px; }

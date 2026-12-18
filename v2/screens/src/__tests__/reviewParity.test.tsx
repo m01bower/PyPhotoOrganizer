@@ -145,7 +145,10 @@ describe("Issues box", () => {
     expect(await within(box).findByText("Nothing says when this was taken")).toBeInTheDocument();
     expect(within(box).getByText("Do you know the date?")).toBeInTheDocument();
     fireEvent.click(within(box).getByRole("button", { name: "Year" }));
-    fireEvent.change(within(box).getByLabelText("The date"), { target: { value: "1988" } });
+    // the year from the calendar: typed in the year box, then picked
+    fireEvent.change(within(box).getByLabelText("Type a year"), { target: { value: "1988" } });
+    fireEvent.click(within(within(box).getByRole("grid", { name: "Years" })).getByRole("gridcell", { name: "1988" }));
+    expect(within(box).getByLabelText("The date")).toHaveValue("1988");
     fireEvent.click(within(box).getByRole("button", { name: "Use 1988" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [5], date: { value: "1988", precision: "year" } }]));
     expect(enteredAnswer("month", "1988-07")).toEqual({ value: "1988-07", precision: "month" });
@@ -186,6 +189,14 @@ describe("large view", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
     });
     expect(await within(large).findByRole("textbox", { name: "Correct date" })).toBeInTheDocument();
+    // the calendar keeps its keys: an arrow moves the day, never to the next photo
+    const picker = within(large).getByRole("textbox", { name: "Correct date" }).closest<HTMLElement>(".date-picker")!;
+    const days = within(picker).getByRole("grid", { name: "Days" });
+    const cursor = days.querySelector<HTMLElement>('[data-cursor="true"]')!;
+    cursor.focus();
+    fireEvent.keyDown(cursor, { key: "ArrowRight" });
+    expect(within(large).getByText("Farmhouse at sunset")).toBeInTheDocument();
+    expect(within(large).getByRole("textbox", { name: "Correct date" })).toBeInTheDocument();
     expect(within(large).queryByRole("button", { name: "Open large" })).toBeNull();
   });
 });
@@ -204,7 +215,15 @@ describe("selection bar", () => {
     fireEvent.click(within(bar).getByRole("button", { name: /Correct date/ }));
     const pop = screen.getByRole("dialog", { name: "Correct date" });
     fireEvent.click(within(pop).getByRole("button", { name: "Month" }));
-    fireEvent.change(within(pop).getByLabelText("The date"), { target: { value: "2019-06" } });
+    // drill up to the years from the months, then down: 2019, June
+    fireEvent.click(within(pop).getByRole("button", { name: /choose another year/ }));
+    fireEvent.change(within(pop).getByLabelText("Type a year"), { target: { value: "2019" } });
+    fireEvent.click(within(pop).getByRole("gridcell", { name: "2019" }));
+    fireEvent.click(within(pop).getByRole("gridcell", { name: "June 2019" }));
+    expect(within(pop).getByLabelText("The date")).toHaveValue("2019-06");
+    // Esc in the calendar closes the calendar, not the box
+    fireEvent.keyDown(within(pop).getByRole("gridcell", { name: "June 2019" }), { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Correct date" })).toBeInTheDocument();
     fireEvent.click(within(pop).getByRole("button", { name: "Use June 2019 for 2 photos" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [1, 2], date: { value: "2019-06", precision: "month" } }]));
     const details = screen.getByRole("complementary", { name: "Details" });

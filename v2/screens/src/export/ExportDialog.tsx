@@ -7,12 +7,11 @@
  * The picture (CC-029): as the app shows it, every edit drawn (the default), or the original file;
  * the last choice is kept in this browser. RAW files and videos always go out as they are.
  * A plain copy is the default, from every way in: checking out (to edit in another app and bring
- * the changes back) is a separate choice under "More: edit in another app", never ticked at the
+ * the changes back) is a separate tick box, "Edit them in another app…", never ticked at the
  * start and never kept for the next export. After a plain copy, a notice with Show folder; after a
  * check-out, a notice whose button opens Bring back changes (nothing opens by itself).
  */
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { call, photoImage } from "../api/client";
 import type { ExportMode, ExportPicture, ExportPreview, PhotoSummary } from "../api/types";
 import { Modal } from "../components/Dialogs";
@@ -40,7 +39,6 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const [eachPhoto, setEachPhoto] = useState(false);
   // A plain copy unless the operator ticks the check-out, every time the dialog opens (never kept).
   const [checkOut, setCheckOut] = useState(false);
-  const [more, setMore] = useState(false);
   const [formats, setFormats] = useState<string[] | null>(null);
   const [folder, setFolder] = useState("");
   const [preview, setPreview] = useState<ExportPreview | null>(null);
@@ -252,21 +250,15 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
           </fieldset>
 
           <div className="col ex-more">
-            <button className="link ex-more-toggle" aria-expanded={more} onClick={() => setMore((m) => !m)}>
-              {more ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-              More: edit in another app{!more && checkOut ? " (check-out ticked)" : ""}
-            </button>
-            {more && (
-              <>
-                <label className="row-gap">
-                  <input type="checkbox" checked={checkOut} onChange={(e) => setCheckOut(e.target.checked)} />
-                  Edit them in another app and bring the changes back (check out)
-                </label>
-                <span className="muted small">
-                  The app notes that these photos are out in this folder. When you have finished editing, choose Bring back
-                  changes (Import tab › Checked-out photos) to look at what changed and keep it in the archive.
-                </span>
-              </>
+            <label className="row-gap">
+              <input type="checkbox" checked={checkOut} onChange={(e) => setCheckOut(e.target.checked)} />
+              Edit them in another app and bring the changes back (check out)
+            </label>
+            {checkOut && (
+              <span className="muted small">
+                The app notes that these photos are out in this folder. When you have finished editing, choose Bring back
+                changes (Import tab › Checked-out photos) to look at what changed and keep it in the archive.
+              </span>
             )}
           </div>
         </div>

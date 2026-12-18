@@ -15,3 +15,16 @@ export const TOP_WINDOWS = ".st-window, .hp-window, .kw-window";
 export function topWindowOpen(): boolean {
   return document.querySelector(TOP_WINDOWS) !== null;
 }
+
+/**
+ * Controls that keep their own keys (the date picker: arrows move in its calendar, Enter picks, Esc
+ * closes it). A window's key handler returns at once when the key was typed in one, before it stops
+ * the event; the control stops the key itself, so the windows underneath never see it.
+ */
+export const OWN_KEYS = ".date-picker";
+
+/** True when the key was typed inside a control that keeps its own keys. */
+export function keepsOwnKeys(e: Event): boolean {
+  const t = e.target;
+  return t instanceof Element && t.closest(OWN_KEYS) !== null;
+}
