@@ -122,6 +122,18 @@ module.exports = {
       await ui.post('edits/delete_edits', { photo_ids: [id] });
     };
   },
+  // The crooked scanned print straightened and saved first, then Crop for me: the crop tool keeps the
+  // photo straightened, the print's corners drawn where it is on that picture (they are saved on the
+  // photo upright, so the squared result is the same).
+  async CropForMeStraightened(ui) {
+    const sid = PHOTOS.scan;
+    await ui.post('edits/add_edit', { photo_ids: [sid], edit: { kind: 'straighten', params: { angle: -3 } } });
+    const id = await openEdit(ui, 'scan');
+    await cropForMe(ui);
+    const asked = await ui.eval(`document.querySelectorAll('.ed-quad-corner').length`);
+    if (asked !== 4) ui.note(`the print's corners are not drawn (${asked}); the box is shown instead`);
+    return cleanup(ui, id);
+  },
   async CropForMeOrdinary(ui) {
     const id = await openEdit(ui, 'subject');
     await cropForMe(ui);

@@ -192,6 +192,7 @@ SCENES: dict[str, dict] = {
             ("CropForMeDark", "EditCrop", "A borderless, very dark print turned on dark wood: found, its four corners drawn (CC-049)"),
             ("CropForMeDarkDrag", "EditCrop", "One of the dark print's corners dragged on its own: it follows the pointer freely, the loupe on the pointer"),
             ("CropForMeDarkDone", "EditView", "The dark print squared: flat and square, listed as Squared in What you changed"),
+            ("CropForMeStraightened", "EditCrop", "The crooked scanned print straightened and saved, then Crop for me: still shown straightened, its corners on that picture"),
             ("CropForMeOrdinary", "EditCrop", "An ordinary photo: No print with clear edges was found, the framing suggestions instead"),
             ("CropLoupe", "EditCrop", "A corner of the box dragged on the print on the desk: the loupe sits on the pointer, its cross on the corner, magnified"),
             ("CropLoupeEdge", "EditCrop", "A corner dragged into the stage's corner: the loupe shifts just enough to stay whole"),

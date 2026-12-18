@@ -21,8 +21,8 @@ import { usePhotoSummaries } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { ChangesBox, type ChangeLine } from "./ChangesBox";
-import { CORNERS, dragBox, dragQuad, HANDLE_WORDS, isQuad, loupePlace, nudgeBox, nudgeQuad, QUAD_HANDLES, QUAD_WORDS, quadBounds, SIDES, type Handle, type QuadHandle } from "./cropBox";
-import { angleWords, inShape, outlineOnPicture, printNotes, RATIO_OF, ranked, saveCropAfterStraighten, saveSquared, useCornersOffer } from "./cropForMe";
+import { CORNERS, dragBox, dragQuad, HANDLE_WORDS, isQuad, loupePlace, nudgeBox, QUAD_HANDLES, QUAD_WORDS, quadBounds, SIDES, type Handle, type QuadHandle } from "./cropBox";
+import { angleWords, inShape, outlineOnPicture, pictureToPhoto, printNotes, RATIO_OF, ranked, saveCropAfterStraighten, saveSquared, useCornersOffer } from "./cropForMe";
 import { changeWords, editWords, isNeutral, liveLook, proposed, signed, turnCrop } from "./engine";
 import { FitPicture, stageSize, useRoom, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
@@ -216,15 +216,20 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   // after every change, Undo, Redo and Back to the original), else the photo's own is_edited (CC-040).
   const hasChanges = list ? list.edits.length > 0 || list.quarter_turns !== 0 : !!summary?.is_edited;
 
-  // A print found is drawn straightened by its own angle (its box is on that picture). A print squared
-  // by a perspective crop (CC-049) is on the photo with no straighten: its corners are on that picture.
+  // The crop tool shows the photo with every change that comes before its crop: the turn (drawn
+  // upright by the engine), the straighten, Quick Fix and the colours. A print found is drawn
+  // straightened by its own angle (its box is on that picture). A print squared by a perspective crop
+  // (CC-049) has its corners on the photo upright with no straighten, and is saved so; it is still shown
+  // on the photo as straightened, its corners moved onto that picture (seenAngle). Only a photo already
+  // squared, whose straighten comes after its perspective crop, shows its corners on the photo unstraightened.
   const shownSuggestion = crop && suggested ? (suggested.list[suggested.at] ?? null) : null;
-  const tryAngle = shownSuggestion?.angle ?? null;
   const quad = crop?.corners?.length === 4 ? crop.corners : null;
   const squaring = !!quad;
+  const tryAngle = squaring ? null : (shownSuggestion?.angle ?? null);
+  const seenAngle = squaring && !find("crop")?.params.corners ? Number((draft.straighten ?? find("straighten")?.params ?? {}).angle ?? 0) : 0;
   const shownList = useMemo(
-    () => (list ? proposed(edits, tryAngle === null ? draft : { ...draft, straighten: { angle: tryAngle } }, crop ? (squaring ? ["crop", "straighten"] : ["crop"]) : []) : null),
-    [list, edits, draft, crop, tryAngle, squaring],
+    () => (list ? proposed(edits, tryAngle === null ? draft : { ...draft, straighten: { angle: tryAngle } }, crop ? (squaring && !seenAngle ? ["crop", "straighten"] : ["crop"]) : []) : null),
+    [list, edits, draft, crop, tryAngle, squaring, seenAngle],
   );
   // A slider moving: the engine is asked once it rests; the picture on screen shows the move meanwhile.
   // The quarter turns are not in the list, so they name the picture too (a turn must draw it again).
@@ -552,7 +557,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     const h = r?.height || 1000;
     if (suggested && !suggested.moved) setSuggested({ ...suggested, moved: true });
     if (isQuad(handle)) {
-      if (quad) setCrop(squaredCrop(crop, nudgeQuad(quad, handle, dx / w, dy / h)));
+      if (quad) {
+        const at = seenQuad![QUAD_HANDLES.indexOf(handle)];
+        setCrop(squaredCrop(crop, dragSeen(quad, handle, { x: at.x + dx / w, y: at.y + dy / h })));
+      }
       return;
     }
     setCrop(nudgeBox(crop, handle, dx / w, dy / h, fractionRatio(crop, size)));
@@ -627,6 +635,15 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   }, []);
 
   // --- crop corners -------------------------------------------------------------------------
+  // A perspective crop's corners are kept on the photo upright (as saved); on screen they are on the
+  // crop tool's picture, straightened by seenAngle. A corner dragged there is put back on the photo.
+  const ratio = size.w / size.h;
+  const seenQuad = quad ? outlineOnPicture(quad, seenAngle, ratio) : null;
+  const dragSeen = (corners: number[][], h: QuadHandle, p: { x: number; y: number }) => {
+    if (!seenAngle) return dragQuad(corners, h, p);
+    const to = pictureToPhoto({ x: clamp(p.x), y: clamp(p.y) }, seenAngle, ratio);
+    return dragQuad(corners, h, to);
+  };
   const drag = useRef<{ handle: Handle | QuadHandle; start: Crop; x: number; y: number } | null>(null);
   const at = (e: { clientX: number; clientY: number }) => {
     const r = frame.current?.getBoundingClientRect();
@@ -661,7 +678,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     const p = at(e);
     if (isQuad(d.handle)) {
       // a corner of the print goes where the pointer is, on its own (CC-049)
-      setCrop((c) => (c?.corners ? squaredCrop(c, dragQuad(c.corners, d.handle as QuadHandle, p)) : c));
+      setCrop((c) => (c?.corners ? squaredCrop(c, dragSeen(c.corners, d.handle as QuadHandle, p)) : c));
     } else setCrop(dragBox(d.start, d.handle, { x: d.x, y: d.y }, p, fractionRatio(d.start, size)));
     if (d.handle !== "move") showLoupe(e, p);
   };
@@ -678,8 +695,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
 
   // --- what is shown ------------------------------------------------------------------------
   // The print Crop for me found, drawn over the picture where the box is (fractions of the crop tool's picture).
-  const outline = quad
-    ? quad.map(([x, y]) => ({ x, y }))
+  const outline = seenQuad
+    ? seenQuad
     : shownSuggestion?.print_corners?.length === 4
       ? outlineOnPicture(shownSuggestion.print_corners, shownSuggestion.angle, size.w / size.h)
       : null;
@@ -724,13 +741,13 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         {mine && crop && quad && (
           <div className="ed-crop ed-quad" aria-label="The print's corners">
             <svg className="ed-quad-shade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path fillRule="evenodd" d={`M0,0H100V100H0Z M${quad.map(([x, y]) => `${x * 100},${y * 100}`).join(" L")}Z`} />
+              <path fillRule="evenodd" d={`M0,0H100V100H0Z M${seenQuad!.map(({ x, y }) => `${x * 100},${y * 100}`).join(" L")}Z`} />
             </svg>
             {QUAD_HANDLES.map((h, i) => (
               <span
                 key={h}
                 className={`ed-quad-corner${handle === h ? " chosen" : ""}`}
-                style={{ left: `${quad[i][0] * 100}%`, top: `${quad[i][1] * 100}%` }}
+                style={{ left: `${clamp(seenQuad![i].x) * 100}%`, top: `${clamp(seenQuad![i].y) * 100}%` }}
                 role="button"
                 tabIndex={0}
                 aria-label={`${QUAD_WORDS[h]}: drag it, or use the arrow keys`}

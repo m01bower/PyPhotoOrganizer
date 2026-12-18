@@ -8,8 +8,10 @@
  * list, so a crop that sits before the straighten is taken out and added again at the end.
  *
  * A print found turned or seen at an angle is squared by a perspective crop (CC-049): a crop with the
- * print's four corners, on the photo with no straighten. The engine puts it first in the list and takes
- * the straighten off in the same step, so saving it is one call and one Undo.
+ * print's four corners, saved on the photo with no straighten. The engine puts it first in the list and
+ * takes the straighten off in the same step, so saving it is one call and one Undo. The crop tool still
+ * shows a straightened photo straightened, the corners moved onto that picture (outlineOnPicture) and
+ * back (pictureToPhoto) when saved.
  */
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
@@ -64,18 +66,36 @@ export function outlineOnPicture(corners: number[][], angle: number | null, rati
   const h = 1;
   const pts = corners.map(([x, y]) => ({ x: x * w, y: y * h }));
   if (!angle) return pts.map((p) => ({ x: p.x / w, y: p.y / h }));
-  const a = (angle * Math.PI) / 180;
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const t = Math.abs(a);
-  const scale = Math.min(w / (w * Math.cos(t) + h * Math.sin(t)), h / (w * Math.sin(t) + h * Math.cos(t)));
-  const cw = w * scale;
-  const ch = h * scale;
+  const { c, s, cw, ch } = straightenSums(angle, w, h);
   return pts.map(({ x, y }) => {
     const tx = w / 2 + (x - w / 2) * c - (y - h / 2) * s;
     const ty = h / 2 + (x - w / 2) * s + (y - h / 2) * c;
     return { x: (tx - (w - cw) / 2) / cw, y: (ty - (h - ch) / 2) / ch };
   });
+}
+
+/**
+ * The other way: a point of the crop tool's picture straightened by `angle` (fractions of it), where it
+ * is on the photo upright before the straighten (fractions of that). A perspective crop's corners are
+ * saved on the photo upright (CC-049), so corners shown and dragged on the straightened picture are
+ * saved through this.
+ */
+export function pictureToPhoto(p: { x: number; y: number }, angle: number | null, ratio: number): { x: number; y: number } {
+  if (!angle) return { x: p.x, y: p.y };
+  const w = ratio;
+  const h = 1;
+  const { c, s, cw, ch } = straightenSums(angle, w, h);
+  const dx = p.x * cw + (w - cw) / 2 - w / 2;
+  const dy = p.y * ch + (h - ch) / 2 - h / 2;
+  return { x: (w / 2 + dx * c + dy * s) / w, y: (h / 2 - dx * s + dy * c) / h };
+}
+
+/** The straighten's turn and the size of the middle part it keeps (core/shared/edit_maths.straighten). */
+function straightenSums(angle: number, w: number, h: number) {
+  const a = (angle * Math.PI) / 180;
+  const t = Math.abs(a);
+  const scale = Math.min(w / (w * Math.cos(t) + h * Math.sin(t)), h / (w * Math.sin(t) + h * Math.cos(t)));
+  return { c: Math.cos(a), s: Math.sin(a), cw: w * scale, ch: h * scale };
 }
 
 /** The notes about the print found that belong beside its outline: several prints. (A print seen at an
