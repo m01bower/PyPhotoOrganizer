@@ -45,6 +45,7 @@ import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
+import { BackupReminder } from "./settings/BackupReminder";
 import { JustImportedBanner } from "./import/JustImportedNote";
 import { topWindowOpen } from "./state/keyScope";
 
@@ -95,6 +96,7 @@ export const COMMAND_HOMES: Record<string, string> = {
   "file.settings": "the Settings gear",
   "settings.disks": "the Settings gear › Archive and disks",
   "settings.holidays": "the Settings gear › Holidays",
+  "settings.backup": "the Settings gear › Backup",
   "settings.people": "the Settings gear › People…",
   "help.open": "the ? (Help) at the top right",
   "filter.window": "the filter bar's Filter button (Ctrl+F)",
@@ -559,6 +561,7 @@ export function PhotoReview() {
     "file.settings": () => settingsScreens.open(),
     "settings.disks": () => settingsScreens.open("disks"),
     "settings.holidays": () => settingsScreens.open("holidays"),
+    "settings.backup": () => settingsScreens.open("backup"),
     "settings.people": peopleScreens.openPeople,
     "help.open": () => help.open(),
     "filter.window": () => setFilterWindow(true),
@@ -609,6 +612,7 @@ export function PhotoReview() {
           onOpenWindow={() => setFilterWindow(true)}
           saveAs={albumScreens.saveAs}
         />
+        <BackupReminder />
         <div className="grid-head">
           <strong className="grid-title">{view.title}</strong>
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>

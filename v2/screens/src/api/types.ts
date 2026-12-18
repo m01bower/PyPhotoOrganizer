@@ -15,6 +15,8 @@ export interface ApiError {
   details: Record<string, unknown>;
 }
 
+export type BackupSpeed = "background" | "full";
+export type BackupState = "not_set_up" | "never_run" | "running" | "ok" | "problem" | "unreachable" | "refused";
 export type CheckInOutcome = "unchanged" | "edit_settings_only" | "metadata_changed" | "pixels_changed" | "conflict";
 export type CheckOutStatus = "Out" | "Returned unchanged" | "Returned changed" | "In review" | "Accepted";
 export type ClueKind = "tag_or_album" | "gps_nearby" | "folder" | "copies" | "prior_revision";
@@ -54,6 +56,8 @@ export type Method = "camera" | "neighbour" | "track" | "place_name" | "saved_pl
 export type OriginalsMode = "copy" | "move";
 export type PhotoStage = "queued" | "archived" | "in_vault";
 export type Precision = "year" | "month" | "day" | "time";
+export type ProblemKind = "damaged_here" | "damaged_in_backup" | "missing_here" | "changing" | "unreadable" | "disk_not_found" | "folder_unsafe" | "folder_full" | "folder_read_only" | "write_failed" | "backup_old" | "test_restore_failed" | "check_overdue";
+export type RefusalKind = "other_library" | "older_database" | "different_database" | "other_computer";
 export type Reliability = "high" | "area_only" | "none";
 export type ReviewIssue = "dates_disagree" | "clues_only" | "quick_look" | "before_1900" | "nothing_says_when" | "spot_check" | "none";
 export type ReviewQueue = "quick_review" | "needs_review" | "problems" | "no_idea" | "before_1900" | "spot_check";
@@ -296,6 +300,100 @@ export interface AuditReminder {
   older_than: string;
   changes: number;
   due: boolean;
+}
+
+/** What the next backup would copy, before it starts. */
+export interface BackupEstimate {
+  files_total: number;
+  bytes_total: number;
+  files_to_copy: number;
+  bytes_to_copy: number;
+  seconds: number | null;
+  free_bytes: number | null;
+  fits: boolean;
+  words: string;
+}
+
+/** One thing that is wrong, in plain words, with what to do. */
+export interface BackupProblem {
+  kind: ProblemKind;
+  words: string;
+  what_to_do: string;
+  root_id: number | null;
+  relative_path: string | null;
+  can_restore_file: boolean;
+  since: string | null;
+}
+
+/** Why backups into the chosen folder are refused, and what can be done. */
+export interface BackupRefusal {
+  kind: RefusalKind;
+  words: string;
+  what_to_do: string;
+  can_start_new_line: boolean;
+}
+
+export interface BackupSettings {
+  folder: string | null;
+  automatic: boolean;
+  every_hours: number;
+  speed: BackupSpeed;
+  keep_all_days: number;
+  keep_daily_days: number;
+  keep_monthly_months: number;
+  deleted_grace_days: number;
+  full_check_days: number;
+  remind_after_days: number;
+}
+
+export interface BackupSettingsChanges {
+  automatic?: boolean;
+  every_hours?: number;
+  speed?: BackupSpeed;
+  keep_all_days?: number;
+  keep_daily_days?: number;
+  keep_monthly_months?: number;
+  deleted_grace_days?: number;
+  full_check_days?: number;
+  remind_after_days?: number;
+}
+
+export interface BackupSnapshot {
+  snapshot_id: string;
+  line: string;
+  generation: number;
+  made: string;
+  files: number;
+  bytes: number;
+  checked: boolean;
+  full_check: boolean;
+  latest: boolean;
+  not_stored: number;
+}
+
+export interface BackupStatus {
+  state: BackupState;
+  folder: string | null;
+  reachable: boolean;
+  words: string;
+  last_good: string | null;
+  last_good_snapshot: string | null;
+  last_attempt: string | null;
+  last_outcome: "checked" | "nothing_new" | "stopped" | "failed" | "unreachable" | "refused" | null;
+  files: number;
+  bytes: number;
+  first_backup_done: boolean;
+  running_job_id: number | null;
+  running_kind: "backup" | "check" | "restore" | null;
+  last_full_check: string | null;
+  full_check_due: boolean;
+  line: string;
+  days_since_good: number | null;
+  remind: boolean;
+  problems: BackupProblem[];
+  problem_count: number;
+  refusal: BackupRefusal | null;
+  warnings: string[];
 }
 
 /** Result of every batch change: how many changed, plus any that failed and why. Items that already had the value count as neither changed nor failed. */
@@ -1614,6 +1712,12 @@ export interface RenamePreview {
   sample: NamePreview[];
 }
 
+export interface RestoredFile {
+  root_id: number;
+  relative_path: string;
+  damaged_copy: string | null;
+}
+
 /** One answer the panel offers: the suggestion or another date found. */
 export interface ReviewAnswer {
   evidence_id: number | null;
@@ -2449,6 +2553,28 @@ export interface ApiFunctions {
   "audit/start_export_audit": { params: { cutoff: string }; result: number };
   /** Remove audit entries and import log rows before a cutoff day, after they were exported. */
   "audit/start_purge_audit": { params: { cutoff: string; export_job_id: number }; result: number };
+  /** After a refusal (older or different database): keep everything in the backup folder and back this database up as a separate line of snapshots from now on. */
+  "backup/create_backup_line": { params: {  }; result: BackupStatus };
+  /** This computer's backup settings (the folder, schedule, speed and history). */
+  "backup/get_backup_settings": { params: {  }; result: BackupSettings };
+  /** How the backup stands, in plain words. */
+  "backup/get_backup_status": { params: {  }; result: BackupStatus };
+  /** The snapshots in the backup folder, newest first (every line), for Restore…. */
+  "backup/list_backup_snapshots": { params: { cursor?: string | null; page_size?: number | null }; result: Page<BackupSnapshot> };
+  /** What the next backup would copy, and how long it may take (the first backup's estimate). */
+  "backup/preview_backup": { params: {  }; result: BackupEstimate };
+  /** Bring back the backup's good copy of one file of this computer that no longer matches its record ("Restore this file from the backup"). The damaged file is kept beside it, renamed. */
+  "backup/restore_file_from_backup": { params: { root_id: number; relative_path: string }; result: RestoredFile };
+  /** Choose the backup folder (a mounted share of the home server, or a disk). */
+  "backup/set_backup_folder": { params: { location: string }; result: BackupStatus };
+  /** Change the schedule, speed, history kept, deleted-file grace, check interval or reminder. */
+  "backup/set_backup_settings": { params: { changes: BackupSettingsChanges }; result: BackupSettings };
+  /** Check the whole backup now: read every file in the backup folder and compare its SHA-256 (job backup_check; resumable). A damaged or missing file is copied again from this computer when it still has it, and reported. */
+  "backup/start_backup_check": { params: {  }; result: number };
+  /** Back up now, in the background (job backup_database; resumable). */
+  "backup/start_backup_now": { params: {  }; result: number };
+  /** Restore a snapshot into a new folder (never over the library in use) and prove it (job backup_restore): the database and every file, each checked by its SHA-256; then the copy is opened and its counts, albums, dates and file hashes compared. The result is a RestoreCheck. The restored database finds its files in the new folder. */
+  "backup/start_restore": { params: { snapshot_id: string; location: string }; result: number };
   /** Accept the changes of check-outs waiting In review. */
   "checkout/approve_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
   /** One check-out with its status and outcome. */
@@ -2964,6 +3090,9 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "audit/get_change",
   "audit/list_changes",
   "audit/list_import_log",
+  "backup/get_backup_settings",
+  "backup/get_backup_status",
+  "backup/list_backup_snapshots",
   "checkout/get_check_out",
   "checkout/get_sidecar_formats",
   "checkout/list_check_in_changes",

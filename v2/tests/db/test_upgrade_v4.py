@@ -21,9 +21,34 @@ def _indexes(con) -> set[str]:
     return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
 
 
-def _as_schema_3(path) -> None:
-    """A database as schema 3 had it: without the schema 4 indexes."""
+BACKUP_COLUMNS = {"library_id", "library_generation", "backup_lineage"}
+
+
+def _as_schema_4(path) -> None:
+    """A database as schema 4 had it: without schema 5's backup columns (CC-030), DatabaseMetadata rebuilt as
+    schema.sql has it minus those columns, its row kept."""
     create_database(path).close()
+    schema = _schema_sql()
+    start = schema.index("CREATE TABLE DatabaseMetadata (")
+    table = schema[start:schema.index("\n);", start) + 3]
+    v4 = table[:table.index("    -- the library's identity for its backup")].rstrip().rstrip("-").rstrip()
+    v4 = v4[:v4.rindex("--")].rstrip().rstrip(",") + "\n);"
+    con = sqlite3.connect(path, isolation_level=None)
+    con.execute("PRAGMA foreign_keys = OFF")
+    con.execute("ALTER TABLE DatabaseMetadata RENAME TO DatabaseMetadataNew")
+    con.execute(v4)
+    cols = [r[1] for r in con.execute("PRAGMA table_info(DatabaseMetadata)")]
+    assert not BACKUP_COLUMNS & set(cols)
+    con.execute(f"INSERT INTO DatabaseMetadata ({', '.join(cols)}) SELECT {', '.join(cols)} FROM DatabaseMetadataNew")
+    con.execute("DROP TABLE DatabaseMetadataNew")
+    con.execute("PRAGMA user_version = 4")
+    con.execute("UPDATE DatabaseMetadata SET schema_version = 4")
+    con.close()
+
+
+def _as_schema_3(path) -> None:
+    """A database as schema 3 had it: without the schema 4 indexes and schema 5's backup columns."""
+    _as_schema_4(path)
     con = sqlite3.connect(path)
     for name in NEW:
         con.execute(f"DROP INDEX {name}")
@@ -43,7 +68,7 @@ def _at(path) -> tuple[int, int, set[str]]:
 
 
 def test_schema_4_names_the_new_indexes():
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION == 5
     assert {s.split()[5] for s in upgrade_v4.indexes(_schema_sql())} == NEW
 
 
@@ -51,7 +76,7 @@ def test_a_schema_3_database_gets_the_indexes(tmp_path):
     path = tmp_path / "v3.db"
     _as_schema_3(path)
     open_database(path).close()
-    assert _at(path) == (4, 4, NEW)
+    assert _at(path) == (5, 5, NEW)
 
 
 def test_a_failed_upgrade_leaves_schema_3(tmp_path, monkeypatch):
@@ -88,7 +113,7 @@ def test_a_killed_upgrade_resumes_cleanly(tmp_path):
     db = open_database(path)                                   # the next start
     assert db.query("PRAGMA integrity_check")[0][0] == "ok"
     db.close()
-    assert _at(path) == (4, 4, NEW)
+    assert _at(path) == (5, 5, NEW)
 
 
 @pytest.mark.parametrize("sql, index", [

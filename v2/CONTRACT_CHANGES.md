@@ -887,6 +887,61 @@ the engine-only `run_set_review_status`. Owners to build:
   `tests/scale/engine_scale.py` (`PYPHOTO_SCALE_TESTS=1`, `tests/scale/test_engine_scale.py`).
 - Status: done
 
+### CC-030 · Backup to a home server: a new module, schema 5, three job types
+- Asked by: the operator, 2026-12-17 ("this has to be iron clad … 100% sure it works in rough situations"); built
+  by the backup builder, acting for the architect. Decision D-45.
+- Change:
+  - New module `backup` (`core/backup/service.py`, stand-in, jobs.py; added to `core.MODULES`). Shapes
+    `BackupStatus`, `BackupProblem`, `BackupRefusal`, `BackupSettings`, `BackupSettingsChanges`, `BackupEstimate`,
+    `BackupSnapshot`, `RestoredFile`, `RestoreCheck`; Literals `BackupState`, `BackupSpeed`, `ProblemKind`,
+    `RefusalKind`. Functions: `get_backup_status`, `get_backup_settings`, `set_backup_settings(changes)`,
+    `set_backup_folder(location)`, `preview_backup`, `start_backup_now`, `start_backup_check`,
+    `list_backup_snapshots(cursor, page_size)`, `start_restore(snapshot_id, location)`,
+    `restore_file_from_backup(root_id, relative_path)`, `create_backup_line`. Errors as their docstrings say.
+  - D-30 exception (as CC-026): `set_backup_folder` and `start_restore` take a folder the operator chose, and the
+    status shows the backup folder back.
+  - Schema 5: `DatabaseMetadata.library_id`, `library_generation`, `backup_lineage`, written only by core.backup;
+    `core/db/connection.py` upgrades 4 → 5 by adding the columns in one transaction (an interruption leaves
+    schema 4). Schema 4 is CC-045's index-only upgrade; a schema 3 database gets one checked safety copy and then
+    goes 3 → 4 → 5 in one start (tests/db, the albums v3 and schema 4 upgrade tests now expect 5).
+  - Job types `backup_check` and `backup_restore` (core.shared.jobs.JOB_TYPES); `backup_database` is now the
+    whole-library backup run, registered by core/backup/jobs.py (resumable) instead of core.shared.backup.
+  - `core.shared.backup.start_backup` (Utilities' Back up the database and its schedules) starts the backup module's
+    run; a backup disk located on this computer becomes the backup folder when none is chosen; the result is the
+    run's (`outcome`, `snapshot_id`, `files_copied`, ...) instead of `relative_path`/`bytes`.
+  - `runtime.start_catch_ups` also starts the backup watcher (backs up whenever the folder can be reached).
+  - Ownership: core.backup writes DatabaseMetadata library_id, library_generation, backup_lineage and
+    last_backup_timestamp/status, and its journal beside the database (`<database file>.backup/`).
+- Tests: contract tests `tests/contracts/test_backup.py` (stand-in and real); module tests `tests/modules/backup/`
+  (fault-injection harness `faults.py`, `test_faults.py`, `test_property.py`, `test_restore.py`, `test_scale.py`,
+  `test_parts.py`); `tests/shared/test_backup.py` rewritten for the hand-over; types in `screens/src/api/types.ts`;
+  Vitest for Settings › Backup.
+- Who is affected: utilities (Back up the database now backs up the whole library), Settings › Backup (rebuilt), the
+  main window (a reminder when the last good backup is old), migration (new columns take their defaults; a migrated
+  library gets its ID on its first backup), the 4.0 viewer (reads `_layout.find_latest`).
+- Status: done
+- Review (2026-12-17): fixes from an independent adversarial review, inside core.backup; no change of shapes.
+  `get_backup_status` words say "checked on this computer; the share sends it to the server later" instead of
+  "everything checked" on a share that keeps writes in a cache (with a note in `warnings`). Refusal kinds are
+  unchanged; "different_database" is now also given where a copy changed elsewhere had a lower generation.
+- Review 2 (2026-12-18): again inside core.backup, no change of shapes. New `warnings` texts when the folder is
+  on this laptop's own Windows partition; the `folder_read_only` problem says "Windows was not fully shut down
+  (hibernated or Fast Startup)." with "Shut Windows down fully or turn off Fast Startup, then reconnect." on a
+  read-only NTFS mount (`set_backup_folder` gives the same words); a new problem key `snapshot:<line>:<id>:seal`
+  (kind damaged_in_backup) for an older snapshot whose CHECKED.json is damaged.
+- Review 3 (2026-12-18): no change of shapes. The `snapshot:<line>:<id>:seal` problem now means a seal and a part
+  are damaged; a seal alone damaged is written again and reported once as `snapshot:<line>:<id>:resealed`
+  (damaged_in_backup), and the run's result gains `resealed` (IDs). `backup_restore` of a snapshot whose database
+  copy fails its checksum fails with EXTERNAL_FAILED, details `{"reason": "database_damaged", "snapshot_id",
+  "previous": {"snapshot_id", "made"} | null}`, and words that name the previous backup.
+- Review 4 (2026-12-18): `backup_restore` failing at the destination (full, read-only, gone, or the copy reading back
+  different) gives EXTERNAL_FAILED with details `{"reason": "destination_failed", "snapshot_id", "folder"}` and words
+  that say the backup itself is fine; "database_damaged" is now only for the backup's own bytes.
+- Review 5 (2026-12-18): a backup disk or share that drops away during `backup_restore` (ENOTCONN, ENODEV, ESTALE,
+  EHOSTDOWN, ETIMEDOUT and the like, or the backup folder itself gone) gives EXTERNAL_FAILED with details
+  `{"reason": "backup_unreachable", "folder"}` and "The backup folder <folder> can't be reached right now. Reconnect
+  it and restore again."; never "damaged". A folder for a disk's files that cannot be made gives destination_failed.
+
 ### CC-048 · The export preview counts each outcome once, and says the Lightroom note only when it applies
 - Asked by: the operator through the export builder, 2026-12-17 ("4 photos, 4 files in all ... Photo 970: Copied, with
   the archive's knowledge written in / The date is waiting for review ... Photo 971: ..."): the preview showed internal

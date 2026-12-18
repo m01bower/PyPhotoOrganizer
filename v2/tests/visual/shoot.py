@@ -25,7 +25,8 @@ other area after the first import, then marking, and importing a second time. tr
 fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
 "module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028). turn-heic: Turn left on a generated HEIC.
-compare-again: a stack of six decided, then its three kept compared again (CC-046).
+backup, backup-problem, backup-refused: Settings › Backup (CC-030), made with the real engine by
+tests/visual/scene_backup.py. compare-again: a stack of six decided, then its three kept compared again (CC-046).
 empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
 fixes: the Edited badge in albums, Similar photos, compare and Trash; the sidebar's Trash counts and the selection
 bar after a delete; compare's filled-in list once (CC-053).
@@ -308,6 +309,38 @@ SCENES: dict[str, dict] = {
             ("VaultUnpluggedDone", "DeleteMarked", "Use this place: the photos moved into the new vault"),
         ],
     },
+    "backup": {
+        "library": "fresh",
+        "prepare": "scene_backup:share",
+        "pick_folder": "Home server/photos-backup",
+        "title": "Settings › Backup (CC-030): not set up, the folder chosen, the first backup running, all good, Restore…",
+        "shots": [  # (script in boards/backup.js, board compared, what the shot shows); in this order
+            ("BackupNotSetUp", "SettingsAppearance", "Settings › Backup on a library with no backup folder (no board)"),
+            ("BackupNeverRun", "SettingsAppearance", "Choose…: the home server's folder chosen, the first backup's estimate (no board)"),
+            ("BackupRunning", "SettingsAppearance", "Back up now: the first backup running, its progress (no board)"),
+            ("BackupAllGood", "SettingsAppearance", "Backed up twice and the whole backup checked: all good (no board)"),
+            ("BackupRestorePicker", "SettingsAppearance", "Restore…: the backups in the folder, the latest picked (no board)"),
+            ("BackupRestoreDone", "SettingsAppearance", "Restore… of the older backup into an empty folder: its proof (no board)"),
+        ],
+    },
+    "backup-problem": {
+        "library": "fresh",
+        "prepare": "scene_backup:problem",
+        "title": "Settings › Backup with problems: a photo damaged on this computer, a disk that is not connected",
+        "shots": [
+            ("BackupProblem", "SettingsAppearance", "A damaged photo with Restore this file from the backup, and a disk not connected (no board)"),
+            ("BackupProblemRestored", "SettingsAppearance", "Restore this file from the backup clicked: the good copy back (no board)"),
+        ],
+    },
+    "backup-refused": {
+        "library": "fresh",
+        "prepare": "scene_backup:refused",
+        "title": "Settings › Backup refused: an older copy of the database put back",
+        "shots": [
+            ("BackupRefused", "SettingsAppearance", "Backups stopped: this database is older than the backup (no board)"),
+            ("BackupRefusedConfirm", "SettingsAppearance", "Start a separate line of backups: the question first (no board)"),
+        ],
+    },
     "import-outcomes": {
         "library": "fresh",
         "prepare": "scene_imports:outcomes",
@@ -411,7 +444,7 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
             module, _, fn = prepare.rpartition(":" if ":" in prepare else ".")
             getattr(importlib.import_module(f"tests.visual.{module or 'scene_vault'}"), fn)(db, folder)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
-               "out": str(out), "boards": group, "pick_folder": str(folder / "card2"),
+               "out": str(out), "boards": group, "pick_folder": str(folder / SCENES.get(scene, {}).get("pick_folder", "card2")),
                "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}
         cfg_path = work / "config.json"
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")

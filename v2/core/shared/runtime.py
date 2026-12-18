@@ -54,8 +54,6 @@ def start_engine(db: Database, *, standins: set[str] | None = None, job_workers:
         standins = {"all"} if raw.strip() == "all" else {s.strip() for s in raw.split(",") if s.strip()}
     _engine = Engine(db=db, jobs=JobRunner(db, workers=job_workers), standins=standins)
     _engine.jobs.mark_interrupted()
-    from core.shared import backup
-    backup.register(_engine.jobs)
     register_job_handlers(_engine)
     if resume:
         _engine.jobs.resume_interrupted()
@@ -104,6 +102,10 @@ def start_catch_ups() -> None:
         importlib.import_module("core.places.jobs").catch_up_camera_positions()
     except Exception as exc:                          # noqa: BLE001 - start-up must go on
         print(f"placing camera GPS: {exc}", file=sys.stderr, flush=True)
+    try:                                              # back up whenever the backup folder can be reached (D-45)
+        importlib.import_module("core.backup.jobs").start_watcher()
+    except Exception as exc:                          # noqa: BLE001 - start-up must go on
+        print(f"backup watcher: {exc}", file=sys.stderr, flush=True)
 
 
 def stop_engine() -> None:

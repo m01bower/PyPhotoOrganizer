@@ -15,7 +15,7 @@ from core.contracts.errors import ErrorCode, ServiceError
 from core.db import SCHEMA_VERSION, create_database, open_database
 from core.db import safety_copy
 
-from tests.db.test_upgrade_v4 import _as_schema_3, _at
+from tests.db.test_upgrade_v4 import BACKUP_COLUMNS, NEW, _as_schema_3, _as_schema_4, _at
 
 V2 = Path(__file__).resolve().parents[2]
 PHOTOS = 500
@@ -45,7 +45,7 @@ def test_an_upgrade_from_3_makes_a_checked_copy_first(tmp_path, capfd):
     open_database(path).close()
     [copy] = safety_copy.copies(path)
     assert copy.name.startswith(f"library.before-schema-{SCHEMA_VERSION}-")
-    assert _at(path)[:2] == (4, 4)
+    assert _at(path)[:2] == (5, 5)
     con = sqlite3.connect(copy)
     assert con.execute("PRAGMA user_version").fetchone()[0] == 3
     assert con.execute("SELECT schema_version FROM DatabaseMetadata").fetchone()[0] == 3
@@ -55,6 +55,54 @@ def test_an_upgrade_from_3_makes_a_checked_copy_first(tmp_path, capfd):
     assert _rows(copy) == _rows(path) == PHOTOS + 1
     assert not [p for p in tmp_path.iterdir() if safety_copy.PARTIAL in p.name]
     assert str(copy) in capfd.readouterr().err                               # the engine log names it
+
+
+def _columns(path: Path) -> set[str]:
+    con = sqlite3.connect(path)
+    try:
+        return {r[1] for r in con.execute("PRAGMA table_info(DatabaseMetadata)")}
+    finally:
+        con.close()
+
+
+def test_schema_3_gets_one_checked_copy_then_both_steps_to_5(tmp_path):
+    """3 to 4 (the indexes, CC-045) and 4 to 5 (the backup columns, CC-030) in one start, behind one copy of
+    the schema 3 database made and checked before either step."""
+    path = tmp_path / "library.db"
+    _library_at_3(path)
+    assert _at(path) == (3, 3, set()) and not BACKUP_COLUMNS & _columns(path)
+    from core.db import connection
+    seen = []
+    step_3, step_4 = connection._UPGRADES[3], connection._UPGRADES[4]
+    connection._UPGRADES[3] = lambda conn: seen.append((3, len(safety_copy.copies(path)))) or step_3(conn)
+    connection._UPGRADES[4] = lambda conn: seen.append((4, len(safety_copy.copies(path)))) or step_4(conn)
+    try:
+        db = open_database(path)
+    finally:
+        connection._UPGRADES[3], connection._UPGRADES[4] = step_3, step_4
+    assert db.query_one("SELECT library_id, library_generation, backup_lineage FROM DatabaseMetadata")[:] == (
+        None, 0, "[]")
+    db.close()
+    assert seen == [(3, 1), (4, 1)]                                     # one copy, there before the first step
+    assert _at(path) == (5, 5, NEW) and BACKUP_COLUMNS <= _columns(path)
+    [copy] = safety_copy.copies(path)
+    assert copy.name.startswith("library.before-schema-5-")
+    assert _at(copy) == (3, 3, set()) and not BACKUP_COLUMNS & _columns(copy)   # the copy is the schema 3 one
+    con = sqlite3.connect(copy)
+    assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    con.close()
+    assert _rows(copy) == _rows(path) == PHOTOS + 1
+    open_database(path).close()                                          # current now: no second copy
+    assert len(safety_copy.copies(path)) == 1
+
+
+def test_schema_4_gets_a_checked_copy_then_the_backup_columns(tmp_path):
+    path = tmp_path / "library.db"
+    _as_schema_4(path)
+    open_database(path).close()
+    [copy] = safety_copy.copies(path)
+    assert _at(copy) == (4, 4, NEW) and not BACKUP_COLUMNS & _columns(copy)
+    assert _at(path) == (5, 5, NEW) and BACKUP_COLUMNS <= _columns(path)
 
 
 def test_the_copy_is_made_before_any_upgrade_step(tmp_path, monkeypatch):
@@ -158,7 +206,7 @@ def test_a_copy_killed_half_way_is_redone_and_nothing_was_upgraded(tmp_path):
     open_database(path).close()                                            # the next start
     [copy] = safety_copy.copies(path)
     assert _rows(copy) == PHOTOS + 1
-    assert _at(path)[:2] == (4, 4)
+    assert _at(path)[:2] == (5, 5)
     assert not any(safety_copy.PARTIAL in p.name for p in tmp_path.iterdir())
 
 

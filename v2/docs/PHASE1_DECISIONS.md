@@ -322,6 +322,157 @@ error; amended by D-47: it holds every photo), and rules that are on or off read
 Replaces Spec 7's Album tree editor and Saved filters boards; the screenshot tool shoots the
 mockup's frames (scenes "albums" and "fresh-albums", designs Albums*.jpg and SaveSmartAlbum.jpg).
 
+## Backup to a home server (operator, 2026-12-17)
+
+The operator lost a whole database twice to another product's two-way sync. The laptop holds the
+library (database and archive, up to 4 TB) and is often away; a home Linux PC serves a folder
+(SMB, NFS or sshfs share; or a USB disk) and later a read-only viewer (4.0).
+
+**D-45 · One-way, checked backup into one folder; snapshots plus a content-addressed file store
+(CC-030).** Correctness before speed: every choice below that was "maybe faster" or "provably safe"
+took the safe one.
+- **One way only.** The laptop is the only master. Nothing in the backup folder is read as truth or
+  copied back by itself; there is no merge anywhere. The only copies back are the operator's
+  Restore… (into a new, empty folder, never over the library) and "Restore this file from the
+  backup" for one laptop file that no longer matches its record, checked against that record (the
+  damaged file is kept beside it).
+- **Layout** (all names the app writes are ASCII: hex, digits, dashes):
+  `<chosen>/PyPhotoOrganizer Backup/` with `BACKUP.json` (the library ID it belongs to, sealed by its
+  own checksum), `README.txt`, `restore_without_the_app.py` (stdlib Python: restores the newest
+  checked snapshot with no app), `lock.json`, `objects/<ab>/<sha256>` (each file's bytes once, named
+  by its SHA-256, never changed after it is written), `quarantine/` (damaged copies found, kept),
+  `seed/` (copies put there by hand), and `lines/<line>/latest.json` +
+  `lines/<line>/snapshots/<UTC>-g<generation>-<id>/` holding `library.db`, `files.json.gz` (every
+  file: root, relative path exactly as the library names it, SHA-256, size), `snapshot.json`,
+  `CHECKED.json` and, after a whole-backup check, `FULLCHECK.json`. Files are found by content, not by
+  path, so case-insensitive shares, Unicode forms (NFC/NFD), characters SMB/NTFS refuse and long
+  names cannot clash or be changed: the real names live only inside files.json.gz, and the restore
+  maps them to this disk's rules (listing every changed name). That is the reversible mapping, kept in
+  the manifest.
+- **Writing a file**: temporary name in the same folder → write → fsync → drop the cache and read it
+  back → compare SHA-256 and size → rename (never over an existing name; an existing file with other
+  bytes goes to quarantine) → fsync the folder → check the rename happened (the new name has the
+  size, the temporary name is gone). The pointer is replaced in one step and read back. A folder that
+  fails any of these is "does not keep files safely": the run stops, nothing checked is touched.
+- **A snapshot** is written into `.incoming-<id>` (database snapshot from SQLite's online backup API,
+  PRAGMA integrity_check ok; files list; snapshot.json with row counts, photos, albums and a digest of
+  every photo's date); the run re-lists every file it names (present, right size, read back this run
+  or before); reads the database back from the folder into a temp file and test-restores it
+  (checksum, integrity check, opened by the engine, counts and dates digest equal); writes CHECKED.json
+  (sealed: the checksums of its parts and the test restore); renames the folder to its ID; and only
+  then replaces latest.json (with CHECKED.json's checksum). A reader (Restore…, the 4.0 viewer:
+  core/backup/_layout.find_latest) trusts the pointer only when it agrees with a valid CHECKED.json,
+  and otherwise takes the newest snapshot with one. Folders starting with a dot are never snapshots.
+- **Identity and generations.** DatabaseMetadata gains library_id (given on the first backup),
+  library_generation (+1 per snapshot, never lowered) and backup_lineage (the IDs of the snapshots this
+  database made, newest last, the last 5,000); schema 5 (after the scale branch's schema 4), a column-only upgrade. A backup folder
+  belongs to one library: another library is refused (CONFLICT when choosing it; "refused" in a run).
+  A run may add to a line only when the line's newest checked snapshot is in this database's lineage.
+  Otherwise it is an older database (restored from an old copy: its generation is lower) or a
+  different copy: refused in plain words, nothing written; the operator may start a separate line
+  (create_backup_line), which never touches the other line. Pruning thins only this computer's line.
+- **One computer at a time.** lock.json (machine, process, heartbeat every 15 s). A lock whose bytes
+  stay unchanged for 10 minutes by this computer's own clock, across runs, is stale: it is renamed aside
+  (kept) and taken; the same computer's lock of a process that is gone is taken at once. The holder
+  re-reads the lock before every step a reader sees (sealing, publishing, the pointer, pruning,
+  removing files) and stops if it is no longer its own; before the pointer moves it also checks that
+  no snapshot of another database appeared in the line.
+- **Resumable and idempotent.** This computer's journal (`<database file>.backup/journal.db`, SQLite,
+  WAL, synchronous FULL; never in the backup folder or the database) holds the settings, which files of
+  the folder were read back good, a cache of laptop file hashes (size, mtime, inode), problems and runs.
+  It is a shortcut only: files are listed on every run (256 folder listings), a listed file the journal
+  does not know is read back before it counts, and a lost or damaged journal is set aside and rebuilt
+  by reading the folder again. A run with nothing new (the database's content fingerprint — without
+  jobs, the thumbnail cache and the backup's own columns — and the file list unchanged) makes no
+  snapshot and copies nothing; it still repairs missing or damaged files of the newest snapshot and
+  reads back a sample. Interrupted jobs resume (backup_database and backup_check are resumable).
+- **Files**: the archive, video, prior-revision and delete-vault disks (every file there, known to
+  the database or not; links are not followed). A recorded file's copy must equal its record
+  (UniquePhotos, or the vault's DeletedFiles for a deleted photo; a vaulted photo's old archive path is
+  history). Changed while copied (size/mtime before and after, hash streamed) → not recorded, retried
+  three times, then next run. Bytes that differ from the record: if the backup holds the recorded
+  bytes, they stay and the laptop file is reported damaged when seen twice the same (so a write the
+  app is just recording is not called damage), with Restore this file; if the backup holds nothing
+  better, the laptop's bytes are kept as they are (never lose the only copy) and flagged. A disk not
+  connected (or a disk folder suddenly empty) keeps its files from the last snapshot.
+- **History** (see the review note below for the clock rules): every snapshot of the last 7 days, the newest of each day for 30 days, of each month for
+  12 months, the newest and the newest fully checked always; only after a newer snapshot was checked.
+  A file's bytes are removed only when no remaining snapshot of any line names them, 30 days
+  (deleted_grace_days) after they were first unneeded and two snapshots later — so a deleted photo stays
+  while it is in the delete vault and 30 days after the vault is emptied. A clock that went back never
+  prunes; a snapshot folder whose seal cannot be read stops all removal.
+- **Checking**: every run reads back a rotating sample (1 %, at least 20 files, up to 1 GB) and the
+  matching laptop files. The whole-backup check (monthly by default, resumable, background speed)
+  reads every file and every snapshot's parts, and the laptop's recorded files; damaged backup files
+  are quarantined and copied again from the laptop; damage that cannot be repaired is reported.
+- **Seeding**: files put in `seed/` (an rsync or USB copy) are taken in by content: hashed in place and
+  moved into objects/ (no network copy), then read back.
+- **Speed**: background (about 40 MB/s, the default) or full; the first-backup estimate uses the
+  folder's measured write speed.
+- **When it runs**: the watcher in the engine starts a backup when the folder can be reached and the
+  last attempt is older than every_hours (4) — 15 minutes after a run that did not finish — then the
+  whole-backup check when it is due. Utilities' Back up the database and its schedules start the same
+  backup (a backup disk located here becomes the backup folder when none is chosen).
+- **After the independent review** (adversarial tests `tests/modules/backup/test_adversarial.py`):
+  history ages from the newest snapshot's own time, never from the clock alone; nothing is pruned when
+  this computer's clock is more than 2 days from it or the newest two snapshots are more than 400 days
+  apart; the newest 10 snapshots are always kept and one run prunes at most 10. A deleted file's grace
+  period restarts when the clock goes back or leaps, and also needs backups on max(2, days / 3)
+  different days. The lineage verdict reads every snapshot-named folder (a damaged seal cannot let an
+  older database add to the line), and each snapshot's CHECKED.json carries the last 64 lineage IDs,
+  so "older database" (an earlier state of the same database) is told from "different copy". A backup
+  file counts as checked only while its size and ctime are those it had when read back: a folder
+  copied by hand is read again. Every run reads the newest snapshot's parts back; a damaged one is
+  reported and a new snapshot made. The whole check also looks for every file any snapshot needs.
+  Shares that keep writes in a cache here (rclone and similar FUSE mounts, SMB cache=loose, NFS nocto)
+  are recognised: a note in Settings, and the status says "checked on this computer" instead of
+  "everything checked". A local hash counts only with an unchanged ctime too. A stale lock is set aside
+  only if the bytes moved are the stale ones; a run whose heartbeat has not got through for half the
+  stale time stops. The standalone restore follows lines/main/latest.json as the app does and goes on
+  past a missing file; the in-app restore never writes over a file.
+- **After the second review**: a gap of more than 45 days between two snapshots ages the older ones by
+  45 days only, and after a jump of more than 7 days ages count from the snapshot before the jump until
+  the backups since it span 7 days, so a clock set a year ahead prunes nothing (backups a month apart
+  still age normally). The lineage keeps every published snapshot ID (never trimmed); an ID given by a
+  run that did not publish its snapshot is taken out again (by the run when it fails, by the next run
+  after a crash), so failed runs never make the laptop a stranger to its own backup. Where change
+  times are only modified times (fuse.* mounts such as rclone and sshfs, not ntfs-3g; or every file's
+  ctime equal to its mtime), checked files count only on the same disk (the mount's type, source and
+  size): a copy on another disk is read again. A snapshot whose CHECKED.json is damaged is reported on
+  every run, the files its files.json.gz lists stay needed (so removal of unneeded files carries on),
+  and once older than the newest 10 it is removed. The heartbeat's age is measured on CLOCK_BOOTTIME
+  (it counts suspend). The newest snapshot's small parts are read back every run, its database copy's
+  size every run and its bytes once a day. Windows disks: a read-only NTFS mount says Windows was not
+  fully shut down; a folder on this laptop's own Windows partition gets three warnings (not off-site,
+  Fast Startup, "Reset this PC") and is allowed; both restores fall back to safe names (CON, a:b) where
+  the disk refuses a name, and a backup's restore_without_the_app.py is refreshed by each run.
+- **After the third review**: a jump of more than a week counts as no longer than the backups since it
+  have run (and 45 days at most), and one snapshot of each real backup day before a jump of more than 45
+  days stays while that day is within keep_daily_days on the timeline of real backup days (at most
+  keep_daily_days such days), so a week on a wrong year keeps the real dailies; backups every 9 days or
+  every month still prune. A snapshot ID whose rename into place was tried stays pending (not dropped by
+  the run that tried it; dropped only when two later runs do not see it), and a newest snapshot of a
+  pending ID is accepted, so a share that shows a rename late never makes the laptop a stranger. A
+  snapshot whose CHECKED.json alone is damaged is sealed again from its snapshot.json (its database and
+  file list match it; the lineage tail read from its own database), logged and reported for that run, and
+  kept by the usual rules; one with a damaged part is removed only once older than the newest 10 and only
+  if every file it lists is in another backup (a list that cannot be read restores nothing). The disk
+  identity includes the folder's path inside its mount (gvfs shares all show the source "gvfsd-fuse").
+  Restoring a backup whose database copy is damaged says so and names the previous backup.
+- **After the fourth review**: an ID whose rename into place was tried is never dropped, however many
+  runs stop before the share shows it (one small journal row each; the verdict passes over it), and a
+  newest snapshot is accepted only by this database's own lineage, never by the journal beside it (a
+  database restored from an old copy finds the newer journal there). Restoring says "damaged" only for
+  the backup's own bytes (a checksum that does not match, or the backup unreadable); a destination that
+  is full, read-only, gone or reads back different gets its own words ("The backup itself is fine").
+  A snapshot whose snapshot.json names another line or library is never sealed again.
+  A backup that drops away during a restore is "can't be reached right now", never "damaged".
+- **Known limits**: a share that only pretends to flush can lose the newest work if the server loses
+  power; until the next run repairs it from the laptop (missing files are found by the listing every run
+  makes), the newest snapshot may then be incomplete — older snapshots are not affected. The read-back after a write may be served by a
+  share's own cache on some SMB/NFS mounts (the folder's cache is dropped where the system allows; the
+  spot checks and the monthly check read it again later).
+
 **D-46 · One Trash window, two ways in; Erase and forget completely (operator, 2026-12-17).** "We
 really should not be 2 ways. Just one screen two ways to get to it is fine." Delete marked photos and
 the delete vault were two windows that looked unrelated. They are now one window, **Trash**:

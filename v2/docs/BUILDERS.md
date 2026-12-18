@@ -60,7 +60,8 @@ columns it creates and says so in its code.
 | utilities (L2) | Schedules; DatabaseMetadata scheduler_* heartbeat columns (CC-004) |
 | migration (L9) | Writes everything, once, into an empty database |
 | settings (L8) | People (CC-004; row 1, the operator, is written by core.db.create_database); its own DatabaseMetadata settings |
-| shared (architect) | Jobs (the runner; runner_id, CC-004), ChangeLog (the audit route), DatabaseMetadata (each module may update only its own settings columns; last_backup_* by core.shared.backup), PendingOperations, QuickBackups |
+| backup (D-45, CC-030) | DatabaseMetadata library_id, library_generation, backup_lineage and last_backup_*; its journal beside the database (`<database file>.backup/`); the backup folder |
+| shared (architect) | Jobs (the runner; runner_id, CC-004), ChangeLog (the audit route), DatabaseMetadata (each module may update only its own settings columns; last_backup_* by core.backup since CC-030), PendingOperations, QuickBackups |
 | Shared, own rows | PhotoIssues (each module adds and clears only its own issue kinds); FileProcessingLog (each import step appends its own rows) |
 
 ## How an import runs (CC-001)

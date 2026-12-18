@@ -7,7 +7,7 @@ core.contracts, owned by the architect.
 """
 
 MODULES: tuple[str, ...] = (
-    "albumexport", "albums", "archive", "audit", "checkout", "copies", "dates", "edits", "filewriter", "filters",
+    "albumexport", "albums", "archive", "audit", "backup", "checkout", "copies", "dates", "edits", "filewriter", "filters",
     "images", "imports", "jobs", "merge", "migration", "places", "ratings", "review", "settings", "similar",
     "storage", "underwater", "utilities", "vault",
 )

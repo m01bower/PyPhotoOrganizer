@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES).
 
@@ -37,7 +37,9 @@ Upgrade notes, one step each, every step one transaction that leaves the databas
 - 2 to 3 (CC-020): saved filters become smart albums (upgrade_v3.py).
 - 3 to 4 (CC-045): indexes for large archives, no data change (upgrade_v4.py): MetadataEvidence(staging_id),
   EventClues(staging_id), PhotoGPS(photo_id, status), ImportStaging's folder (source_path with forward slashes)
-  and UniquePhotos(root_id, relative_path)."""
+  and UniquePhotos(root_id, relative_path).
+- 4 to 5 (CC-030): the library's backup identity, DatabaseMetadata library_id, library_generation and
+  backup_lineage (_upgrade_4_to_5)."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 
@@ -349,5 +351,24 @@ def _upgrade_3_to_4(conn: sqlite3.Connection) -> None:
     upgrade(conn, _schema_sql())
 
 
+def _upgrade_4_to_5(conn: sqlite3.Connection) -> None:
+    """CC-030: the library's backup identity (library_id, library_generation, backup_lineage). One
+    transaction: interrupted at any ALTER, the database stays at schema 4 and is upgraded whole next time."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(DatabaseMetadata)")}
+        for col, decl in (("library_id", "TEXT"), ("library_generation", "INTEGER NOT NULL DEFAULT 0"),
+                          ("backup_lineage", "TEXT NOT NULL DEFAULT '[]'")):
+            if have and col not in have:
+                conn.execute(f"ALTER TABLE DatabaseMetadata ADD COLUMN {col} {decl}")
+        conn.execute("PRAGMA user_version = 5")
+        if have:
+            conn.execute("UPDATE DatabaseMetadata SET schema_version = 5 WHERE id = 1")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
 _UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3,
-                                                              3: _upgrade_3_to_4}
+                                                              3: _upgrade_3_to_4, 4: _upgrade_4_to_5}

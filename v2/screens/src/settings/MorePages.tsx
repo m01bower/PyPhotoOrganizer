@@ -2,19 +2,18 @@
  * The smaller Settings pages (Spec 7, Settings; Spec 3's settings), each value its owner's:
  * - Map storage (board SettingsMap): the two map settings (settings) and the areas (places).
  * - Accounts: the Google account Google Photos export uses (albumexport).
- * - Backup: the backup disks (storage), the last database backup and Back up now (utilities).
  * - Advanced: the thumbnail cache (images), the change-history reminder (audit), the dive gap
  *   (underwater), the time-neighbour rule for place suggestions (settings) and the sidecars written
  *   on export (checkout).
  */
 import { useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
-import type { AuditReminder, GoogleAccount, JobStatus, Schedule, StorageRoot, ThumbnailCacheInfo, Utility } from "../api/types";
+import type { AuditReminder, GoogleAccount, ThumbnailCacheInfo } from "../api/types";
 import { sizeWords } from "../import/words";
 import { MapStoragePanel } from "../map/MapStorage";
 import "../map/map.css";
 import { useNotices } from "../state/notices";
-import { scheduleWords, when } from "../utilities/words";
+import { when } from "../utilities/words";
 import { useArchiveSettings } from "./GeneralPage";
 import { Page, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
 import type { SettingsPage } from "./SettingsWindow";
@@ -23,11 +22,6 @@ import type { SettingsPage } from "./SettingsWindow";
 type GoTo = (page: SettingsPage) => void;
 
 const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
-
-/** Open a utility in the Utilities window (useUtilitiesScreens listens for the menu command). */
-function openUtilities() {
-  window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.utilities" }));
-}
 
 export function MapPage() {
   const { settings, change } = useArchiveSettings();
@@ -130,75 +124,6 @@ export function AccountsPage({ onPage }: { onPage?: GoTo }) {
               Check again
             </button>
           </Row>
-        )}
-      </Section>
-    </Page>
-  );
-}
-
-export function BackupPage({ onPage }: { onPage?: GoTo }) {
-  const { notify, fail } = useNotices();
-  const disks = useSetting<StorageRoot[]>(async () => (await call("storage/list_storage_roots", { kind: "backup", page_size: 100 })).items, "Reading the backup disks");
-  const [util, setUtil] = useState<Utility | null>(null);
-  const [job, setJob] = useState<JobStatus | null>(null);
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const load = async () => {
-    try {
-      const [u, s] = await Promise.all([call("utilities/list_utilities", { page_size: 100 }), call("utilities/list_schedules", { page_size: 1000 })]);
-      const b = u.items.find((x) => x.utility === "backup_database") ?? null;
-      setUtil(b);
-      setSchedules(s.items.filter((x) => x.utility === "backup_database"));
-      setJob(b?.last_job_id != null ? await call("jobs/get_job", { job_id: b.last_job_id }) : null);
-    } catch (e) {
-      fail(e, "Reading the backups");
-    }
-  };
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const backUp = async () => {
-    try {
-      await call("utilities/start_utility", { utility: "backup_database", options: {} });
-      notify("The database backup started; its progress is shown at the bottom of Photo Review.", "done");
-      void load();
-    } catch (e) {
-      fail(e, "Backing up the database");
-    }
-  };
-  return (
-    <Page title="Backup" note="The database holds every date, place, album and decision, so it is backed up on its own, safely while the app runs.">
-      <Section title="The database">
-        <Row label="Last backup" note={job ? (job.state === "succeeded" ? "Finished" : job.state === "failed" ? `Failed: ${job.errors[0]?.reason ?? "see Utilities"}` : "Running now") : undefined}>
-          <span>{when(util?.last_run)}</span>
-          <button className="btn primary" onClick={() => void backUp()}>
-            Back up now
-          </button>
-        </Row>
-        <Row label="Schedule" note="Scheduled backups run even when Photo Review is closed.">
-          <span>{schedules.length ? schedules.map((s) => scheduleWords(s)).join("; ") : "Only when you run it"}</span>
-          <button className="btn" onClick={openUtilities}>
-            Change in Utilities…
-          </button>
-        </Row>
-      </Section>
-      <Section title="Backup disks" note="Where backups of the archive are written. Add or change them under Archive and disks.">
-        {disks.value === null ? (
-          <p className="muted">Loading…</p>
-        ) : !disks.value.length ? (
-          <div className="st-empty">
-            <strong>No backup disk yet</strong>
-            <span className="muted">A backup disk holds a second copy of every archive file. Add one under Archive and disks, as kind Backup disk.</span>
-            <button className="btn primary" onClick={() => (onPage ? onPage("disks") : notify("Open Settings › Archive and disks to add a backup disk."))}>
-              + Add a backup disk…
-            </button>
-          </div>
-        ) : (
-          disks.value.map((d) => (
-            <Row key={d.root_id} label={d.name} note={d.located_here ? (d.volume_label ? `On this computer, disk ${d.volume_label}` : "On this computer") : "Not found on this computer"}>
-              <span className="muted">{d.free_bytes != null ? `${sizeWords(d.free_bytes)} free` : ""}</span>
-            </Row>
-          ))
         )}
       </Section>
     </Page>

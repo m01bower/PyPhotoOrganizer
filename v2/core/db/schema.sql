@@ -95,7 +95,11 @@ CREATE TABLE DatabaseMetadata (
     scheduler_runner_id TEXT,                 -- machine_id + process start of the running scheduler
     scheduler_last_seen TEXT,                 -- ISO 8601 UTC of its last tick
     scheduler_interval_seconds REAL,          -- seconds between its ticks
-    scheduler_running_job_id INTEGER          -- the job it started and is waiting for, if any
+    scheduler_running_job_id INTEGER,         -- the job it started and is waiting for, if any
+    -- the library's identity for its backup (CC-030, D-45; written only by core.backup)
+    library_id TEXT,                          -- a UUID given on the first backup, never changed
+    library_generation INTEGER NOT NULL DEFAULT 0,  -- raised by one for every backup snapshot, never lowered
+    backup_lineage TEXT NOT NULL DEFAULT '[]'  -- JSON: IDs of the snapshots this database made, newest last
 );
 
 -- People: new (CC-004 item 1, D-39). Whose photos are whose. Row 1 is the
