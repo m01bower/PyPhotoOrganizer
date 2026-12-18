@@ -128,3 +128,17 @@ def test_sidecar_formats(impl, ctx):
         with pytest.raises(ServiceError) as e:
             checkout.set_sidecar_formats(ctx, bad)
         assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_list_checked_out_photos_names_only_photos_out(impl, ctx, tmp_path):  # CC-060
+    assert checkout.list_checked_out_photos(ctx, [5, 7, 7, 999_999]) == [7]   # 5 is back In review
+    assert checkout.list_checked_out_photos(ctx, []) == []
+    _run(ctx, checkout.start_export(ctx, [3], str(tmp_path / "Out"), check_out=True))
+    assert checkout.list_checked_out_photos(ctx, [3, 7]) == [3, 7]
+    _run(ctx, checkout.start_check_in(ctx, [2]))
+    assert checkout.list_checked_out_photos(ctx, [3, 7]) == [3]
+    for bad in ("7", [True], ["7"], list(range(1, 502))):
+        with pytest.raises(ServiceError) as e:
+            checkout.list_checked_out_photos(ctx, bad)  # type: ignore[arg-type]
+        assert e.value.code is ErrorCode.INVALID_INPUT
+

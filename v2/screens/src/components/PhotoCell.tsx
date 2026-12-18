@@ -9,7 +9,7 @@ import { memo, type MouseEvent } from "react";
 import { photoImage } from "../api/client";
 import type { ImageSize, PhotoSummary } from "../api/types";
 import { StackBadge } from "../similar/StackBadge";
-import { EditedBadge } from "./Thumb";
+import { CheckedOutBadge, EditedBadge } from "./Thumb";
 
 export const COLOUR_HEX: Record<string, string> = {
   Red: "#e5534b",
@@ -133,6 +133,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
             )}
           </div>
           <div className="corner br">
+            <CheckedOutBadge photo={photo} />
             <EditedBadge photo={photo} />
             <StackBadge photoId={photoId} />
             {photo.colour_label && (

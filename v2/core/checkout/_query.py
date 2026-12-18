@@ -1,6 +1,7 @@
 """Check-outs, their changes and the export log, newest first, paged by ID (keyset cursors)."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any
 
@@ -61,6 +62,27 @@ def _shape(ctx: RequestContext, row: sqlite3.Row) -> dict[str, Any]:
             "checked_in": row["checked_in_timestamp"], "destination_name": c.root_name(db, row["root_id"]),
             "outcome": _outcome(row, rec), "changes": len(changes),
             "has_conflict": any(ch.get("conflict") for ch in changes)}
+
+
+CHECKED_OUT_BATCH = 500
+
+
+def check_photo_ids(photo_ids: Any) -> list[int]:
+    """The photo IDs in normal form (each once, in order), or INVALID_INPUT."""
+    if not isinstance(photo_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of photo IDs is needed")
+    if len(photo_ids) > CHECKED_OUT_BATCH:
+        raise invalid("photo_ids", f"at most {CHECKED_OUT_BATCH} photos at a time")
+    return list(dict.fromkeys(photo_ids))
+
+
+def list_checked_out(ctx: RequestContext, photo_ids: Any) -> list[int]:
+    """The photos among photo_ids with a check-out still Out (CC-060)."""
+    ids = check_photo_ids(photo_ids)
+    out = {r[0] for r in runtime.db().query(
+        "SELECT DISTINCT photo_id FROM CheckOuts WHERE status = 'Out' AND photo_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(ids),))}
+    return [i for i in ids if i in out]
 
 
 def list_check_outs(ctx: RequestContext, status: Any, photo_id: Any, cursor: str | None,

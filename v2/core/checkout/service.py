@@ -188,6 +188,19 @@ def list_check_outs(ctx: RequestContext, status: CheckOutStatus | None = None, p
 
 
 @contract
+def list_checked_out_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    """Which of these photos are checked out now (CC-060), for the Checked out badge on every grid.
+
+    Why: a photo out for editing in another app should not be changed here meanwhile; the grids show it.
+    Outcome: the IDs given that have a check-out with status Out, in the order given, each once.
+    Unknown IDs are left out.
+    Errors: INVALID_INPUT (not a list of photo IDs, or more than 500).
+    """
+    from core.checkout import _query
+    return _query.list_checked_out(ctx, photo_ids)
+
+
+@contract
 def get_check_out(ctx: RequestContext, check_out_id: int) -> CheckOut:
     """One check-out with its status and outcome.
 

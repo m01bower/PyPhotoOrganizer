@@ -5,7 +5,8 @@
  */
 import { useState } from "react";
 import { resolveTheme, type ThemeChoice } from "../theme/useTheme";
-import { ACCENTS, readAccent, readTextSize, saveAccent, saveTextSize, type Accent, type TextSize } from "./appearance";
+import { useShowCheckedOut } from "../components/Thumb";
+import { ACCENTS, readAccent, readTextSize, saveAccent, saveShowCheckedOut, saveTextSize, type Accent, type TextSize } from "./appearance";
 import { Radios, Row, Section, SwitchLine } from "./parts";
 
 const THEMES: [ThemeChoice, string, string][] = [
@@ -48,6 +49,7 @@ export function AppearancePage({ choice, onChoose, marks }: {
 }) {
   const [accent, setAccent] = useState<Accent>(readAccent);
   const [size, setSize] = useState<TextSize>(readTextSize);
+  const showCheckedOut = useShowCheckedOut();
   const now = resolveTheme("system");
   return (
     <div className="st-pad st-doc">
@@ -95,6 +97,12 @@ export function AppearancePage({ choice, onChoose, marks }: {
           on={marks?.on ?? true}
           label="Show marks on photos (stars, labels, favourite)"
           onToggle={() => marks?.set(!(marks?.on ?? true))}
+        />
+        <SwitchLine
+          on={showCheckedOut}
+          label="Show a Checked out badge on photos out for editing"
+          note="Photos you checked out from Export to edit in another app, until you check them back in."
+          onToggle={() => saveShowCheckedOut(!showCheckedOut)}
         />
         <Row label="Text size">
           <Radios<TextSize>

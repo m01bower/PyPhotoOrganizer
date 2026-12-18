@@ -28,7 +28,7 @@ import { call, photoImage } from "../api/client";
 import type { MergeKind, MergeView, PhotoSummary } from "../api/types";
 import { Check, ChevronLeft, Columns3, Info, LayoutGrid, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { RedX } from "../components/PhotoCell";
-import { EditedBadge } from "../components/Thumb";
+import { CheckedOutBadge, EditedBadge } from "../components/Thumb";
 import { useNotices } from "../state/notices";
 import { selectionView } from "./selectionView";
 import {
@@ -561,6 +561,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
                     <div className="compare-col-head">
                       <span className={`letter${out ? ` ${out}` : ""}`}>{col.letter}</span>
                       {isPick && <span className="pick">{kind === "similar_group" ? "Sharpest" : largestOf(columns) === i ? "Larger" : "Suggested"}</span>}
+                      <CheckedOutBadge photo={col.photo} />
                       <EditedBadge photo={col.photo} />
                       <span className="spacer" />
                       {out === "keep" && <span className="state keep">Keeping</span>}

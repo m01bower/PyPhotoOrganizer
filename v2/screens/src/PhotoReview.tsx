@@ -27,7 +27,7 @@ import { useSidebarLayout } from "./components/useSidebarLayout";
 import { NoticeArea, useNotices } from "./state/notices";
 import { photoStore } from "./state/photoStore";
 import { useSelectionPrune } from "./state/useSelectionPrune";
-import { editedStore } from "./components/Thumb";
+import { checkedOutStore, editedStore } from "./components/Thumb";
 import { EMPTY_SELECTION, selectMany, targetIds, type Selection } from "./state/selection";
 import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
@@ -189,6 +189,7 @@ export function PhotoReview() {
     data.reload();
     setSideToken((t) => t + 1);
     editedStore.clear();
+    checkedOutStore.clear();
   }, [data]);
   const issueNav = useIssueNav(filter, ALL_ISSUES, view.newestFirst, selection.focus, sideToken, (id) =>
     setSelection({ ids: new Set([id]), anchor: id, focus: id }),
@@ -205,6 +206,7 @@ export function PhotoReview() {
       photoStore.put(details.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary));
       setSideToken((t) => t + 1);
       editedStore.clear();
+      checkedOutStore.clear();
     },
     [changed],
   );

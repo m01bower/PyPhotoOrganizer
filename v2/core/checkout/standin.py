@@ -220,6 +220,16 @@ def list_check_outs(ctx: RequestContext, status: CheckOutStatus | None = None, p
     return _page(items, cursor, page_size)
 
 
+def list_checked_out_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    if not isinstance(photo_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of photo IDs is needed")
+    if len(photo_ids) > 500:
+        raise invalid("photo_ids", "at most 500 photos at a time")
+    with fakes.lock():
+        out = {c["photo_id"] for c in _state["check_outs"].values() if c["status"] == "Out"}
+    return [i for i in dict.fromkeys(photo_ids) if i in out]
+
+
 def _get(cid: int) -> dict[str, Any]:
     c = _state["check_outs"].get(cid)
     if c is None:

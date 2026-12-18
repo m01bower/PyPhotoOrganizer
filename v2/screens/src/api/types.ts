@@ -2600,6 +2600,8 @@ export interface ApiFunctions {
   "checkout/list_check_in_changes": { params: { check_out_id: number; cursor?: string | null; page_size?: number | null }; result: Page<CheckInChange> };
   /** Check-outs, newest first, optionally only one status or one photo. */
   "checkout/list_check_outs": { params: { status?: CheckOutStatus | null; photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<CheckOut> };
+  /** Which of these photos are checked out now (CC-060), for the Checked out badge on every grid. */
+  "checkout/list_checked_out_photos": { params: { photo_ids: number[] }; result: number[] };
   /** Every export, newest first, optionally for one photo. */
   "checkout/list_export_log": { params: { photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<ExportRecord> };
   /** What an export would write for each photo: the image and each sidecar, with warnings. */

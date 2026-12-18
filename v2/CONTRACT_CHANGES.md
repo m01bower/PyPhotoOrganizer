@@ -1190,3 +1190,27 @@ the engine-only `run_set_review_status`. Owners to build:
   src/__tests__/openFiles.test.tsx.
 - Who is affected: archive (C5), the desktop wrapper (C18), the screens.
 - Status: done
+
+### CC-060 · Which photos are checked out, for every grid's Checked out badge
+- Asked by: the operator through the later-items builder, 2026-12-18 (a "Checked out" badge on photos out for
+  editing in another app, which Settings can turn off; Export's "Check out" tick box stays the only way to check a
+  photo out, with no right-click "Edit in another app"). Built by the later-items builder, acting for the architect.
+- Why: no PhotoSummary says whether a photo is checked out, and summaries come from many modules (filters, albums,
+  similar, places, review, Trash). As for the Edited badge (CC-053), one batched question covers every grid, rather
+  than a new field every module would have to fill.
+- Change:
+  - `checkout.list_checked_out_photos(ctx, photo_ids: list[PhotoId]) -> list[PhotoId]` (new, published, read
+    only): the IDs given that have a check-out with status Out, in the order given, each once; unknown IDs left out.
+    INVALID_INPUT for anything but a list of photo IDs, or more than 500. Stand-in: its own check-outs (photo 7 is
+    Out at the start). types.ts regenerated.
+  - No schema, shape or error change. The setting is the device's own (Settings › Appearance, kept in the browser
+    like the theme and Marks on photos, D-22), so it needs no settings key.
+- Screens: `components/Thumb.tsx` gains `PhotoFlagStore` (EditedStore is now one of them), `checkedOutStore`,
+  `useCheckedOut` and `CheckedOutBadge` ("Out" with an icon on small photos, "Checked out" in the large view), drawn
+  by Thumb, PhotoCell, the compare grid and the large view; the store is cleared with the Edited answers after each
+  change. Settings › Appearance › Photo grid: "Show a Checked out badge on photos out for editing", on by default;
+  while it is off the engine is not asked.
+- Tests: contract test `test_list_checked_out_photos_names_only_photos_out` (stand-in and real); Vitest
+  src/__tests__/checkedOutBadge.test.tsx.
+- Who is affected: checkout (L5); the screens.
+- Status: done

@@ -101,6 +101,7 @@ export function fakeEngine(n = 9): FakeEngine {
     "filters/get_filter_bar_shortcuts": () => ({ shortcuts: ["rule:date_window", "section:marks", "rule:favourite", "rule:original_folder", "rule:issue"], is_default: true }),
     "filters/get_filter_defaults": () => ({ default_radius_m: 500, default_holiday_ids: [], default_group_by: [], immediate_write_limit: 50 }),
     "filters/preview_filter": () => ({ count: n, description: "Every photo" }),
+    "checkout/list_checked_out_photos": () => [],
     "albums/list_albums": () => page([]),
     "albums/list_pinned_albums": () => page([]),
     "albums/list_photo_albums": () => [],
