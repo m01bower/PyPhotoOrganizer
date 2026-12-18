@@ -195,6 +195,7 @@ async function start() {
     if (security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return showLogFolder();
     return undefined;
   });
+  ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder);
   // No native menu: the page's top bar has the tabs; a Mac keeps its app menu (Quit, Edit roles).
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macAppMenu()) : null);
 
@@ -341,6 +342,25 @@ function showLogFolder() {
   });
 }
 
+/** Folders the folder picker returned this session: the only ones Show folder may open. */
+const pickedFolders = new Set();
+
+/**
+ * Export's "Show folder": open a folder in the file manager, only if the operator chose it with
+ * the folder picker this session and it is still a folder (never a file, never a typed path).
+ * Resolves true when opened, false when refused or it cannot be opened.
+ */
+async function showPickedFolder(event, folder) {
+  if (!security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return false;
+  if (typeof folder !== 'string' || !pickedFolders.has(folder)) return false;
+  try {
+    if (!fs.statSync(folder).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  return (await shell.openPath(folder)) === '';
+}
+
 async function pickFolder(event, options) {
   if (!security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return null;
   const win = BrowserWindow.fromWebContents(event.sender);
@@ -349,7 +369,9 @@ async function pickFolder(event, options) {
     defaultPath: options && options.defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   });
-  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+  if (result.canceled || result.filePaths.length === 0) return null;
+  pickedFolders.add(result.filePaths[0]);
+  return result.filePaths[0];
 }
 
 function fatal(title, error) {

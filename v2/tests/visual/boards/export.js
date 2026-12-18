@@ -1,8 +1,21 @@
 /*
  * Scene export-refresh (not boards): Export to a photo frame's Refresh preview in its two modes (CC-025).
  * Scene export-picture (not boards): the Export dialog's picture choice (CC-029).
+ * Scene export-plain (not boards): Export is a plain copy unless the check-out is chosen; the notice
+ * after it; Bring back changes opened only from the notice after a check-out.
  */
 'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+/* A made-up folder to export to, outside the repository (removed with the OS's temp files). */
+const outFolder = (name) => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-export-')), name);
+  fs.mkdirSync(dir);
+  return dir;
+};
 
 const exportWindow = async (ui) => {
   await ui.click({ selector: '.top-tab', name: 'Albums' });
@@ -28,7 +41,52 @@ const exportDialog = async (ui) => {
   await ui.settle(300);
 };
 
+/* The first three photos selected, right-click › Export…, as the operator does. */
+const plainDialog = async (ui) => {
+  await ui.photo(0);
+  await ui.photo(2, ['shift']);
+  await ui.eval(`(() => { const c = document.querySelector('[role=gridcell][aria-selected=true]'); const r = c.getBoundingClientRect();
+    c.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: 120 })); })()`);
+  await ui.click({ selector: '[role=menuitem], li, button', name: 'Export…' });
+  await ui.waitFor({ selector: '.ex-preview p strong' });
+  await ui.settle(300);
+};
+const chooseCheckOut = async (ui) => {
+  await ui.click({ selector: '.ex-more-toggle' });
+  await ui.click({ selector: '.ex-more label', name: 'Edit them in another app and bring the changes back (check out)' });
+};
+
 module.exports = {
+  async ExportPlainDefault(ui) {
+    await plainDialog(ui);
+    const button = await ui.eval(`document.querySelector('.modal.export-dialog .btn.primary').textContent`);
+    if (!/^Export 3 photos$/.test(button)) ui.note(`FAILED: the button says ${button}`);
+  },
+  async ExportPlainCheckOutChosen(ui) {
+    await plainDialog(ui);
+    await chooseCheckOut(ui);
+    await ui.settle(200);
+  },
+  async ExportPlainDone(ui) {
+    await plainDialog(ui);
+    await ui.fill({ selector: '.export-dialog input[aria-label=Folder]' }, outFolder('For Mum'));
+    await ui.click({ selector: '.export-dialog .btn.primary' });
+    await ui.waitFor({ selector: '.notice', name: 'Exported 3 photos to For Mum.' }, 15000);
+    await ui.hover({ selector: '.notice' });
+    if (await ui.has({ selector: '.modal.checkouts-window' })) ui.note('FAILED: a plain export opened Bring back changes');
+  },
+  async ExportPlainBringBack(ui) {
+    await plainDialog(ui);
+    await chooseCheckOut(ui);
+    await ui.fill({ selector: '.export-dialog input[aria-label=Folder]' }, outFolder('Lightroom in'));
+    await ui.click({ selector: '.export-dialog .btn.primary' });
+    await ui.waitFor({ selector: '.notice button', name: 'Bring back changes' }, 15000);
+    if (await ui.has({ selector: '.modal.checkouts-window' })) ui.note('FAILED: Bring back changes opened by itself');
+    await ui.click({ selector: '.notice button', name: 'Bring back changes' });
+    await ui.waitFor({ selector: '.modal.checkouts-window' });
+    await ui.click({ selector: '.co-table tbody tr' });
+    await ui.settle(400);
+  },
   async ExportPictureEdited(ui) {
     await exportDialog(ui);
     await ui.click({ selector: '.ex-choices label', name: 'Photos as you see them (with your edits)' });
