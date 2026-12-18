@@ -2480,6 +2480,8 @@ export interface ApiFunctions {
   "albums/find_albums": { params: { text: string; include_filter_albums?: boolean; cursor?: string | null; page_size?: number | null }; result: Page<AlbumNode> };
   /** One album with every setting and its counts. */
   "albums/get_album": { params: { album_id: number }; result: AlbumDetail };
+  /** The photo an album shows as its cover (CC-062), on the cover wall and in the album list. */
+  "albums/get_album_cover": { params: { album_id: number }; result: PhotoSummary | null };
   /** One draft with its changes in order. */
   "albums/get_album_draft": { params: { draft_id: string }; result: AlbumDraft };
   /** Drafts not yet written or discarded, newest first, so the editor can reopen one after a restart. */
@@ -2516,6 +2518,8 @@ export interface ApiFunctions {
   "albums/remove_album_draft_change": { params: { draft_id: string; seq: number }; result: AlbumDraft };
   /** Take photos out of a hand-picked album; they stay in the archive. */
   "albums/remove_from_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
+  /** Set as album cover (CC-062): choose the photo the album shows, or None to go back to its first photo. */
+  "albums/set_album_cover": { params: { album_id: number; photo_id: number | null }; result: PhotoSummary | null };
   /** Change kind: hand-picked to smart (with its new rules) or smart to hand-picked. */
   "albums/set_album_membership": { params: { album_id: number; membership: Membership; rules?: Filter | null }; result: AlbumDetail };
   /** Use this order: the given photos first, in this order; the album's other photos follow in their old order. */
@@ -3103,6 +3107,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "albumexport/list_exported_albums",
   "albums/find_albums",
   "albums/get_album",
+  "albums/get_album_cover",
   "albums/get_album_draft",
   "albums/list_album_drafts",
   "albums/list_album_history",

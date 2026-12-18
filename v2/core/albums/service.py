@@ -565,6 +565,33 @@ def set_album_pinned(ctx: RequestContext, album_id: AlbumId, pinned: bool) -> Al
 
 
 @contract
+def get_album_cover(ctx: RequestContext, album_id: AlbumId) -> PhotoSummary | None:
+    """The photo an album shows as its cover (CC-062), on the cover wall and in the album list.
+
+    Outcome: the cover chosen with set_album_cover while that photo is still in the album or an
+    album inside it (not removed, not in the delete vault, still matching a smart album's rules);
+    otherwise the album's first photo as list_album_photos orders it; for an album with no photos of
+    its own, the first photo of the albums inside it; None when it holds no photo at all.
+    Errors: NOT_FOUND.
+    """
+    return _ops.get_cover(ctx, album_id)  # type: ignore[return-value]
+
+
+@contract
+def set_album_cover(ctx: RequestContext, album_id: AlbumId, photo_id: PhotoId | None) -> PhotoSummary | None:
+    """Set as album cover (CC-062): choose the photo the album shows, or None to go back to its first photo.
+
+    Why: the first photo is often not the one that says what the album is.
+    Outcome: the choice is kept (audited as the album's cover_photo_id; allowed on protected albums, as
+    Pin is) and the cover now shown is returned, as get_album_cover gives it. If the photo later leaves
+    the album or is deleted, the album shows its first photo again.
+    Errors: NOT_FOUND (album), INVALID_INPUT (a photo that is not in the album or an album inside it).
+    """
+    _ops.run(ctx, lambda op: _ops.set_cover(op, album_id, photo_id))
+    return get_album_cover(ctx, album_id)
+
+
+@contract
 def set_album_shared_with(ctx: RequestContext, album_id: AlbumId, person_ids: list[PersonId]) -> AlbumDetail:
     """Who can see it (CC-019): the people the album is shared with, besides the operator.
 

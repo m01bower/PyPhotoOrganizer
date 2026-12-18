@@ -1244,3 +1244,33 @@ the engine-only `run_set_review_status`. Owners to build:
   Vitest src/export/lastExport.test.tsx.
 - Who is affected: checkout (L5), the desktop wrapper (C18), the screens.
 - Status: done
+
+### CC-062 · Set as album cover; schema 7
+- Asked by: the operator through the later-items builder, 2026-12-18 (an album's cover was always its first
+  photo). Built by the later-items builder, acting for the architect.
+- Change:
+  - Schema 7: `Albums.cover_photo_id INTEGER REFERENCES PhotoIds(photo_id)`, NULL by default. Upgrade 6 to 7
+    (`core/db/connection.py` `_upgrade_6_to_7`): one ALTER TABLE in one transaction, after the safety copy every
+    upgrade gets; a database whose Albums already has the column only gets its version raised.
+  - `albums.set_album_cover(ctx, album_id, photo_id: PhotoId | None) -> PhotoSummary | None` (new, published): the
+    photo must be in the album or an album inside it (hand-picked, or matching a smart album's rules); None goes
+    back to the first photo. Stored through the album's Op (audited as field cover_photo_id; the same value again
+    records nothing); allowed on protected albums, as Pin is; not in AlbumHistory, so Undo album change does not
+    take it back. Returns the cover now shown. NOT_FOUND (album), INVALID_INPUT (a photo not in the album, or not a
+    photo ID).
+  - `albums.get_album_cover(ctx, album_id) -> PhotoSummary | None` (new, published, read only): the chosen cover
+    while it is still in the album or an album inside it (not removed, not in the delete vault, still matching the
+    rules), else the first photo as list_album_photos orders it, for an album with no photos of its own the first
+    photo of the albums inside it, else None. NOT_FOUND.
+  - Stand-in: the same rules over its made-up albums. types.ts regenerated. No error change.
+- Screens: `albums/covers.tsx` asks get_album_cover for each album (the wall and the album list), again after a cover
+  is set; inside an album (hand-picked or smart) the photo menu and the selection bar have Set as album cover, for
+  one photo (more than one, or none, is explained), with a notice whose button goes back to the first photo; on the
+  cover wall a cover's right-click has Open, Choose its cover… (opens the album and says how) and Use its first
+  photo as cover.
+- Tests: contract test `test_album_cover_is_chosen_and_falls_back_to_the_first_photo` (stand-in and real); module
+  tests tests/modules/albums/test_cover.py (a deleted cover, the audit, a protected album, the 6 to 7 upgrade);
+  Vitest src/albums/albumCover.test.tsx.
+- Who is affected: albums (C9), the schema (every module opens schema 7), the screens. Another builder changing the
+  schema at the same time must take schema 8.
+- Status: done

@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES).
 
@@ -378,6 +378,23 @@ def _upgrade_5_to_6(conn: sqlite3.Connection) -> None:
     upgrade(conn, _schema_sql())
 
 
+def _upgrade_6_to_7(conn: sqlite3.Connection) -> None:
+    """CC-062: an album's chosen cover (Albums.cover_photo_id). One transaction: interrupted, the database
+    stays at schema 6 and is upgraded whole next time."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(Albums)")}
+        if have and "cover_photo_id" not in have:
+            conn.execute("ALTER TABLE Albums ADD COLUMN cover_photo_id INTEGER REFERENCES PhotoIds(photo_id)")
+        conn.execute("PRAGMA user_version = 7")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'DatabaseMetadata'").fetchone():
+            conn.execute("UPDATE DatabaseMetadata SET schema_version = 7 WHERE id = 1")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
 _UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3,
                                                               3: _upgrade_3_to_4, 4: _upgrade_4_to_5,
-                                                              5: _upgrade_5_to_6}
+                                                              5: _upgrade_5_to_6, 6: _upgrade_6_to_7}

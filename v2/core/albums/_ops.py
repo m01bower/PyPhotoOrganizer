@@ -488,6 +488,30 @@ def pin(op: Op, album_id: int, on: bool) -> None:
     op.set_columns(album_id, {"is_pinned": int(bool(on))})
 
 
+def set_cover(op: Op, album_id: int, photo_id: Any) -> None:
+    """The cover chosen (CC-062): a photo in the album or an album inside it, or None for its first photo."""
+    a = st.album(album_id)
+    if photo_id is not None:
+        if not isinstance(photo_id, int) or isinstance(photo_id, bool):
+            raise invalid("photo_id", "a photo ID, or nothing for the album's first photo")
+        if photo_id not in mem.members(op.ctx, a) and photo_id not in mem.members_below(op.ctx, album_id):
+            raise invalid("photo_id", "that photo is not in this album")
+    op.set_columns(album_id, {"cover_photo_id": photo_id})
+
+
+def get_cover(ctx: RequestContext, album_id: int) -> PhotoSummary | None:
+    """The chosen cover while it is still in the album (or an album inside it), else the first photo."""
+    a = st.album(album_id)
+    own = mem.members(ctx, a)
+    chosen = a.get("cover_photo_id")
+    if chosen is not None and (chosen in own or chosen in mem.members_below(ctx, album_id)):
+        return st.summaries([chosen])[0]
+    from core.albums import _read
+    below = not own and bool(st.descendants(album_id))
+    first = _read.photos(ctx, album_id, below, None, None, 1)["items"]
+    return first[0] if first else None
+
+
 def share(op: Op, album_id: int, person_ids: Any) -> None:
     """Who can see it (CC-019): stored only; the operator is never listed."""
     st.album(album_id)

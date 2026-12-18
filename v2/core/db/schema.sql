@@ -926,6 +926,7 @@ CREATE TABLE Albums (
     cached_count INTEGER,
     last_refresh TEXT,
     last_rebuild TEXT,
+    cover_photo_id INTEGER REFERENCES PhotoIds(photo_id),  -- the cover chosen (CC-062); NULL, or not in the album now: its first photo
     CHECK (membership <> 'filter' OR rules_json IS NOT NULL)
 );
 CREATE INDEX idx_albums_active ON Albums(is_active);

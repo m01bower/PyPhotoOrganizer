@@ -296,3 +296,24 @@ def test_a_smart_album_with_no_rules_holds_every_photo(impl, ctx):
     narrowed = albums.update_album(ctx, a["album_id"], {"rules": {**empty, "root": {**empty["root"], "items": [
         {"join": "and", "node": four_up}]}}})
     assert 0 < narrowed["photo_count"] < every
+
+
+def test_album_cover_is_chosen_and_falls_back_to_the_first_photo(impl, ctx):  # CC-062
+    first = albums.list_album_photos(ctx, 2, page_size=1)["items"][0]["photo_id"]
+    assert albums.get_album_cover(ctx, 2)["photo_id"] == first           # nothing chosen: the first photo
+    assert albums.set_album_cover(ctx, 2, 4)["photo_id"] == 4
+    assert albums.get_album_cover(ctx, 2)["photo_id"] == 4
+    # the cover leaves the album: the first photo again
+    albums.remove_from_album(ctx, 2, [4])
+    assert albums.get_album_cover(ctx, 2)["photo_id"] == first
+    albums.add_to_album(ctx, 2, [4])
+    assert albums.get_album_cover(ctx, 2)["photo_id"] == 4                # back in: the choice is kept
+    assert albums.set_album_cover(ctx, 2, None)["photo_id"] == first     # cleared
+    # smart albums too; an album holding only albums takes a photo of an album inside it
+    assert albums.set_album_cover(ctx, 4, 10)["photo_id"] == 10
+    assert albums.get_album_cover(ctx, 1) is not None
+    assert albums.set_album_cover(ctx, 1, 5)["photo_id"] == 5
+    assert code_of(lambda: albums.set_album_cover(ctx, 2, 9)) is ErrorCode.INVALID_INPUT    # not in the album
+    assert code_of(lambda: albums.set_album_cover(ctx, 2, "4")) is ErrorCode.INVALID_INPUT  # type: ignore[arg-type]
+    assert code_of(lambda: albums.set_album_cover(ctx, 999, 1)) is ErrorCode.NOT_FOUND
+    assert code_of(lambda: albums.get_album_cover(ctx, 999)) is ErrorCode.NOT_FOUND
