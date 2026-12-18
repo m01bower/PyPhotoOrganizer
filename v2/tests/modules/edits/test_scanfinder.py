@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+import cv2
 import numpy as np
 import pytest
 
@@ -110,3 +111,41 @@ def test_shapes_a_print_cannot_have():
     assert not _scanfinder.shape_ok(np.array([[10, 150], [500, 150], [500, 260], [10, 260]], float), w, h)  # 1:4.5
     assert not _scanfinder.shape_ok(np.array([[100, 100], [400, 100], [250, 300], [240, 310]], float), w, h)
     assert not _scanfinder.shape_ok(np.array([[-20, 100], [400, 100], [400, 300], [-20, 300]], float), w, h)
+
+
+def _print_on_wood_over_grey(seed: int):  # type: ignore[no-untyped-def]
+    """A square print with an off-white paper border on dark brown wood, photographed from above;
+    along the bottom third of the frame the table's dark front edge, then grey trousers as bright
+    as the paper."""
+    from PIL import Image
+    rng = np.random.default_rng(seed)
+    h, w = 1280, 720
+    canvas = generate.wood(rng, h, w, "wood_dark")
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    paper = np.array([236, 230, 212], np.float32)
+    weave = 1 + 0.03 * np.sin(xx * 1.9) * np.sin(yy * 1.9) + 0.06 * generate.smooth_noise(rng, h, w, 6)
+    canvas[(yy > 0.68 * h) & (yy <= 0.73 * h)] *= 0.25
+    grey = yy > 0.73 * h
+    canvas[grey] = (paper.mean() * weave)[grey][:, None]
+    side, b = 480, 34
+    sheet = np.empty((side, side, 3), np.float32)
+    sheet[:] = paper
+    sheet[b:-b, b:-b] = generate.scene(rng, side - 2 * b, side - 2 * b, "colour")
+    truth = np.array([[118, 360], [592, 366], [600, 846], [118, 842]], np.float32)
+    m = cv2.getPerspectiveTransform(np.array([[0, 0], [side, 0], [side, side], [0, side]], np.float32), truth)
+    alpha = cv2.warpPerspective(np.ones((side, side), np.float32), m, (w, h))[..., None]
+    canvas = canvas * (1 - alpha) + cv2.warpPerspective(sheet, m, (w, h)) * alpha
+    canvas += rng.normal(0, 2.5, canvas.shape).astype(np.float32)
+    img = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8))
+    return img, [tuple(map(float, p)) for p in truth]
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_a_print_on_wood_with_grey_along_the_frames_edge(seed):
+    """Two surfaces round the picture, wood and grey trousers as bright as the print's paper border:
+    the one backdrop spread over both took the border for the surface, and the print was refused.
+    Across a strong colour step each surface is judged on its own now; the print is found, its
+    paper border included."""
+    img, truth = _print_on_wood_over_grey(seed)
+    found = _printfinder.find_prints(img)
+    assert found and error(img, found[0].corners, truth) < score.GOOD_CORNER
