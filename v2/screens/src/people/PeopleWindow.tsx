@@ -17,6 +17,8 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
   const { people, reload } = usePeople();
   const [newName, setNewName] = useState("");
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
+  // Opened from Settings (People…): it sits over Settings and goes back to it; from Help, back to photos.
+  const [fromSettings] = useState(() => !!document.querySelector(".st-window"));
 
   const add = async () => {
     if (!newName.trim()) {
@@ -49,7 +51,7 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="Settings › People" onClose={onClose} className="people-window" back>
+    <Modal title="Settings › People" onClose={onClose} className="people-window" back overTop backLabel={fromSettings ? "Back to Settings" : undefined}>
       <p className="muted small">
         Whose photos the archive keeps. Each import source has an owner, and its photos are theirs from the moment they are filed. A later version lets
         each person sign in and see their own photos or shared albums.

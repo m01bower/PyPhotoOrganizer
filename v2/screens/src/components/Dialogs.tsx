@@ -37,8 +37,12 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   );
 }
 
-/** A dialog. `back`: it is a window over the photo grid, so it shows Back to photos at the top left. */
-export function Modal({ title, onClose, children, foot, className, back = false }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean }) {
+/**
+ * A dialog. `back`: it is a window over the photo grid, so it shows Back to photos at the top left.
+ * `overTop`: it is opened from Settings, so it sits over Settings (styles.css, --z-over-top).
+ * `backLabel`: the back button's words when it goes back to another window, such as "Back to Settings".
+ */
+export function Modal({ title, onClose, children, foot, className, back = false, overTop = false, backLabel }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean; overTop?: boolean; backLabel?: string }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -50,10 +54,10 @@ export function Modal({ title, onClose, children, foot, className, back = false 
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
   return (
-    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`modal-back${overTop ? " over-top" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${className ? ` ${className}` : ""}`} role="dialog" aria-label={title} aria-modal="true">
         <div className="modal-head">
-          {back && <BackToPhotos onBack={onClose} escHint />}
+          {back && <BackToPhotos onBack={onClose} label={backLabel} escHint />}
           <strong>{title}</strong>
           <span className="spacer" />
           <button className="btn ghost" aria-label="Close" onClick={onClose}>
