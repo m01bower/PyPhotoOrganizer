@@ -130,6 +130,31 @@ def test_a_crash_after_publishing_keeps_the_published_id(setup):
     assert published in _identity.identity(lib.db).lineage
 
 
+def test_a_renamed_id_that_never_shows_stays_harmless(setup):
+    """A run that renamed its snapshot into place and then failed, the snapshot never seen again (removed by
+    hand): its ID stays in the lineage and the journal (one row), and later runs back up as usual."""
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    lib.import_photo()
+    _fs.set_point_hook(kill_at("snapshot_published"))
+    try:
+        with pytest.raises(Killed):
+            run_at(lib, server)
+    finally:
+        _fs.set_point_hook(None)
+    gone = inv.snapshots()[0].snapshot_id
+    __import__("shutil").rmtree(server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / gone)
+    # The kill came after the journal was cleared for it; put back what a lagging share leaves behind.
+    lib.journal().put("unpublished", {gone: {"target": lib.journal().get("target_id"), "renamed": True}})
+    time.sleep(1.2)
+    for _ in range(3):
+        lib.import_photo()
+        assert run_at(lib, server)["outcome"] == "checked"
+    me = _identity.identity(lib.db)
+    assert gone in me.lineage and list(lib.journal().get("unpublished")) == [gone]
+    assert _identity.judge(me, "z", 99, [*me.lineage[:-4], "z"], {gone}) == "different_database"
+
+
 # -- 3. change times that are only modified times ------------------------------------------------------------
 
 def test_change_times_are_trusted_on_disks_and_ntfs_3g_only():
@@ -323,6 +348,24 @@ def test_a_damaged_snapshot_within_the_newest_ten_stays(setup):
     assert (server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / first).exists()
 
 
+@pytest.mark.parametrize("field, value", [("library_id", "another-library"), ("line", "line-elsewhere")])
+def test_a_snapshot_folder_of_another_library_or_line_is_never_sealed(setup, field, value):
+    lib, server, inv = setup
+    run_at(lib, server, DAY)
+    lib.import_photo()
+    sid = run_at(lib, server, DAY + timedelta(days=1))["snapshot_id"]
+    folder = server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / sid
+    meta = _layout.read_sealed(FS(), folder / "snapshot.json")
+    meta[field] = value                                            # copied in by hand from elsewhere
+    (folder / "snapshot.json").write_bytes(_layout.sealed(meta))
+    flip_byte(folder / "CHECKED.json")
+    lib.import_photo()
+    result = run_at(lib, server, DAY + timedelta(days=2))
+    assert sid not in (result.get("resealed") or [])
+    assert _layout.read_checked(FS(), folder) is None
+    assert f"snapshot:main:{sid}:seal" in {p["key"] for p in lib.journal().problems()}
+
+
 # -- the heartbeat's clock ---------------------------------------------------------------------------------
 
 def test_the_heartbeat_clock_counts_suspend():
@@ -457,6 +500,44 @@ def test_a_damaged_database_copy_names_the_previous_backup(setup, tmp_path):
         _restore.restore(FS(), root, older, tmp_path / "r3", storage.machine_id(), lambda d, t, m: None,
                          lambda: False)
     assert caught.value.details["previous"] is None and "no earlier backup" in caught.value.message
+
+
+def test_a_full_destination_is_not_called_a_damaged_backup(setup, tmp_path, monkeypatch):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    sid = run_at(lib, server)["snapshot_id"]
+    real_open = open
+
+    def full(path, mode="r", *a, **k):  # type: ignore[no-untyped-def]
+        if "x" in mode and str(path).startswith(str(tmp_path / "r")):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_open(path, mode, *a, **k)
+    monkeypatch.setattr("builtins.open", full)
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(),
+                         lambda d, t, m: None, lambda: False)
+    err = caught.value
+    assert err.details["reason"] == "destination_failed" and "damaged" not in err.message
+    assert err.message.startswith(f"Couldn't write the restored library to {tmp_path / 'r'}: No space left on device.")
+    assert "The backup itself is fine" in err.message
+
+
+def test_a_copy_that_reads_back_different_at_the_destination_is_not_the_backups_fault(setup, tmp_path,
+                                                                                      monkeypatch):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    sid = run_at(lib, server)["snapshot_id"]
+    real = FS.hash_file
+
+    def lies(self, path, *, fresh=False):  # type: ignore[no-untyped-def]
+        got = real(self, path, fresh=fresh)
+        return ("0" * 64, got[1]) if str(path).startswith(str(tmp_path / "r")) else got
+    monkeypatch.setattr(FS, "hash_file", lies)
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(),
+                         lambda d, t, m: None, lambda: False)
+    assert caught.value.details["reason"] == "destination_failed"
+    assert "read back different" in caught.value.message and "damaged" not in caught.value.message
 
 
 def test_an_old_backup_gets_the_newer_restore_script(setup):

@@ -531,7 +531,7 @@ def _run(env: Env, result: dict[str, Any]) -> str:
         result["files_checked"] = spot_check(env, tgt, final_plan)
         reported = {str(p["key"]) for p in env.journal.problems()}       # before this run's
         for ln, sid in _prune.unsealed(env, tgt):
-            if _prune.reseal(env, tgt, lock, ln, sid):
+            if _prune.reseal(env, tgt, lock, ln, sid, library_id):
                 result.setdefault("resealed", []).append(sid)
                 print(f"backup: {sid} had a damaged CHECKED.json only; sealed again from its snapshot.json "
                       "(its database and file list match it)", file=sys.stderr, flush=True)
@@ -559,21 +559,22 @@ def _run(env: Env, result: dict[str, Any]) -> str:
 
 
 def _pending(env: Env) -> dict[str, dict[str, Any]]:
-    """journal "unpublished": snapshot ID -> {"target", "renamed" (the rename into place was tried), "missed"
-    (runs that did not see it)}; an older journal's plain target ID is read as never renamed."""
+    """journal "unpublished": snapshot ID -> {"target", "renamed" (the rename into place was tried)}; an older
+    journal's plain target ID is read as never renamed."""
     out: dict[str, dict[str, Any]] = {}
     for sid, v in (env.journal.get("unpublished") or {}).items():
-        out[sid] = dict(v) if isinstance(v, dict) else {"target": v, "renamed": False, "missed": 0}
+        out[sid] = dict(v) if isinstance(v, dict) else {"target": v, "renamed": False}
     return out
 
 
 def settle_unpublished(env: Env, tgt: Target, *, failing: bool = False) -> None:
     """Snapshot IDs given by runs that did not finish (journal "unpublished", by backup folder). One this
-    folder holds was published after all: it stays in the lineage. One whose rename into place was never
-    tried cannot be anywhere: it is dropped from the lineage at once, so failed runs never fill it. One whose
-    rename was tried may be there and not yet shown (a share whose listing lags behind a rename): it is never
-    dropped by the run that tried it (failing), and only when a later run has not seen it twice, a run
-    apart; until then it stays pending and the lineage verdict accepts a snapshot of that ID."""
+    folder holds was published after all: it stays in the lineage and leaves the journal. One whose rename
+    into place was never tried cannot be anywhere: it is dropped from the lineage at once, so failed runs
+    never fill it. One whose rename was tried may be there and not yet shown (a share whose listing lags
+    behind a rename, however many runs stop before it shows): it is never dropped. It stays in the lineage
+    (so a newest snapshot of that ID is this database's own) and in the journal (one small row per such
+    attempt), and the lineage verdict passes over it when it judges an older database."""
     pending = _pending(env)
     mine = {sid for sid, v in pending.items() if v.get("target") == tgt.target_id}
     if not mine:
@@ -584,15 +585,10 @@ def settle_unpublished(env: Env, tgt: Target, *, failing: bool = False) -> None:
         raise target_error(exc, "listing snapshots") from exc
     drop = set()
     for sid in mine:
-        v = pending[sid]
         if sid in held:
             pending.pop(sid)
-        elif not v.get("renamed"):
+        elif not pending[sid].get("renamed"):
             drop.add(sid)
-        elif not failing:
-            v["missed"] = int(v.get("missed") or 0) + 1
-            if v["missed"] >= 2:
-                drop.add(sid)
     _identity.drop(env.db, drop)
     for sid in drop:
         pending.pop(sid, None)
@@ -691,7 +687,7 @@ def _new_snapshot(env: Env, tgt: Target, lock: Lock, s: _scan.Scan, prev: dict[t
 
     def noted(generation: int) -> str:
         sid = name(generation)                     # noted before the lineage holds it, so a crash cannot hide it
-        env.journal.put("unpublished", {**_pending(env), sid: {"target": tgt.target_id, "renamed": False, "missed": 0}})
+        env.journal.put("unpublished", {**_pending(env), sid: {"target": tgt.target_id, "renamed": False}})
         return sid
     gen, sid = _identity.bump(env.db, noted)
     lineage_tail = _identity.identity(env.db).lineage[-_identity.LINEAGE_TAIL:]
@@ -761,7 +757,7 @@ def _new_snapshot(env: Env, tgt: Target, lock: Lock, s: _scan.Scan, prev: dict[t
     lock.held()
     final = _layout.snapshots_dir(tgt.root, line) / sid
     pending = _pending(env)
-    pending.setdefault(sid, {"target": tgt.target_id, "missed": 0})["renamed"] = True   # from here it may be there
+    pending.setdefault(sid, {"target": tgt.target_id})["renamed"] = True   # from here it may be there
     env.journal.put("unpublished", pending)
     try:
         env.fs.rename(incoming, final)

@@ -898,9 +898,6 @@ def _cancelled_after_settle(lib: Lib, server: Path, fs: FS) -> None:
         _fs.set_point_hook(None)
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 4: a renamed snapshot unseen by two runs that stopped early (the app "
-                   "closed, the share's listing still lagging) is dropped from the lineage; when the share shows it, "
-                   "the laptop is refused as an older database of its own newest backup")
 def test_a_snapshot_the_share_shows_after_two_stopped_runs_keeps_its_id(setup):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"
@@ -953,9 +950,6 @@ def test_reseal_keeps_the_lineage_tail_it_had(setup):
     assert after["sha256"] == before["sha256"]
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 4: any OSError writing the restored database (destination full, "
-                   "read-only, unplugged) is reported as the backup's database being damaged, and the user is "
-                   "told to choose the previous backup")
 def test_a_destination_that_cannot_be_written_is_not_called_a_damaged_backup(setup, tmp_path):
     lib, server, inv = setup
     root = server / _layout.FOLDER_NAME

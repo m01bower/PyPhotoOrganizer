@@ -104,11 +104,12 @@ def judge(me: Identity, newest_id: str | None, newest_generation: int,
     """None when this database may add to the line whose newest snapshot is newest_id; else
     "older_database" (this database is an earlier state of the one that made it: its newest published
     snapshot is in that snapshot's lineage) or "different_database" (a copy changed separately). IDs in
-    unpublished (snapshots a run gave and did not see published) are passed over for "mine", and a newest
-    snapshot of such an ID is accepted (its run renamed it into place; the share showed it late). Without the newest snapshot's
+    unpublished (snapshots a run gave and did not see published) are passed over for "mine". A newest
+    snapshot is accepted only by this database's own lineage, never by the journal beside it: a database
+    restored from an old copy finds the newer journal there. Without the newest snapshot's
     lineage (its seal unreadable), the generations decide."""
-    if newest_id is None or newest_id in me.lineage or newest_id in unpublished:
-        return None                                        # ours: published, or published and not yet seen
+    if newest_id is None or newest_id in me.lineage:
+        return None                                        # this database made it (a renamed ID is never dropped)
     if newest_tail is not None:
         mine = next((x for x in reversed(me.lineage) if x not in unpublished), None)
         return "older_database" if mine is not None and mine in newest_tail else "different_database"

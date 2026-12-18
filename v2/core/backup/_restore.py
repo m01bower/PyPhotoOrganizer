@@ -77,26 +77,54 @@ def _safe_rel(rel: str) -> str:
     return "/".join(parts)
 
 
+class BackupSideError(ServiceError):
+    """The backup's own bytes: they do not match their checksum, or the backup folder could not be read."""
+
+
+class DestinationError(ServiceError):
+    """The folder restored into: the copy written there read back different."""
+
+
 def _copy_checked(fs: FS, src: Path, dest: Path, sha: str) -> None:
+    """Copy src (in the backup) to dest, checked. A trouble on the backup's side raises BackupSideError; one on
+    the destination's side raises the OSError of the write (a name the disk refuses, a full or read-only disk)
+    or DestinationError (the written copy read back different)."""
     tmp = dest.with_name(f".{uuid.uuid4().hex[:8]}.part")
     h = hashlib.sha256()
     try:
-        fs.drop_cache(src)
-        with fs.open_read(src) as f, open(tmp, "xb") as out:
-            for chunk in fs.read_chunks(f, src):
+        try:
+            fs.drop_cache(src)
+            f = fs.open_read(src)
+        except OSError as exc:
+            raise BackupSideError(ErrorCode.EXTERNAL_FAILED, f"the backup could not be read: {exc.strerror or exc}",
+                                  {"sha256": sha}) from exc
+        with f, open(tmp, "xb") as out:
+            chunks = iter(fs.read_chunks(f, src))
+            while True:
+                try:
+                    chunk = next(chunks)
+                except StopIteration:
+                    break
+                except OSError as exc:
+                    raise BackupSideError(ErrorCode.EXTERNAL_FAILED, "the backup could not be read: "
+                                          f"{exc.strerror or exc}", {"sha256": sha}) from exc
                 h.update(chunk)
                 out.write(chunk)
             out.flush()
             os.fsync(out.fileno())
         if h.hexdigest() != sha:
-            raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the backup's copy failed its checksum", {"sha256": sha})
+            raise BackupSideError(ErrorCode.EXTERNAL_FAILED, "the backup's copy failed its checksum", {"sha256": sha})
         got, _ = FS().hash_file(tmp, fresh=True)
         if got != sha:
-            raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the restored copy read back different", {"sha256": sha})
+            raise DestinationError(ErrorCode.EXTERNAL_FAILED, "the restored copy read back different",
+                                   {"sha256": sha})
         _place(tmp, dest)
     finally:
-        if tmp.exists():
-            tmp.unlink()
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
 
 
 def _place(tmp: Path, dest: Path) -> None:
@@ -152,6 +180,21 @@ def _database_damaged(fs: FS, root: Path, snap: _layout.SnapshotRef) -> ServiceE
                                            "previous": None})
 
 
+def _destination_failed(dest: Path, snap: _layout.SnapshotRef, exc: BaseException) -> ServiceError:
+    """The plain-words error when the folder restored into fails (full, read-only, gone, or a copy written there
+    reads back different): the backup is not to blame."""
+    if isinstance(exc, OSError):
+        why = exc.strerror or str(exc)
+    elif isinstance(exc, DestinationError):
+        why = "the copy written there read back different"
+    else:
+        why = str(exc)
+    return ServiceError(ErrorCode.EXTERNAL_FAILED,
+                        f"Couldn't write the restored library to {dest}: {why}. The backup itself is fine; choose a "
+                        "folder on a disk with room that this computer may write to, and restore again.",
+                        {"reason": "destination_failed", "snapshot_id": snap.snapshot_id, "folder": str(dest)})
+
+
 def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
             progress: Callable[[int, int, str], None], should_stop: Callable[[], bool]) -> dict[str, Any]:
     snap = find_snapshot(fs, root, snapshot_id)
@@ -162,14 +205,19 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
     manifest = _layout.read_manifest(raw)
     meta = _layout.read_sealed(fs, snap.folder / "snapshot.json") or {}
     expected = meta.get("database") or {}
-    (dest / "database").mkdir(parents=True, exist_ok=True)
-    (dest / "files").mkdir(parents=True, exist_ok=True)
+    try:
+        (dest / "database").mkdir(parents=True, exist_ok=True)
+        (dest / "files").mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise _destination_failed(dest, snap, exc) from exc
     name = storage.safe_name(str(meta.get("library_name") or "library"))[:80] or "library"
     db_path = dest / "database" / f"{name}.db"
     try:
         _copy_checked(fs, snap.folder / "library.db", db_path, shas["library.db"])
-    except (OSError, ServiceError) as exc:
+    except BackupSideError as exc:
         raise _database_damaged(fs, root, snap) from exc
+    except (OSError, DestinationError) as exc:
+        raise _destination_failed(dest, snap, exc) from exc
     facts = _snapshot.facts(db_path)
     names = _Names(fs, dest / "files")
     root_dirs: dict[int, Path] = {}

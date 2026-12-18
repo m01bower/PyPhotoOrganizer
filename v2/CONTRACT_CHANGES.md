@@ -934,6 +934,9 @@ the engine-only `run_set_review_status`. Owners to build:
   (damaged_in_backup), and the run's result gains `resealed` (IDs). `backup_restore` of a snapshot whose database
   copy fails its checksum fails with EXTERNAL_FAILED, details `{"reason": "database_damaged", "snapshot_id",
   "previous": {"snapshot_id", "made"} | null}`, and words that name the previous backup.
+- Review 4 (2026-12-18): `backup_restore` failing at the destination (full, read-only, gone, or the copy reading back
+  different) gives EXTERNAL_FAILED with details `{"reason": "destination_failed", "snapshot_id", "folder"}` and words
+  that say the backup itself is fine; "database_damaged" is now only for the backup's own bytes.
 
 ### CC-048 · The export preview counts each outcome once, and says the Lightroom note only when it applies
 - Asked by: the operator through the export builder, 2026-12-17 ("4 photos, 4 files in all ... Photo 970: Copied, with

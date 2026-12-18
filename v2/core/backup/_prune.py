@@ -197,13 +197,16 @@ def seal_problem(line: str, sid: str) -> dict[str, Any]:
             "root_id": None, "rel": None, "can_restore": False}
 
 
-def reseal(env: "Env", tgt: "Target", lock: "Lock", line: str, sid: str) -> bool:
+def reseal(env: "Env", tgt: "Target", lock: "Lock", line: str, sid: str, library_id: str) -> bool:
     """Write a snapshot's CHECKED.json again when only it is damaged: its sealed snapshot.json gives the
     database's and the files list's checksums, and both parts read back equal to them. The new seal carries
-    the lineage tail from the snapshot's own database. False (nothing written) when any part is damaged."""
+    the lineage tail from the snapshot's own database. False (nothing written) when any part is damaged, or
+    when its snapshot.json names another line or library than the folder and backup it sits in (a snapshot
+    folder copied in by hand is never sealed as this backup's)."""
     folder = _layout.snapshots_dir(tgt.root, line) / sid
     meta = _layout.read_sealed(env.fs, folder / "snapshot.json")
-    if not meta or meta.get("snapshot_id") != sid:
+    if (not meta or meta.get("snapshot_id") != sid or meta.get("line") != line
+            or meta.get("library_id") != library_id):
         return False
     db, files = meta.get("database") or {}, meta.get("files") or {}
     try:
