@@ -209,3 +209,6 @@
 .al-start-kind:hover { border-color: var(--accent); background: var(--accent-soft); }
 .al-start-kind .al-icon { margin-top: 1px; color: var(--accent); }
 .al-start-kind > span { display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+
+/* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
+.al-level-x { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }

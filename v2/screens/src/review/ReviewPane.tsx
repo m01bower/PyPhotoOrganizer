@@ -6,9 +6,9 @@
  * "← Back to photos", the tab's × and Esc all go back to the photos.
  */
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
 import { BackToPhotos } from "../components/BackToPhotos";
 import "./review.css";
+import { CloseButton } from "../components/CloseButton";
 
 interface Props {
   /** The window's name for screen readers: "Needs review" or "Duplicates". */
@@ -36,10 +36,9 @@ export function ReviewPane({ label, tab, onClose, head, why, children, aside, as
           <span role="tab" aria-selected="true" className="tab-btn">
             {tab}
           </span>
-          <button className="tab-x" aria-label="Close" title={`Close ${tab}`} onClick={onClose}>
-            <X size={13} aria-hidden="true" />
-          </button>
         </div>
+        <span className="spacer" />
+        <CloseButton onClose={onClose} className="rv-close" />
       </div>
       <div className="rv-body">
         <section className="rv-middle" aria-label={label === "Duplicates" ? "Duplicate groups" : "Groups"}>

@@ -18,6 +18,7 @@ import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 import "./albumexport.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { CloseButton } from "../components/CloseButton";
 
 export const NUMBERED_TEMPLATE = "{order:04d}_{original_name}";
 const TARGET_WORDS = { folder: "Folder", meural: "Meural card", google_photos: "Google Photos album" } as const;
@@ -287,9 +288,7 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
         <button className="btn" onClick={() => void refreshAll()}>
           Refresh all exports
         </button>
-        <button className="btn ghost" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
+        <CloseButton onClose={onClose} />
       </div>
       <nav className="ae-albums" aria-label="Albums">
         {albums.length === 0 && <p className="muted ae-pad">No albums yet. Make one in the album editor first.</p>}

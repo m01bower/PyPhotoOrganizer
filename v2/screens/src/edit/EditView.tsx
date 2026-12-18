@@ -29,6 +29,7 @@ import { Slider } from "./Slider";
 import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 type Look = "edited" | "original" | "side";
 type Shape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
@@ -854,6 +855,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
             </button>
           ))}
         </div>
+        <CloseButton onClose={close} />
       </header>
       <div className="ed-main">
         <div className="ed-stage" ref={stage}>

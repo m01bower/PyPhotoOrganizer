@@ -92,7 +92,7 @@ describe("warnings and errors", () => {
     wait(60_000);
     expect(shown()).toEqual(["Could not load"]);
     const close = screen.getByRole("button", { name: "Close message" });
-    expect(close.className).toContain("notice-close");
+    expect(close.className).toContain("close-btn");
     fireEvent.click(close);
     expect(shown()).toEqual([]);
     say("Could not load", "error");

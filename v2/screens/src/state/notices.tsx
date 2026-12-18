@@ -20,8 +20,9 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Undo2, X } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { ApiCallError } from "../api/client";
+import { CloseButton } from "../components/CloseButton";
 import { keepsOwnKeys, ownsUndo, topWindowOpen } from "./keyScope";
 import { UndoHistory } from "./undo";
 
@@ -334,17 +335,7 @@ export function NoticeArea() {
                 {alert.action.label}
               </button>
             )}
-            <button
-              className="notice-close"
-              aria-label="Close message"
-              title="Close"
-              onClick={(e) => {
-                e.stopPropagation();
-                dismiss(alert.id);
-              }}
-            >
-              <X size={22} aria-hidden="true" />
-            </button>
+            <CloseButton label="Close message" esc={alert.tone === "error"} onClose={() => dismiss(alert.id)} />
           </div>
         )}
       </div>

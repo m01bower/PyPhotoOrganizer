@@ -248,7 +248,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: P
                       onChange(rest.length ? { ...filter, root: { ...filter.root, items: rest } } : null);
                     }}
                   >
-                    <X size={12} aria-hidden="true" />
+                    <X size={16} aria-hidden="true" />
                   </button>
                 </span>
               </span>

@@ -3,12 +3,13 @@
  * operator changed in Settings › Keys (settings.get_key_bindings, CC-013) shown in their place.
  * Help opens Help's Keys page; Esc or Back to photos closes it.
  */
-import { CircleHelp, Keyboard, X } from "lucide-react";
+import { CircleHelp, Keyboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call } from "../api/client";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { KEY_GROUPS } from "./keys";
 import "./help.css";
+import { CloseButton } from "../components/CloseButton";
 
 export function KeysWindow({ onClose }: { onClose: () => void }) {
   const [custom, setCustom] = useState<Record<string, string>>({});
@@ -37,14 +38,12 @@ export function KeysWindow({ onClose }: { onClose: () => void }) {
         <span className="muted">press ? anywhere to see this list · every key can be changed in Settings › Keys</span>
         <span className="spacer" />
         <button
-          className="btn ghost kw-icon"
+          className="btn ghost kw-icon head-btn"
           onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true }))}
         >
-          <CircleHelp size={15} aria-hidden /> Help
+          <CircleHelp size={20} aria-hidden /> Help
         </button>
-        <button className="btn ghost" aria-label="Close" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
+        <CloseButton onClose={onClose} />
       </header>
       <div className="kw-body">
         {KEY_GROUPS.map((g) => (

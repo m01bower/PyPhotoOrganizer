@@ -70,10 +70,10 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch }: Props)
         {tab("utilities", "Utilities", Wrench)}
         <UndoButton />
         <button className="top-icon" aria-label="Settings" title="Settings (Ctrl+,)" onClick={onSettings}>
-          <Settings size={15} aria-hidden="true" />
+          <Settings size={20} aria-hidden="true" />
         </button>
         <button className="top-icon" aria-label="Help" title="Help (F1)" onClick={onHelp}>
-          <CircleHelp size={15} aria-hidden="true" />
+          <CircleHelp size={20} aria-hidden="true" />
         </button>
       </nav>
     </header>

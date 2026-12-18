@@ -11,7 +11,7 @@
  * map, half and half, or mostly photos (mapLayout.ts); the photos flow into as many columns as fit
  * and are browsed in place like the grid (MapPhotos.tsx).
  */
-import { Columns2, Download, Filter, Map as MapIcon, MapPin, LayoutGrid, Search, X } from "lucide-react";
+import { Columns2, Download, Filter, Map as MapIcon, MapPin, LayoutGrid, Search } from "lucide-react";
 import { Marker, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { call, callAll } from "../api/client";
@@ -25,6 +25,7 @@ import { MapPhotos } from "./MapPhotos";
 import { MapCanvas, frameOnPhotos, viewBounds, viewZoom } from "./MapCanvas";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { CloseButton } from "../components/CloseButton";
 
 const SETTLE_MS = 200;
 const MAX_BUBBLES = 2000;
@@ -297,9 +298,7 @@ export function MapView({
         <button className="btn" onClick={onMapStorage}>
           Map storage
         </button>
-        <button className="btn ghost" aria-label="Close the map" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
+        <CloseButton onClose={onClose} label="Close the map" />
       </header>
       <div className="map-body" ref={bodyRef}>
         <MapCanvas onReady={ready} />
@@ -328,9 +327,7 @@ export function MapView({
             <>
               <div className="map-panel-head">
                 <strong>{picked.photos.length === 1 ? "1 photo here" : `${picked.photos.length} photos here`}</strong>
-                <button className="btn ghost" aria-label="Close the photo panel" onClick={() => setPicked(null)}>
-                  <X size={14} aria-hidden />
-                </button>
+                <CloseButton onClose={() => setPicked(null)} label="Close the photo panel" esc={false} />
               </div>
               <MapPhotos
                 key={picked.key}

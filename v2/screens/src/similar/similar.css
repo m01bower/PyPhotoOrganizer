@@ -159,3 +159,26 @@
 /* The details panel's line for a stack decided before (CC-046): "Compare these 3 again". */
 .sim-again { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .sim-again .grow { flex: 1; min-width: 0; }
+
+/* The Apply button (always shown, says what it does) and the on-screen bar for leaving with marks not applied. */
+.compare-view { grid-template-rows: 52px minmax(0, 1fr); }
+.compare-top .btn.compare-apply { font-size: 15px; font-weight: 600; min-height: 38px; padding: 6px 14px; white-space: nowrap; }
+.compare-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  font-size: 16px;
+  background: var(--surface);
+  border-top: 2px solid var(--line);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);
+}
+.compare-bar.leave { border-top-color: var(--amber); }
+.compare-bar .spacer { flex: 1; }
+.compare-bar .btn.big { font-size: 16px; min-height: 44px; padding: 8px 18px; }

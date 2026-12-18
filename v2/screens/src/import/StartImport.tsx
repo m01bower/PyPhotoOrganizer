@@ -473,7 +473,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                       </td>
                       <td>
                         <button className="btn ghost" aria-label={`Remove ${s.name} from the list`} onClick={() => setRemoving(s)}>
-                          <X size={14} aria-hidden="true" />
+                          <X size={16} aria-hidden="true" />
                         </button>
                       </td>
                     </tr>
@@ -502,7 +502,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                   <span key={n} className="chip">
                     {n}
                     <button className="chip-x" aria-label={`Stop skipping ${n}`} onClick={() => void saveFolderNames(folderNames.filter((x) => x !== n))}>
-                      <X size={12} aria-hidden="true" />
+                      <X size={16} aria-hidden="true" />
                     </button>
                   </span>
                 ))}

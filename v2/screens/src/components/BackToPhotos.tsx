@@ -5,6 +5,7 @@
  * is open over the window or the key is typed into a field; windows whose own keys already use
  * Esc leave it off.
  */
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { topWindowOpen } from "../state/keyScope";
 
@@ -37,7 +38,7 @@ export function BackToPhotos({ onBack, label = "Back to photos", esc = false, es
   }, [esc]);
   return (
     <button type="button" className="btn back-to-photos" onClick={onBack}>
-      <span aria-hidden="true">←</span>
+      <ArrowLeft size={20} aria-hidden="true" />
       {label}
       {escHint && <span className="kbd">Esc</span>}
     </button>

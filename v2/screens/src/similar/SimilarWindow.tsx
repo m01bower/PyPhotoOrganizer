@@ -17,6 +17,7 @@ import { closenessWords } from "./words";
 import "./similar.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 const STATUS_WORDS: Record<GroupStatus, string> = { open: "To look at", kept_all: "Kept all", settled: "Settled" };
 
@@ -58,9 +59,7 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarg
             </button>
           </div>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
+          <CloseButton onClose={onClose} />
         </div>
         <div className="modal-body similar-body">
           {tab === "stacks" ? (
