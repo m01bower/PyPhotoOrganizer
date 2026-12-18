@@ -50,7 +50,6 @@ describe("export dialog", () => {
     expect(await screen.findByText("Edits made in Lightroom stay in its catalog.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show each photo" }));
     expect(await screen.findByText("IMG_1.xmp: updated with the archive's knowledge")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "More: edit in another app" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Edit them in another app and bring the changes back (check out)" }));
     fireEvent.click(screen.getByRole("button", { name: "Check out 1 photo" }));
     expect(await screen.findByText(/Choose the folder|Type the folder/)).toBeInTheDocument();

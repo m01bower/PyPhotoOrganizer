@@ -56,17 +56,14 @@ describe("Export is a plain copy by default", () => {
     const dialog = await rightClickExport();
     expect(within(dialog).getByRole("button", { name: "Export 1 photo" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /^Check out/ })).toBeNull();
-    // the check-out is a separate choice: hidden until More is opened, and never ticked at the start
-    expect(within(dialog).queryByRole("checkbox", { name: CHECK_OUT })).toBeNull();
-    const more = within(dialog).getByRole("button", { name: "More: edit in another app" });
-    expect(more).toHaveAttribute("aria-expanded", "false");
-    // a plain export never talks of checking out or in
-    expect(dialog.textContent).not.toMatch(/check(ed|ing)? ?(out|in)\b/i);
-    fireEvent.click(more);
+    // the check-out is a separate tick box in plain view (no More to open), never ticked at the start
+    expect(within(dialog).queryByRole("button", { name: /^More/ })).toBeNull();
     const box = within(dialog).getByRole("checkbox", { name: CHECK_OUT });
     expect(box).not.toBeChecked();
-    expect(within(dialog).getByText(/When you have finished editing, choose Bring back/)).toBeInTheDocument();
+    // its explanation shows only once it is ticked
+    expect(within(dialog).queryByText(/When you have finished editing, choose Bring back/)).toBeNull();
     fireEvent.click(box);
+    expect(within(dialog).getByText(/When you have finished editing, choose Bring back/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Check out 1 photo" })).toBeInTheDocument();
     fireEvent.click(box);
     expect(within(dialog).getByRole("button", { name: "Export 1 photo" })).toBeInTheDocument();
@@ -100,7 +97,6 @@ describe("Export is a plain copy by default", () => {
   it("does not keep a check-out for the next export, and opens Bring back changes only from its notice", async () => {
     await start();
     let dialog = await rightClickExport();
-    fireEvent.click(within(dialog).getByRole("button", { name: "More: edit in another app" }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: CHECK_OUT }));
     await exportTo(dialog, "/media/Photos/Lightroom in", "Check out 1 photo");
     expect(engine.callsTo("checkout/start_export")[0]).toMatchObject({ check_out: true });
@@ -112,8 +108,6 @@ describe("Export is a plain copy by default", () => {
     // the next export starts plain again
     dialog = await rightClickExport(2);
     expect(within(dialog).getByRole("button", { name: "Export 1 photo" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "More: edit in another app" })).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(within(dialog).getByRole("button", { name: "More: edit in another app" }));
     expect(within(dialog).getByRole("checkbox", { name: CHECK_OUT })).not.toBeChecked();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 

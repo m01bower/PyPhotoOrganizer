@@ -165,7 +165,7 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
             <p className="muted">
               {status
                 ? `No photos are ${status}.`
-                : "No photos are out for editing. To edit some in another app, right-click them › Export…, open More: edit in another app and tick it."}
+                : "No photos are out for editing. To edit some in another app, right-click them › Export… and tick Edit them in another app."}
             </p>
           ) : (
             <table className="co-table">
