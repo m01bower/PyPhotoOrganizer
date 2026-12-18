@@ -46,9 +46,21 @@ choosing the database is later work.
 
 ## How it works
 
+- Start fresh or not at all (`src/startup.js`): before the engine opens anything, the app decides
+  which database to open from the pointer file `database-location.json` in its settings folder
+  (CC-059) and logs one `start-up:` line naming the case. Only a true first start (no pointer file,
+  no default database) or a database named with `--db` / `PYPHOTO_DB` may be made new. When the
+  pointer names a database that is not there (a disk not connected, or a move whose two ends are
+  both gone), or the pointer file cannot be read (a copy is kept beside it as
+  `database-location.json.unreadable-<time>`), no engine starts: a start window
+  (`src/placeholder/start.html`) offers Try again, Find it... (the file is checked read only by
+  `engine_launcher.py --check-db`: a SQLite file with `user_version` >= 1 and the `DatabaseMetadata`
+  table), Start a new, empty library (asked twice; the pointer file is kept as
+  `.before-new-<time>`) and Quit. A move whose source is gone but whose target is there just has its
+  `move_from` cleared. With `--smoke-test` the start window is not shown: the app exits with code 2.
 - `src/engine.js` (plain Node, tested without Electron) runs
-  `python python/engine_launcher.py --watch-stdin --create-db -- --db <file> --port 0 [...]`
-  from `v2/`. The launcher creates the database if it is missing, then runs `python -m api`'s
+  `python python/engine_launcher.py --watch-stdin [--create-db] -- --db <file> --port 0 [...]`
+  from `v2/`. With `--create-db` (first start only) the launcher creates the database if it is missing; then runs `python -m api`'s
   `main` in-process, so the output is the engine's one ready line
   `{"event":"ready","url","port","key","launch_url"}`. The wrapper never edits `v2/api` or `core`.
 - The window opens `launch_url`, which hands it the key cookie and redirects to `/`. When the
@@ -80,7 +92,7 @@ off everywhere, sandbox on, webSecurity on, no webview, no insecure content), th
 and the placeholder's own files; new windows and webviews refused; all permission requests
 refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
 `NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
-The preload exposes exactly five functions, `window.pyphotoDesktop.pickFolder({title,
+The preload exposes exactly six functions, `window.pyphotoDesktop.pickFolder({title,
 defaultPath})`, `showLogFolder()`, `showPickedFolder(folder)` (Export's Show folder; the
 main process opens only a folder the picker returned this session, and only if it is still a
 folder) and `openPhotoFile({photoId, which, how})` (Open original, Show original in folder,
@@ -90,7 +102,9 @@ an existing regular file and, for the archive copy, that its real path lies insi
 folder, then opens it read only with the system viewer or file manager; `src/photofiles.js`)
 and `showLastExportFolder()` (Export's "Show folder" for the last export, in any session, CC-061:
 the page passes nothing; the main process asks the engine (`checkout/get_last_export`) where the
-newest export went and opens it only if that is an existing folder now).
+newest export went and opens it only if that is an existing folder now), and `startChoice(action)`
+(the start window's buttons: one word from a fixed list, answered only for the start window's own
+page `pyphoto-app://placeholder/start.html`).
 
 `scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
 every `npm run dist`.

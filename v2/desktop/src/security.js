@@ -18,7 +18,8 @@ const PLACEHOLDER_DIR = path.join(__dirname, 'placeholder');
 /** The bundled pages' own scheme (served by main.js from PLACEHOLDER_DIR only, never file://). */
 const APP_SCHEME = 'pyphoto-app';
 const PLACEHOLDER_HOST = 'placeholder';
-const PLACEHOLDER_FILES = Object.freeze({ '/index.html': 'text/html', '/placeholder.js': 'text/javascript' });
+const PLACEHOLDER_FILES = Object.freeze({ '/index.html': 'text/html', '/placeholder.js': 'text/javascript',
+                                           '/start.html': 'text/html', '/start.js': 'text/javascript' });
 
 /** The settings the build check requires, exactly. */
 const REQUIRED_WEB_PREFERENCES = Object.freeze({
@@ -46,6 +47,11 @@ function placeholderUrl() {
   return `${APP_SCHEME}://${PLACEHOLDER_HOST}/index.html`;
 }
 
+/** The start window's address: the page asking the operator when the database is not there (startup.js). */
+function startUrl() {
+  return `${APP_SCHEME}://${PLACEHOLDER_HOST}/start.html`;
+}
+
 /** The bundled file an app-scheme address names, as { file, type }, or null for anything else. */
 function placeholderFile(target) {
   let u;
@@ -61,7 +67,7 @@ function placeholderFile(target) {
 
 /**
  * May a window go to this address? Only the engine's origin (http://127.0.0.1:<port>) and the
- * bundled placeholder page; developer tools pages are allowed by the caller only in development.
+ * bundled placeholder and start pages; developer tools pages are allowed by the caller only in development.
  */
 function isAllowedUrl(target, engineOrigin) {
   let u;
@@ -73,7 +79,7 @@ function isAllowedUrl(target, engineOrigin) {
   if (engineOrigin && u.origin === engineOrigin && u.protocol === 'http:' && u.hostname === '127.0.0.1') {
     return true;
   }
-  return u.href === placeholderUrl();
+  return u.href === placeholderUrl() || u.href === startUrl();
 }
 
 /** May the page load this as a resource (image, script, fetch)? Same rule, plus data: and blob:. */
@@ -101,5 +107,5 @@ const REQUIRED_FUSES = Object.freeze({
   grantFileProtocolExtraPrivileges: false,
 });
 
-module.exports = { REQUIRED_WEB_PREFERENCES, REQUIRED_FUSES, webPreferences, placeholderUrl,
+module.exports = { REQUIRED_WEB_PREFERENCES, REQUIRED_FUSES, webPreferences, placeholderUrl, startUrl,
                    isAllowedUrl, isAllowedRequest, placeholderFile, PRELOAD, APP_SCHEME };

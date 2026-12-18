@@ -18,6 +18,11 @@
  * crashes, uncaught errors and the engine's exit go to main.log (src/log.js, about 5 MB x 3).
  * Crash dumps (minidumps, never uploaded) go to app.getPath('crashDumps'). Help > Show log
  * folder opens the folder.
+ *
+ * Start-up (startup.js): before the engine opens anything, the app decides which database to open. A
+ * database the pointer file names that is not there, or a pointer file that cannot be read, is never
+ * replaced by a new one: a start window (placeholder/start.html, no engine) asks the operator to Try again,
+ * Find it..., Start a new, empty library (confirmed twice) or Quit. One log line says which case applied.
  */
 'use strict';
 
@@ -25,6 +30,7 @@ const { app, BrowserWindow, Menu, crashReporter, dialog, ipcMain, protocol, sess
 const fs = require('fs');
 const path = require('path');
 const engineLauncher = require('./engine');
+const startup = require('./startup');
 const { createLog } = require('./log');
 const security = require('./security');
 const photoFiles = require('./photofiles');
@@ -39,6 +45,9 @@ const smokeTest = argv.includes('--smoke-test');
 let engine = null; // the one engine this app started
 let engineOrigin = null;
 let mainWindow = null;
+let startScreen = null; // { window, decision, done, finish } while the start window asks the operator
+let found = null; // which engine program this app runs (engine.js resolveEngine)
+const START_ACTIONS = ['details', 'try-again', 'find', 'start-new', 'quit'];
 let quitting = false;
 let exitCode = 0;
 const calls = recentCalls(); // the window's last engine calls, for the log when it gets stuck
@@ -162,23 +171,12 @@ function lockSession(ses) {
 async function start() {
   // Packaged: the frozen engine and ExifTool shipped in the app's resources; otherwise the
   // repository's v2/ with its .venv (engine.js resolveEngine).
-  const found = engineLauncher.resolveEngine(argv, process.env,
+  found = engineLauncher.resolveEngine(argv, process.env,
     { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath });
   const { screensDir } = found;
-  const db = engineLauncher.resolveDb(argv, process.env, app.getPath('userData'));
-  const dbPath = db.path;
-  const firstRun = !db.pending && !fs.existsSync(dbPath);
   const standins = engineLauncher.argValue(argv, '--standins') || process.env.PYPHOTO_DESKTOP_STANDINS;
   const exiftool = engineLauncher.checkExiftool(found.exiftoolDir);
   if (exiftool.message) console.warn(exiftool.message);
-  log.write('info', `engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}; ` +
-    `database: ${dbPath}${firstRun ? ' (new)' : ''}; exiftool: ${exiftool.use ? exiftool.version : 'system'}`);
-  if (smokeTest) {
-    console.log(`SMOKE engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}`);
-    console.log(`SMOKE exiftool: ${exiftool.use ? `bundled ${exiftool.version}` : 'system'}`);
-    console.log(`SMOKE database: ${dbPath}${firstRun ? ' (new)' : ''}`);
-  }
-
   lockSession(session.defaultSession);
   // The bundled placeholder page, from inside the app (file:// is never used).
   protocol.handle(security.APP_SCHEME, (request) => {
@@ -197,12 +195,41 @@ async function start() {
   ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder);
   ipcMain.handle('pyphoto:open-photo-file', openPhotoFile);
   ipcMain.handle('pyphoto:show-last-export-folder', showLastExportFolder);
+  ipcMain.handle('pyphoto:start-choice', startChoice);
   // No native menu: the page's top bar has the tabs; a Mac keeps its app menu (Quit, Edit roles).
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macAppMenu()) : null);
 
+  // Which database, decided before the engine opens anything: start fresh or not at all (startup.js).
+  let decision = decide();
+  if (smokeTest) console.log(`SMOKE start: ${decision.case} ${decision.path || decision.pointerFile}`);
+  if (!startup.starts(decision)) {
+    if (smokeTest) {
+      console.log('SMOKE start: nothing was made; the start window would ask the operator');
+      exitCode = 2;
+      app.quit();
+      return;
+    }
+    decision = await askOperator(decision);
+    if (!decision) {
+      log.write('info', 'start-up: the operator chose Quit');
+      app.quit();
+      return;
+    }
+  }
+  if (decision.case === 'move-done') startup.clearMoveFrom(decision);
+  const dbPath = decision.path;
+  const firstRun = decision.createDb && !fs.existsSync(dbPath);
+  log.write('info', `engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}; ` +
+    `database: ${dbPath}${firstRun ? ' (new)' : ''}; exiftool: ${exiftool.use ? exiftool.version : 'system'}`);
+  if (smokeTest) {
+    console.log(`SMOKE engine: ${found.kind} ${found.kind === 'frozen' ? found.exe : found.engineDir}`);
+    console.log(`SMOKE exiftool: ${exiftool.use ? `bundled ${exiftool.version}` : 'system'}`);
+    console.log(`SMOKE database: ${dbPath}${firstRun ? ' (new)' : ''}`);
+  }
+
   engine = await engineLauncher.startEngine({
     python: found.python, exe: found.kind === 'frozen' ? found.exe : undefined, engineDir: found.engineDir,
-    dbPath, dbSource: db.source, createDb: true, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
+    dbPath, dbSource: decision.source, createDb: decision.createDb, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
     onLog: (line) => {
       log.write('engine', line);
       if (isDev) printLine(`[engine] ${line}`);
@@ -258,6 +285,7 @@ async function start() {
     }
   });
   mainWindow.on('closed', () => { mainWindow = null; });
+  if (startScreen) startScreen.window.destroy(); // the main window takes over from the start window
   // With no native menu, the wrapper keeps Ctrl+Q (and in development Reload and Developer Tools).
   mainWindow.webContents.on('before-input-event', (event, input) => {
     const key = appKey(input, isDev);
@@ -279,7 +307,7 @@ async function start() {
     const title = await mainWindow.webContents.executeJavaScript('document.title + " | " + document.body.innerText.slice(0, 60)');
     const locked = await mainWindow.webContents.executeJavaScript(
       'typeof require === "undefined" && typeof process === "undefined" && ' +
-      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder"');
+      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice"');
     console.log(`SMOKE page: ${title}`);
     console.log(`SMOKE title: ${mainWindow.getTitle()}`);
     console.log(`SMOKE locked: ${locked}`);
@@ -287,6 +315,105 @@ async function start() {
     exitCode = locked && apiOk ? 0 : 1;
     app.quit();
   }
+}
+
+/** The start-up decision now, logged in one line; an unreadable pointer file is copied aside first (kept). */
+function decide() {
+  const d = startup.decideStart(argv, process.env, app.getPath('userData'));
+  log.write('info', startup.startLogLine(d));
+  if (d.case === 'unreadable') {
+    try {
+      d.keptCopy = startup.keepBadPointer(d.pointerFile);
+      if (d.keptCopy) log.write('info', `start-up: a copy of the unreadable pointer file is kept at ${d.keptCopy}`);
+    } catch (e) {
+      log.write('warn', `start-up: could not keep a copy of the unreadable pointer file: ${e.message}`);
+    }
+  }
+  return d;
+}
+
+/**
+ * The start window: the library's database is not there, or the pointer file cannot be read. No engine
+ * runs. Resolves the decision to start with (the operator found it, it came back, or a new library), or
+ * null for Quit (or the window closed). The window stays until the main window takes over.
+ */
+function askOperator(decision) {
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({
+      width: 900,
+      height: 760,
+      backgroundColor: '#1e1f22',
+      autoHideMenuBar: true,
+      title: 'PyPhotoOrganizer',
+      webPreferences: security.webPreferences(),
+    });
+    const screen = { window: win, decision, done: false,
+      finish: (d) => { if (screen.done) return; screen.done = true; resolve(d); } };
+    startScreen = screen;
+    win.on('closed', () => {
+      screen.finish(null);
+      if (startScreen === screen) startScreen = null;
+    });
+    win.webContents.on('before-input-event', (event, input) => {
+      if (appKey(input, isDev) === 'quit') { event.preventDefault(); screen.finish(null); }
+    });
+    win.loadURL(security.startUrl()).catch((e) => log.write('error', `start window: ${e.message}`));
+  });
+}
+
+/**
+ * The start window's buttons (preload startChoice). Only the start window may ask, with one word from
+ * START_ACTIONS. The pointer file changes only here, for the operator's own choice, and what it replaces
+ * is kept (startup.js). Resolves { starting: true } or { starting: false, view, message }.
+ */
+async function startChoice(event, action) {
+  if (!startScreen || event.sender !== startScreen.window.webContents || event.senderFrame.url !== security.startUrl()) return null;
+  if (!START_ACTIONS.includes(action)) return null;
+  const s = startScreen;
+  if (s.done) return { starting: true };
+  const waiting = (message) => ({ starting: false, view: startup.startView(s.decision), message });
+  const startWith = (d) => { s.finish(d); return { starting: true }; };
+  if (action === 'details') return waiting('');
+  if (action === 'quit') {
+    s.finish(null);
+    return waiting('Closing…');
+  }
+  if (action === 'try-again') {
+    const again = decide();
+    if (startup.starts(again)) return startWith(again);
+    s.decision = again;
+    return waiting(again.case === 'missing'
+      ? "It still isn't there. Check that the disk is connected and switched on, then press Try again."
+      : "The note still can't be read. Press Find it… if you know where your database is.");
+  }
+  if (action === 'find') {
+    const near = s.decision.path ? path.dirname(s.decision.path) : app.getPath('home');
+    const pick = await dialog.showOpenDialog(s.window, {
+      title: "Find your photo library's database",
+      defaultPath: fs.existsSync(near) ? near : app.getPath('home'),
+      buttonLabel: 'Use this database',
+      filters: [{ name: 'PyPhotoOrganizer database', extensions: ['db'] }, { name: 'All files', extensions: ['*'] }],
+      properties: ['openFile'],
+    });
+    if (pick.canceled || pick.filePaths.length === 0) return waiting('');
+    const file = pick.filePaths[0];
+    const checked = await engineLauncher.checkDatabaseFile(found, file);
+    if (!checked.ok) {
+      log.write('info', `start-up: the operator picked ${file}, which is not usable: ${checked.problem}`);
+      return waiting(`That file can't be used. ${checked.problem}`);
+    }
+    const kept = startup.pointAt(s.decision.pointerFile, file);
+    log.write('info', `start-up: the operator found the database at ${file} (schema ${checked.user_version}); ` +
+      `pointer file written${kept ? `, the old one kept at ${kept}` : ''}`);
+    const again = decide();
+    if (startup.starts(again)) return startWith(again);
+    s.decision = again;
+    return waiting('That file could not be opened. Try again, or pick another file.');
+  }
+  // 'start-new', confirmed on the page: the pointer file is set aside (kept), so this is a first start.
+  const kept = startup.setAsidePointer(s.decision.pointerFile);
+  log.write('info', `start-up: the operator chose Start a new, empty library${kept ? `; the pointer file is kept at ${kept}` : ''}`);
+  return startWith(decide());
 }
 
 /**

@@ -129,6 +129,11 @@ function checkSecurity() {
     problems.push('src/main.js open photo file no longer checks the caller, the request and the file on disk');
   }
 
+  if (!main.includes("ipcMain.handle('pyphoto:start-choice', startChoice)") ||
+      !/async function startChoice\(event, action\) \{\n\s*if \(!startScreen \|\| event\.sender !== startScreen\.window\.webContents \|\| event\.senderFrame\.url !== security\.startUrl\(\)\) return null;\n\s*if \(!START_ACTIONS\.includes\(action\)\) return null;/.test(main)) {
+    problems.push('src/main.js start window choice no longer checks the caller (only the start window) and the word');
+  }
+
   if (!/async function showLastExportFolder\(event\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\) return \{ ok: false, reason: 'refused' \};/.test(main) ||
       !main.includes('photoFiles.checkedFolder(last)')) {
     problems.push('src/main.js Show last export folder no longer checks the caller and the folder on disk');
@@ -142,8 +147,8 @@ function checkSecurity() {
     problems.push('src/preload.js must expose exactly one bridge, pyphotoDesktop');
   }
   const bridgeFns = (preload.match(/^\s{2}(\w+)\s*:/gm) || []).map((s) => s.trim().replace(/\s*:$/, ''));
-  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder') {
-    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder only`);
+  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice') {
+    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice only`);
   }
   if (!/showLastExportFolder: \(\) => ipcRenderer\.invoke\('pyphoto:show-last-export-folder'\)/.test(preload)) {
     problems.push('src/preload.js showLastExportFolder must pass nothing from the page');
@@ -153,6 +158,9 @@ function checkSecurity() {
   }
   if (!/openPhotoFile: \(request\) => ipcRenderer\.invoke\('pyphoto:open-photo-file', \{\n\s*photoId: request && request\.photoId,\n\s*which: request && request\.which,\n\s*how: request && request\.how,\n\s*\}\)/.test(preload)) {
     problems.push('src/preload.js openPhotoFile must pass only the photo, which file and how (never a path)');
+  }
+  if (!/startChoice: \(action\) => ipcRenderer\.invoke\('pyphoto:start-choice', typeof action === 'string' \? action : ''\)/.test(preload)) {
+    problems.push('src/preload.js startChoice must pass only one word');
   }
   if (/ipcRenderer\.(send|sendSync)\(/.test(preload)) problems.push('src/preload.js sends raw IPC');
 

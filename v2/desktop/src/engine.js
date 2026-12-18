@@ -126,7 +126,7 @@ function afterExit({ code }, pointer, env = process.env) {
   return null;
 }
 
-/** Where the database is and how it was found: --db or PYPHOTO_DB ("given"), the pointer file the
+/** Where the database is and how it was found (low level; the start-up decision is startup.js decideStart): --db or PYPHOTO_DB ("given"), the pointer file the
  * Setup screen wrote ("pointer", CC-059), else a default file in the app's user-data folder ("default").
  * pending: a move the engine finishes at this start (the file is not there yet, which is not a first run). */
 function resolveDb(argv = [], env = process.env, userDataDir) {
@@ -216,6 +216,47 @@ function whichOnPath(name, env = process.env) {
     } catch { /* not here */ }
   }
   return null;
+}
+
+/**
+ * Is this file a PyPhotoOrganizer database? Asks the engine program (--check-db: opened read only,
+ * user_version and a known table checked; nothing written), for the start window's "Find it...".
+ * found: resolveEngine()'s answer. Resolves { ok: true, user_version } or { ok: false, problem }.
+ */
+function checkDatabaseFile(found, file, timeoutMs = 60_000) {
+  const env = { ...process.env, PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1' };
+  if (found.kind === 'frozen') {
+    for (const k of ['PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONUSERBASE']) delete env[k];
+  }
+  const [command, args, cwd] = found.kind === 'frozen'
+    ? [found.exe, ['--check-db', file], path.dirname(found.exe)]
+    : [found.python, ['-u', LAUNCHER, '--check-db', file], found.engineDir];
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try {
+      child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (e) {
+      resolve({ ok: false, problem: `The file could not be checked (${e.message}).` });
+      return;
+    }
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', () => {});
+    child.once('error', (e) => { clearTimeout(timer); resolve({ ok: false, problem: `The file could not be checked (${e.message}).` }); });
+    child.once('close', () => {
+      clearTimeout(timer);
+      const line = out.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('{')).pop();
+      try {
+        const r = JSON.parse(line);
+        resolve(r && r.ok === true ? { ok: true, user_version: r.user_version }
+          : { ok: false, problem: String((r && r.problem) || 'The file could not be checked.') });
+      } catch {
+        resolve({ ok: false, problem: 'The file could not be checked.' });
+      }
+    });
+  });
 }
 
 /**
@@ -387,6 +428,6 @@ function restartApp({ env, argv, pid, spawn, relaunch }) {
   return 'electron';
 }
 
-module.exports = { relaunchOptions, appImageRestartCommand, restartApp, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
+module.exports = { checkDatabaseFile, relaunchOptions, appImageRestartCommand, restartApp, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };
