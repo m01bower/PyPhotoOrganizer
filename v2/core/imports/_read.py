@@ -236,12 +236,17 @@ def is_stale(file_lines: list[Evidence], sidecar_lines: list[Evidence]) -> bool:
 
 
 def read_batch(files: list[FileToRead]) -> list[ReadResult]:
-    """Read a batch with one ExifTool call (runs on a worker thread; no database)."""
+    """Read a batch with one ExifTool call (runs on a worker thread; no database). A display copy beside a
+    file ("<name>_display.jpeg", core.imports._siblings) is read too, for its dates only."""
+    from core.imports import _siblings
     present = [f for f in files if f.path.is_file()]
     present_ids = {f.staging_id for f in present}
     paths: list[Path] = [f.path for f in present]
     for f in present:
         paths += [p for _, kind, p, _ in f.sidecars if kind != "picasa_ini" and p.is_file()]
+    folders = _siblings.Folders()
+    beside = {f.staging_id: s for f in present if (s := _siblings.sibling_of(f.path, folders)) is not None}
+    paths += [s for s in beside.values() if s not in paths]
     tags = {str(p): t for p, t in zip(paths, exiftool.read_tags(paths))}
     hashes = binary_hashes(tags)
     results = []
@@ -276,6 +281,8 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
             r.evidence += side_lines
             r.clues += tag_clues(side_lines)
             r.stale[sidecar_id] = is_stale(file_lines, side_lines)
+        if f.staging_id in beside:
+            r.evidence += _siblings.evidence(tags.get(str(beside[f.staging_id]), {}), beside[f.staging_id])
         r.clues = list(dict.fromkeys((t, v, o) for t, v, o in r.clues if v))
     return results
 

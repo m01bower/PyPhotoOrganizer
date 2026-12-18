@@ -518,3 +518,19 @@ def run_read_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) 
     """
     from core.imports import _job
     return _job.read_step(session_id, limit)
+
+
+@contract
+def run_read_siblings(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    """Read the display copy beside each photo's imported files, for photos imported before such copies were read (CC-057); returns the photos (of those asked) that now have dates from such a copy.
+
+    A display copy is "<name>_display.jpeg" (or .jpg, any case) in the same folder as the file
+    the photo was imported from (Mylio keeps one beside an Apple Photos original whose EXIF is
+    gone). Its EXIF dates are added to the file's MetadataEvidence (origin sidecar, group
+    "Sibling", tag SiblingFile its name) once; a file whose copy was read already is not read
+    again. Source folders are only read; a folder that is not reachable (a disk not plugged in)
+    gives nothing. The copy itself is never filed by this call.
+    Engine-only. Errors: INVALID_INPUT (photo_ids not a list of whole numbers, or over 10,000).
+    """
+    from core.imports import _siblings
+    return _siblings.read_for_photos(photo_ids)

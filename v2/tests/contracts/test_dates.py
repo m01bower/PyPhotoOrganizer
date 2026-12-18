@@ -118,3 +118,8 @@ def test_check_archive_reads_every_file_and_changes_nothing(impl, ctx):
     job = jobs.get_job(ctx, job_id)
     assert job["type"] == "check_archive" and job["result"]["changed"] == 0
     assert job["result"]["checked"] >= 40
+
+
+def test_a_copy_beside_the_original_has_its_own_weight(impl, ctx):          # CC-057
+    st = dates.get_score_weights(ctx)["standalone"]
+    assert st["camera_exif"] > st["sibling_exif"] > st["filename_full"] > st["os_alone"]

@@ -994,3 +994,40 @@ the engine-only `run_set_review_status`. Owners to build:
   reduced decode counts a perspective crop by its bounds, as a crop. The Help page on editing does not mention
   squaring yet.
 - Status: done
+
+### CC-057 · Dates found beside a photo whose EXIF was stripped: a timestamp file name and Mylio's display copy
+- Asked by: the operator through the orchestrator, 2026-12-18 ("these photos say they have no dates; I do not
+  believe that"); built by the date-clues builder, acting for the architect.
+- Why: an iPhone's Apple Photos export through Mylio keeps the originals with no EXIF at all, so imports dated them
+  by the file date (the export day, date_source 'os'). Their names are often a timestamp (Apple's Core Data seconds
+  since 2001, "758995815.870493.jpg"; Unix time, "WYZE_1737914903.312804.jpg") and Mylio keeps a
+  "<name>_display.jpeg" beside each with the camera's EXIF.
+- Change:
+  - `core/dates/service.py` (real module and stand-in): ScoreWeights.standalone gains `sibling_exif` (85): the EXIF
+    taken date of a copy beside the original, below camera_exif (90), above filename_full (50) and os_alone (30).
+    Saved weights without it take the default.
+  - `core/imports/service.py` (real module and stand-in): `run_read_siblings(ctx, photo_ids) -> list[PhotoId]`,
+    engine-only: reads the display copy beside each photo's imported files (same folder, read only, once) into
+    MetadataEvidence (origin sidecar, group "Sibling", no Sidecars row; DateTimeOriginal, CreateDate,
+    OffsetTimeOriginal and SiblingFile, the copy's name); returns the photos that have such dates. INVALID_INPUT
+    for a bad list or more than 10,000 IDs.
+  - Not a contract change, same work: the import's read step reads the display copy the same way; the scorer gives
+    "Date in the file name (Apple Photos time, UTC)" / "(Unix time, UTC)" (filename_full, precision time, only
+    2001 to tomorrow, so phone numbers and other IDs are not dates) and "Date from a copy beside the original
+    (<name>_display.jpeg)" (family sidecar, sibling_exif). The file's own EXIF still wins (a copy that disagrees is a
+    conflict); the file date becomes a limit. A .myb beside the photo stays a sidecar and is never used for the
+    date (its timestamps are edit times). The display copy is imported as its own photo exactly as before.
+  - The rescore job also gives a photo's Pending Needs review row its new score, level, suggestion and source
+    (UnreliableDates date_score, date_level, suggested_*, date_source; audited as field date_suggestion); a
+    suggestion that is not the date the photo is filed under waits at Level 2 or worse.
+  - At engine start (core/dates/jobs.py, `_found.find`): photos waiting in Needs review dated only by 'os' or by
+    nothing, whose scoring has not seen these clues, are looked at (names, and run_read_siblings while the folder is
+    reachable); those with a clue are rescored, and the log says "Found dates for N photos from their file names
+    and Mylio copies". The archive date is never changed there; operator dates, decided reviews and camera dates
+    are never touched. Safe to run again.
+- Tests: contract tests `test_a_copy_beside_the_original_has_its_own_weight` (tests/contracts/test_dates.py) and
+  `test_read_siblings_of_photos_with_no_display_copy` (tests/contracts/test_imports.py), stand-in and real; module
+  tests tests/modules/dates/test_found_dates.py; ScoreWeights' comment in `screens/src/api/types.ts`.
+- Who is affected: dates (C3), imports (C1); review (C11) reads the refreshed Pending rows. No schema, job type or
+  error change.
+- Status: done

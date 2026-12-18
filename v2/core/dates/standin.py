@@ -23,6 +23,7 @@ SESSION_ID = "2026-11-30_001"
 STANDARD: ScoreWeights = {
     "standalone": {
         "person_confirmed": 100, "camera_exif": 90, "tool_exif": 90, "video_local_utc": 90, "video_alone": 80,
+        "sibling_exif": 85,
         "gps": 80, "iptc": 75, "xmp": 70, "sidecar": 70, "partial_exif": 50, "filename_full": 50,
         "folder_day": 50, "folder_year_month": 45, "filename_year_month": 40, "typed_before_digital": 40,
         "folder_year": 35, "folder_year_range": 25, "sidecar_from_modified": 30, "os_copy_date": 10,

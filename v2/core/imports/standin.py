@@ -646,3 +646,11 @@ def run_read_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) 
     """The sample sessions are read already: nothing waits for step 2."""
     _get_session(session_id)
     return {"done": 0, "remaining": 0, "failed": []}
+
+
+def run_read_siblings(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    """The sample library has no display copies beside its photos."""
+    if not isinstance(photo_ids, list) or len(photo_ids) > 10_000 or any(
+            not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of at most 10,000 photo IDs")
+    return []

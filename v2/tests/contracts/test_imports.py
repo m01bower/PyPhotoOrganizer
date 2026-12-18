@@ -242,3 +242,11 @@ def test_read_step_for_a_listed_session(impl, ctx):                    # CC-014
     sid = _session(ctx, "Canon card")["session_id"]
     assert imports.run_read_step(ctx, sid) == {"done": 0, "remaining": 0, "failed": []}   # read at import already
     assert _code(imports.run_read_step, ctx, "no-such-session") is ErrorCode.NOT_FOUND
+
+
+def test_read_siblings_of_photos_with_no_display_copy(impl, ctx):          # CC-057
+    # No sample photo has a "<name>_display.jpeg" beside it: nothing is read, nothing is found.
+    assert imports.run_read_siblings(ctx, [1, 2, 19, 999]) == []
+    assert imports.run_read_siblings(ctx, []) == []
+    for bad in ("1", [True], [1.5], list(range(10_001))):
+        assert _code(imports.run_read_siblings, ctx, bad) is ErrorCode.INVALID_INPUT
