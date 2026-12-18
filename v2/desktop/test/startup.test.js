@@ -65,8 +65,10 @@ test('case 3: the pointer names a missing database: nothing is made, the operato
   assert.deepStrictEqual([d.case, d.path, d.createDb], ['missing', db, false]);
   assert.ok(!startup.starts(d));
   assert.match(startup.startLogLine(d), /^start-up: case 3, .*nothing is made/);
-  assert.deepStrictEqual(startup.startView(d), { kind: 'missing', path: db, pointerFile: s.pointer, problem: null,
-    pointerText: null, keptCopy: null, moveFrom: null });
+  const at = new Date(2026, 11, 18, 10, 0, 0);
+  assert.deepStrictEqual(startup.startView(d, at), { kind: 'missing', path: db, pointerFile: s.pointer, problem: null,
+    pointerText: null, keptCopy: null, moveFrom: null,
+    freshKeeps: { name: `${engine.DEFAULT_DB_NAME}.before-new-20261218-100000`, folder: s.settings } });
   assert.ok(!fs.existsSync(path.dirname(db)), 'deciding made nothing');
   // A directory where the file should be is not a database either.
   fs.mkdirSync(db, { recursive: true });
@@ -197,4 +199,42 @@ test('the real engine never makes a database the pointer names but cannot find',
   await assert.rejects(engine.startEngine({ python, engineDir, dbPath: db, dbSource: 'pointer', createDb: true, standins: 'all' }),
                        /not there either\. Nothing was made/);
   assert.ok(!fs.existsSync(db) && !fs.existsSync(from));
+});
+
+test('Start a new library really starts empty: a default database is renamed with its companions, nothing deleted', (t) => {
+  const s = settingsDir(t);
+  const now = new Date(2026, 11, 18, 16, 5, 9);
+  const keptName = `${engine.DEFAULT_DB_NAME}.before-new-20261218-160509`;
+  point(s, { database: path.join(s.dir, 'unplugged', 'x.db') });
+  for (const [suffix, text] of [['', 'db'], ['-wal', 'wal'], ['-shm', 'shm'], ['.lock', 'lock']]) fs.writeFileSync(s.defaultDb + suffix, text);
+  fs.mkdirSync(s.defaultDb + '.backup');
+  fs.writeFileSync(path.join(s.defaultDb + '.backup', 'journal'), 'j');
+
+  // The confirm names the file it will keep, and where.
+  const d = startup.decideStart([], {}, s.settings);
+  assert.strictEqual(d.case, 'missing');
+  assert.deepStrictEqual(startup.startView(d, now).freshKeeps, { name: keptName, folder: s.settings });
+
+  const kept = startup.setAsideDefaultDb(s.pointer, fs, now);
+  assert.strictEqual(kept, path.join(s.settings, keptName));
+  for (const [suffix, text] of [['', 'db'], ['-wal', 'wal'], ['-shm', 'shm'], ['.lock', 'lock']]) {
+    assert.strictEqual(fs.readFileSync(kept + suffix, 'utf8'), text, `kept${suffix}`);
+    assert.ok(!fs.existsSync(s.defaultDb + suffix), `nothing left at the default place${suffix}`);
+  }
+  assert.strictEqual(fs.readFileSync(path.join(kept + '.backup', 'journal'), 'utf8'), 'j');
+  startup.setAsidePointer(s.pointer, fs, now);
+  const fresh = startup.decideStart([], {}, s.settings);
+  assert.deepStrictEqual([fresh.case, fresh.createDb], ['first-start', true], 'Setup runs on an empty library');
+  assert.strictEqual(startup.startView(fresh, now).freshKeeps, null, 'nothing to name when there is no file');
+  assert.strictEqual(startup.setAsideDefaultDb(s.pointer, fs, now), null);
+
+  // A rename that cannot be done puts back the ones already done: nothing changes.
+  fs.writeFileSync(s.defaultDb, 'db2');
+  fs.writeFileSync(s.defaultDb + '-wal', 'wal2');
+  const later = new Date(2026, 11, 18, 16, 6, 0);
+  fs.writeFileSync(`${s.defaultDb}.before-new-20261218-160600-wal`, 'in the way');
+  assert.throws(() => startup.setAsideDefaultDb(s.pointer, fs, later), /could not be set aside.*Nothing was changed/);
+  assert.strictEqual(fs.readFileSync(s.defaultDb, 'utf8'), 'db2');
+  assert.strictEqual(fs.readFileSync(s.defaultDb + '-wal', 'utf8'), 'wal2');
+  assert.ok(!fs.existsSync(`${s.defaultDb}.before-new-20261218-160600`));
 });

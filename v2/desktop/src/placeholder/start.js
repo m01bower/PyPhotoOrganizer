@@ -25,6 +25,11 @@
     $('pointerText').textContent = view.pointerText || '(nothing)';
     $('keptRow').hidden = !view.keptCopy;
     $('keptCopy').textContent = view.keptCopy || '';
+    const keeps = view.freshKeeps;
+    $('keepsNone').hidden = !!keeps;
+    $('keepsSome').hidden = !keeps;
+    $('keepsName').textContent = keeps ? keeps.name : '';
+    $('keepsFolder').textContent = keeps ? keeps.folder : '';
   }
   async function choose(action, waiting) {
     if (busy) return;
@@ -46,7 +51,13 @@
 
   $('tryAgain').addEventListener('click', () => choose('try-again', 'Looking again…'));
   $('find').addEventListener('click', () => choose('find', ''));
-  $('startNew').addEventListener('click', () => { if (!busy) { say(''); show('confirm'); } });
+  // The confirm names the file a new library would set aside, as it is now.
+  $('startNew').addEventListener('click', async () => {
+    if (busy) return;
+    await choose('details', '');
+    say('');
+    show('confirm');
+  });
   $('noBack').addEventListener('click', () => { say(''); show('ask'); });
   $('yesNew').addEventListener('click', () => choose('start-new', 'Starting a new library…'));
   $('quit').addEventListener('click', () => choose('quit', ''));

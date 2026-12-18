@@ -371,7 +371,9 @@ async function startChoice(event, action) {
   if (!START_ACTIONS.includes(action)) return null;
   const s = startScreen;
   if (s.done) return { starting: true };
-  const waiting = (message) => ({ starting: false, view: startup.startView(s.decision), message });
+  // The confirm names the kept file with the time of the last 'details' (asked just before it is shown).
+  if (action === 'details' || !s.freshAt) s.freshAt = new Date();
+  const waiting = (message) => ({ starting: false, view: startup.startView(s.decision, s.freshAt), message });
   const startWith = (d) => { s.finish(d); return { starting: true }; };
   if (action === 'details') return waiting('');
   if (action === 'quit') {
@@ -410,10 +412,24 @@ async function startChoice(event, action) {
     s.decision = again;
     return waiting('That file could not be opened. Try again, or pick another file.');
   }
-  // 'start-new', confirmed on the page: the pointer file is set aside (kept), so this is a first start.
+  // 'start-new', confirmed on the page: a database at the default place is renamed (kept, with its -wal,
+  // -shm, .lock and .backup), then the pointer file is set aside (kept), so this is a true first start.
+  let keptDb;
+  try {
+    keptDb = startup.setAsideDefaultDb(s.decision.pointerFile, fs, s.freshAt);
+  } catch (e) {
+    log.write('warn', `start-up: Start a new library refused: ${e.message}`);
+    return waiting(e.message);
+  }
   const kept = startup.setAsidePointer(s.decision.pointerFile);
-  log.write('info', `start-up: the operator chose Start a new, empty library${kept ? `; the pointer file is kept at ${kept}` : ''}`);
-  return startWith(decide());
+  log.write('info', 'start-up: the operator chose Start a new, empty library' +
+    (keptDb ? `; the old default database is kept as ${keptDb}` : '') +
+    (kept ? `; the pointer file is kept at ${kept}` : ''));
+  const fresh = decide();
+  if (fresh.case !== 'first-start') {
+    return waiting('A new library could not be started here. Nothing was changed. Press Quit and ask for help.');
+  }
+  return startWith(fresh);
 }
 
 /**

@@ -55,8 +55,10 @@ choosing the database is later work.
   `database-location.json.unreadable-<time>`), no engine starts: a start window
   (`src/placeholder/start.html`) offers Try again, Find it... (the file is checked read only by
   `engine_launcher.py --check-db`: a SQLite file with `user_version` >= 1 and the `DatabaseMetadata`
-  table), Start a new, empty library (asked twice; the pointer file is kept as
-  `.before-new-<time>`) and Quit. A move whose source is gone but whose target is there just has its
+  table), Start a new, empty library (asked twice, naming the file it keeps; a database already at the
+  default place is renamed to `<name>.before-new-<time>` with its `-wal`, `-shm`, `.lock` and `.backup`,
+  nothing deleted, and the pointer file is kept as `.before-new-<time>`, so Setup runs on an empty
+  library) and Quit. A move whose source is gone but whose target is there just has its
   `move_from` cleared. With `--smoke-test` the start window is not shown: the app exits with code 2.
 - `src/engine.js` (plain Node, tested without Electron) runs
   `python python/engine_launcher.py --watch-stdin [--create-db] -- --db <file> --port 0 [...]`

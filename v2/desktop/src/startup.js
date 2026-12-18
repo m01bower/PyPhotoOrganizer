@@ -161,6 +161,43 @@ function setAsidePointer(pointerFile, fsys = fs, now = new Date()) {
   return kept;
 }
 
+// The files that belong to a database: SQLite's -wal and -shm, the library lock and the backup journal
+// folder. They move with it under the same new name, so the kept database still opens with its WAL.
+const COMPANIONS = ['-wal', '-shm', '.lock', '.backup'];
+
+/** The default database in the settings folder (beside the pointer file), when one is there. */
+function defaultDbThere(pointerFile, fsys = fs) {
+  const db = path.join(path.dirname(pointerFile), DEFAULT_DB_NAME);
+  return fileThere(db, fsys) ? db : null;
+}
+
+/**
+ * "Start a new, empty library" must really start empty: a database already at the default place is
+ * renamed to <name>.before-new-<time> together with its companions (each keeps its suffix after the new
+ * name). Rename only, nothing deleted; if any rename fails, the ones done are put back and it throws.
+ * Returns the kept database's path, or null when there was none.
+ */
+function setAsideDefaultDb(pointerFile, fsys = fs, now = new Date()) {
+  const db = defaultDbThere(pointerFile, fsys);
+  if (!db) return null;
+  const kept = `${db}.before-new-${stamp(now)}`;
+  const moves = [[db, kept], ...COMPANIONS.map((c) => [db + c, kept + c]).filter(([from]) => fsys.existsSync(from))];
+  const done = [];
+  try {
+    for (const [from, to] of moves) {
+      if (fsys.existsSync(to)) throw new Error(`${to} is already there`);
+      fsys.renameSync(from, to);
+      done.push([from, to]);
+    }
+  } catch (e) {
+    for (const [from, to] of done.reverse()) {
+      try { fsys.renameSync(to, from); } catch { /* left under its kept name; nothing is lost */ }
+    }
+    throw new Error(`The old database could not be set aside (${e.message}). Nothing was changed.`);
+  }
+  return kept;
+}
+
 /** Point at a database the operator found ("Find it..."); the old pointer file, if any, is kept first. */
 function pointAt(pointerFile, database, fsys = fs, now = new Date()) {
   let kept = null;
@@ -178,15 +215,22 @@ function clearMoveFrom(decision, fsys = fs) {
 }
 
 /** What the start window shows for a case that waits for the operator (plain words; no engine needed). */
-function startView(d) {
+function startView(d, now = new Date()) {
+  const keeps = freshKeeps(d, fs, now);
   if (d.case === 'unreadable') {
-    return { kind: 'unreadable', path: null, pointerFile: d.pointerFile, problem: d.problem,
+    return { freshKeeps: keeps, kind: 'unreadable', path: null, pointerFile: d.pointerFile, problem: d.problem,
              pointerText: d.pointerText === null || d.pointerText === undefined ? null : String(d.pointerText).slice(0, 600),
              keptCopy: d.keptCopy || null, moveFrom: null };
   }
-  return { kind: 'missing', path: d.path, pointerFile: d.pointerFile, problem: null, pointerText: null,
+  return { freshKeeps: keeps, kind: 'missing', path: d.path, pointerFile: d.pointerFile, problem: null, pointerText: null,
            keptCopy: null, moveFrom: d.moveFrom || null };
 }
 
+/** For the "start over" confirm: the database a new library would set aside, as { name, folder }, or null. */
+function freshKeeps(d, fsys = fs, now = new Date()) {
+  const db = d.pointerFile ? defaultDbThere(d.pointerFile, fsys) : null;
+  return db ? { name: `${path.basename(db)}.before-new-${stamp(now)}`, folder: path.dirname(db) } : null;
+}
+
 module.exports = { decideStart, starts, startLogLine, startView, writePointer, keepBadPointer, setAsidePointer,
-                   pointAt, clearMoveFrom, fileThere, stamp, STARTS };
+                   pointAt, clearMoveFrom, fileThere, stamp, STARTS, setAsideDefaultDb, freshKeeps, COMPANIONS };
