@@ -513,7 +513,7 @@ export function PhotoReview() {
         else if (e.key === "+" || e.key === "=") changeSize(1);
         else if (e.key === "-" || e.key === "_") changeSize(-1);
         else if (e.key === "0") changeSize(0);
-        else if (e.key === "z" || e.key === "Z") void marks.undo();
+        // Ctrl+Z: the app's undo history takes back the newest change (state/notices.tsx), marks included.
         else if (e.key === "a" || e.key === "A") setSelection(selectMany(order()));
         else if (e.key === "i" || e.key === "I") setImportView("start");
         else handled = false;

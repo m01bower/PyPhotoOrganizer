@@ -53,7 +53,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
   {
     group: "Changing things",
     items: [
-      { keys: "Ctrl+Z", words: "Undo the last marks change", id: "undo", std: "Ctrl+Z" },
+      { keys: "Ctrl+Z", words: "Undo the newest change: marks, dates, albums, deleting (also Undo at the top right; again for the one before)", id: "undo", std: "Ctrl+Z" },
       { keys: "Ctrl+Del", words: "Trash: delete the marked photos", id: "delete_marked", std: "Ctrl+Delete" },
       { keys: "Delete", words: "Trash: delete the marked or selected photos (asks first)" },
       { keys: "Ctrl+S", words: "Write album changes (Albums tab)" },
@@ -82,7 +82,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "D again", words: "Unmark it (compare); once photos are marked to delete, the unmarked ones are kept" },
       { keys: "Enter, O", words: "Keep only this one: every other photo is marked to delete (compare)" },
       { keys: "Ctrl+Enter", words: "Apply: keep and delete as the status line says (compare)" },
-      { keys: "Ctrl+Z", words: "Undo the last mark (compare)" },
+      { keys: "Ctrl+Z", words: "Undo the last mark (compare; Waiting for approval and the Edit view undo their own last step)" },
       { keys: "G", words: "Side by side or grid (compare)" },
       { keys: "Right-click", words: "Keep this one, Keep only this one, Mark to delete, Unmark, Open large (compare)" },
       { keys: "L", words: "Leave this group for later (Needs review)" },

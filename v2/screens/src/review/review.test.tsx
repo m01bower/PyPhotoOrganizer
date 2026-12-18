@@ -176,7 +176,7 @@ describe("Needs review window", () => {
     expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [1, 2], use_suggestion: true });
     expect(await screen.findByText(/used for 2 photos/)).toBeTruthy();
     expect(props.onChanged).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("review/undo_last_decision")).toHaveLength(1));
   });
 
@@ -413,7 +413,7 @@ describe("Duplicates window", () => {
     await waitFor(() => expect(engine.callsTo("merge/start_settle_duplicates")[0]).toEqual({ group_ids: [1] }));
     expect(await screen.findByText("1 group settled, 1 copy moved to Trash")).toBeTruthy();
     expect(props.onChanged).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("merge/undo_merge")[0]).toEqual({ merge_id: 21 }));
   });
 

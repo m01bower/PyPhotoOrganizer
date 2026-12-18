@@ -33,8 +33,11 @@ interface Undo {
   run: () => Promise<void>;
 }
 
+/** Waiting's undo takes back only its last decision, so it keeps one entry on the app's undo history. */
+const WAITING_UNDO = "import.waiting";
+
 export function Waiting({ onCountChanged, onNewImport }: Props) {
-  const { notify, fail } = useNotices();
+  const { notify, fail, forgetUndo } = useNotices();
   const marks = useMarks();
   const [imports, setImports] = useState<WaitingImport[] | null>(null);
   const [tab, setTab] = useState<string | null>(null);
@@ -164,13 +167,14 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
           };
         } else if (kind === "approve") {
           lastUndo.current = null;
+          forgetUndo(WAITING_UNDO);
         }
         const words =
           kind === "approve"
             ? `${plural(changed, "photo")} approved and filed in the archive.`
             : `${plural(changed, "photo")} rejected: red X, in the delete vault.`;
         if (failures.length) notify(`${words} ${plural(failures.length, "photo")} did not: ${failures[0]}`, "warn");
-        else if (kind === "reject") notify(words, "done", { label: "Undo", run: () => void undo() });
+        else if (kind === "reject") notify(words, "done", { label: "Undo", run: () => void undo() }, { key: WAITING_UNDO });
         else notify(words, "done");
         setSelected(new Set());
         await reload();
@@ -192,13 +196,14 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
       return;
     }
     lastUndo.current = null;
+    forgetUndo(WAITING_UNDO); // taken back here: off the app's undo history too, so it is never undone twice
     try {
       await u.run();
       await reload();
     } catch (e) {
       fail(e, "Undo");
     }
-  }, [notify, fail, reload]);
+  }, [notify, fail, reload, forgetUndo]);
 
   const correctDate = useCallback(
     async (ids: number[], text: string) => {
@@ -211,7 +216,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
         const r = await call("review/set_taken_date", { photo_ids: ids, date: answer });
         if (!r.changed && r.failed.length) notify(`The date was not changed: ${r.failed[0].reason}`, "warn");
         else if (r.failed.length) notify(`${plural(r.changed, "photo")} moved to the new date; ${plural(r.failed.length, "photo")} not: ${reasonsWords(r.failed)}`, "warn");
-        else notify(`${plural(r.changed, "photo")} moved to ${takenWords({ value: answer.value, precision: answer.precision, source: "operator" })}.`, "done", { label: "Undo", run: () => void undo() });
+        else notify(`${plural(r.changed, "photo")} moved to ${takenWords({ value: answer.value, precision: answer.precision, source: "operator" })}.`, "done", { label: "Undo", run: () => void undo() }, { key: WAITING_UNDO });
         if (r.changed) {
           lastUndo.current = {
             words: "Undo the date",

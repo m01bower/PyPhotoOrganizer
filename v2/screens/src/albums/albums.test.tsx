@@ -579,7 +579,7 @@ describe("Add to album", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add 1 photo to Venice" }));
     await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 4, photo_ids: [1, 2] }]));
     expect(done).toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("albums/remove_from_album")).toEqual([{ album_id: 4, photo_ids: [2] }]));
   });
 

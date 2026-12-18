@@ -28,3 +28,15 @@ export function keepsOwnKeys(e: Event): boolean {
   const t = e.target;
   return t instanceof Element && t.closest(OWN_KEYS) !== null;
 }
+
+/**
+ * Windows with an undo of their own: Ctrl+Z there takes back the window's own last step (a mark in
+ * compare, a decision in Waiting for approval, an edit in the editor) instead of the newest change in
+ * the app's undo history (state/undo.ts, the Undo button in the top bar).
+ */
+export const OWN_UNDO = ".compare-view, .iw-waiting, .ed-view";
+
+/** True while a window with an undo of its own is open: the app's Ctrl+Z leaves the key to it. */
+export function ownsUndo(): boolean {
+  return document.querySelector(OWN_UNDO) !== null;
+}

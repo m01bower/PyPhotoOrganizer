@@ -10,7 +10,7 @@ On the filter bar, **Save › Save as album…** turns the filter you are using 
 
 ## Add photos to an album
 
-Select photos and press `A` (or right-click one and choose **Add to album…**). Recent albums come first; type to find another. Filter albums are left out, because their filter decides what they hold. After adding you get **Undo**.
+Select photos and press `A` (or right-click one and choose **Add to album…**). Recent albums come first; type to find another. Filter albums are left out, because their filter decides what they hold. After adding, **Undo** at the top right (or `Ctrl+Z`) takes them out again.
 
 ## The album editor
 

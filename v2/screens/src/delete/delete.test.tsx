@@ -134,7 +134,7 @@ describe("Trash: one window, two ways in (D-46)", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(onChanged).toHaveBeenCalled();
     expect(await screen.findByText(/2 photos moved to the delete vault, shown below/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1, 3] }]));
     await waitFor(() => expect(within(vaultPart()).queryByText("IMG_1001.jpg")).toBeNull());
   });
@@ -364,7 +364,7 @@ describe("Marked to delete", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", ctrlKey: true, bubbles: true }));
     });
     expect(await screen.findByText(/1 photo moved to the delete vault.*1 could not be moved: the photo no longer has the red X/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1] }]));
   });
 
