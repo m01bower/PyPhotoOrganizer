@@ -200,6 +200,19 @@ SCENES: dict[str, dict] = {
             ("CompareAgainOpen", "ComparePhotos", "Compare these 3 again: the three kept, each marked You kept this, ready for a change of mind"),
         ],
     },
+    "settings-on-top": {
+        "library": "boards",
+        "title": "Settings over every place: the gear pressed in Albums, Import and Utilities, Ctrl+, over the map and the Edit view, and People from Settings",
+        "shots": [  # (script in boards/layers.js, board compared, what the shot shows)
+            ("ImportGearPlace", "ImportStart", "Import open: the top bar's Utilities, gear and ? where they are in Photos"),
+            ("SettingsOverAlbums", "SettingsAppearance", "Albums open, the gear pressed: Settings in front"),
+            ("SettingsOverImport", "SettingsAppearance", "Import open, the gear pressed: Settings in front"),
+            ("SettingsOverUtilities", "SettingsAppearance", "Utilities open, the gear pressed: Settings in front"),
+            ("SettingsOverMap", "SettingsAppearance", "The map open, Ctrl+,: Settings in front"),
+            ("SettingsOverEditor", "SettingsAppearance", "The Edit view open, Ctrl+,: Settings in front"),
+            ("SettingsPeople", "SettingsAppearance", "Albums open, the gear, then People…: the People window in front"),
+        ],
+    },
     "sidebar": {
         "library": "fresh",
         "title": "The sidebar's width: dragged wider, and hidden with Ctrl+B",

@@ -58,7 +58,8 @@ export function SettingsWindow({ page, onPage, theme, marks, onPeople, onClose }
   // Opened from the Filter window ("Edit holiday calendar…"): shown over it, and Esc comes back to it.
   const [over] = useState(() => !!document.querySelector(".filter-window"));
   useEffect(() => {
-    const blocking = over ? ".st-window .modal-back, .st-window .pp-window" : ".modal-back, .pp-window";
+    // Settings is on the top layer: only what is drawn in it, or opened over it (People), takes Esc first.
+    const blocking = ".st-window .modal-back, .st-window .pp-window, .modal-back.over-top";
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !capture.on && !document.querySelector(blocking)) {
         e.stopPropagation();
@@ -67,7 +68,7 @@ export function SettingsWindow({ page, onPage, theme, marks, onPeople, onClose }
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [onClose, over]);
+  }, [onClose]);
 
   return (
     <div className={`st-window${over ? " st-over" : ""}`} role="dialog" aria-label="Settings">

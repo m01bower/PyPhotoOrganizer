@@ -1,11 +1,11 @@
 /* C11/C4 screens: Needs review, Duplicates and the duplicate rules (Spec 7).
    They open in Photo Review's layout: over the tabs, grid and details panel, beside the sidebar.
-   Layers: review pane 46 < similar stacks 47 < compare 48 < large view 50 < dialogs 60. */
+   Layers: see styles.css (review pane --z-review). */
 
 .rv-pane {
   grid-column: centre-start / details-end;
   grid-row: centre-start / details-end;
-  z-index: 46;
+  z-index: var(--z-review);
   background: var(--bg);
   color: var(--text);
   display: flex;

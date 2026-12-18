@@ -3,7 +3,7 @@
 .import-window {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: var(--z-place);
   background: var(--bg);
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
