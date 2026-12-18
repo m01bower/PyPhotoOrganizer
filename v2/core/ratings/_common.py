@@ -18,7 +18,7 @@ MAX_IDS = 10_000
 COLOURS = ("Red", "Yellow", "Green", "Blue", "Purple")
 _DATE_SOURCES = set(get_args(DateSource))
 
-IN_VAULT = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = {col} AND d.is_restored = 0)"
+IN_VAULT = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = {col} AND COALESCE(d.is_restored, 0) = 0)"
 
 
 def check_ids(photo_ids: Any) -> list[Any]:

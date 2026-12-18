@@ -6,7 +6,8 @@
  * scan, a copy with a wrong date). Stacks are settled one at a time, never in bulk.
  */
 import { useCallback, useEffect, useState } from "react";
-import { call, photoImage } from "../api/client";
+import { call } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
 import type { GroupStatus, PhotoSummary, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
 import { Images } from "lucide-react";
@@ -160,7 +161,7 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
                 <button className={`stack-row${chosen?.group_id === g.group_id ? " on" : ""}`} onClick={() => void choose(g.group_id)} onDoubleClick={() => onCompare(g.group_id)}>
                   <span className="stack-strip">
                     {(strips[g.group_id] ?? []).map((p) => (
-                      <img key={p.photo_id} alt="" src={photoImage(p, "small")} />
+                      <Thumb key={p.photo_id} photo={p} size="small" inline />
                     ))}
                   </span>
                   <span className="stack-words">
@@ -230,7 +231,7 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
               {chosen.members.map((m, i) => (
                 <figure key={m.photo.photo_id} className={`similar-thumb${m.photo.photo_id === chosen.pick_photo_id ? " pick" : ""}`}>
                   <button className="thumb-btn" onClick={() => onOpenLarge(chosen.members.map((x) => x.photo.photo_id), m.photo.photo_id)}>
-                    <img src={photoImage(m.photo, "small")} alt={m.photo.file_name} />
+                    <Thumb photo={m.photo} size="small" alt={m.photo.file_name} />
                   </button>
                   <figcaption>
                     <strong>{String.fromCharCode(65 + i)}</strong> {m.photo.photo_id === chosen.pick_photo_id ? "Sharpest" : <span className="muted">{closenessWords(m.closeness_bits)}</span>}
@@ -295,7 +296,7 @@ function LookAlikes({ photoId, onOpenLarge }: { photoId: number | null; onOpenLa
           {found.map((s) => (
             <figure key={s.photo.photo_id} className="similar-thumb">
               <button className="thumb-btn" onClick={() => onOpenLarge(found.map((x) => x.photo.photo_id), s.photo.photo_id)}>
-                <img src={photoImage(s.photo, "small")} alt={s.photo.file_name} />
+                <Thumb photo={s.photo} size="small" alt={s.photo.file_name} />
               </button>
               <figcaption>
                 {s.photo.taken ? plainDate(s.photo.taken.value) : "No date"} <span className="muted">· {closenessWords(s.closeness_bits)}</span>

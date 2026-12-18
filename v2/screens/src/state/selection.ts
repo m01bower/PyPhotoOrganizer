@@ -58,3 +58,14 @@ export function targetIds(sel: Selection): number[] {
   if (sel.ids.size) return [...sel.ids];
   return sel.focus !== null ? [sel.focus] : [];
 }
+
+/** The selection without the photos that are gone from the view (deleted, restored, removed); the anchor and
+ * focus go with them. Nothing left: no selection, so the selection bar hides. */
+export function pruneSelection(sel: Selection, gone: Set<number>): Selection {
+  if (![...gone].some((id) => sel.ids.has(id) || sel.focus === id || sel.anchor === id)) return sel;
+  const ids = new Set([...sel.ids].filter((id) => !gone.has(id)));
+  const focus = sel.focus !== null && !gone.has(sel.focus) ? sel.focus : null;
+  const anchor = sel.anchor !== null && !gone.has(sel.anchor) ? sel.anchor : null;
+  if (!ids.size && focus === null) return EMPTY_SELECTION;
+  return { ids, anchor, focus };
+}

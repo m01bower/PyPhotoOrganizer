@@ -25,7 +25,8 @@
 import { Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ApiCallError, call, photoImage } from "../api/client";
+import { ApiCallError, call } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
 import { RedX } from "../components/PhotoCell";
 import { PlaceChooser } from "../settings/PlaceChooser";
@@ -388,7 +389,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
                       onClick={() => toggle(p.photo_id)}
                     >
                       <span className="dl-thumb">
-                        <img src={photoImage(p, "small")} alt="" loading="lazy" />
+                        <Thumb photo={p} size="small" loading="lazy" />
                         {!keep && <RedX />}
                       </span>
                       <span className="dl-name">

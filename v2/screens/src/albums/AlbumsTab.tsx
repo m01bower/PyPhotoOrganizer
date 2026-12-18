@@ -25,6 +25,7 @@ import { Popover } from "../components/Popover";
 import { useNotices } from "../state/notices";
 import { EMPTY_SELECTION, clickSelect, selectMany, targetIds, type Selection } from "../state/selection";
 import { useGridData } from "../state/useGridData";
+import { useSelectionPrune } from "../state/useSelectionPrune";
 import { AlbumPanel, type NewAlbumForm } from "./AlbumPanel";
 import { CoverWall, EmptyAlbums } from "./CoverWall";
 import { AlbumThumb, useCovers } from "./covers";
@@ -136,6 +137,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   }, [smart, draft, isNew, detail]);
   // The cover wall and a new hand-picked album show no photos: nothing to ask the engine.
   const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
+  // Photos removed from the album (or deleted) leave the selection when the grid loads again.
+  useSelectionPrune(gridFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
   const covers = useCovers(albums);
 
   const changedAll = useCallback(() => {

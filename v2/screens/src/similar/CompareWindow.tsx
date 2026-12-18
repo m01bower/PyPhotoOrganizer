@@ -24,9 +24,10 @@ import { call, photoImage } from "../api/client";
 import type { MergeKind, MergeView, PhotoSummary } from "../api/types";
 import { ChevronLeft, Columns3, Info, LayoutGrid, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { RedX } from "../components/PhotoCell";
+import { EditedBadge } from "../components/Thumb";
 import { useNotices } from "../state/notices";
 import { selectionView } from "./selectionView";
-import { applyMark, chooseLayout, gridShape, rememberLayout, rememberedLayout, shortLine, statusWords, tally, usualAspect, type Layout, type Mark } from "./compareModel";
+import { applyMark, chooseLayout, filledOnce, gridShape, once, rememberLayout, rememberedLayout, shortLine, statusWords, tally, usualAspect, type Layout, type Mark } from "./compareModel";
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
 
@@ -453,6 +454,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
                     <div className="compare-col-head">
                       <span className={`letter${out ? ` ${out}` : ""}`}>{col.letter}</span>
                       {isPick && <span className="pick">{kind === "similar_group" ? "Sharpest" : largestOf(columns) === i ? "Larger" : "Suggested"}</span>}
+                      <EditedBadge photo={col.photo} />
                       <span className="spacer" />
                       {out === "keep" && <span className="state keep">Keeping</span>}
                       {!out && settled && col.photo && <span className="state kept-before">You kept this</span>}
@@ -714,10 +716,12 @@ interface KeepProps {
 function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepInstead, showAll, onShowAll, linkAsEdit, onLinkAsEdit }: KeepProps) {
   const who = few(keptLetters);
   const o = view.other_details;
+  const filledIn = filledOnce(view.filled_in);
+  const otherFields = once(o.fields, (f) => `${f.field}\u001f${f.outcome}`);
   const otherCount = o.filled_in + o.staying + o.blank_everywhere + o.not_copied + o.kept_on_record;
   // The details shown under the photos that keeping does not change (size and folder have their own words).
-  const changed = new Set([...view.filled_in.map((f) => f.field), ...view.differences.map((d) => d.field), "size", "folder"]);
-  const stays = view.rows.filter((r) => !changed.has(r.field) && r.values.some((v) => v.value !== null && v.value !== "")).map((r) => r.label);
+  const changed = new Set([...filledIn.map((f) => f.field), ...view.differences.map((d) => d.field), "size", "folder"]);
+  const stays = [...new Set(view.rows.filter((r) => !changed.has(r.field) && r.values.some((v) => v.value !== null && v.value !== "")).map((r) => r.label))];
   return (
     <>
       <h2>You are keeping {who}</h2>
@@ -743,13 +747,15 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
           ))}
         </div>
       )}
-      {view.filled_in.length > 0 && (
+      {filledIn.length > 0 && (
         <div className="keep-box filled">
           <div className="keep-box-head">
-            {who} {keptLetters.length > 1 ? "are" : "is"} missing {view.filled_in.length === 1 ? "this" : `these ${view.filled_in.length}`}. {view.filled_in.length === 1 ? "It" : "They"} will be filled in
+            {keptLetters.length > 1
+              ? `${filledIn.length === 1 ? "1 detail" : `${filledIn.length} details`} missing in ${who} will be filled in, in each one that lacks ${filledIn.length === 1 ? "it" : "them"}`
+              : `${who} is missing ${filledIn.length === 1 ? "this" : `these ${filledIn.length}`}. ${filledIn.length === 1 ? "It" : "They"} will be filled in`}
           </div>
           <dl className="facts">
-            {view.filled_in.map((f) => (
+            {filledIn.map((f) => (
               <div key={f.field} className="fact-row">
                 <dt>{f.label}</dt>
                 <dd>
@@ -807,8 +813,8 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
         )}
         {showAll && (
           <ul className="plain-list">
-            {o.fields.map((f) => (
-              <li key={f.field}>
+            {otherFields.map((f) => (
+              <li key={`${f.field}:${f.outcome}`}>
                 {f.field}: {f.value ?? "Blank"} <span className="muted">({f.outcome.replace(/_/g, " ")})</span>
               </li>
             ))}

@@ -23,7 +23,8 @@
 import { Archive, ChevronDown, ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { call, photoImage } from "../api/client";
+import { call } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type { DeletedPhoto, JobStatus, Page } from "../api/types";
 import { useNotices } from "../state/notices";
 import { MAX_BATCH, REASON_WORDS, chunks, dayWords, failedWords, fileWords, photoWords, sizeWords } from "./words";
@@ -243,7 +244,7 @@ export function VaultSection({ token, onChanged, onLoaded, collapsed = false, ba
           <input type="checkbox" aria-label={`Tick ${r.photo.file_name}`} checked={ticked.has(id)} onChange={() => toggle(id)} />
         </td>
         <td>
-          <span className="dl-row-thumb">{r.purged ? <span className="muted">No file</span> : <img src={photoImage(r.photo, "small")} alt="" loading="lazy" />}</span>
+          <span className="dl-row-thumb">{r.purged ? <span className="muted">No file</span> : <Thumb photo={r.photo} size="small" loading="lazy" />}</span>
         </td>
         <td>
           <div>{r.photo.file_name}</div>

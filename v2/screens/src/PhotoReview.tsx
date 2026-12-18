@@ -26,6 +26,8 @@ import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
 import { useSidebarLayout } from "./components/useSidebarLayout";
 import { NoticeArea, useNotices } from "./state/notices";
 import { photoStore } from "./state/photoStore";
+import { useSelectionPrune } from "./state/useSelectionPrune";
+import { editedStore } from "./components/Thumb";
 import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "./state/selection";
 import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
@@ -191,6 +193,14 @@ export function PhotoReview() {
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
   const data = useGridData(filter, view.groupBy, view.newestFirst);
+  // Photos that leave the view (deleted, restored, removed, imported over) leave the selection too.
+  useSelectionPrune(filter, data.loading, selection, setSelection, sideToken);
+  /** After any change the grid, the sidebar's counts (Trash among them) and the Edited badges load again. */
+  const changed = useCallback(() => {
+    data.reload();
+    setSideToken((t) => t + 1);
+    editedStore.clear();
+  }, [data]);
   const issueNav = useIssueNav(filter, ALL_ISSUES, view.newestFirst, selection.focus, sideToken, (id) =>
     setSelection({ ids: new Set([id]), anchor: id, focus: id }),
   );
@@ -199,20 +209,22 @@ export function PhotoReview() {
   const refreshPhotos = useCallback(
     async (ids: number[]) => {
       if (ids.length > 60) {
-        data.reload();
+        changed();
         return;
       }
       const details = await Promise.all(ids.map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
       photoStore.put(details.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary));
       setSideToken((t) => t + 1);
+      editedStore.clear();
     },
-    [data],
+    [changed],
   );
-  const marks = useMarks(useCallback(() => data.reload(), [data]));
+  const marked = useCallback(() => setSideToken((t) => t + 1), []);
+  const marks = useMarks(changed, marked);
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
-  const similar = useSimilar({ focusId: selection.focus, selectedIds: targetIds(selection), gridVersion: data.version, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  const similar = useSimilar({ focusId: selection.focus, selectedIds: targetIds(selection), gridVersion: data.version, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
-  const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: data.reload });
+  const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: changed });
 
   // --- tabs -------------------------------------------------------------------------------
   const viewFromTab = useCallback(async (t: ViewerTab): Promise<View> => {
@@ -565,7 +577,7 @@ export function PhotoReview() {
   // L9 Migration: the Import tab's "Move over from PyPhotoOrganizer 2.x…" (src/migration).
   const migrationScreen = useMigrationScreen();
   // CC-004 People: the Settings gear's People… and right-click › Set owner… (src/people).
-  const peopleScreens = usePeopleScreens(targetIds(selection), data.reload);
+  const peopleScreens = usePeopleScreens(targetIds(selection), changed);
   // The Settings window: the gear, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks }, peopleScreens.openPeople);
   // C9 Albums (D-44): the Albums tab, Add to album… (A) and the filter bar's Save as smart album (src/albums).
@@ -573,7 +585,7 @@ export function PhotoReview() {
     selectedIds: targetIds(selection),
     filter,
     title: view.title,
-    onChanged: () => { data.reload(); setSideToken((t) => t + 1); },
+    onChanged: changed,
     onOpenLarge: (ids, start) => setLarge({ ids, start }),
     onShowInPhotos: (f, title) => {
       setView((v) => ({ ...v, title, nodeRef: null, nodeFilter: null, barFilter: f, activeKey: null }));
@@ -585,9 +597,9 @@ export function PhotoReview() {
       </button>
     ),
   });
-  const deleteScreens = useDeleteScreens({ onChanged: data.reload });
+  const deleteScreens = useDeleteScreens({ onChanged: changed });
   // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
-  const reviewScreens = useReviewScreens({ onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
+  const reviewScreens = useReviewScreens({ onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
   // Help: the ? at the top right, F1 in any window (src/help).
   const help = useHelp();
 
