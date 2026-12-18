@@ -5,7 +5,8 @@
 # What it checks: the frozen engine starts from the bundle (not the .venv), its ready line
 # parses, /api/v1/jobs/list_jobs answers with the key and refuses without it, the screens page
 # loads in the locked-down window, an import of a few photos runs through the bundled ExifTool,
-# and after quitting no engine or ExifTool process is left.
+# and after quitting no engine or ExifTool process is left; then, with a pointer naming a database that is not
+# there, the app stops at the start window (exit 2) and makes no database anywhere.
 # Usage: scripts/smoke-packaged.sh [APP] [PHOTO_FOLDER]
 #   APP defaults to the newest dist/*.AppImage; PHOTO_FOLDER (optional) is copied and imported.
 set -euo pipefail
@@ -41,6 +42,22 @@ if [ "$after" -gt "$before" ]; then
   echo "FAIL: processes left behind:"; pgrep -fa 'pyphoto-engine|exiftool'; code=1
 else
   echo "no engine or ExifTool process left behind"
+fi
+# Start fresh or not at all: a pointer naming a database that is not there must not make one.
+export XDG_CONFIG_HOME="$WORK/config-missing"
+MISSING="$WORK/unplugged/Photos-DB/PyPhotoOrganizer.pyphoto.db"
+mkdir -p "$XDG_CONFIG_HOME/PyPhotoOrganizer"
+printf '{"database": "%s"}\n' "$MISSING" > "$XDG_CONFIG_HOME/PyPhotoOrganizer/database-location.json"
+set +e
+"$APP" --smoke-test 2>&1 | tee "$WORK/missing.log" | grep -E '^SMOKE'
+mcode=${PIPESTATUS[0]}
+set -e
+if [ "$mcode" -ne 2 ] || ! grep -q '^SMOKE start: missing ' "$WORK/missing.log"; then
+  echo "FAIL: a missing pointer database was not stopped at the start window (exit $mcode)"; code=1
+elif [ -e "$MISSING" ] || [ -e "$WORK/unplugged" ] || [ -e "$XDG_CONFIG_HOME/PyPhotoOrganizer/PyPhotoOrganizer.pyphoto.db" ]; then
+  echo "FAIL: a database was made although the pointer's one is missing"; code=1
+else
+  echo "a missing pointer database is not made (start window asks)"
 fi
 [ "$code" -eq 0 ] && echo "PACKAGED SMOKE PASSED" || echo "PACKAGED SMOKE FAILED (exit $code)"
 exit "$code"

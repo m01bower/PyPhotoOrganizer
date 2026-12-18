@@ -19,13 +19,20 @@ os._exit and the engine's code. The parent-watch thread may still sit in a read 
 holding that stream's lock; a normal interpreter shutdown then aborts (SIGABRT, "could not acquire
 lock for <stdin>") instead of exiting, which turned the restart a database move asks for (exit 75,
 CC-059) into "The engine stopped unexpectedly".
+Checking a database the operator found: `--check-db FILE` opens FILE read only and prints one JSON line,
+{"ok": true, "user_version": n} or {"ok": false, "problem": "<plain words>"}; nothing is written. The
+desktop's "Find it..." (src/startup.js) uses it before pointing the app at a file.
+Never a new database by mistake: when a pending move cannot name the database it was asked for (both
+ends missing), the launcher stops with plain words instead of making or opening anything.
 Outcome: the same single ready line as `python -m api`; the engine stops when the wrapper goes.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import signal
+import sqlite3
 import sys
 import threading
 import traceback
@@ -50,6 +57,42 @@ def _create_if_missing(db_path: Path) -> None:
     print(f"created a new database at {db_path}", file=sys.stderr, flush=True)
 
 
+KNOWN_TABLE = "DatabaseMetadata"
+SQLITE_HEADER = b"SQLite format 3\x00"
+
+
+def check_database(path: Path) -> dict[str, object]:
+    """Is this file a PyPhotoOrganizer database? Opened read only; nothing is written."""
+    if not path.is_file():
+        return {"ok": False, "problem": "There is no file there."}
+    try:
+        with open(path, "rb") as f:
+            head = f.read(len(SQLITE_HEADER))
+    except OSError as exc:
+        return {"ok": False, "problem": f"The file can't be read ({exc.strerror or exc})."}
+    if head != SQLITE_HEADER:
+        return {"ok": False, "problem": "This file is not a PyPhotoOrganizer database."}
+    try:
+        con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            version = con.execute("PRAGMA user_version").fetchone()[0]
+            known = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                                (KNOWN_TABLE,)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        return {"ok": False, "problem": f"The file can't be opened as a database ({exc})."}
+    if not known or version < 1:
+        return {"ok": False, "problem": "This file is a database, but not a PyPhotoOrganizer one."}
+    try:
+        from core.db.connection import SCHEMA_VERSION
+    except ImportError:  # pragma: no cover - the engine always has it
+        SCHEMA_VERSION = version
+    if version > SCHEMA_VERSION:
+        return {"ok": False, "problem": "This library was made by a newer PyPhotoOrganizer. Update the app first."}
+    return {"ok": True, "user_version": version}
+
+
 def _stop_when_parent_goes() -> None:
     def watch() -> None:
         try:
@@ -63,6 +106,11 @@ def _stop_when_parent_goes() -> None:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[0] == "--check-db":
+        if not getattr(sys, "frozen", False):
+            sys.path.insert(0, os.getcwd())
+        print(json.dumps(check_database(Path(argv[1]))), flush=True)
+        return 0
     create = "--create-db" in argv
     watch = "--watch-stdin" in argv
     if "--" in argv:
@@ -80,9 +128,14 @@ def main(argv: list[str]) -> int:
         from core.storage import _dbplace
 
         try:
-            _dbplace.finish_move(db_path)
+            opened = _dbplace.finish_move(db_path)
         except _dbplace.MoveFailed as e:
             print(str(e), file=sys.stderr, flush=True)
+            return 1
+        if opened != db_path and not db_path.exists():
+            # A move whose two ends are both missing: nothing is made, here or anywhere else.
+            print(f"The library's database is not at {db_path}, and the file it was being moved from "
+                  f"({opened}) is not there either. Nothing was made.", file=sys.stderr, flush=True)
             return 1
     if create and db_path is not None:
         # The library's lock first, so a second engine never creates or opens the database at
