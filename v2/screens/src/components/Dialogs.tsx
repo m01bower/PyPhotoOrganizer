@@ -3,6 +3,7 @@
  * shortcuts list (?), and the right-click menu on photos.
  */
 import { Fragment, useEffect, type ReactNode } from "react";
+import { useFitOnScreen } from "./useFitOnScreen";
 import { COLOURS } from "../api/filters";
 import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
@@ -113,6 +114,7 @@ export interface MenuExtra {
 
 /** `photoId`: the one photo the menu acts on; with it, the desktop app adds Open original and the rest (CC-056). */
 export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void; photoId?: number | null }) {
+  const fit = useFitOnScreen<HTMLDivElement>(x, y);
   useEffect(() => {
     const close = () => onClose();
     const t = setTimeout(() => document.addEventListener("mousedown", close), 0);
@@ -140,7 +142,7 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
     </li>
   );
   return (
-    <div className="popover menu-list context" style={{ position: "fixed", left: x, top: y }} role="menu" onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={fit.ref} className="popover menu-list context" style={fit.style} role="menu" onMouseDown={(e) => e.stopPropagation()}>
       {count > 1 && <div className="menu-heading">{count} photos</div>}
       <div className="stars ctx" role="group" aria-label="Stars">
         {[0, 1, 2, 3, 4, 5].map((n) => (

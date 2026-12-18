@@ -53,6 +53,7 @@ import {
 } from "./compareModel";
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
+import { useFitOnScreen } from "../components/useFitOnScreen";
 import { topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
@@ -801,10 +802,9 @@ function CompareMenu({ x, y, letter, marked, onPick, onClose }: { x: number; y: 
       </button>
     </li>
   );
-  const left = Math.min(x, window.innerWidth - 250);
-  const top = Math.min(y, window.innerHeight - 200);
+  const fit = useFitOnScreen<HTMLDivElement>(x, y);
   return (
-    <div className="popover menu-list context compare-menu" style={{ position: "fixed", left, top }} role="menu" aria-label={`Photo ${letter}`} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={fit.ref} className="popover menu-list context compare-menu" style={fit.style} role="menu" aria-label={`Photo ${letter}`} onMouseDown={(e) => e.stopPropagation()}>
       <div className="menu-heading">Photo {letter}</div>
       <ul>
         {item("Keep this one", "keep", "K")}
