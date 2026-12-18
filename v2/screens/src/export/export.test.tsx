@@ -36,26 +36,31 @@ beforeEach(() => {
 afterEach(() => engine.restore());
 
 describe("export dialog", () => {
-  it("shows what goes out and exports with check-out to the typed folder", async () => {
+  it("checks out to the typed folder only when ticked, and opens Bring back changes only from the notice", async () => {
     engine.on("checkout/start_export", () => 41);
     engine.on("jobs/get_job", () => ({ job_id: 41, type: "export_photos", state: "succeeded", progress_done: 1, progress_total: 1,
       message: null, result: { changed: 1, failed: [], files: 2 }, errors: [], created: "", started: null, finished: null }));
-    let shown = false;
+    let shown: string | undefined | false = false;
     render(
       <NoticeProvider>
-        <ExportDialog photoIds={[1]} onClose={() => undefined} onShowCheckOuts={() => (shown = true)} />
+        <ExportDialog photoIds={[1]} onClose={() => undefined} onShowCheckOuts={(f) => (shown = f)} />
         <NoticeArea />
       </NoticeProvider>,
     );
     expect(await screen.findByText("Edits made in Lightroom stay in its catalog.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show each photo" }));
     expect(await screen.findByText("IMG_1.xmp: updated with the archive's knowledge")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More: edit in another app" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Edit them in another app and bring the changes back (check out)" }));
     fireEvent.click(screen.getByRole("button", { name: "Check out 1 photo" }));
     expect(await screen.findByText(/Choose the folder|Type the folder/)).toBeInTheDocument();
     expect(engine.callsTo("checkout/start_export")).toEqual([]);
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/media/Photos/Lightroom in" } });
     fireEvent.click(screen.getByRole("button", { name: "Check out 1 photo" }));
-    await waitFor(() => expect(shown).toBe(true));
+    const notice = await screen.findByText("1 photo is checked out to Lightroom in. Bring the changes back when you're done.");
+    expect(shown).toBe(false); // nothing opens by itself after a check-out
+    fireEvent.click(within(notice.closest(".notice") ?? document.body).getByRole("button", { name: "Bring back changes" }));
+    expect(shown).toBe("Lightroom in");
     expect(engine.callsTo("checkout/start_export")).toEqual([
       { photo_ids: [1], destination: "/media/Photos/Lightroom in", mode: "enriched", check_out: true, sidecar_formats: ["xmp"], picture: "edited" },
     ]);
@@ -68,7 +73,7 @@ describe("export dialog", () => {
         <NoticeArea />
       </NoticeProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Check out 0 photos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export 0 photos" }));
     expect(await screen.findByText(/Select the photos to export first/)).toBeInTheDocument();
   });
 });
@@ -114,7 +119,7 @@ describe("export dialog: the pictures (CC-029)", () => {
     engine.on("checkout/start_export", () => 41);
     engine.on("jobs/get_job", () => ({ job_id: 41, type: "export_photos", state: "succeeded", progress_done: 1, progress_total: 1,
       message: null, result: { changed: 5, failed: [], files: 5 }, errors: [], created: "", started: null, finished: null }));
-    fireEvent.click(screen.getByRole("button", { name: "Check out 5 photos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export 5 photos" }));
     await waitFor(() => expect(engine.callsTo("checkout/start_export")[0]?.picture).toBe("edited"));
   });
 
@@ -127,7 +132,7 @@ describe("export dialog: the pictures (CC-029)", () => {
     engine.on("checkout/start_export", () => 41);
     engine.on("jobs/get_job", () => ({ job_id: 41, type: "export_photos", state: "succeeded", progress_done: 1, progress_total: 1,
       message: null, result: { changed: 5, failed: [], files: 5 }, errors: [], created: "", started: null, finished: null }));
-    fireEvent.click(screen.getByRole("button", { name: "Check out 5 photos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export 5 photos" }));
     await waitFor(() => expect(engine.callsTo("checkout/start_export")[0]?.picture).toBe("original"));
     first.unmount();
 
@@ -221,8 +226,8 @@ describe("export dialog: the preview in short (CC-048)", () => {
   });
 });
 
-describe("checked-out photos", () => {
-  it("lists check-outs, shows what came back and approves the one in review", async () => {
+describe("bring back changes (the checked-out photos)", () => {
+  it("lists check-outs, shows what came back and keeps the changes of the one in review", async () => {
     let items = [checkOut(2, "Out"), checkOut(1, "In review", { checked_in: "2026-12-01T18:30:00Z", outcome: "metadata_changed", changes: 1, has_conflict: true })];
     engine.on("checkout/list_check_outs", () => page(items));
     engine.on("checkout/list_check_in_changes", () => page([{ field: "Date", old: "2019-06-14", new: "2019-06-15", conflict: true }]));
@@ -240,10 +245,22 @@ describe("checked-out photos", () => {
     fireEvent.click(await screen.findByText("IMG_1001.jpg"));
     expect(await screen.findByText(/2019-06-14 → 2019-06-15/)).toBeInTheDocument();
     expect(screen.getByText("(disagrees with the archive)")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Check in" }));
-    expect(await screen.findByText("Only photos that are still Out can be checked in.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Approve changes" }));
+    expect(screen.getByRole("dialog", { name: "Bring back changes" })).toBeInTheDocument();
+    expect(screen.queryByText(/Approve/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Bring changes back" }));
+    expect(await screen.findByText("Only photos that are still out can have their changes brought back.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep changes" }));
     await waitFor(() => expect(engine.callsTo("checkout/approve_check_in")).toEqual([{ check_out_ids: [1] }]));
-    expect(await screen.findByText("Accepted the changes of 1 photo.")).toBeInTheDocument();
+    expect(await screen.findByText("Kept the changes of 1 photo.")).toBeInTheDocument();
+  });
+
+  it("is titled with the folder when opened from the notice", async () => {
+    engine.on("checkout/list_check_outs", () => page([]));
+    render(
+      <NoticeProvider>
+        <CheckOutsWindow folder="Lightroom in" onClose={() => undefined} />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByRole("dialog", { name: "Bring back changes from Lightroom in" })).toBeInTheDocument();
   });
 });

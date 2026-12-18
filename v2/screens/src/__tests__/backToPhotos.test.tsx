@@ -57,7 +57,7 @@ const windows: [string, (back: () => void) => JSX.Element][] = [
   ["Migration", (b) => <MigrationWindow onClose={b} />],
   ["Export to a photo frame", (b) => <ExportWindow onClose={b} />],
   ["Export", (b) => <ExportDialog photoIds={[1]} onClose={b} onShowCheckOuts={nothing} />],
-  ["Checked-out photos", (b) => <CheckOutsWindow onClose={b} />],
+  ["Bring back changes", (b) => <CheckOutsWindow onClose={b} />],
   ["Similar photos", (b) => <SimilarWindow photoId={null} onCompare={nothing} onOpenLarge={nothing} onClose={b} />],
 ];
 

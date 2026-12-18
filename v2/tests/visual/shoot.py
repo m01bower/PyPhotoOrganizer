@@ -133,6 +133,17 @@ SCENES: dict[str, dict] = {
              "Show each photo: each by thumbnail and file name, with only what the summary does not say (CC-048)"),
         ],
     },
+    "export-plain": {
+        "library": "boards",
+        "title": "Export is a plain copy unless the check-out is chosen (operator, 2026-12-17); three photos selected, "
+                 "right-click › Export… (made up)",
+        "shots": [  # (script in boards/export.js, board compared, what the shot shows)
+            ("ExportPlainDefault", "AlbumExport", "Opened by right-click: a plain copy, the check-out tucked under More (no board)"),
+            ("ExportPlainCheckOutChosen", "AlbumExport", "More opened and the check-out ticked: the button says Check out"),
+            ("ExportPlainDone", "AlbumExport", "After a plain export: the notice with Show folder; nothing else opens"),
+            ("ExportPlainBringBack", "AlbumExport", "After a check-out, Bring back changes opened from the notice's button"),
+        ],
+    },
     "edit-turn": {
         "library": "boards",
         "title": "The Edit view: Turn, a crop that turns with the photo, and the Straighten slider dragged",

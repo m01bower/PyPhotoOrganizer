@@ -54,7 +54,7 @@ describe("F1 finds the page for the window in front", () => {
     ["Set owner", "people"],
     ["Migrate from PyPhotoOrganizer 2.x", "migration"],
     ["Export 4 photos", "export"],
-    ["Checked-out photos", "export"],
+    ["Bring back changes from Lightroom in", "export"],
     ["Keyboard shortcuts", "keys"],
   ])("%s → %s", (name, page) => {
     dialog(name);

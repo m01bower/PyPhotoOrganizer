@@ -1,11 +1,12 @@
 /*
  * The preload (C18): the only bridge between the page and the desktop.
  *
- * What: exposes window.pyphotoDesktop.pickFolder(options) (the native folder picker) and
- * showLogFolder() (opens the app's log folder: Help › Show log folder).
+ * What: exposes window.pyphotoDesktop.pickFolder(options) (the native folder picker),
+ * showLogFolder() (opens the app's log folder: Help › Show log folder) and
+ * showPickedFolder(folder) (Export's Show folder: opens a folder the picker returned this session).
  * Why: the page runs sandboxed with no Node; anything else it needs from the desktop is added
  * here deliberately, one function at a time (Spec 5, C18).
- * Outcome: window.pyphotoDesktop has exactly these two functions.
+ * Outcome: window.pyphotoDesktop has exactly these three functions.
  */
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
@@ -18,4 +19,6 @@ contextBridge.exposeInMainWorld('pyphotoDesktop', Object.freeze({
   }),
   /** Open the folder holding the app's log (main.log) in the file manager. Takes nothing. */
   showLogFolder: () => ipcRenderer.invoke('pyphoto:show-log-folder'),
+  /** Open a folder the picker returned this session. Resolves true when opened; anything else is refused. */
+  showPickedFolder: (folder) => ipcRenderer.invoke('pyphoto:show-picked-folder', typeof folder === 'string' ? folder : ''),
 }));

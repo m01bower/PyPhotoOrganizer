@@ -71,8 +71,10 @@ off everywhere, sandbox on, webSecurity on, no webview, no insecure content), th
 and the placeholder's own files; new windows and webviews refused; all permission requests
 refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
 `NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
-The preload exposes exactly two functions, `window.pyphotoDesktop.pickFolder({title,
-defaultPath})` and `showLogFolder()`.
+The preload exposes exactly three functions, `window.pyphotoDesktop.pickFolder({title,
+defaultPath})`, `showLogFolder()` and `showPickedFolder(folder)` (Export's Show folder; the
+main process opens only a folder the picker returned this session, and only if it is still a
+folder).
 
 `scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
 every `npm run dist`.

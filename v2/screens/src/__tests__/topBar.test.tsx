@@ -226,7 +226,7 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
       fireEvent.click(tab("Import"));
       fireEvent.click(screen.getByRole("button", { name: /^Checked-out photos/ }));
     },
-    () => screen.findByRole("dialog", { name: "Checked-out photos" }),
+    () => screen.findByRole("dialog", { name: "Bring back changes" }),
   ],
   "Settings › (each page)": [() => fireEvent.click(within(tools()).getByRole("button", { name: "Settings" })), () => screen.findByRole("navigation", { name: "Settings pages" })],
   "Settings › People…": [

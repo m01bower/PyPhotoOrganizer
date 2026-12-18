@@ -6,8 +6,13 @@
  * engine once; afterwards only the folder's name is shown (D-30).
  * The picture (CC-029): as the app shows it, every edit drawn (the default), or the original file;
  * the last choice is kept in this browser. RAW files and videos always go out as they are.
+ * A plain copy is the default, from every way in: checking out (to edit in another app and bring
+ * the changes back) is a separate choice under "More: edit in another app", never ticked at the
+ * start and never kept for the next export. After a plain copy, a notice with Show folder; after a
+ * check-out, a notice whose button opens Bring back changes (nothing opens by itself).
  */
 import { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { call, photoImage } from "../api/client";
 import type { ExportMode, ExportPicture, ExportPreview, PhotoSummary } from "../api/types";
 import { Modal } from "../components/Dialogs";
@@ -16,13 +21,14 @@ import { useNotices } from "../state/notices";
 import { PICTURE_WORDS, keepPicture, readPicture, readSelection, type SelectionKinds } from "./picture";
 import { photoLines, summarise } from "./summary";
 import { FORMATS, FORMAT_WORDS, SIDECAR_WORDS, plural } from "./words";
+import { folderName, showFolder } from "./folder";
 import "./export.css";
 
 interface Props {
   photoIds: number[];
   onClose: () => void;
-  /** Open the checked-out list (after a check-out). */
-  onShowCheckOuts: () => void;
+  /** Open Bring back changes for the folder just checked out to: only from the notice's button. */
+  onShowCheckOuts: (folderName?: string) => void;
 }
 
 export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
@@ -32,7 +38,9 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const [kinds, setKinds] = useState<SelectionKinds | null>(null);
   const [photos, setPhotos] = useState<Map<number, PhotoSummary>>(new Map());
   const [eachPhoto, setEachPhoto] = useState(false);
-  const [checkOut, setCheckOut] = useState(true);
+  // A plain copy unless the operator ticks the check-out, every time the dialog opens (never kept).
+  const [checkOut, setCheckOut] = useState(false);
+  const [more, setMore] = useState(false);
   const [formats, setFormats] = useState<string[] | null>(null);
   const [folder, setFolder] = useState("");
   const [preview, setPreview] = useState<ExportPreview | null>(null);
@@ -135,16 +143,25 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       const end = await waitForJob(jobId);
       const done = Number(end.result?.changed ?? 0);
       const problems = jobFailures(end);
+      const name = folderName(folder);
+      const notGone = problems.length ? ` ${plural(problems.length, "photo")} could not go: ${problems.slice(0, 3).join("; ")}.` : "";
       if (end.state !== "succeeded") notify(`${doing} stopped: ${end.message ?? end.state}.`, "warn");
-      notify(
-        `${checkOut ? "Checked out" : "Exported"} ${plural(done, "photo")}, ${plural(Number(end.result?.files ?? 0), "file")} written.` +
-          (problems.length ? ` ${plural(problems.length, "photo")} could not go: ${problems.slice(0, 3).join("; ")}.` : ""),
-        problems.length ? "warn" : "done",
-      );
-      if (done) {
-        onClose();
-        if (checkOut) onShowCheckOuts();
+      if (checkOut) {
+        // A gentle notice; Bring back changes opens only from its button (or the Import tab).
+        notify(
+          `${plural(done, "photo")} ${done === 1 ? "is" : "are"} checked out to ${name}. Bring the changes back when you're done.${notGone}`,
+          problems.length ? "warn" : "done",
+          done ? { label: "Bring back changes", run: () => onShowCheckOuts(name) } : undefined,
+        );
+      } else {
+        const where = folder.trim();
+        notify(
+          `Exported ${plural(done, "photo")} to ${name}.${notGone}`,
+          problems.length ? "warn" : "done",
+          done ? { label: "Show folder", run: () => void showFolder(where, name, notify) } : undefined,
+        );
       }
+      if (done) onClose();
     } catch (e) {
       fail(e, doing);
     } finally {
@@ -220,11 +237,6 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
             </span>
           </div>
 
-          <label className="row-gap">
-            <input type="checkbox" checked={checkOut} onChange={(e) => setCheckOut(e.target.checked)} />
-            Check out, to edit in another app and check back in
-          </label>
-
           <fieldset className="col ex-formats">
             <legend>Sidecar types to write</legend>
             {FORMATS.map((f) => (
@@ -238,6 +250,25 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
               Use these for every export
             </button>
           </fieldset>
+
+          <div className="col ex-more">
+            <button className="link ex-more-toggle" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+              {more ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              More: edit in another app{!more && checkOut ? " (check-out ticked)" : ""}
+            </button>
+            {more && (
+              <>
+                <label className="row-gap">
+                  <input type="checkbox" checked={checkOut} onChange={(e) => setCheckOut(e.target.checked)} />
+                  Edit them in another app and bring the changes back (check out)
+                </label>
+                <span className="muted small">
+                  The app notes that these photos are out in this folder. When you have finished editing, choose Bring back
+                  changes (Import tab › Checked-out photos) to look at what changed and keep it in the archive.
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <aside className="ex-preview" aria-label="What the export writes">
