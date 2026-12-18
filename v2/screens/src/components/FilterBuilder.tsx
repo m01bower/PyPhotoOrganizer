@@ -317,7 +317,7 @@ function GroupView({ group, path, target, setTarget, active, onChange, onRemove,
                 </div>
               </div>
               <button className="chip-x" aria-label={`Remove ${w.name}`} onClick={remove}>
-                <X size={13} aria-hidden="true" />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -343,7 +343,7 @@ function GroupView({ group, path, target, setTarget, active, onChange, onRemove,
         )}
         {onRemove && (
           <button className="chip-x" aria-label="Remove this group" onClick={onRemove}>
-            <X size={13} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         )}
       </div>

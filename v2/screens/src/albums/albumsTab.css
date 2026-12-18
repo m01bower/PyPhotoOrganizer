@@ -113,3 +113,6 @@ button.al-group-title { padding: 0; }
 .al-side-switch { display: flex; margin: 8px 8px 0; }
 .al-side-switch > button { flex: 1; }
 .al-head .seg.sizes { margin-right: 4px; }
+
+/* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
+.al-person-x { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }

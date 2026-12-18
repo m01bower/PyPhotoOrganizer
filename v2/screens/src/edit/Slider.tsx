@@ -3,6 +3,7 @@
  * Moving it changes the picture at once (onMove); letting go saves it (onSave).
  */
 import { useRef } from "react";
+import { X } from "lucide-react";
 
 interface Props {
   label: string;
@@ -35,7 +36,7 @@ export function Slider({ label, hint, value, min, max, step = 1, standard, words
               onSave(standard);
             }}
           >
-            ×
+            <X size={16} aria-hidden="true" />
           </button>
         )}
         <span className="ed-slider-value">{words(value)}</span>

@@ -24,6 +24,11 @@
   --z-over-top: 75;     /* a window Settings opens of its own: People */
   --z-notice: 80;       /* messages at the bottom */
   --z-menu: 90;         /* menus and tooltips inside a window */
+  /* Window headers (components/CloseButton): big enough for older eyes and hands. */
+  --close-size: 40px;     /* the close button's square target */
+  --head-btn-size: 40px;  /* every button in a window header row: Back, Help, ... */
+  --top-icon-size: 36px;  /* Settings and Help in the top bar (the bar is 38px) */
+  --mini-x-size: 28px;    /* small X's that take one thing off: a tag, a chip, a rule row */
 }
 
 .app {
@@ -79,7 +84,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .top-tab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .top-right { align-items: center; padding-left: 8px; border-left: 1px solid var(--line); }
 .top-right .top-tab { align-self: stretch; }
-.top-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; background: none; border: none; border-radius: 4px; color: var(--text-2); }
+.top-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--top-icon-size); height: var(--top-icon-size); background: none; border: none; border-radius: 4px; color: var(--text-2); }
 .top-icon:hover { color: var(--text); background: var(--surface-3); }
 /* The screens the tabs open sit under the top bar, so the tabs stay in sight and show which is open. */
 .app > .import-window, .app > .al-window, .app > .ut-window { top: 38px; }
@@ -260,7 +265,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 }
 .chip.negated { border-color: var(--red); }
 .chip-open { background: none; border: none; padding: 0; }
-.chip-x { background: none; border: none; color: var(--muted); padding: 0 2px; }
+.chip-x { background: none; border: none; color: var(--muted); padding: 0; display: inline-flex; align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }
 .chip-x:hover { color: var(--red); }
 .join { background: var(--accent-soft); color: var(--accent); border: 1px solid transparent; border-radius: 10px; padding: 0 8px; font-size: 12px; }
 .join:hover { border-color: var(--accent); }
@@ -730,7 +735,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .btn.ghost.on { background: var(--accent); color: var(--accent-text); }
 
 /* Back to photos (components/BackToPhotos): the first thing at the top left of a window. */
-.btn.back-to-photos { font-weight: 600; color: var(--text); background: var(--surface-2); border-color: var(--line-strong); }
+.btn.back-to-photos { min-height: var(--head-btn-size); font-weight: 600; color: var(--text); background: var(--surface-2); border-color: var(--line-strong); }
 .btn.back-to-photos:hover { background: var(--accent-soft); border-color: var(--accent); }
 
 /* Photo Review board parity: a pressed button keeps its key readable; a favourite's heart is pink. */
@@ -747,3 +752,26 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .popover.up { bottom: calc(100% + 6px); top: auto; }
 .correct-many { min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
 .selection-bar .btn.ghost { display: inline-flex; align-items: center; gap: 6px; }
+
+/* The close button of every window, dialog and panel (components/CloseButton): top right of the header. */
+.close-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--close-size);
+  height: var(--close-size);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.close-btn:hover { background: var(--surface-3); border-color: var(--line-strong); }
+.close-btn:active { background: var(--accent-soft); }
+.close-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+/* The other buttons in a window header (Help, Keyboard shortcuts, Back): the same height, 20px icons. */
+.head-btn { min-height: var(--head-btn-size); }
+.rv-tabs .close-btn.rv-close { align-self: center; margin: 0 0 3px; }
+.tab-x { display: inline-flex; align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); }

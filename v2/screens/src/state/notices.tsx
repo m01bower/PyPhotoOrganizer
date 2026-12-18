@@ -10,8 +10,8 @@
  * about 6 s, errors stay until clicked or Esc. A message under the pointer waits.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
 import { ApiCallError } from "../api/client";
+import { CloseButton } from "../components/CloseButton";
 
 export type Tone = "info" | "done" | "warn" | "error";
 export interface Notice {
@@ -179,16 +179,7 @@ export function NoticeArea() {
               {n.action.label}
             </button>
           )}
-          <button
-            className="link muted"
-            aria-label="Close message"
-            onClick={(e) => {
-              e.stopPropagation();
-              dismiss(n.id);
-            }}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
+          <CloseButton label="Close message" esc={n.tone === "error"} onClose={() => dismiss(n.id)} />
         </div>
       ))}
     </div>

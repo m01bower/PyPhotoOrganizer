@@ -9,6 +9,8 @@ import { COLOUR_HEX } from "./PhotoCell";
 import { BackToPhotos } from "./BackToPhotos";
 import { KEY_LIST } from "../help/keys";
 import { KeysWindow } from "../help/KeysWindow";
+import { X } from "lucide-react";
+import { CloseButton } from "./CloseButton";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   tabs: ViewerTab[];
@@ -26,7 +28,7 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
             {t.title}
           </button>
           <button className="tab-x" aria-label={`Close ${t.title}`} onClick={() => onClose(t.tab_id)}>
-            ×
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
       ))}
@@ -60,9 +62,7 @@ export function Modal({ title, onClose, children, foot, className, back = false,
           {back && <BackToPhotos onBack={onClose} label={backLabel} escHint />}
           <strong>{title}</strong>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
+          <CloseButton onClose={onClose} />
         </div>
         <div className="modal-body">{children}</div>
         {foot && <div className="modal-foot">{foot}</div>}

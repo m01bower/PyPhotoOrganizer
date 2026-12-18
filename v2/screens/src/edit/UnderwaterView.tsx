@@ -23,6 +23,7 @@ import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { reasonsWords } from "../state/failureWords";
 import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 type Phase =
   | { kind: "checking" }
@@ -597,6 +598,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
             </button>
           ))}
         </div>
+        <CloseButton onClose={close} />
       </header>
       <div className="ed-main">
         <div className="ed-stage">

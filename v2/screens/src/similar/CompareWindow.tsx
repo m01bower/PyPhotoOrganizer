@@ -31,6 +31,7 @@ import { applyMark, chooseLayout, filledOnce, gridShape, once, rememberLayout, r
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
 import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 
@@ -394,8 +395,8 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   return (
     <div className="compare-view" role="dialog" aria-label="Compare side by side">
       <header className="compare-top">
-        <button className="btn" onClick={onClose}>
-          <ChevronLeft size={14} aria-hidden="true" /> Back <span className="kbd">Esc</span>
+        <button className="btn head-btn" onClick={onClose}>
+          <ChevronLeft size={20} aria-hidden="true" /> Back <span className="kbd">Esc</span>
         </button>
         <strong className="compare-title">
           {!base ? "Compare side by side" : selection ? `${columns.length} selected photos` : kind === "duplicate_group" ? `${columns.length} copies of the same photo` : settled ? `The ${columns.length} you kept` : titleWords(columns.length)}
@@ -425,6 +426,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetailsChoice(!details)}>
           <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
         </button>
+        <CloseButton onClose={onClose} />
       </header>
       {error && <div className="compare-error">{error}</div>}
       {!base && !error && <div className="compare-empty muted">Opening the photos…</div>}
