@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { Calendar, Check, Trash } from "lucide-react";
 import { ApiCallError, call, callAll, photoImage } from "../api/client";
 import type { CopyGroup, PhotoSummary, SimilarShotGroup, WaitingImport, WaitingPhoto } from "../api/types";
+import { DatePicker, type DatePrecision } from "../components/DatePicker";
 import { LargeView } from "../components/LargeView";
 import { CompareWindow, sendToDeleteVault } from "../similar/CompareWindow";
 import { RedX } from "../components/PhotoCell";
@@ -19,7 +20,7 @@ import { jobFailures, usePhotoSummaries, waitForJob } from "./engine";
 import { shortFolder } from "./History";
 import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
 import { reasonsWords } from "../state/failureWords";
-import { topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
 
 type SubView = "date" | "similar" | "copies";
 
@@ -209,7 +210,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
     async (ids: number[], text: string) => {
       const answer = parseAnswer(text);
       if (!answer) {
-        notify("Type the date as 1982-08-14, 1982-08 or 1982.", "warn");
+        notify("Choose the right date first: a day, a month or only a year.", "warn");
         return;
       }
       try {
@@ -324,7 +325,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keys.current;
-      if (st.large || isTyping(e.target) || topWindowOpen() || document.querySelector(".modal-back, .popover, .compare-view")) return;
+      if (st.large || isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(".modal-back, .popover, .compare-view")) return;
       const k = e.key.toLowerCase();
       let handled = true;
       if ((e.ctrlKey || e.metaKey) && k === "z") void undo();
@@ -722,7 +723,9 @@ function Chosen({
   onReject: () => void;
   onOpen: (id: number) => void;
 }) {
+  // The right date, from the shared date picker: "YYYY-MM-DD", "YYYY-MM" or "YYYY", or "" until one is chosen.
   const [text, setText] = useState("");
+  const [unit, setUnit] = useState<DatePrecision>("day");
   useEffect(() => setText(""), [ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ids.length) {
@@ -811,26 +814,30 @@ function Chosen({
             </button>
           </div>
           {correcting && (
-            <form
-              className="col iw-correct"
-              onSubmit={(e) => {
-                e.preventDefault();
-                onCorrected(text);
-              }}
-            >
-              <label className="col small">
-                The right date: a day, a month or a year
-                <input autoFocus className="input" aria-label="The right date" placeholder="1982-08-14, 1982-08 or 1982" value={text} onChange={(e) => setText(e.target.value)} />
-              </label>
+            <div className="col iw-correct" role="group" aria-label="Correct date">
+              <span className="small">The right date: a day, a month or only a year</span>
+              <DatePicker
+                label="The right date"
+                precision={unit}
+                value={text}
+                near={p?.taken?.value}
+                autoFocus
+                onChange={(v, u) => {
+                  setText(v);
+                  setUnit(u);
+                }}
+                onSubmit={() => onCorrected(text)}
+                onCancel={onCancelCorrect}
+              />
               <div className="row-gap">
-                <button className="btn primary" type="submit">
+                <button className="btn primary" type="button" onClick={() => onCorrected(text)}>
                   Use this date{n > 1 ? ` for ${plural(n, "photo")}` : ""}
                 </button>
                 <button className="btn ghost" type="button" onClick={onCancelCorrect}>
                   Cancel
                 </button>
               </div>
-            </form>
+            </div>
           )}
         </>
       )}
