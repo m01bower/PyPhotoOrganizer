@@ -1227,6 +1227,14 @@ export interface JobStatus {
   finished: string | null;
 }
 
+export interface LastExport {
+  exported: string;
+  destination_name: string;
+  photos: number;
+  folder: string | null;
+  exists: boolean;
+}
+
 /** One sample file Move into standard layout would move. Folders are shown as text, relative to the disk. */
 export interface LayoutMove {
   photo_id: number;
@@ -2594,6 +2602,8 @@ export interface ApiFunctions {
   "checkout/approve_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
   /** One check-out with its status and outcome. */
   "checkout/get_check_out": { params: { check_out_id: number }; result: CheckOut };
+  /** Where the newest export went (CC-061), for "Last export: <folder> · Show folder". */
+  "checkout/get_last_export": { params: {  }; result: LastExport | null };
   /** The sidecar types written on export (standard XMP by default). */
   "checkout/get_sidecar_formats": { params: {  }; result: string[] };
   /** What came back changed, field by field ("Date: 2013-07-20 → 2014-07-20"), with conflicts flagged. */
@@ -3113,6 +3123,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "backup/get_backup_status",
   "backup/list_backup_snapshots",
   "checkout/get_check_out",
+  "checkout/get_last_export",
   "checkout/get_sidecar_formats",
   "checkout/list_check_in_changes",
   "checkout/list_check_outs",

@@ -1,6 +1,8 @@
 """Contract tests for L5 Export and check-out. Both the stand-in and the real module must pass."""
 from __future__ import annotations
 
+import shutil
+
 import pytest
 
 from core.checkout import service as checkout
@@ -142,3 +144,17 @@ def test_list_checked_out_photos_names_only_photos_out(impl, ctx, tmp_path):  # 
             checkout.list_checked_out_photos(ctx, bad)  # type: ignore[arg-type]
         assert e.value.code is ErrorCode.INVALID_INPUT
 
+
+def test_last_export_names_its_folder_for_show_folder(impl, ctx, tmp_path):  # CC-061
+    before = checkout.get_last_export(ctx)
+    assert before is None or {"exported", "destination_name", "photos", "folder", "exists"} <= set(before)
+    out = tmp_path / "Lightroom in"
+    out.mkdir()
+    job = _run(ctx, checkout.start_export(ctx, [2, 3], str(out)))
+    assert job["state"] == "succeeded" and job["result"]["changed"] == 2, job["result"]
+    last = checkout.get_last_export(ctx)
+    assert last is not None
+    assert (last["destination_name"], last["photos"], last["folder"], last["exists"]) == ("Lightroom in", 2, str(out), True)
+    assert last["exported"]
+    shutil.rmtree(out)
+    assert checkout.get_last_export(ctx)["exists"] is False  # type: ignore[index]

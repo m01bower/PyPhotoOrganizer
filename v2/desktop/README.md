@@ -80,14 +80,17 @@ off everywhere, sandbox on, webSecurity on, no webview, no insecure content), th
 and the placeholder's own files; new windows and webviews refused; all permission requests
 refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
 `NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
-The preload exposes exactly four functions, `window.pyphotoDesktop.pickFolder({title,
+The preload exposes exactly five functions, `window.pyphotoDesktop.pickFolder({title,
 defaultPath})`, `showLogFolder()`, `showPickedFolder(folder)` (Export's Show folder; the
 main process opens only a folder the picker returned this session, and only if it is still a
 folder) and `openPhotoFile({photoId, which, how})` (Open original, Show original in folder,
 Open archive copy, Show archive copy in folder, CC-056: the page names the photo and never a
 path; the main process asks the engine (`archive/get_photo_files`) for the path, checks it is
 an existing regular file and, for the archive copy, that its real path lies inside its disk
-folder, then opens it read only with the system viewer or file manager; `src/photofiles.js`).
+folder, then opens it read only with the system viewer or file manager; `src/photofiles.js`)
+and `showLastExportFolder()` (Export's "Show folder" for the last export, in any session, CC-061:
+the page passes nothing; the main process asks the engine (`checkout/get_last_export`) where the
+newest export went and opens it only if that is an existing folder now).
 
 `scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
 every `npm run dist`.

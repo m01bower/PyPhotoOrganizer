@@ -195,6 +195,7 @@ async function start() {
   });
   ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder);
   ipcMain.handle('pyphoto:open-photo-file', openPhotoFile);
+  ipcMain.handle('pyphoto:show-last-export-folder', showLastExportFolder);
   // No native menu: the page's top bar has the tabs; a Mac keeps its app menu (Quit, Edit roles).
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macAppMenu()) : null);
 
@@ -265,7 +266,7 @@ async function start() {
     const title = await mainWindow.webContents.executeJavaScript('document.title + " | " + document.body.innerText.slice(0, 60)');
     const locked = await mainWindow.webContents.executeJavaScript(
       'typeof require === "undefined" && typeof process === "undefined" && ' +
-      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile"');
+      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder"');
     console.log(`SMOKE page: ${title}`);
     console.log(`SMOKE title: ${mainWindow.getTitle()}`);
     console.log(`SMOKE locked: ${locked}`);
@@ -389,6 +390,31 @@ async function openPhotoFile(event, request) {
   }
   const problem = await shell.openPath(checked.file);
   if (problem) log.write('warn', `open photo file: ${problem}`);
+  return problem ? { ok: false, reason: 'open' } : { ok: true };
+}
+
+/**
+ * Show last export folder (CC-061): open the folder the newest export went to, in any session. The
+ * page passes nothing; the folder comes from the engine (checkout/get_last_export, an export root it
+ * recorded) and is checked here to be an existing directory (photofiles.js) before shell opens it.
+ * Resolves { ok: true }, or { ok: false, reason: 'refused' | 'engine' | 'none' | 'unknown' | 'missing' | 'open' }.
+ */
+async function showLastExportFolder(event) {
+  if (!security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return { ok: false, reason: 'refused' };
+  if (!engine) return { ok: false, reason: 'refused' };
+  let last;
+  try {
+    const res = await fetch(`${engine.ready.origin}/api/v1/checkout/get_last_export`, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-PyPhoto-Key': engine.ready.key }, body: '{}' });
+    if (res.status !== 200) return { ok: false, reason: 'engine' };
+    last = await res.json();
+  } catch {
+    return { ok: false, reason: 'engine' };
+  }
+  const checked = photoFiles.checkedFolder(last);
+  if (!checked.folder) return { ok: false, reason: checked.reason };
+  const problem = await shell.openPath(checked.folder);
+  if (problem) log.write('warn', `show last export folder: ${problem}`);
   return problem ? { ok: false, reason: 'open' } : { ok: true };
 }
 

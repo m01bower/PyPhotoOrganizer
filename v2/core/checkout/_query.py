@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from typing import Any
 
@@ -9,7 +10,7 @@ from core.checkout import _common as c
 from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.shared import runtime
+from core.shared import runtime, storage
 
 
 def _before(cursor: str | None) -> int | None:
@@ -122,6 +123,26 @@ def list_check_in_changes(ctx: RequestContext, check_out_id: int, cursor: str | 
              for ch in rec.get("changes", [])]
     nxt = encode_cursor({"i": start + size}) if start + size < len(items) else ""
     return {"items": items[start:start + size], "next_cursor": nxt, "total": len(items)}
+
+
+def get_last_export(ctx: RequestContext) -> dict[str, Any] | None:
+    """The newest export (CC-061): its folder by name and on this computer, and how many photos it wrote."""
+    db = runtime.db()
+    last = db.query_one("SELECT id, timestamp, job_id, destination_root_id FROM ExportLog ORDER BY id DESC LIMIT 1")
+    if last is None:
+        return None
+    photos = 1
+    if last["job_id"] is not None:
+        photos = int(db.query_one("SELECT COUNT(DISTINCT photo_id) FROM ExportLog WHERE job_id = ?",
+                                  (last["job_id"],))[0])
+    folder: str | None = None
+    if last["destination_root_id"] is not None:
+        try:
+            folder = str(storage.root_location(db, last["destination_root_id"]))
+        except ServiceError:              # a root this computer does not know
+            folder = None
+    return {"exported": last["timestamp"], "destination_name": c.root_name(db, last["destination_root_id"]),
+            "photos": photos, "folder": folder, "exists": bool(folder) and os.path.isdir(folder or "")}
 
 
 def list_export_log(ctx: RequestContext, photo_id: Any, cursor: str | None, page_size: int | None) -> dict[str, Any]:

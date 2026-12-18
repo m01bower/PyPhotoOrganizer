@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { checkRequest, checkedFile } = require('../src/photofiles');
+const { checkRequest, checkedFile, checkedFolder } = require('../src/photofiles');
 
 test('only a photo ID, which file and how are accepted from the page', () => {
   assert.deepStrictEqual(checkRequest({ photoId: 7, which: 'original', how: 'open' }), { photoId: 7, which: 'original', how: 'open' });
@@ -73,5 +73,26 @@ test('an archive copy that leads out of its disk folder is refused', () => {
     assert.deepStrictEqual(checkedFile({ copy: { path: path.join(p.archive, '..', 'secret.txt'), root: p.archive } }, 'archive'), { reason: 'outside' });
   } finally {
     fs.rmSync(p.dir, { recursive: true, force: true });
+  }
+});
+
+test('Show last export folder opens only an existing folder the engine named (CC-061)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lastexport-'));
+  try {
+    const out = path.join(dir, 'Lightroom in');
+    fs.mkdirSync(out);
+    const file = path.join(dir, 'a.jpg');
+    fs.writeFileSync(file, 'jpeg');
+    const link = path.join(dir, 'link');
+    fs.symlinkSync(out, link);
+    assert.deepStrictEqual(checkedFolder({ folder: out, destination_name: 'Lightroom in' }), { folder: fs.realpathSync(out) });
+    assert.deepStrictEqual(checkedFolder({ folder: link }), { folder: fs.realpathSync(out) }, 'symlinks followed');
+    assert.deepStrictEqual(checkedFolder(null), { reason: 'none' });
+    assert.deepStrictEqual(checkedFolder({ folder: null }), { reason: 'unknown' });
+    assert.deepStrictEqual(checkedFolder({ folder: 'relative/place' }), { reason: 'unknown' });
+    assert.deepStrictEqual(checkedFolder({ folder: file }), { reason: 'missing' }, 'a file is never opened');
+    assert.deepStrictEqual(checkedFolder({ folder: path.join(dir, 'gone') }), { reason: 'missing' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

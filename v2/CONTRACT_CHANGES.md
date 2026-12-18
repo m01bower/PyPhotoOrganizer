@@ -1214,3 +1214,33 @@ the engine-only `run_set_review_status`. Owners to build:
   src/__tests__/checkedOutBadge.test.tsx.
 - Who is affected: checkout (L5); the screens.
 - Status: done
+
+### CC-061 · Where the last export went, for a lasting "Show folder"
+- Asked by: the operator through the later-items builder, 2026-12-18 (Show folder after an export was only a button
+  on a notice that fades). Built by the later-items builder, acting for the architect.
+- Why: the desktop's showPickedFolder opens only a folder picked with Choose… this session, so the export folder
+  could not be opened again later. The engine already records each export's destination (an export root with this
+  computer's location), so it can name the folder and the desktop can check it, as Open original does (CC-056).
+- Change:
+  - `checkout.get_last_export(ctx) -> LastExport | None` (new, published, read only). `LastExport` is `{exported: str,
+    destination_name: str, photos: int, folder: str | None, exists: bool}`: the newest ExportLog row's time and root
+    name, how many photos its job wrote, the root's location on this computer (None when this computer does not know
+    it) and whether a folder is there now. None when nothing was ever exported. An exception to "paths never cross a
+    contract", as in CC-056: `folder` is for the desktop's Show folder (and the browser's "the photos are in …"), and
+    is never stored by a screen. Stand-in: the made-up folder of its first two exports, then the folder of each
+    export it is asked for (it writes no files). types.ts regenerated.
+  - Desktop (C18): the preload's fifth function `showLastExportFolder()`, which takes nothing. The main process
+    checks the caller, asks the engine for `checkout/get_last_export`, and opens the folder with `shell.openPath`
+    only when it is an absolute path whose real path (symlinks followed) is an existing directory
+    (`src/photofiles.js` `checkedFolder`). It answers `{ok, reason}`: refused, engine, none, unknown, missing, open.
+    `scripts/check-security.js` and the smoke test's bridge list name it; showPickedFolder is unchanged.
+  - No schema or error change.
+- Screens: `export/LastExport.tsx`, "Last export: <folder> · <day> · <n> photos · Show folder" (the name shown, the
+  path only in a tooltip, D-30), at the bottom of the Export window's choices and in Utilities › Refresh all exports;
+  a folder that is not there or a computer that does not know it is explained in plain words; in a browser it says
+  where the photos are.
+- Tests: contract test `test_last_export_names_its_folder_for_show_folder` (stand-in and real); desktop
+  test/photofiles.test.js (an existing folder, a symlink, a file, a missing folder, a relative or unknown path);
+  Vitest src/export/lastExport.test.tsx.
+- Who is affected: checkout (L5), the desktop wrapper (C18), the screens.
+- Status: done

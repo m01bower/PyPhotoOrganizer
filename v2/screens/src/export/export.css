@@ -32,3 +32,6 @@
 /* Export: checking out is a separate tick box, never ticked by default */
 .ex-more { gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
 .co-intro { margin: 0 0 4px; }
+/* Last export: <folder> · Show folder (CC-061): always there, a big target */
+.ex-last { gap: 10px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; margin: 0; }
+.ex-last-show { min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
