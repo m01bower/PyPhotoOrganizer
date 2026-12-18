@@ -447,7 +447,7 @@ function TagEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRul
   );
   return (
     <div>
-      <Pills options={rule.tag_paths ?? []} chosen={rule.tag_paths ?? []} onToggle={(t) => set({ tag_paths: toggle(rule.tag_paths, t) })} words={(t) => `${t.split("|").pop()} ×`} />
+      <Pills options={rule.tag_paths ?? []} chosen={rule.tag_paths ?? []} onToggle={(t) => set({ tag_paths: toggle(rule.tag_paths, t) })} words={(t) => `${t.split("|").join(" › ")} ×`} />
       <input className="input wide" placeholder="Find a tag" aria-label="Find a tag" value={text} onChange={(e) => setText(e.target.value)} />
       <div className="pills">
         {tags.map((t) => (

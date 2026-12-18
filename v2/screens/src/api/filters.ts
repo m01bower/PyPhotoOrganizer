@@ -233,7 +233,7 @@ export function ruleValue(r: FilterRule): string {
     case "issue":
       return (r.issues ?? []).map(issueWords).join(" or ");
     case "tag":
-      return (r.tag_paths ?? []).map((t) => t.split("|").pop()).join(" or ");
+      return (r.tag_paths ?? []).map((t) => t.split("|").join(" › ")).join(" or ");
     case "in_album": {
       const ids = r.album_ids ?? [];
       if (!ids.length) return "in no album";

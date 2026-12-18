@@ -348,7 +348,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   const removeTag = async (path: string) => {
     try {
       await call("ratings/remove_tags", { photo_ids: [summary.photo_id], tag_paths: [path] });
-      notify(`Tag ${path.split("|").pop()} removed`, "done", {
+      notify(`Tag ${path.split("|").join(" › ")} removed`, "done", {
         label: "Undo",
         run: () => void call("ratings/add_tags", { photo_ids: [summary.photo_id], tag_paths: [path] }).then(() => setRefresh((r) => r + 1)),
       });
@@ -479,8 +479,8 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
         <div className="chips">
           {tags.map((t) => (
             <span key={t} className="chip" title={t.split("|").join(" › ")}>
-              {t.split("|").pop()}
-              <button className="chip-x" aria-label={`Remove tag ${t}`} onClick={() => void removeTag(t)}>
+              {t.split("|").join(" › ")}
+              <button className="chip-x" aria-label={`Remove tag ${t.split("|").join(" › ")}`} onClick={() => void removeTag(t)}>
                 ×
               </button>
             </span>
