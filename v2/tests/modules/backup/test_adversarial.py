@@ -788,3 +788,89 @@ def test_the_standalone_restore_onto_ntfs_restores_reserved_names(tmp_path):
     finally:
         lib.close()
         shutil.rmtree(base, ignore_errors=True)
+
+
+# -- third review (after the fixes of 6055a56) --------------------------------------------------------------
+
+class _StaleAfterPublish(FaultyFS):
+    """A share whose folder listing and file reads lag a moment behind a rename (an SMB directory cache): the
+    snapshot folder just renamed into place is not seen yet by this run."""
+
+    def __init__(self, target: Path):
+        super().__init__(target)
+        self.hidden: set[str] = set()
+
+    def rename(self, src: Path, dst: Path) -> None:
+        super().rename(src, dst)
+        if Path(src).name.startswith(".incoming-") and _layout.parse_id(Path(dst).name):
+            self.hidden.add(Path(dst).name)
+
+    def read_bytes(self, path: Path) -> bytes:
+        if Path(path).parent.name in self.hidden:
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(path))
+        return super().read_bytes(path)
+
+    def scandir(self, path: Path):  # type: ignore[no-untyped-def]
+        return [e for e in super().scandir(path) if e.name not in self.hidden]
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 3: a snapshot published but not yet seen by this run (a lagging "
+                   "share) makes the run fail, and settle_unpublished then drops its ID from the lineage although "
+                   "the folder is there and sealed; the next run refuses the laptop as an older database")
+def test_a_published_snapshot_the_share_shows_late_keeps_its_id(setup):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    lib.import_photo()
+    first = run_at(lib, server, fs=_StaleAfterPublish(server))
+    assert first["outcome"] == "stopped"                 # "the folder does not keep renames safely"
+    result = run_at(lib, server)                         # a moment later the share shows the folder
+    assert result["outcome"] in ("checked", "nothing_new"), result.get("refusal")
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 3: a snapshot whose CHECKED.json alone is damaged (its library.db, "
+                   "files.json.gz and sealed snapshot.json intact) is pruned once older than the newest ten, even "
+                   "when the keep rules (here: the only backup of its month) would keep it")
+def test_an_intact_snapshot_with_a_damaged_seal_is_kept_by_the_keep_rules(setup):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    lib.sidecar("2003/03/only-in-march.xmp", b"m" * 777)
+    march = run_at(lib, server, datetime(2026, 3, 15, 12, tzinfo=timezone.utc))["snapshot_id"]
+    lib.path(ARCHIVE, "2003/03/only-in-march.xmp").unlink()
+    for i in range(14):                                  # April, daily: March's one backup is its month's only one
+        lib.import_photo()
+        assert run_at(lib, server, datetime(2026, 4, 1, 12, tzinfo=timezone.utc) + timedelta(days=i))["outcome"] \
+            == "checked"
+    folder = root / "lines" / "main" / "snapshots" / march
+    assert folder.exists()                               # kept: the newest of March
+    flip_byte(folder / "CHECKED.json")                   # one flipped byte in its seal, nothing else
+    for i in range(14, 17):
+        lib.import_photo()
+        run_at(lib, server, datetime(2026, 4, 1, 12, tzinfo=timezone.utc) + timedelta(days=i))
+    assert folder.exists(), "the only March backup (whole but for its seal) was removed"
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 3 (the builder's stated tradeoff, made visible): a clock a year ahead "
+                   "for a week of runs thins the last month of real daily backups to one a month")
+def test_a_year_ahead_clock_for_a_week_keeps_the_real_dailies(setup):
+    lib, server, inv = setup
+    day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    for i in range(25):
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=i))["outcome"] == "checked"
+    real = {s.snapshot_id for s in inv.snapshots()}
+    wrong = day + timedelta(days=24 + 365)
+    for k in range(9 * 6):                               # nine days of 4-hourly runs on the wrong year
+        lib.import_photo()
+        assert run_at(lib, server, wrong + timedelta(hours=4 * k))["outcome"] == "checked"
+    left = real & {s.snapshot_id for s in inv.snapshots()}
+    assert len(left) >= 20, f"{len(left)} of 25 real daily backups left"
+
+
+def test_backups_every_nine_days_still_prune(setup):
+    """A disk plugged in every nine days (each gap is a 'jump'): history stays bounded."""
+    lib, server, inv = setup
+    day = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    for k in range(60):
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=9 * k))["outcome"] == "checked"
+    assert len(inv.snapshots()) <= _prune.KEEP_NEWEST + 16, len(inv.snapshots())
