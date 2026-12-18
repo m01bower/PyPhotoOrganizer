@@ -1,11 +1,12 @@
 """Run the print finder benchmark from the command line (from v2/):
 
-    python -m tests.modules.edits.print_finder_bench.run --finder print [--split test] [--cache DIR] [--jobs 8]
+    python -m tests.modules.edits.print_finder_bench.run --finder print [--split test] [--set all] [--cache DIR] [--jobs 8]
 
-Finders: "print" (the print finder as Crop for me uses it: backdrop pieces and the salient model's),
-"classic" (its backdrop pieces only), "model" (the model's pieces only), "cascade" (the model only when
-the backdrop pieces give no print), and "border" (core/edits/_border.py: on version-2 before CC-044 that
-was the scanner-border finder, the "before" of the benchmark; now it is the print finder too).
+Finders: "print" (the print finder as Crop for me uses it: backdrop and salient pieces, the scanner
+path's edge quads, GrabCut), "before" (backdrop and salient pieces only, as before CC-049), "classic"
+(backdrop pieces), "model" (salient pieces), "scanner" (the scanner path alone), "nosalient",
+"nograbcut", and "border" (core/edits/_border.py, the finder as Crop for me calls it).
+--set: "first" (the CC-044 cases), "scanner" (the scanner-app cases, CC-049, scanner.py) or "all".
 Pictures are generated from their seeds; --cache keeps them as JPEG files so later runs are quick.
 --draw DIR saves each picture with the true (green) and found (red) quads drawn on it.
 """
@@ -31,13 +32,9 @@ def finder(name: str) -> score.Finder:
             return [] if found is None else [list(found.corners)]
         return find
     from core.edits import _printfinder
-    if name == "cascade":     # the model only when the backdrop pieces give no print
-
-        def find_cascade(img: Image.Image) -> list[generate.Quad]:
-            found = _printfinder.find_prints(img, ("backdrop",)) or _printfinder.find_prints(img)
-            return [p.corners for p in found]
-        return find_cascade
-    sources = {"classic": ("backdrop",), "model": ("salient",), "print": ("backdrop", "salient")}[name]
+    sources = {"classic": ("backdrop",), "model": ("salient",), "scanner": ("scanner", "grabcut"),
+               "before": ("backdrop", "salient"), "print": _printfinder.SOURCES,
+               "nosalient": ("backdrop", "scanner", "grabcut"), "nograbcut": ("backdrop", "scanner", "salient")}[name]
 
     def find_print(img: Image.Image) -> list[generate.Quad]:
         return [p.corners for p in _printfinder.find_prints(img, sources)]
@@ -79,6 +76,12 @@ def _one(args: tuple[str, generate.Case, str | None, str | None]) -> score.Resul
     return score.Result(case, found, score.iou(q, best), score.corner_error(q, best, diag), dt)
 
 
+def all_cases(split: str, which: str = "all") -> list[generate.Case]:
+    from tests.modules.edits.print_finder_bench import scanner
+    return (generate.cases(split) if which in ("all", "first") else []) + \
+        (scanner.cases(split) if which in ("all", "scanner") else [])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--finder", default="print")
@@ -88,20 +91,22 @@ def main() -> None:
     ap.add_argument("--only", default="")
     ap.add_argument("--split", default="dev")
     ap.add_argument("--worst", type=int, default=0)
+    ap.add_argument("--set", default="all", choices=("all", "first", "scanner"),
+                    help="first: the CC-044 cases; scanner: the scanner-app cases (CC-049); all: both")
     a = ap.parse_args()
     for d in (a.cache, a.draw):
         if d:
             Path(d).mkdir(parents=True, exist_ok=True)
-    cases = [c for c in generate.cases(a.split) if a.only in c.name]
+    cases = [c for c in all_cases(a.split, a.set) if a.only in c.name]
     with ProcessPoolExecutor(a.jobs) as pool:
         results = list(pool.map(_one, [(a.finder, c, a.cache, a.draw) for c in cases], chunksize=2))
     print(score.table(results, f"finder: {a.finder}, {a.split} set"))
     if a.worst:
-        bad = sorted((r for r in results if r.case.group != "none"), key=lambda r: r.iou)[: a.worst]
+        bad = sorted((r for r in results if r.case.group not in ("none", "scan_none")), key=lambda r: r.iou)[: a.worst]
         for r in bad:
             print(f"  {r.case.name:<22} {r.case.notes:<13} iou={r.iou:.3f} corner={r.corner:.2f} found={len(r.found)}")
         for r in results:
-            if r.case.group == "none" and r.found:
+            if r.case.group in ("none", "scan_none") and r.found:
                 print(f"  FALSE POSITIVE {r.case.name}")
 
 
