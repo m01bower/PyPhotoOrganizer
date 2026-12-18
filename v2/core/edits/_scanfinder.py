@@ -390,9 +390,10 @@ def measure(gr: Gradients, quad: np.ndarray) -> dict[str, float]:
 
 def surface_share(gr: Gradients, quad: np.ndarray) -> tuple[float, float]:
     """How much of a thin band just inside, and of one just outside, each side looks like the surface
-    learnt from the picture's outer ring (the print finder's backdrop model): the most of any side
-    inside, the least of any side outside. A quad cut short inside the print has a side with picture
-    outside it; one reaching past the print has a side with surface inside it."""
+    learnt from the picture's outer ring (the print finder's backdrop model; inside, not what
+    Picture.not_surface clears): the most of any side inside, the least of any side outside. A quad
+    cut short inside the print has a side with picture outside it; one reaching past the print has a
+    side with surface inside it."""
     a = np.linspace(0.05, 0.95, 40)
     t = np.array([-10, -7, -4, 4, 7, 10], np.float64)
     inside, outside = [], []
@@ -400,8 +401,9 @@ def surface_share(gr: Gradients, quad: np.ndarray) -> tuple[float, float]:
         p, q = quad[i], quad[(i + 1) % 4]
         n = _outward(quad, i)
         base = p[None, :] + a[:, None] * (q - p)[None, :]
-        d = _sample(gr.distance, base[:, 0][None, :] + t[:, None] * n[0], base[:, 1][None, :] + t[:, None] * n[1])
-        like = d < gr.pic.threshold
+        xs, ys = base[:, 0][None, :] + t[:, None] * n[0], base[:, 1][None, :] + t[:, None] * n[1]
+        like = _sample(gr.distance, xs, ys) < gr.pic.threshold
+        like[:3] &= ~gr.pic.not_surface((xs[:3] / gr.k, ys[:3] / gr.k), (xs[3:] / gr.k, ys[3:] / gr.k))
         inside.append(float(like[:3].mean()))
         outside.append(float(like[3:].mean()))
     return max(inside), min(outside)

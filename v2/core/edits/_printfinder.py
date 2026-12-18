@@ -16,7 +16,9 @@ print_finder_bench, where it was chosen against other designs).
 How, on a copy shrunk to WORK_SIDE:
 1. The backdrop is learnt from the picture's outer ring (RING): each of colour (Lab) and fine texture
    as a smooth surface over the picture (the lighting) plus the spread round it. Every pixel gets its
-   distance from the backdrop (Mahalanobis).
+   distance from the backdrop (Mahalanobis). The ring's surfaces are also learnt each on its own
+   (up to MAX_MODES clusters): wood with grey trousers along the frame's bottom is two, and the one
+   backdrop spread over both would take a print's off-white border for the surface (Picture.not_surface).
 2. Candidate pieces come from two masks: what is unlike the backdrop, and the eye-catching object
    found by a small salient-object model (U-2-Net-p, MODEL_FILE: Apache 2.0, 4.6 MB, run by OpenCV's
    own dnn module, so no extra runtime). Each piece gives a quad (approxPolyDP, else minAreaRect).
@@ -25,8 +27,9 @@ How, on a copy shrunk to WORK_SIDE:
    segment for the exact angle; corners are where the sides meet. A white paper border round the
    picture, which the side may stop inside, is then taken in.
 4. A quad counts only when it is a real print (is_print): big enough, a plausible shape, filling the
-   piece it came from, with a clear colour step all round and no backdrop inside. Of quads for the
-   same print, the one that best matches its piece wins.
+   piece it came from, with a clear colour step all round and no backdrop inside (across a strong
+   step, a point counts as backdrop only when it is like one of the ring's surfaces). Of quads for
+   the same print, the one that best matches its piece wins.
 5. Then the scanner path (_scanfinder): quads from the edges (outlines and straight lines), and if
    still nothing, from GrabCut, each counted only when its four sides are clear edges with surface
    outside (is_print_edge). A print found by both keeps the piece's quad.
@@ -65,6 +68,9 @@ MAX_SPILL = 0.25             # and no more than this share of the piece lies out
 MAX_BACKDROP_INSIDE = 0.25   # just inside the sides, at most this share looks like the backdrop
 MIN_STEP = 2.0               # the colour step across the weakest side (its lower quarter)
 SAME = 0.5                   # quads overlapping more than this are the same print
+MAX_MODES = 3                # the surfaces round the picture: at most this many (wood, and trousers at its edge)
+MIN_MODE = 0.08              # each covers at least this share of the outer ring
+STRONG_STEP = 80.0           # a colour step across a side this big (Lab) is judged against each surface on its own
 
 
 @dataclass(frozen=True)
@@ -98,7 +104,8 @@ class Picture:
         mean = cv2.GaussianBlur(lum, (0, 0), 1.5)
         var = cv2.GaussianBlur(lum * lum, (0, 0), 1.5) - mean * mean
         texture = np.log1p(np.sqrt(np.maximum(var, 0)))
-        self._learn_backdrop(np.dstack([self.smooth, 12 * texture]))
+        self.features = np.dstack([self.smooth, 12 * texture]).astype(np.float32)
+        self._learn_backdrop(self.features)
 
     def _basis(self, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
         x, y = xs / self.w - 0.5, ys / self.h - 0.5
@@ -126,6 +133,72 @@ class Picture:
         res = features - (self._basis(xx.ravel(), yy.ravel()) @ coef).reshape(h, w, -1)
         self.distance = np.sqrt(np.einsum("hwi,ij,hwj->hw", res, inv, res))
         self.threshold = max(3.0, float(np.quantile(self.distance[ring], 0.98)) * 1.15)
+        # the ring's surfaces each on its own (not_surface): each one colour and texture with its
+        # spread, in its own units (under 1 is like it); a trend learnt along a stretch of the ring
+        # only would be carried across the picture
+        f = f.astype(np.float64)
+        self.modes = _modes(f)
+        self.surface = np.full((h, w), np.inf, np.float32)
+        if len(self.modes) == 1:
+            return
+        for mode in self.modes:
+            mean = f[mode].mean(axis=0)
+            white = np.linalg.cholesky(np.linalg.inv(np.cov(f[mode].T) + np.eye(f.shape[1]))).T
+            own = np.linalg.norm((f[mode] - mean) @ white.T, axis=1)
+            z = cv2.transform(features, np.hstack([white, -(white @ mean)[:, None]]).astype(np.float32))
+            d = np.sqrt(np.einsum("hwc,hwc->hw", z, z))
+            self.surface = np.minimum(self.surface, d / (max(3.0, float(np.quantile(own, 0.98))) * 1.15))
+
+    def not_surface(self, inside: tuple[np.ndarray, np.ndarray],
+                    outside: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+        """Which points just inside a side are not the surface, though the backdrop may call them
+        so: where the colour across the side changes by STRONG_STEP or more, a point unlike each
+        surface round the picture on its own. `inside` and `outside` are the xs and ys of points at
+        offsets across the side (rows), along it (columns). Wood with grey trousers along the frame's
+        bottom spreads the one backdrop over both, and a print's off-white border looks like it
+        (CC-049); it is like neither surface, and it stands out from the wood beside it."""
+        if len(self.modes) == 1:
+            return np.zeros(inside[0].shape, bool)
+        step = np.linalg.norm(_sample(self.smooth, *inside).mean(axis=0) - _sample(self.smooth, *outside).mean(axis=0),
+                              axis=-1)
+        return (step >= STRONG_STEP)[None, :] & (_sample(self.surface, *inside) >= 1)
+
+
+def _kmeans(f: np.ndarray, k: int) -> np.ndarray:
+    """k clusters' labels, the centres learnt on every third point; deterministic: seeded by the
+    point nearest the median, then the farthest."""
+    g = f[::3]
+    seeds = [g[np.argmin(((g - np.median(g, axis=0)) ** 2).sum(axis=1))]]
+    while len(seeds) < k:
+        seeds.append(g[np.argmax(np.min([((g - c) ** 2).sum(axis=1) for c in seeds], axis=0))])
+    centres = np.array(seeds)
+    for _ in range(15):
+        labels = np.argmin((centres ** 2).sum(axis=1)[None, :] - 2 * g @ centres.T, axis=1)
+        moved = np.array([g[labels == j].mean(axis=0) if (labels == j).any() else centres[j] for j in range(k)])
+        if np.allclose(moved, centres):
+            break
+        centres = moved
+    return np.argmin((centres ** 2).sum(axis=1)[None, :] - 2 * f @ centres.T, axis=1)
+
+
+def _modes(f: np.ndarray) -> list[np.ndarray]:
+    """The surfaces round the picture, as masks over the ring's samples: up to MAX_MODES clusters
+    of their features, as many as fit best (BIC, a Gaussian each); clusters under MIN_MODE of the
+    ring (a fingertip, a cable) are left out."""
+    n, dim = f.shape
+    params = dim + dim * (dim + 1) / 2 + 1
+    best, best_cost = [np.ones(n, bool)], math.inf
+    for k in range(1, MAX_MODES + 1):
+        labels = _kmeans(f, k) if k > 1 else np.zeros(n, int)
+        masks = [labels == j for j in range(k)]
+        if min(m.sum() for m in masks) <= dim:
+            continue
+        cost = k * params * math.log(n)
+        for m in masks:
+            cost += m.sum() * (np.linalg.slogdet(np.cov(f[m].T) + np.eye(dim))[1] - 2 * math.log(m.mean()))
+        if cost < best_cost:
+            best, best_cost = masks, cost
+    return [m for m in best if m.mean() >= MIN_MODE] or [np.ones(n, bool)]
 
 
 # -- the salient-object model ----------------------------------------------------
@@ -292,11 +365,19 @@ def _evidence(pic: Picture, quad: np.ndarray, segments: int = 8) -> np.ndarray:
     out = np.zeros((4, segments, 2))
     ts = np.arange(-12, 13, dtype=np.float64)         # index 12 is the side itself
     for i in range(4):
+        p, q = quad[i], quad[(i + 1) % 4]
         n = _outward(quad, i)
         for s in range(segments):
-            col, like = _strips(pic, quad[i], quad[(i + 1) % 4], n, ts,
-                                0.05 + 0.9 * s / segments, 0.05 + 0.9 * (s + 1) / segments)
-            out[i, s] = (np.linalg.norm(col[14:18].mean(axis=0) - col[7:11].mean(axis=0)), like[0:9].mean())
+            col, _ = _strips(pic, p, q, n, ts, 0.05 + 0.9 * s / segments, 0.05 + 0.9 * (s + 1) / segments)
+            out[i, s, 0] = np.linalg.norm(col[14:18].mean(axis=0) - col[7:11].mean(axis=0))
+        along = 0.05 + 0.9 * (np.arange(8 * segments) + 0.5) / (8 * segments)   # segments of 8 points
+        base = p[None, :] + along[:, None] * (q - p)[None, :]
+
+        def at(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            return base[:, 0][None, :] + t[:, None] * n[0], base[:, 1][None, :] + t[:, None] * n[1]
+        inside, outside = at(ts[0:9]), at(ts[16:25])                 # 12..4 in, 4..12 out
+        like = (_sample(pic.distance, *inside) < pic.threshold) & ~pic.not_surface(inside, outside)
+        out[i, :, 1] = like.reshape(9, segments, 8).mean(axis=(0, 2))
     return out
 
 
