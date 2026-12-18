@@ -349,7 +349,10 @@ describe("Waiting for approval", () => {
     expect(engine.callsTo("archive/reject_waiting_photos")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep only the sharpest" }));
     await waitFor(() => expect(engine.callsTo("archive/reject_waiting_photos")).toEqual([{ photo_ids: [1] }]));
-    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await screen.findByText(/1 photo rejected: red X/);
+    // Waiting for approval keeps Ctrl+Z for its own undo, which also takes it off the app's undo history
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
+    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toHaveLength(1));
   });
 
   it("Copies: shows which copy is kept and why, and keeps another", async () => {

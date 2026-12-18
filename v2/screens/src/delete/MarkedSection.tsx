@@ -97,7 +97,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
           notify(`Deleted photos now go to a new folder named “${r.folder_name ?? r.root.name}”, beside your archive folder on the same disk.`, "info", {
             label: "Change it in Settings › Archive and disks",
             run: openDisks,
-          });
+          }, { attention: true });
         else if (r.untidy && !toldUntidy) {
           toldUntidy = true;
           notify("The delete vault keeps its year folders straight in the folder chosen for it.", "info", { label: "Tidy it into its own folder…", run: openDisks });
@@ -118,7 +118,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
 
   const placeChosen = (where: string) => {
     setNoVault(null);
-    notify(`Deleted photos now go to ${where}. Change it in Settings › Archive and disks.`, "done", { label: "Open Settings › Archive and disks", run: openDisks });
+    notify(`Deleted photos now go to ${where}. Change it in Settings › Archive and disks.`, "done", { label: "Open Settings › Archive and disks", run: openDisks }, { attention: true });
     const again = waiting.current;
     waiting.current = null;
     again?.();

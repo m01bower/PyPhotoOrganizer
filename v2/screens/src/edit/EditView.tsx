@@ -522,7 +522,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       return;
     }
     void change("Back to the original", () => call("edits/delete_edits", { photo_ids: [photoId] })).then(() =>
-      notify("Back to the original. Undo brings your changes back.", "done", { label: "Undo", run: () => void undo() }),
+      // The editor's own Undo (and Ctrl+Z here) brings the changes back, so this is not on the app's undo history.
+      notify("Back to the original. Undo (Ctrl+Z) brings your changes back.", "done"),
     );
   };
 

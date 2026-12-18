@@ -63,7 +63,7 @@ describe("the top bar", () => {
   it("has plain tabs (Photos, Albums, Import), then Utilities, a gear and ?; no drop-downs, nothing greyed out", async () => {
     await start();
     expect(within(places()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Photos", "Albums", "Import"]);
-    expect(within(tools()).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Utilities", "Settings", "Help"]);
+    expect(within(tools()).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Utilities", "Undo", "Settings", "Help"]);
     const bar = document.querySelector("header.topbar") as HTMLElement;
     expect(bar.querySelectorAll("[aria-haspopup]")).toHaveLength(0);
     expect(bar.querySelectorAll("button:disabled, [aria-disabled='true']")).toHaveLength(0);

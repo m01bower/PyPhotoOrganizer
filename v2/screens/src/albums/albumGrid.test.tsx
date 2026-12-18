@@ -89,6 +89,11 @@ describe("the photos inside an album", () => {
     expect(await screen.findByText(/1 photo taken out of Venice\. They stay in your archive/)).toBeInTheDocument();
     await waitFor(() => expect(within(region).queryByRole("gridcell", { name: /IMG_1003/ })).toBeNull());
     expect(within(region).getByText(/^2 photos/)).toBeInTheDocument();
+    // Ctrl+Z in the album grid takes back the newest change once (the removal), not the Red X before it
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 4, photo_ids: [3] }]));
+    expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", expect.stringMatching(/^Undo: Red X on: 1 photo/));
   });
 
   it("a smart album has no Remove from album (its rules decide what it holds)", async () => {

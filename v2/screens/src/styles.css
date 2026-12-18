@@ -86,6 +86,11 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .top-right .top-tab { align-self: stretch; }
 .top-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--top-icon-size); height: var(--top-icon-size); background: none; border: none; border-radius: 4px; color: var(--text-2); }
 .top-icon:hover { color: var(--text); background: var(--surface-3); }
+/* Undo (the newest change, Ctrl+Z): the same height as Settings and Help, with its word while it fits. */
+.top-undo { width: auto; gap: 5px; padding: 0 8px; font-weight: 500; }
+/* The status line's place in the top bar: kept for it, so a message never covers anything. */
+.status-slot { flex: 1; min-width: 0; display: flex; justify-content: flex-end; align-items: center; height: 100%; overflow: hidden; }
+.status-in-bar { min-width: 0; max-width: 100%; display: flex; }
 /* The screens the tabs open sit under the top bar, so the tabs stay in sight and show which is open. */
 .app > .import-window, .app > .al-window, .app > .ut-window { top: 38px; }
 .menu-list { min-width: 240px; padding: 4px; }
@@ -667,6 +672,24 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   box-shadow: var(--shadow);
   max-width: 640px;
 }
+/* The status line: one slim line, the newest replaces the one before; it fades (animation length = its time). */
+.status-line {
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 10px;
+  box-shadow: none;
+  border-width: 0 0 0 3px;
+  background: var(--surface-2, var(--surface));
+  white-space: nowrap;
+  animation: status-fade 4000ms ease-in-out forwards;
+}
+.status-line > span { overflow: hidden; text-overflow: ellipsis; }
+.status-line:hover { animation-play-state: paused; }
+.status-line.floating { border-width: 1px 1px 1px 3px; box-shadow: var(--shadow); padding: 6px 12px; }
+@keyframes status-fade { 0% { opacity: 0; } 4% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .status-line { animation: none; } }
+/* Warnings and errors: one at a time, closed with the big × (components/CloseButton). */
 .notice.done { border-left-color: var(--green); }
 .notice.warn { border-left-color: var(--amber); }
 .notice.error { border-left-color: var(--red); }
@@ -685,6 +708,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   .sidebar, .side-resizer { display: none; }
   .details { max-height: 40vh; border-left: none; border-top: 1px solid var(--line); }
   .top-tab { font-size: 0; gap: 0; padding: 0 8px; } /* narrow: the tabs keep their icons */
+  .top-undo-word { display: none; } /* narrow: Undo keeps its arrow */
   .search { width: 100%; }
   .btn, .shortcut, .pill, .menu-item, .node-label { min-height: 40px; }
 }

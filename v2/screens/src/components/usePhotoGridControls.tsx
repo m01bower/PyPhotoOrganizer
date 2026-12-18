@@ -190,7 +190,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       if (e.key === "+" || e.key === "=") st.changeSize(1);
       else if (e.key === "-" || e.key === "_") st.changeSize(-1);
       else if (e.key === "0") st.changeSize(0);
-      else if (e.key === "z" || e.key === "Z") void a.marks.undo();
+      // Ctrl+Z: the app's undo history takes back the newest change (state/notices.tsx), marks included.
       else if (e.key === "a" || e.key === "A") select(selectMany(st.order()));
       else handled = false;
     } else if (e.key === "ArrowRight") select((s) => moveFocus(s, st.order(), 1, e.shiftKey));
