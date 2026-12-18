@@ -343,10 +343,12 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   padding: 0 10px;
 }
 .group-head.level-2 { background: none; border-color: transparent; }
-.group-head.level-2 .group-label { font-weight: 500; color: var(--text-2); }
+.group-head.level-2 .group-label { font-size: 15px; font-weight: 600; color: var(--text-2); }
 .group-place { color: var(--text-2); font-weight: 400; margin-left: 2px; }
 .group-fold { display: flex; flex: 1; align-items: center; gap: 6px; background: none; border: none; text-align: left; padding: 6px 0; }
-.group-label { font-weight: 600; }
+/* Group separators must stand out: bold and bigger than the photo text (operator, 2026-12-18). */
+.group-label { font-size: 17px; font-weight: 700; color: var(--text); }
+.group-head .muted { font-size: 14px; }
 
 /* Photo cells */
 .cell {

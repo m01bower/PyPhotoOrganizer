@@ -29,7 +29,7 @@ export const CELL_WIDTH: Record<GridSize, number> = { small: 130, medium: 190, l
 const THUMB: Record<GridSize, ImageSize> = { small: "small", medium: "medium", large: "large" };
 const GAP = 6;
 const PAD = 12;
-const HEADER_H = 34;
+const HEADER_H = 42;
 
 type Row =
   | { kind: "header"; group: GridGroup; folded: boolean }
@@ -173,7 +173,7 @@ export function PhotoGrid(props: Props) {
             return (
               <div key={`h${g.key}`} style={style} className={`group-head level-${g.level}`} role="row">
                 <button className="group-fold" aria-expanded={!row.folded} onClick={() => onFold(g.key)}>
-                  <span className="chev">{row.folded ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}</span>
+                  <span className="chev">{row.folded ? <ChevronRight size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}</span>
                   <span className="group-label">{headingWords(g)}</span>
                   {g.place && <span className="group-place">{g.place}</span>}
                 </button>
