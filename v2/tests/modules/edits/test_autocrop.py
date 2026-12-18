@@ -277,8 +277,9 @@ def test_border_through_the_service(archive, ctx):
     pid = archive("scan_001.jpg", scan(3.0, (250, 250, 250)))
     out = edits.find_crop_suggestions(ctx, pid, ["border"])
     (s,) = out["suggestions"]
-    assert s["kind"] == "border" and s["angle"] == pytest.approx(-3.0, abs=0.3)
+    assert s["kind"] == "border" and s["angle"] == 0.0
     assert s["reason"] == "Finds the print and squares it" and out["notes"] == []
+    assert s["crop"]["corners"] == s["print_corners"]      # turned: squared by a perspective crop (CC-049)
     # the print's corners, as fractions of the photo: it was pasted 1200 by 850 turned 3 degrees, at the middle
     xs, ys = [p[0] * 1600 for p in s["print_corners"]], [p[1] * 1200 for p in s["print_corners"]]
     assert sum(xs) / 4 == pytest.approx(820, abs=6) and sum(ys) / 4 == pytest.approx(590, abs=6)
@@ -292,7 +293,9 @@ def test_desk_photos_through_the_service_say_what_cannot_be_done(archive, ctx):
     img, _ = desk("wood_mid", 7, keystone=(13, 15), tilt=(2, 6))
     out = edits.find_crop_suggestions(ctx, archive("angled.jpg", img), ["border"])
     assert [s["kind"] for s in out["suggestions"]] == ["border"]
-    assert out["notes"] == ["This print is photographed at an angle; a perspective fix is not available yet"]
+    (s,) = out["suggestions"]       # CC-049: a print seen at an angle is squared by a perspective, no note
+    assert out["notes"] == [] and s["reason"] == "Finds the print and squares it"
+    assert s["crop"]["corners"] == s["print_corners"] and s["angle"] == 0.0
     img, quads = desk("wood_light", 12, n=2, tilt=(0, 10))
     out = edits.find_crop_suggestions(ctx, archive("three.jpg", img), ["border"])
     (s,) = out["suggestions"]

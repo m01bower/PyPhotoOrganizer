@@ -6,6 +6,10 @@
  * Every crop is in fractions of the crop tool's picture: the photo with every change but its crop,
  * straightened. That is how the engine draws a crop that comes after the straighten in the photo's
  * list, so a crop that sits before the straighten is taken out and added again at the end.
+ *
+ * A print found turned or seen at an angle is squared by a perspective crop (CC-049): a crop with the
+ * print's four corners, on the photo with no straighten. The engine puts it first in the list and takes
+ * the straighten off in the same step, so saving it is one call and one Undo.
  */
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
@@ -74,9 +78,10 @@ export function outlineOnPicture(corners: number[][], angle: number | null, rati
   });
 }
 
-/** The notes about the print found that belong beside its outline: at an angle, several prints. */
+/** The notes about the print found that belong beside its outline: several prints. (A print seen at an
+ * angle no longer has a note: it is squared by a perspective crop, CC-049.) */
 export function printNotes(notes: string[]): string[] {
-  return notes.filter((n) => /at an angle|prints were found/i.test(n));
+  return notes.filter((n) => /prints were found/i.test(n));
 }
 
 type Params = Record<string, unknown>;
@@ -113,6 +118,16 @@ export async function saveCropAfterStraighten(photoId: number, crop: Params | nu
   if (old && (!st || old.position > st.position)) return call("edits/update_edit", { photo_id: photoId, edit_id: old.edit_id, params: crop });
   if (old) await call("edits/remove_edit", { photo_id: photoId, edit_id: old.edit_id }); // it sat before the straighten
   return added("crop", crop);
+}
+
+/** Save a perspective crop (CC-049): the photo's crop changed to it, or added; one call, one Undo step. */
+export async function saveSquared(photoId: number, crop: Params): Promise<EditList> {
+  const list = await call("edits/get_edits", { photo_id: photoId });
+  const old = list.edits.find((e) => e.kind === "crop");
+  if (old) return call("edits/update_edit", { photo_id: photoId, edit_id: old.edit_id, params: crop });
+  const out = await call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "crop", params: crop } });
+  if (out.failed.length) throw new Error(out.failed[0].reason);
+  return call("edits/get_edits", { photo_id: photoId });
 }
 
 export interface CornersOffer {

@@ -119,8 +119,7 @@ describe("Crop for me: the print found, on the crop tool's picture", () => {
   });
 
   it("keeps the notes that belong beside the outline", () => {
-    expect(printNotes(["No print with clear edges was found.", "This print is photographed at an angle; a perspective fix is not available yet", "3 prints were found; splitting them into separate photos is not available yet"])).toEqual([
-      "This print is photographed at an angle; a perspective fix is not available yet",
+    expect(printNotes(["No print with clear edges was found.", "3 prints were found; splitting them into separate photos is not available yet"])).toEqual([
       "3 prints were found; splitting them into separate photos is not available yet",
     ]);
   });
@@ -372,10 +371,10 @@ describe("Crop for me in the edit view", () => {
     expect(within(view).getByRole("img", { name: "The print found" })).toBeInTheDocument();
   });
 
-  it("shows the note beside the outline when the print is seen at an angle", async () => {
+  it("shows the note beside the outline when several prints were found", async () => {
     editsEngine();
     const angled: CropSuggestion = { ...BORDER, angle: 0, reason: "Finds the print and crops to it", print_corners: [[0.12, 0.3], [0.88, 0.32], [0.95, 0.9], [0.04, 0.88]] };
-    const note = "This print is photographed at an angle; a perspective fix is not available yet";
+    const note = "3 prints were found; splitting them into separate photos is not available yet";
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [angled], notes: [note] }));
     const view = await openEdit();
     key("C", { shiftKey: true });

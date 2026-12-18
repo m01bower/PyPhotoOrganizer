@@ -948,3 +948,49 @@ the engine-only `run_set_review_status`. Owners to build:
   screenshots: `python -m tests.visual.shoot --scene fixes`.
 - Who is affected: filters (C8), merge (C4), vault, ratings (C10); the screens.
 - Status: done
+
+### CC-049 · Crop for me squares a print: a perspective crop with the print's four corners
+- Asked by: the operator through the print-finder builder, 2026-12-17 ("Crop for me found no borders ... if the photo
+  is put on a dark surface it should find it. Like if you scan receipts."); built by the print-finder builder, acting
+  for the architect.
+- Why: a print photographed on a desk is turned and seen at an angle; a straight crop after a straighten cuts its
+  corners off or keeps some desk, and CC-044 could only say "a perspective fix is not available yet". A new edit kind
+  would need a schema change (PhotoEdits.kind has a CHECK list), so the crop takes four corners instead.
+- Change:
+  - `core/edits/service.py` (real module and stand-in): a crop instruction may have `"corners": [[x, y] x 4]`,
+    fractions 0..1 of the photo upright with nothing drawn, top left first and clockwise round a convex quad (an
+    area of at least 0.04% of the picture). That quad is drawn flat and square: the picture is as wide as the
+    quad's longer top or bottom side and as high as its longer left or right side. Its `shape` is "free" and its
+    edges are the corners' bounds (the engine sets them). `CropParams` gains `corners: NotRequired[list[list[float]]]`.
+    Named "Crop squared". INVALID_INPUT for corners that are not four [x, y] in 0..1, anticlockwise, crossed or a
+    sliver.
+  - add_edit and update_edit: saving a crop with corners puts it first in the photo's list and takes off the
+    straighten and any other crop, in the same Undo step (the squared print is level and is the crop). A straighten
+    added later is drawn on the squared picture. Undo puts the straighten and the old crop back; Back to the
+    original takes it off; quarter turns turn its corners (the corner now at the top left first).
+  - find_crop_suggestions: a border suggestion for a print that is turned or seen at an angle is that perspective
+    crop: `crop` has the print's corners (equal to `print_corners`), `angle` is 0.0, the reason "Finds the print and
+    squares it". A print lying straight keeps the straight crop ("Finds the print and crops to it"). The note "This
+    print is photographed at an angle; a perspective fix is not available yet" is gone.
+  - `core/shared/edit_maths.py`: `crop()` draws a crop with corners with the new `perspective()` (Pillow's
+    perspective transform, bicubic) and `perspective_size()`; so the preview, thumbnails, the screen image and
+    exports (CC-029, images.run_write_edited_copy) all draw it, and the archive file is never written.
+  - Not a contract change, same work: the print finder gains a document-scanner path (core/edits/_scanfinder.py:
+    multi-channel edges, outlines and straight lines, GrabCut), so a borderless print on dark wood, black cloth, a
+    grey desk, granite or a tablecloth is found; still never a guess.
+- Tests: contract tests `test_a_perspective_crop_goes_first_in_place_of_the_straighten_and_crop`,
+  `test_a_perspective_crop_turns_with_the_photo`, the bad-corner cases of `test_bad_instructions_are_refused` and the
+  perspective checks in `_check_suggestion` and `test_crop_suggestions_for_a_print` (tests/contracts/test_edits.py,
+  stand-in and real); module tests tests/modules/edits/test_perspective.py (drawn square at its measured size, the
+  preview, thumbnail, screen image and export, Undo, Back to the original, the file untouched, quarter turns, Crop for
+  me on generated dark prints), test_autocrop.py, test_scanfinder.py and the benchmark (test_print_finder_bench.py);
+  Vitest screens/src/edit/squared.test.tsx; types in `screens/src/api/types.ts`.
+- Screens (src/edit): a suggestion whose crop has corners opens the crop tool on the photo with no straighten and no
+  crop, draws the print's own four corners with its outline and the outside darkened, and each corner drags freely
+  (arrow keys move the one chosen; the loupe sits on the pointer); a move that would fold the outline over is not
+  made. Crop saves it with one call. Crop opens a squared photo on its corners; choosing a shape goes back to a box.
+  What you changed lists it as "Squared · Print found, perspective fixed".
+- Who is affected: edits (C12), images (C7) and every export through edit_maths; the Edit view's crop tool. C7's
+  reduced decode counts a perspective crop by its bounds, as a crop. The Help page on editing does not mention
+  squaring yet.
+- Status: done

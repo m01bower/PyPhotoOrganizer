@@ -1,6 +1,7 @@
 /*
  * Scene scripts for `--scene crop-for-me` (shoot.py SCENES): Crop for me on a print lying on a brown
- * desk (flat, and seen at an angle), on a crooked scanned print and on an ordinary photo with one clear subject, each with its suggestion shown and then accepted, and the
+ * desk (flat, and seen at an angle), on a borderless dark print on dark wood (squared by a perspective
+ * crop, CC-049: its own corners drawn, dragged one by one), on a crooked scanned print and on an ordinary photo with one clear subject, each with its suggestion shown and then accepted, and the
  * corners crop offered live while a square-cropped photo is straightened by hand. The two photos are
  * painted by tests/visual/scene_crop.py, which names them in PYPHOTO_CROP_SCENE. A shot that changes a
  * photo returns a clean-up that takes every change off again.
@@ -31,6 +32,16 @@ async function cropForMe(ui) {
   await ui.key('C', ['shift']);
   await ui.waitFor({ selector: '.ed-crop' }, 15000);
   await ui.settle(800);
+}
+
+/** The first corner to drag: the print's top left corner when it is squared (CC-049), else the box's. */
+const FIRST_CORNER = `(() => { const q = document.querySelector('.ed-quad-corner');
+  const el = q || document.querySelector('.ed-corner.tl'); const b = el.getBoundingClientRect();
+  return q ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : { x: b.left + 2, y: b.top + 2 }; })()`;
+
+async function quadShown(ui) {
+  const n = await ui.eval(`document.querySelectorAll('.ed-quad-corner').length`);
+  if (n !== 4) ui.note(`FAILED: the print's four corners are not drawn (${n})`);
 }
 
 async function accept(ui) {
@@ -64,8 +75,52 @@ module.exports = {
   async CropForMeAngled(ui) {
     const id = await openEdit(ui, 'angled');
     await cropForMe(ui);
-    if (!(await ui.has({ selector: '.ed-outline-note' }))) ui.note('no note beside the outline');
+    await quadShown(ui);
     return cleanup(ui, id);
+  },
+  async CropForMeAngledDone(ui) {
+    const id = await openEdit(ui, 'angled');
+    await cropForMe(ui);
+    await accept(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeDark(ui) {
+    const id = await openEdit(ui, 'dark');
+    await cropForMe(ui);
+    await quadShown(ui);
+    return cleanup(ui, id);
+  },
+  async CropForMeDarkDone(ui) {
+    const id = await openEdit(ui, 'dark');
+    await cropForMe(ui);
+    await accept(ui);
+    return cleanup(ui, id);
+  },
+  // The dark print's bottom right corner dragged on its own, the mouse still down: the corner follows
+  // the pointer freely, the loupe sits on the pointer.
+  async CropForMeDarkDrag(ui) {
+    const id = await openEdit(ui, 'dark');
+    await cropForMe(ui);
+    await quadShown(ui);
+    const r = await ui.eval(`(() => { const b = document.querySelectorAll('.ed-quad-corner')[2].getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    ui.mouse('mouseMove', r.x, r.y);
+    ui.mouse('mouseDown', r.x, r.y);
+    for (let i = 1; i <= 12; i++) {
+      ui.mouse('mouseMove', r.x - i * 3, r.y + i);
+      await ui.sleep(16);
+    }
+    await ui.waitFor({ selector: '.ed-loupe' }, 3000);
+    await ui.settle(600);
+    const l = await ui.eval(`(() => { const b = document.querySelector('.ed-loupe').getBoundingClientRect();
+      const c = document.querySelectorAll('.ed-quad-corner')[2].getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, cx: c.left + c.width / 2, cy: c.top + c.height / 2 }; })()`);
+    if (Math.abs(l.x - (r.x - 36)) > 1 || Math.abs(l.y - (r.y + 12)) > 1) ui.note(`FAILED: the loupe is not on the pointer (${JSON.stringify(l)})`);
+    if (Math.abs(l.cx - (r.x - 36)) > 2 || Math.abs(l.cy - (r.y + 12)) > 2) ui.note(`FAILED: the corner did not follow the pointer (${JSON.stringify(l)})`);
+    return async () => {
+      ui.mouse('mouseUp', r.x - 36, r.y + 12);
+      await ui.post('edits/delete_edits', { photo_ids: [id] });
+    };
   },
   async CropForMeOrdinary(ui) {
     const id = await openEdit(ui, 'subject');
@@ -77,8 +132,7 @@ module.exports = {
   async CropLoupe(ui) {
     const id = await openEdit(ui, 'desk');
     await cropForMe(ui);
-    const r = await ui.eval(`(() => { const b = document.querySelector('.ed-corner.tl').getBoundingClientRect();
-      return { x: b.left + 2, y: b.top + 2 }; })()`);
+    const r = await ui.eval(FIRST_CORNER);
     ui.mouse('mouseMove', r.x, r.y);
     ui.mouse('mouseDown', r.x, r.y);
     for (let i = 1; i <= 10; i++) {
@@ -146,7 +200,7 @@ module.exports = {
     if (!(await ui.has({ selector: '.ed-fit.grab' }))) ui.note('FAILED: no grab hand while Space is held');
     // drag the box's top left corner (off screen at 300%) toward the middle of the stage
     for (let pass = 0; pass < 3; pass++) {           // a few drags, as a hand would
-      const k = await ui.eval(`(() => { const b = document.querySelector('.ed-corner.tl').getBoundingClientRect(); return { x: b.left, y: b.top }; })()`);
+      const k = await ui.eval(FIRST_CORNER);
       const dx = Math.max(-450, Math.min(450, c.x - k.x - 200));
       const dy = Math.max(-350, Math.min(350, c.y - k.y - 150));
       if (Math.abs(dx) < 5 && Math.abs(dy) < 5) break;

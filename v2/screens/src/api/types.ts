@@ -442,6 +442,7 @@ export interface CropParams {
   top: number;
   right: number;
   bottom: number;
+  corners?: number[][];
 }
 
 /** One "Crop for me" suggestion (CC-028). */
@@ -2484,7 +2485,7 @@ export interface ApiFunctions {
   "dates/start_check_archive": { params: {  }; result: number };
   /** Score photos again under the current weights and rules: every photo not yet approved, or only one import session's, or only the photos given. */
   "dates/start_rescore": { params: { session_id?: string | null; photo_ids?: number[] | null }; result: number };
-  /** Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view). */
+  /** Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view); a perspective crop goes first instead, in place of the straighten and any other crop (CC-049). */
   "edits/add_edit": { params: { photo_ids: number[]; edit: NewEdit }; result: BatchResult };
   /** Back to the original: remove every instruction and quarter turn from the photos. */
   "edits/delete_edits": { params: { photo_ids: number[] }; result: BatchResult };

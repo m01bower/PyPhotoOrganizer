@@ -22,7 +22,7 @@ from core.edits import _printfinder
 from core.edits._autocrop import Box, Point
 
 NO_PRINT = "No print with clear edges was found."
-AT_AN_ANGLE = "This print is photographed at an angle; a perspective fix is not available yet"
+SQUARES = "Finds the print and squares it"
 SQUARE = 1.5                 # degrees: a squared print whose corners are all this near 90 is a rectangle
 INSET = 0.004                # fraction of each side trimmed inside the print's edge (its soft edge)
 
@@ -66,7 +66,7 @@ def find_border(img: Image.Image) -> Border | None:
     angle = round(-lean(corners), 2)
     if abs(angle) < 0.15:
         angle = 0.0
-    reason = "Finds the print and squares it" if angle else "Finds the print and crops to it"
+    reason = SQUARES if angle else "Finds the print and crops to it"
     return Border(corners, angle, reason, corner_error(corners) > SQUARE, len(prints))
 
 
