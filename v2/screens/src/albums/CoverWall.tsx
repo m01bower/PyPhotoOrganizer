@@ -4,9 +4,10 @@
  * in: Pinned first, then one group per album that holds albums (its heading opens it), then "Not
  * in a group" for the top-level albums that hold none. Each cover shows its first photo, its name
  * and count, and "Smart" and "Shared" marks. Covers can be dragged onto another cover or a heading
- * to put them inside it. EmptyAlbums is the start with no albums at all (frame 9).
+ * to put them inside it. Right-click a cover: Open, Choose its cover… (opens the album, where a photo's
+ * right-click has Set as album cover) and Use its first photo as cover (CC-062). EmptyAlbums is the start with no albums at all (frame 9).
  */
-import { ChevronDown, Filter as FilterIcon, PanelTop, Plus, Users } from "lucide-react";
+import { ChevronDown, Filter as FilterIcon, FolderOpen, ImageMinus, ImageUp, PanelTop, Plus, Users } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import type { AlbumNode, PhotoSummary } from "../api/types";
 import { Popover } from "../components/Popover";
@@ -21,10 +22,14 @@ interface DropProps {
   onDrop: (e: DragEvent) => void;
 }
 
-export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps, dragAlbum, dropOn, tools }: {
+export function CoverWall({ albums, covers, onOpen, onChooseCover, onFirstPhotoCover, onNew, onNewSmart, dropProps, dragAlbum, dropOn, tools }: {
   albums: AlbumNode[];
   covers: Map<number, PhotoSummary | null>;
   onOpen: (id: number) => void;
+  /** Open the album to pick the photo for its cover. */
+  onChooseCover?: (id: number) => void;
+  /** Go back to the album's first photo as its cover. */
+  onFirstPhotoCover?: (id: number) => void;
   onNew: () => void;
   onNewSmart: () => void;
   dropProps: (key: string, target: number | null) => DropProps;
@@ -36,6 +41,7 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
   const [order, setOrder] = useState<Order>("name");
   const [sortOpen, setSortOpen] = useState(false);
   const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState<string | null>(null);
 
   const shown = (list: AlbumNode[]) =>
     list
@@ -52,7 +58,16 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
     const key = `${group}:${a.album_id}`;
     return (
       <li key={key}>
-        <button className={`al-cover${dropOn === key ? " drop" : ""}`} onClick={() => onOpen(a.album_id)} {...dragAlbum(a.album_id)} {...dropProps(key, a.album_id)}>
+        <button
+          className={`al-cover${dropOn === key ? " drop" : ""}`}
+          onClick={() => onOpen(a.album_id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu(key);
+          }}
+          {...dragAlbum(a.album_id)}
+          {...dropProps(key, a.album_id)}
+        >
           <span className="al-cover-img">
             <AlbumThumb photo={covers.get(a.album_id)} size="medium" big smart={a.membership === "filter"} />
             <span className="al-cover-marks">
@@ -72,6 +87,19 @@ export function CoverWall({ albums, covers, onOpen, onNew, onNewSmart, dropProps
             <strong>{a.name}</strong> <span className="muted">{a.photo_count_with_sub_albums.toLocaleString()}</span>
           </span>
         </button>
+        {menu === key && (
+          <Popover onClose={() => setMenu(null)} className="al-cover-menu" label={`${a.name}: cover`}>
+            <button className="menu-item" onClick={() => { setMenu(null); onOpen(a.album_id); }}>
+              <FolderOpen size={15} aria-hidden="true" /> Open {a.name}
+            </button>
+            <button className="menu-item" onClick={() => { setMenu(null); (onChooseCover ?? onOpen)(a.album_id); }}>
+              <ImageUp size={15} aria-hidden="true" /> Choose its cover…
+            </button>
+            <button className="menu-item" onClick={() => { setMenu(null); onFirstPhotoCover?.(a.album_id); }}>
+              <ImageMinus size={15} aria-hidden="true" /> Use its first photo as cover
+            </button>
+          </Popover>
+        )}
       </li>
     );
   };

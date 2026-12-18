@@ -1252,6 +1252,14 @@ export interface JobStatus {
   finished: string | null;
 }
 
+export interface LastExport {
+  exported: string;
+  destination_name: string;
+  photos: number;
+  folder: string | null;
+  exists: boolean;
+}
+
 /** One sample file Move into standard layout would move. Folders are shown as text, relative to the disk. */
 export interface LayoutMove {
   photo_id: number;
@@ -2528,6 +2536,8 @@ export interface ApiFunctions {
   "albums/find_albums": { params: { text: string; include_filter_albums?: boolean; cursor?: string | null; page_size?: number | null }; result: Page<AlbumNode> };
   /** One album with every setting and its counts. */
   "albums/get_album": { params: { album_id: number }; result: AlbumDetail };
+  /** The photo an album shows as its cover (CC-062), on the cover wall and in the album list. */
+  "albums/get_album_cover": { params: { album_id: number }; result: PhotoSummary | null };
   /** One draft with its changes in order. */
   "albums/get_album_draft": { params: { draft_id: string }; result: AlbumDraft };
   /** Drafts not yet written or discarded, newest first, so the editor can reopen one after a restart. */
@@ -2564,6 +2574,8 @@ export interface ApiFunctions {
   "albums/remove_album_draft_change": { params: { draft_id: string; seq: number }; result: AlbumDraft };
   /** Take photos out of a hand-picked album; they stay in the archive. */
   "albums/remove_from_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
+  /** Set as album cover (CC-062): choose the photo the album shows, or None to go back to its first photo. */
+  "albums/set_album_cover": { params: { album_id: number; photo_id: number | null }; result: PhotoSummary | null };
   /** Change kind: hand-picked to smart (with its new rules) or smart to hand-picked. */
   "albums/set_album_membership": { params: { album_id: number; membership: Membership; rules?: Filter | null }; result: AlbumDetail };
   /** Use this order: the given photos first, in this order; the album's other photos follow in their old order. */
@@ -2650,12 +2662,16 @@ export interface ApiFunctions {
   "checkout/approve_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
   /** One check-out with its status and outcome. */
   "checkout/get_check_out": { params: { check_out_id: number }; result: CheckOut };
+  /** Where the newest export went (CC-061), for "Last export: <folder> · Show folder". */
+  "checkout/get_last_export": { params: {  }; result: LastExport | null };
   /** The sidecar types written on export (standard XMP by default). */
   "checkout/get_sidecar_formats": { params: {  }; result: string[] };
   /** What came back changed, field by field ("Date: 2013-07-20 → 2014-07-20"), with conflicts flagged. */
   "checkout/list_check_in_changes": { params: { check_out_id: number; cursor?: string | null; page_size?: number | null }; result: Page<CheckInChange> };
   /** Check-outs, newest first, optionally only one status or one photo. */
   "checkout/list_check_outs": { params: { status?: CheckOutStatus | null; photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<CheckOut> };
+  /** Which of these photos are checked out now (CC-060), for the Checked out badge on every grid. */
+  "checkout/list_checked_out_photos": { params: { photo_ids: number[] }; result: number[] };
   /** Every export, newest first, optionally for one photo. */
   "checkout/list_export_log": { params: { photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<ExportRecord> };
   /** What an export would write for each photo: the image and each sidecar, with warnings. */
@@ -3157,6 +3173,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "albumexport/list_exported_albums",
   "albums/find_albums",
   "albums/get_album",
+  "albums/get_album_cover",
   "albums/get_album_draft",
   "albums/list_album_drafts",
   "albums/list_album_history",
@@ -3177,6 +3194,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "backup/get_backup_status",
   "backup/list_backup_snapshots",
   "checkout/get_check_out",
+  "checkout/get_last_export",
   "checkout/get_sidecar_formats",
   "checkout/list_check_in_changes",
   "checkout/list_check_outs",

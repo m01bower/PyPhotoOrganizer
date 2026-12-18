@@ -343,6 +343,45 @@ describe("Waiting for approval", () => {
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [4], date: { value: "1982-08", precision: "month" } }]));
   });
 
+  it("the right date comes from the shared date picker, whose keys never reach the window", async () => {
+    engine.on("review/set_taken_date", () => ({ changed: 1, failed: [] }));
+    open("waiting");
+    fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+    });
+    const box = await screen.findByLabelText("The right date");
+    const picker = box.closest(".date-picker") as HTMLElement;
+    expect(picker).not.toBeNull();
+    expect(within(picker).getByRole("group", { name: "How exact" })).toBeInTheDocument();
+    // A, D and the arrows typed in the picker stay there: nothing approved, rejected or moved.
+    for (const key of ["a", "d", "ArrowRight", "c"]) fireEvent.keyDown(box, { key });
+    expect(engine.callsTo("archive/approve_waiting_photos")).toEqual([]);
+    expect(engine.callsTo("archive/reject_waiting_photos")).toEqual([]);
+    // Nothing chosen yet: Use this date says what to do and asks nothing of the engine.
+    fireEvent.click(screen.getByRole("button", { name: "Use this date" }));
+    expect(await screen.findByText(/Choose the right date first/)).toBeInTheDocument();
+    expect(engine.callsTo("review/set_taken_date")).toEqual([]);
+    // Typed, then Enter in the picker's box.
+    fireEvent.change(box, { target: { value: "1982-08-14" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [4], date: { value: "1982-08-14", precision: "day" } }]));
+  });
+
+  it("Esc in the date picker closes its calendar first, then the correction, and leaves the selection", async () => {
+    open("waiting");
+    fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+    });
+    const box = await screen.findByLabelText("The right date");
+    fireEvent.keyDown(box, { key: "Escape" }); // the calendar closes
+    expect(screen.getByLabelText("The right date")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("The right date"), { key: "Escape" }); // then the correction
+    await waitFor(() => expect(screen.queryByLabelText("The right date")).toBeNull());
+    expect(within(screen.getByRole("complementary", { name: "Selected" })).getByText(/IMG_1004/)).toBeInTheDocument();
+  });
+
   it("Keep only the sharpest rejects the other shots; nothing is chosen before that", async () => {
     open("waiting");
     fireEvent.click(await screen.findByRole("tab", { name: /Similar shots/ }));

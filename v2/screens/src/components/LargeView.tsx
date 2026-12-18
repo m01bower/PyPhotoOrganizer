@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { call, photoImage } from "../api/client";
-import { Thumb } from "./Thumb";
+import { CheckedOutBadge, Thumb } from "./Thumb";
 import { issueSeriousness, issueWords, sortIssues } from "../api/filters";
 import type { PhotoDetail } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
@@ -295,6 +295,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
                 <div className="badge stars-badge">
                   <Stars value={photo.rating} onSet={(n) => void marks.setRating(one, n)} />
                 </div>
+              </div>
+              <div className="corner br">
+                <CheckedOutBadge photo={photo} large />
               </div>
             </div>
           )}

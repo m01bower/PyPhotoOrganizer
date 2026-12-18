@@ -894,6 +894,29 @@ def set_album_pinned(ctx: RequestContext, album_id: AlbumId, pinned: bool) -> Al
     return _detail(ctx, a)
 
 
+def get_album_cover(ctx: RequestContext, album_id: AlbumId) -> PhotoSummary | None:
+    a = _album(album_id)
+    own = _members(ctx, album_id)
+    chosen = a.get("cover_photo_id")
+    lib = fakes.library().photos
+    if chosen in lib and (chosen in own or chosen in _members_below(ctx, album_id)):
+        return fakes.summary(lib[chosen])
+    below = not own and bool(_descendants(album_id))
+    first = list_album_photos(ctx, album_id, below, page_size=1)["items"]
+    return first[0] if first else None
+
+
+def set_album_cover(ctx: RequestContext, album_id: AlbumId, photo_id: PhotoId | None) -> PhotoSummary | None:
+    a = _album(album_id)
+    if photo_id is not None:
+        if not isinstance(photo_id, int) or isinstance(photo_id, bool):
+            raise invalid("photo_id", "a photo ID, or nothing for the album's first photo")
+        if photo_id not in _members(ctx, album_id) and photo_id not in _members_below(ctx, album_id):
+            raise invalid("photo_id", "that photo is not in this album")
+    a["cover_photo_id"] = photo_id
+    return get_album_cover(ctx, album_id)
+
+
 def set_album_shared_with(ctx: RequestContext, album_id: AlbumId, person_ids: list[PersonId]) -> AlbumDetail:
     a = _album(album_id)
     if not isinstance(person_ids, list) or any(not isinstance(p, int) or isinstance(p, bool) for p in person_ids):

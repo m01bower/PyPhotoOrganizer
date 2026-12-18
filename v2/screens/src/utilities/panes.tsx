@@ -19,6 +19,7 @@ import type {
   UtilityKey,
   WritePreview,
 } from "../api/types";
+import { LastExportLine } from "../export/LastExport";
 import { useNotices } from "../state/notices";
 
 export type Options = Record<string, unknown>;
@@ -444,6 +445,7 @@ function ExportsPreviewPane() {
                   : "No album has export on."}
               </span>
             </p>
+            <LastExportLine />
           </section>
         );
       }}

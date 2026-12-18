@@ -22,7 +22,7 @@
  * Album changes save at once (no Write step); what reaches the photo files is still decided by
  * Settings › Features › Write into files, as everywhere else.
  */
-import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, Info, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
+import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, ImageUp, Info, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
@@ -169,7 +169,9 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
   // Photos removed from the album (or deleted) leave the selection when the grid loads again.
   useSelectionPrune(gridFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
-  const covers = useCovers(albums);
+  // Set as album cover (CC-062) loads the covers again.
+  const [coverVersion, setCoverVersion] = useState(0);
+  const covers = useCovers(albums, coverVersion);
 
   const changedAll = useCallback(() => {
     void reload();
@@ -277,8 +279,37 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       fail(e, "Remove from album");
     }
   };
+  /** Set as album cover (CC-062): the one chosen photo becomes the cover the wall and the list show. */
+  const setCover = async (ids: number[]) => {
+    if (!detail) return;
+    const album = detail;
+    if (ids.length !== 1)
+      return notify(ids.length ? `Choose just one photo to be the cover of ${album.name}.` : `Click the photo you want on the cover of ${album.name}, then choose Set as album cover.`);
+    try {
+      await call("albums/set_album_cover", { album_id: album.album_id, photo_id: ids[0] });
+      setCoverVersion((v) => v + 1);
+      notify(`This photo is now the cover of ${album.name}.`, "done", {
+        label: "Use the first photo",
+        run: () => void firstPhotoCover(album.album_id, album.name),
+      });
+    } catch (e) {
+      fail(e, "Set as album cover");
+    }
+  };
+  /** Back to the album's first photo as its cover. */
+  const firstPhotoCover = async (albumId: number, name: string) => {
+    try {
+      await call("albums/set_album_cover", { album_id: albumId, photo_id: null });
+      setCoverVersion((v) => v + 1);
+      notify(`${name} shows its first photo as its cover again.`, "done");
+    } catch (e) {
+      fail(e, "Use the first photo as cover");
+    }
+  };
+  const inAlbum = mode.kind === "album" && !!detail && !converting;
   const extras: GridExtra[] = [
     { label: "Details", run: openDetails, keys: "I", menuOnly: true },
+    ...(inAlbum ? [{ label: "Set as album cover", run: () => void setCover(targetIds(selection)), icon: <ImageUp size={14} aria-hidden="true" /> }] : []),
     ...(handPicked ? [{ label: "Remove from album", run: () => void removeFromAlbum(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }] : []),
   ];
   const order = data.order;
@@ -477,6 +508,11 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
         albums={albums}
         covers={covers}
         onOpen={open}
+        onChooseCover={(id) => {
+          open(id);
+          notify("Right-click the photo you want on the cover, then choose Set as album cover.");
+        }}
+        onFirstPhotoCover={(id) => void firstPhotoCover(id, albums.find((a) => a.album_id === id)?.name ?? "The album")}
         onNew={() => startNew(false)}
         onNewSmart={() => startNew(true)}
         dropProps={dropProps}

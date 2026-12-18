@@ -1250,3 +1250,87 @@ the engine-only `run_set_review_status`. Owners to build:
   tests/contracts/test_storage.py (stand-in and real); desktop test/engine.test.js (the pointer read at start, a move
   finished by the real engine); Vitest src/setup/setup.test.tsx.
 - Status: done (this commit).
+
+### CC-060 · Which photos are checked out, for every grid's Checked out badge
+- Asked by: the operator through the later-items builder, 2026-12-18 (a "Checked out" badge on photos out for
+  editing in another app, which Settings can turn off; Export's "Check out" tick box stays the only way to check a
+  photo out, with no right-click "Edit in another app"). Built by the later-items builder, acting for the architect.
+- Why: no PhotoSummary says whether a photo is checked out, and summaries come from many modules (filters, albums,
+  similar, places, review, Trash). As for the Edited badge (CC-053), one batched question covers every grid, rather
+  than a new field every module would have to fill.
+- Change:
+  - `checkout.list_checked_out_photos(ctx, photo_ids: list[PhotoId]) -> list[PhotoId]` (new, published, read
+    only): the IDs given that have a check-out with status Out, in the order given, each once; unknown IDs left out.
+    INVALID_INPUT for anything but a list of photo IDs, or more than 500. Stand-in: its own check-outs (photo 7 is
+    Out at the start). types.ts regenerated.
+  - No schema, shape or error change. The setting is the device's own (Settings › Appearance, kept in the browser
+    like the theme and Marks on photos, D-22), so it needs no settings key.
+- Screens: `components/Thumb.tsx` gains `PhotoFlagStore` (EditedStore is now one of them), `checkedOutStore`,
+  `useCheckedOut` and `CheckedOutBadge` ("Out" with an icon on small photos, "Checked out" in the large view), drawn
+  by Thumb, PhotoCell, the compare grid and the large view; the store is cleared with the Edited answers after each
+  change. Settings › Appearance › Photo grid: "Show a Checked out badge on photos out for editing", on by default;
+  while it is off the engine is not asked.
+- Tests: contract test `test_list_checked_out_photos_names_only_photos_out` (stand-in and real); Vitest
+  src/__tests__/checkedOutBadge.test.tsx.
+- Who is affected: checkout (L5); the screens.
+- Status: done
+
+### CC-061 · Where the last export went, for a lasting "Show folder"
+- Asked by: the operator through the later-items builder, 2026-12-18 (Show folder after an export was only a button
+  on a notice that fades). Built by the later-items builder, acting for the architect.
+- Why: the desktop's showPickedFolder opens only a folder picked with Choose… this session, so the export folder
+  could not be opened again later. The engine already records each export's destination (an export root with this
+  computer's location), so it can name the folder and the desktop can check it, as Open original does (CC-056).
+- Change:
+  - `checkout.get_last_export(ctx) -> LastExport | None` (new, published, read only). `LastExport` is `{exported: str,
+    destination_name: str, photos: int, folder: str | None, exists: bool}`: the newest ExportLog row's time and root
+    name, how many photos its job wrote, the root's location on this computer (None when this computer does not know
+    it) and whether a folder is there now. None when nothing was ever exported. An exception to "paths never cross a
+    contract", as in CC-056: `folder` is for the desktop's Show folder (and the browser's "the photos are in …"), and
+    is never stored by a screen. Stand-in: the made-up folder of its first two exports, then the folder of each
+    export it is asked for (it writes no files). types.ts regenerated.
+  - Desktop (C18): the preload's fifth function `showLastExportFolder()`, which takes nothing. The main process
+    checks the caller, asks the engine for `checkout/get_last_export`, and opens the folder with `shell.openPath`
+    only when it is an absolute path whose real path (symlinks followed) is an existing directory
+    (`src/photofiles.js` `checkedFolder`). It answers `{ok, reason}`: refused, engine, none, unknown, missing, open.
+    `scripts/check-security.js` and the smoke test's bridge list name it; showPickedFolder is unchanged.
+  - No schema or error change.
+- Screens: `export/LastExport.tsx`, "Last export: <folder> · <day> · <n> photos · Show folder" (the name shown, the
+  path only in a tooltip, D-30), at the bottom of the Export window's choices and in Utilities › Refresh all exports;
+  a folder that is not there or a computer that does not know it is explained in plain words; in a browser it says
+  where the photos are.
+- Tests: contract test `test_last_export_names_its_folder_for_show_folder` (stand-in and real); desktop
+  test/photofiles.test.js (an existing folder, a symlink, a file, a missing folder, a relative or unknown path);
+  Vitest src/export/lastExport.test.tsx.
+- Who is affected: checkout (L5), the desktop wrapper (C18), the screens.
+- Status: done
+
+### CC-062 · Set as album cover; schema 7
+- Asked by: the operator through the later-items builder, 2026-12-18 (an album's cover was always its first
+  photo). Built by the later-items builder, acting for the architect.
+- Change:
+  - Schema 7: `Albums.cover_photo_id INTEGER REFERENCES PhotoIds(photo_id)`, NULL by default. Upgrade 6 to 7
+    (`core/db/connection.py` `_upgrade_6_to_7`): one ALTER TABLE in one transaction, after the safety copy every
+    upgrade gets; a database whose Albums already has the column only gets its version raised.
+  - `albums.set_album_cover(ctx, album_id, photo_id: PhotoId | None) -> PhotoSummary | None` (new, published): the
+    photo must be in the album or an album inside it (hand-picked, or matching a smart album's rules); None goes
+    back to the first photo. Stored through the album's Op (audited as field cover_photo_id; the same value again
+    records nothing); allowed on protected albums, as Pin is; not in AlbumHistory, so Undo album change does not
+    take it back. Returns the cover now shown. NOT_FOUND (album), INVALID_INPUT (a photo not in the album, or not a
+    photo ID).
+  - `albums.get_album_cover(ctx, album_id) -> PhotoSummary | None` (new, published, read only): the chosen cover
+    while it is still in the album or an album inside it (not removed, not in the delete vault, still matching the
+    rules), else the first photo as list_album_photos orders it, for an album with no photos of its own the first
+    photo of the albums inside it, else None. NOT_FOUND.
+  - Stand-in: the same rules over its made-up albums. types.ts regenerated. No error change.
+- Screens: `albums/covers.tsx` asks get_album_cover for each album (the wall and the album list), again after a cover
+  is set; inside an album (hand-picked or smart) the photo menu and the selection bar have Set as album cover, for
+  one photo (more than one, or none, is explained), with a notice whose button goes back to the first photo; on the
+  cover wall a cover's right-click has Open, Choose its cover… (opens the album and says how) and Use its first
+  photo as cover.
+- Tests: contract test `test_album_cover_is_chosen_and_falls_back_to_the_first_photo` (stand-in and real); module
+  tests tests/modules/albums/test_cover.py (a deleted cover, the audit, a protected album, the 6 to 7 upgrade);
+  Vitest src/albums/albumCover.test.tsx.
+- Who is affected: albums (C9), the schema (every module opens schema 7), the screens. Another builder changing the
+  schema at the same time must take schema 8.
+- Status: done

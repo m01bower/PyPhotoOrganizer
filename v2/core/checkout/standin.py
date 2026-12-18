@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from core.checkout.service import (CheckInChange, CheckOut, CheckOutStatus, ExportMode, ExportPicture,
-                                   ExportPreview, ExportRecord)
+                                   ExportPreview, ExportRecord, LastExport)
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
@@ -42,6 +42,8 @@ def _start() -> dict[str, Any]:
                  "destination_name": "Lightroom out", "mode": "enriched", "sidecar_format": "xmp"},
                 {"export_id": 2, "photo_id": 7, "exported": "2026-11-20T10:00:00Z", "job_id": None,
                  "destination_name": "Lightroom out", "mode": "enriched", "sidecar_format": "xmp"}],
+        # CC-061: the folder of each export by its log ID (made up for the first two; never shown)
+        "folders": {1: "/media/Photos/Lightroom out", 2: "/media/Photos/Lightroom out"},
         "next": {"check_out": 3, "export": 3},
     }
 
@@ -144,6 +146,7 @@ def _export_handler(h: JobHandle) -> dict[str, Any]:
             _state["log"].append({"export_id": eid, "photo_id": pid, "exported": _now(), "job_id": h.job_id,
                                   "destination_name": p["destination_name"], "mode": p["mode"],
                                   "sidecar_format": p["formats"][0]})
+            _state["folders"][eid] = p["destination"]
             if p["check_out"]:
                 cid = _state["next"]["check_out"]
                 _state["next"]["check_out"] += 1
@@ -167,7 +170,8 @@ def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str
     runtime.jobs().register("export_photos", _export_handler)
     return runtime.jobs().submit(ctx, "export_photos", {
         "photo_ids": list(dict.fromkeys(photo_ids)), "mode": mode, "check_out": bool(check_out), "formats": formats,
-        "destination_name": os.path.basename(destination.rstrip("/\\")) or destination})
+        "destination_name": os.path.basename(destination.rstrip("/\\")) or destination,
+        "destination": os.path.normpath(destination)})
 
 
 def _check_in_handler(h: JobHandle) -> dict[str, Any]:
@@ -218,6 +222,16 @@ def list_check_outs(ctx: RequestContext, status: CheckOutStatus | None = None, p
         items = [_shape(cid, c) for cid, c in sorted(_state["check_outs"].items(), reverse=True)
                  if (status is None or c["status"] == status) and (photo_id is None or c["photo_id"] == photo_id)]
     return _page(items, cursor, page_size)
+
+
+def list_checked_out_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    if not isinstance(photo_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of photo IDs is needed")
+    if len(photo_ids) > 500:
+        raise invalid("photo_ids", "at most 500 photos at a time")
+    with fakes.lock():
+        out = {c["photo_id"] for c in _state["check_outs"].values() if c["status"] == "Out"}
+    return [i for i in dict.fromkeys(photo_ids) if i in out]
 
 
 def _get(cid: int) -> dict[str, Any]:
@@ -273,6 +287,18 @@ def list_export_log(ctx: RequestContext, photo_id: PhotoId | None = None, cursor
             p = lib.photos.get(r["photo_id"]) or lib.vault.get(r["photo_id"])
             items.append({**r, "file_hash": p.file_hash if p else ""})
     return _page(items, cursor, page_size)
+
+
+def get_last_export(ctx: RequestContext) -> LastExport | None:
+    with fakes.lock():
+        if not _state["log"]:
+            return None
+        last = _state["log"][-1]
+        same = {r["photo_id"] for r in _state["log"]
+                if (r["job_id"] == last["job_id"] if last["job_id"] is not None else r is last)}
+        folder = _state["folders"].get(last["export_id"])
+    return {"exported": last["exported"], "destination_name": last["destination_name"], "photos": len(same),
+            "folder": folder, "exists": bool(folder) and os.path.isdir(folder or "")}
 
 
 def get_sidecar_formats(ctx: RequestContext) -> list[str]:

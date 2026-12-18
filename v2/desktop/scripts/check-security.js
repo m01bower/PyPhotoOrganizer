@@ -112,6 +112,7 @@ function checkSecurity() {
     ["ipcMain.handle('pyphoto:show-log-folder', (event) => {\n    if (security.isAllowedUrl(event.senderFrame.url, engineOrigin))", 'Show log folder checks the caller'],
     ["ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder)", 'Show folder handler'],
     ["ipcMain.handle('pyphoto:open-photo-file', openPhotoFile)", 'open photo file handler'],
+    ["ipcMain.handle('pyphoto:show-last-export-folder', showLastExportFolder)", 'Show last export folder handler'],
     ['security.placeholderFile(request.url)', 'app scheme serving only the placeholder files'],
   ];
   for (const [needle, what] of mustHave) if (!main.includes(needle)) problems.push(`src/main.js lost its ${what} (${needle})`);
@@ -128,15 +129,24 @@ function checkSecurity() {
     problems.push('src/main.js open photo file no longer checks the caller, the request and the file on disk');
   }
 
-  // 4. The preload exposes the folder picker, Show log folder, Show folder and open photo file, and nothing else.
+  if (!/async function showLastExportFolder\(event\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\) return \{ ok: false, reason: 'refused' \};/.test(main) ||
+      !main.includes('photoFiles.checkedFolder(last)')) {
+    problems.push('src/main.js Show last export folder no longer checks the caller and the folder on disk');
+  }
+
+  // 4. The preload exposes the folder picker, Show log folder, Show folder, open photo file and Show last
+  // export folder, and nothing else.
   const preload = read('src/preload.js');
   const exposed = preload.match(/exposeInMainWorld\(/g) || [];
   if (exposed.length !== 1 || !/exposeInMainWorld\('pyphotoDesktop'/.test(preload)) {
     problems.push('src/preload.js must expose exactly one bridge, pyphotoDesktop');
   }
   const bridgeFns = (preload.match(/^\s{2}(\w+)\s*:/gm) || []).map((s) => s.trim().replace(/\s*:$/, ''));
-  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile') {
-    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder,showPickedFolder,openPhotoFile only`);
+  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder') {
+    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder only`);
+  }
+  if (!/showLastExportFolder: \(\) => ipcRenderer\.invoke\('pyphoto:show-last-export-folder'\)/.test(preload)) {
+    problems.push('src/preload.js showLastExportFolder must pass nothing from the page');
   }
   if (!/showLogFolder: \(\) => ipcRenderer\.invoke\('pyphoto:show-log-folder'\)/.test(preload)) {
     problems.push('src/preload.js showLogFolder must pass nothing from the page');

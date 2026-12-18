@@ -117,3 +117,7 @@ button.al-group-title { padding: 0; }
 
 /* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
 .al-person-x { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }
+/* Right-click on a cover (CC-062): Open, Choose its cover…, Use its first photo as cover. Big targets. */
+.al-covers > li { position: relative; }
+.al-cover-menu { min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
+.al-cover-menu .menu-item { display: flex; align-items: center; gap: 8px; min-height: 34px; }

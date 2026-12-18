@@ -5,6 +5,8 @@
  * data-accent (blue, violet, green, amber) and data-text-size (normal, large).
  * Marks on photos is Photo Review's own showMarks state (the View buttons change it too); it is
  * remembered here so it lasts from one start to the next.
+ * The Checked out badge (on unless turned off) is read by every grid through components/Thumb.tsx,
+ * which hears each change at once.
  */
 export type Accent = "blue" | "violet" | "green" | "amber";
 export type TextSize = "normal" | "large";
@@ -19,6 +21,7 @@ export const ACCENTS: { key: Accent; name: string; dark: string; light: string }
 const ACCENT_KEY = "pyphoto.accent";
 const TEXT_KEY = "pyphoto.textSize";
 const MARKS_KEY = "pyphoto.marks";
+const CHECKED_OUT_KEY = "pyphoto.checkedOutBadge";
 
 function read(key: string): string | null {
   try {
@@ -51,6 +54,23 @@ export function readShowMarks(): boolean {
 
 export function saveShowMarks(on: boolean): void {
   write(MARKS_KEY, on ? "on" : "off");
+}
+
+const checkedOutListeners = new Set<() => void>();
+
+/** Show a Checked out badge on photos out for editing (on unless turned off). */
+export function readShowCheckedOut(): boolean {
+  return read(CHECKED_OUT_KEY) !== "off";
+}
+
+export function saveShowCheckedOut(on: boolean): void {
+  write(CHECKED_OUT_KEY, on ? "on" : "off");
+  for (const fn of checkedOutListeners) fn();
+}
+
+export function subscribeShowCheckedOut(fn: () => void): () => void {
+  checkedOutListeners.add(fn);
+  return () => checkedOutListeners.delete(fn);
 }
 
 /** Put the saved accent and text size on the page (at start, and after each change). */

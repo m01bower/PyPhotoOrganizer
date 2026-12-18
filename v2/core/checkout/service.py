@@ -119,6 +119,14 @@ class ExportRecord(TypedDict):
     file_hash: str                 # the archive revision exported
 
 
+class LastExport(TypedDict):       # CC-061
+    exported: str                  # when the newest export was written (UTC)
+    destination_name: str          # the export root's name, as the screens show it
+    photos: int                    # photos that export wrote
+    folder: str | None             # where it is on this computer, for the desktop's Show folder only; None: not known here
+    exists: bool                   # that folder is there now
+
+
 @contract
 def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMode = "enriched",
                    sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> ExportPreview:
@@ -188,6 +196,19 @@ def list_check_outs(ctx: RequestContext, status: CheckOutStatus | None = None, p
 
 
 @contract
+def list_checked_out_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    """Which of these photos are checked out now (CC-060), for the Checked out badge on every grid.
+
+    Why: a photo out for editing in another app should not be changed here meanwhile; the grids show it.
+    Outcome: the IDs given that have a check-out with status Out, in the order given, each once.
+    Unknown IDs are left out.
+    Errors: INVALID_INPUT (not a list of photo IDs, or more than 500).
+    """
+    from core.checkout import _query
+    return _query.list_checked_out(ctx, photo_ids)
+
+
+@contract
 def get_check_out(ctx: RequestContext, check_out_id: int) -> CheckOut:
     """One check-out with its status and outcome.
 
@@ -232,6 +253,22 @@ def reject_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResul
     """
     from core.checkout import _checkin
     return _checkin.decide(ctx, check_out_ids, approve=False)
+
+
+@contract
+def get_last_export(ctx: RequestContext) -> LastExport | None:
+    """Where the newest export went (CC-061), for "Last export: <folder> · Show folder".
+
+    Why: after the notice with Show folder fades, the operator can still open the folder the photos
+    went to, in this session or a later one.
+    Outcome: the newest export's folder name, when, how many photos it wrote, and the folder on this
+    computer with whether it is there now; None when nothing was ever exported. An exception to
+    "paths never cross a contract" (as CC-056): the folder is for the desktop's Show folder, which
+    asks for it itself and opens it only if it is an existing folder; it is never stored by a screen.
+    Read only.
+    """
+    from core.checkout import _query
+    return _query.get_last_export(ctx)  # type: ignore[return-value]
 
 
 @contract

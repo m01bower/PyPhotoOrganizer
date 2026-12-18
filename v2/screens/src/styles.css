@@ -398,6 +398,9 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .thumb.inline .badge.edited { padding: 0 2px; line-height: 12px; }
 .thumb.inline .badge.edited svg { width: 9px; height: 9px; }
 .badge.edited { display: inline-flex; align-items: center; }
+.badge.checked-out { background: #6b4fa0; color: #fff; }
+.badge.checked-out.large { font-size: 15px; line-height: 22px; padding: 3px 9px; gap: 5px; }
+.thumb.inline .badge.checked-out span { display: none; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .red-x { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.15s; }
 /* The stroke width comes from RedX (a share of the photo's shorter side), so it grows with the photo. */

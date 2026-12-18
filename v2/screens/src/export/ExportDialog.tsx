@@ -10,6 +10,7 @@
  * the changes back) is a separate tick box, "Edit them in another app…", never ticked at the
  * start and never kept for the next export. After a plain copy, a notice with Show folder; after a
  * check-out, a notice whose button opens Bring back changes (nothing opens by itself).
+ * At the bottom of the choices, "Last export: <folder> · Show folder" stays (CC-061, LastExport.tsx).
  */
 import { useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
@@ -21,6 +22,7 @@ import { PICTURE_WORDS, keepPicture, readPicture, readSelection, type SelectionK
 import { photoLines, summarise } from "./summary";
 import { FORMATS, FORMAT_WORDS, SIDECAR_WORDS, plural } from "./words";
 import { folderName, showFolder } from "./folder";
+import { LastExportLine } from "./LastExport";
 import "./export.css";
 
 interface Props {
@@ -261,6 +263,8 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
               </span>
             )}
           </div>
+
+          <LastExportLine />
         </div>
 
         <aside className="ex-preview" aria-label="What the export writes">

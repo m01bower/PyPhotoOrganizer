@@ -1,6 +1,8 @@
 """Check-outs, their changes and the export log, newest first, paged by ID (keyset cursors)."""
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 from typing import Any
 
@@ -8,7 +10,7 @@ from core.checkout import _common as c
 from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.shared import runtime
+from core.shared import runtime, storage
 
 
 def _before(cursor: str | None) -> int | None:
@@ -63,6 +65,27 @@ def _shape(ctx: RequestContext, row: sqlite3.Row) -> dict[str, Any]:
             "has_conflict": any(ch.get("conflict") for ch in changes)}
 
 
+CHECKED_OUT_BATCH = 500
+
+
+def check_photo_ids(photo_ids: Any) -> list[int]:
+    """The photo IDs in normal form (each once, in order), or INVALID_INPUT."""
+    if not isinstance(photo_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of photo IDs is needed")
+    if len(photo_ids) > CHECKED_OUT_BATCH:
+        raise invalid("photo_ids", f"at most {CHECKED_OUT_BATCH} photos at a time")
+    return list(dict.fromkeys(photo_ids))
+
+
+def list_checked_out(ctx: RequestContext, photo_ids: Any) -> list[int]:
+    """The photos among photo_ids with a check-out still Out (CC-060)."""
+    ids = check_photo_ids(photo_ids)
+    out = {r[0] for r in runtime.db().query(
+        "SELECT DISTINCT photo_id FROM CheckOuts WHERE status = 'Out' AND photo_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(ids),))}
+    return [i for i in ids if i in out]
+
+
 def list_check_outs(ctx: RequestContext, status: Any, photo_id: Any, cursor: str | None,
                     page_size: int | None) -> dict[str, Any]:
     if status is not None and status not in c.STATUSES:
@@ -100,6 +123,26 @@ def list_check_in_changes(ctx: RequestContext, check_out_id: int, cursor: str | 
              for ch in rec.get("changes", [])]
     nxt = encode_cursor({"i": start + size}) if start + size < len(items) else ""
     return {"items": items[start:start + size], "next_cursor": nxt, "total": len(items)}
+
+
+def get_last_export(ctx: RequestContext) -> dict[str, Any] | None:
+    """The newest export (CC-061): its folder by name and on this computer, and how many photos it wrote."""
+    db = runtime.db()
+    last = db.query_one("SELECT id, timestamp, job_id, destination_root_id FROM ExportLog ORDER BY id DESC LIMIT 1")
+    if last is None:
+        return None
+    photos = 1
+    if last["job_id"] is not None:
+        photos = int(db.query_one("SELECT COUNT(DISTINCT photo_id) FROM ExportLog WHERE job_id = ?",
+                                  (last["job_id"],))[0])
+    folder: str | None = None
+    if last["destination_root_id"] is not None:
+        try:
+            folder = str(storage.root_location(db, last["destination_root_id"]))
+        except ServiceError:              # a root this computer does not know
+            folder = None
+    return {"exported": last["timestamp"], "destination_name": c.root_name(db, last["destination_root_id"]),
+            "photos": photos, "folder": folder, "exists": bool(folder) and os.path.isdir(folder or "")}
 
 
 def list_export_log(ctx: RequestContext, photo_id: Any, cursor: str | None, page_size: int | None) -> dict[str, Any]:

@@ -7,7 +7,10 @@
  * path (symlinks followed) lies inside the disk folder the engine named.
  * Why: the page never hands the desktop a path; the main process asks the engine and checks the
  * disk itself before calling shell (read-only opens: nothing is written, moved or locked).
- * Outcome: main.js's openPhotoFile handler; test/photofiles.test.js. Plain Node, no Electron.
+ * checkedFolder() does the same for Show last export folder (CC-061): it takes the engine's answer
+ * (checkout/get_last_export) and returns the folder only when it is an existing directory now.
+ * Outcome: main.js's openPhotoFile and showLastExportFolder handlers; test/photofiles.test.js.
+ * Plain Node, no Electron.
  */
 'use strict';
 
@@ -58,4 +61,20 @@ function checkedFile(files, which) {
   return { file };
 }
 
-module.exports = { checkRequest, checkedFile };
+/**
+ * The last export's folder to open, as { folder } (its real path, symlinks followed), or { reason }:
+ * 'none' (nothing exported yet), 'unknown' (this computer does not know where it is), 'missing' (no
+ * folder there now: removed, or its drive not connected).
+ */
+function checkedFolder(last) {
+  if (!last || typeof last !== 'object') return { reason: 'none' };
+  if (typeof last.folder !== 'string' || !path.isAbsolute(last.folder)) return { reason: 'unknown' };
+  try {
+    const real = fs.realpathSync(last.folder);
+    return fs.statSync(real).isDirectory() ? { folder: real } : { reason: 'missing' };
+  } catch {
+    return { reason: 'missing' };
+  }
+}
+
+module.exports = { checkRequest, checkedFile, checkedFolder };
