@@ -27,6 +27,7 @@ const path = require('path');
 const engineLauncher = require('./engine');
 const { createLog } = require('./log');
 const security = require('./security');
+const photoFiles = require('./photofiles');
 const { appKey, macAppMenu } = require('./menu');
 const { recentCalls, hangWatch, HANG_MS } = require('./watchdog');
 const { singleInstance } = require('./single');
@@ -193,6 +194,7 @@ async function start() {
     return undefined;
   });
   ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder);
+  ipcMain.handle('pyphoto:open-photo-file', openPhotoFile);
   // No native menu: the page's top bar has the tabs; a Mac keeps its app menu (Quit, Edit roles).
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macAppMenu()) : null);
 
@@ -263,7 +265,7 @@ async function start() {
     const title = await mainWindow.webContents.executeJavaScript('document.title + " | " + document.body.innerText.slice(0, 60)');
     const locked = await mainWindow.webContents.executeJavaScript(
       'typeof require === "undefined" && typeof process === "undefined" && ' +
-      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder"');
+      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile"');
     console.log(`SMOKE page: ${title}`);
     console.log(`SMOKE title: ${mainWindow.getTitle()}`);
     console.log(`SMOKE locked: ${locked}`);
@@ -356,6 +358,38 @@ async function showPickedFolder(event, folder) {
     return false;
   }
   return (await shell.openPath(folder)) === '';
+}
+
+/**
+ * Open original, Show original in folder, Open archive copy, Show archive copy in folder (CC-056).
+ * The page names only the photo, which file and how; the path comes from the engine and is checked
+ * on disk here (photofiles.js) before shell opens it. Read only: nothing is written, moved or locked.
+ * Resolves { ok: true }, or { ok: false, reason: 'refused' | 'engine' | 'unknown' | 'missing' |
+ * 'outside' | 'open' } for the page to explain.
+ */
+async function openPhotoFile(event, request) {
+  if (!security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return { ok: false, reason: 'refused' };
+  const ask = photoFiles.checkRequest(request);
+  if (!ask || !engine) return { ok: false, reason: 'refused' };
+  let files;
+  try {
+    const res = await fetch(`${engine.ready.origin}/api/v1/archive/get_photo_files`, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-PyPhoto-Key': engine.ready.key },
+      body: JSON.stringify({ photo_id: ask.photoId }) });
+    if (res.status !== 200) return { ok: false, reason: 'engine' };
+    files = await res.json();
+  } catch {
+    return { ok: false, reason: 'engine' };
+  }
+  const checked = photoFiles.checkedFile(files, ask.which);
+  if (!checked.file) return { ok: false, reason: checked.reason };
+  if (ask.how === 'folder') {
+    shell.showItemInFolder(checked.file);
+    return { ok: true };
+  }
+  const problem = await shell.openPath(checked.file);
+  if (problem) log.write('warn', `open photo file: ${problem}`);
+  return problem ? { ok: false, reason: 'open' } : { ok: true };
 }
 
 async function pickFolder(event, options) {

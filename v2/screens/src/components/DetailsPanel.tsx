@@ -17,6 +17,7 @@ import { IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from
 import { COLOUR_HEX, LEVEL_NAMES, waitingLevel } from "./PhotoCell";
 import { Section } from "./Section";
 import { SimilarAgain } from "../similar/SimilarAgain";
+import { PhotoFileLinks } from "./OpenFiles";
 import { stackStore } from "../similar/stacks";
 
 export interface Staged {
@@ -541,6 +542,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             </>
           )}
         </dl>
+        <PhotoFileLinks photoId={summary.photo_id} />
       </Section>
     </aside>
   );

@@ -9,6 +9,7 @@ import { COLOUR_HEX } from "./PhotoCell";
 import { BackToPhotos } from "./BackToPhotos";
 import { KEY_LIST } from "../help/keys";
 import { KeysWindow } from "../help/KeysWindow";
+import { PhotoFileMenuItems, photoFileOpener } from "./OpenFiles";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   tabs: ViewerTab[];
@@ -101,7 +102,8 @@ export interface ContextActions {
   exportPhotos?: () => void;
 }
 
-export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void }) {
+/** `photoId`: the one photo the menu acts on; with it, the desktop app adds Open original and the rest (CC-056). */
+export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void; photoId?: number | null }) {
   useEffect(() => {
     const close = () => onClose();
     const t = setTimeout(() => document.addEventListener("mousedown", close), 0);
@@ -160,6 +162,7 @@ export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: num
         {item("Rotate", actions.rotate ?? (() => actions.notBuilt("Rotate")), "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
+        {count === 1 && photoId != null && photoFileOpener() && <PhotoFileMenuItems photoId={photoId} onClose={onClose} />}
         <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}
       </ul>

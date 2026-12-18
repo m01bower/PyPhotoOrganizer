@@ -21,6 +21,7 @@ export type ClueKind = "tag_or_album" | "gps_nearby" | "folder" | "copies" | "pr
 export type ClueType = "folder_word" | "keyword" | "xmp_event" | "album" | "picasa_event";
 export type ColourLabel = "Red" | "Yellow" | "Green" | "Blue" | "Purple";
 export type CopyNameMode = "archive" | "template";
+export type CopyPlace = "archive" | "vault" | "waiting";
 export type CropOrientation = "wide" | "tall";
 export type CropShape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
 export type CropSuggestionKind = "corners" | "border" | "framing";
@@ -1441,6 +1442,23 @@ export interface PhotoDetail {
   issues: IssueKind[];
 }
 
+/** One file of a photo on this computer, for opening it in the system viewer (CC-056). */
+export interface PhotoFile {
+  path: string | null;
+  folder: string | null;
+  exists: boolean;
+  root: string | null;
+  disk_name: string | null;
+}
+
+/** A photo's original (where it was imported from) and its copy in the archive or delete vault (CC-056). */
+export interface PhotoFiles {
+  photo_id: number;
+  original: PhotoFile;
+  copy: PhotoFile;
+  copy_place: CopyPlace;
+}
+
 /** Any of the filter settings to change; keys left out keep their value. */
 export interface PhotoFilterChanges {
   enabled?: boolean;
@@ -2397,6 +2415,8 @@ export interface ApiFunctions {
   "archive/approve_waiting_photos": { params: { photo_ids: number[] }; result: number };
   /** The archive file name template and the placeholders it may use. */
   "archive/get_filename_template": { params: {  }; result: FilenameTemplate };
+  /** Where a photo's original and its archive (or delete vault) copy are on this computer (CC-056). */
+  "archive/get_photo_files": { params: { photo_id: number }; result: PhotoFiles };
   /** Imports that still have photos waiting for approval, oldest first. */
   "archive/list_waiting_imports": { params: { cursor?: string | null; page_size?: number | null }; result: Page<WaitingImport> };
   /** The photos of one import still waiting for approval, in date-folder order. */
@@ -2937,6 +2957,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "albums/list_pinned_albums",
   "albums/list_recent_albums",
   "archive/get_filename_template",
+  "archive/get_photo_files",
   "archive/list_waiting_imports",
   "archive/list_waiting_photos",
   "audit/get_audit_reminder",

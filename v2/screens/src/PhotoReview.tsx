@@ -889,6 +889,7 @@ export function PhotoReview() {
           x={menu.x}
           y={menu.y}
           count={ctxIds.length}
+          photoId={ctxIds.length === 1 ? ctxIds[0] : null}
           onClose={() => setMenu(null)}
           actions={{
             setRating: (n) => void marks.setRating(ctxIds, n),

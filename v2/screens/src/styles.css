@@ -723,3 +723,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .correct-many { min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
 .correct-many .enter-date { margin: 0; }
 .selection-bar .btn.ghost { display: inline-flex; align-items: center; gap: 6px; }
+
+/* The Details panel's Open original / Open archive copy links (CC-056, components/OpenFiles.tsx). */
+.file-links { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.file-links-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.file-links .link { display: inline-flex; align-items: center; gap: 4px; }

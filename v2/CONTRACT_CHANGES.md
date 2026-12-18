@@ -994,3 +994,40 @@ the engine-only `run_set_review_status`. Owners to build:
   reduced decode counts a perspective crop by its bounds, as a crop. The Help page on editing does not mention
   squaring yet.
 - Status: done
+
+### CC-056 · Open a photo's original or archive copy in the system viewer
+- Asked by: the operator through the open-files builder, 2026-12-18 ("I want the ability to open original and open
+  file location/actual photo in vault in a linux viewer just to check things"; photos said to have no date that he
+  took with his phone). Built by the open-files builder, acting for the architect.
+- Change:
+  - `archive.get_photo_files(ctx, photo_id: PhotoId) -> PhotoFiles` (new, published, read only). `PhotoFiles` is
+    `{photo_id, original: PhotoFile, copy: PhotoFile, copy_place: CopyPlace}`; `PhotoFile` is `{path: str | None,
+    folder: str | None, exists: bool, root: str | None, disk_name: str | None}`; `CopyPlace` is "archive" | "vault" |
+    "waiting". The original is the file the photo was imported from: its import source's disk and relative path
+    when this computer knows that disk and the file is there (CC-002), else the recorded `source_path` (history). The
+    copy is the current file in the archive, the delete vault copy while the photo is there, or the staging copy while
+    it waits for approval; `root` is that disk's folder on this computer (the copy must lie inside it) and
+    `disk_name` its name; both `path` and `root` are None when this computer does not know where the disk is.
+    `exists` is true only for a regular file there now. NOT_FOUND for an unknown photo or one erased from the vault.
+    Stand-in: made-up paths under /media; copies exist, originals do not. types.ts regenerated.
+  - An exception to "absolute paths never cross a contract": these paths are for the desktop app's opener and the
+    "no longer at …" words only, and are never stored.
+  - Desktop (C18): the preload's fourth function `openPhotoFile({photoId, which: "original" | "archive", how:
+    "open" | "folder"})`. The page never passes a path: the main process checks the caller (as Show folder does) and
+    the request (`src/photofiles.js`), asks the engine for `archive/get_photo_files`, re-checks on disk that the file
+    is an existing regular file and that the archive copy's real path (symlinks followed) is inside `root`, then calls
+    `shell.openPath` or `shell.showItemInFolder`. Nothing is written, moved or locked. The smoke test's bridge list
+    and `scripts/check-security.js` name it.
+  - No schema or error change.
+- Screens: `components/OpenFiles.tsx`; the shared right-click menu (`PhotoMenu`, one photo) gains Open original, Show
+  original in folder, Open archive copy (Open copy in delete vault) and Show archive copy in folder; the Details
+  panel's File and camera section gains the same as small links, with a note when the original is not there
+  ("The original is no longer at …, or that drive isn't connected."). A click on a file that is not there says so
+  and does not call the desktop. In the browser (no desktop bridge) the items are not shown.
+- Tests: contract test `test_photo_files_say_where_the_original_and_copy_are` (stand-in and real); module tests
+  tests/modules/archive/test_photo_files.py (existing, missing, a folder in place of the file, a disk this computer
+  does not know, the original through its source disk, the delete vault and erased, waiting for approval, read only);
+  desktop test/photofiles.test.js (requests, missing files, symlink and sibling-folder escapes); Vitest
+  src/__tests__/openFiles.test.tsx.
+- Who is affected: archive (C5), the desktop wrapper (C18), the screens.
+- Status: done
