@@ -39,6 +39,17 @@ Rules every function here follows:
   NOT_AVAILABLE.
 - Evidence is raw: written once at import and never changed.
 - Settings: setting a value it already has is not a change.
+- Folder-tree albums (CC-008, opt-in since CC-064): an album is made from a
+  source's folders only when its make_album choice is on; it is off until
+  the operator ticks it. It is one album, named after the source, with no
+  sub-albums: its photos show under folder headings (filters group level
+  "folder"), as the tree on the drive. Importing the source again adds to
+  the same album. Each photo is tagged with its folder path from the top
+  folder, every level, dates too ("Xmas|2025", "My Homes|NH"). With it off no album is made and no folder name becomes
+  a tag; folder words are still kept as event clues. When another album
+  already has the name (D-23), preview says so (album_clash) and
+  start_import refuses with CONFLICT until the operator renames the source
+  or chooses add_to_album.
 - Owners (CC-004, D-39): each source records whose photos it holds (a
   person from settings.list_people; the operator by default). The archive
   gives each photo it files its source's owner; changing a source's owner
@@ -84,11 +95,17 @@ class ImportSource(TypedDict):
     new_photo_count: int | None    # files not seen before; None when not reachable
     review_first: bool             # the Review first tick's starting value (the Features page)
     owner_id: PersonId             # whose photos it holds (CC-004); 1, the operator, by default
+    make_album: bool               # "Make an album from its folders", as chosen at its last import; off until the
+                                   # operator ticks it (CC-064)
 
 
 class SourceChoice(TypedDict):
     root_id: RootId
     review_first: NotRequired[bool]          # default: the Features page value
+    make_album: NotRequired[bool]            # make an album from its folders (CC-064); default: the source's
+                                             # make_album. start_import remembers the value given.
+    add_to_album: NotRequired[int]           # the album_clash album the operator chose to add these photos to
+                                             # (CC-064); without it a clash is CONFLICT before anything is read
 
 
 class ImportRequest(TypedDict):
@@ -113,9 +130,21 @@ class SourcePreview(TypedDict):
     already_imported: int          # seen at this place before; an estimate until the files are hashed
     straight_to_archive: int
     waiting_for_approval: int
-    new_album: str | None          # the folder-tree album the import will make
-    album_folders: int             # folders below the source that become albums inside new_album (CC-008)
+    new_album: str | None          # the folder-tree album the import will make; None when make_album is off (CC-064)
+    album_folders: int             # folders below the source, shown as the tree inside new_album (CC-008, CC-064);
+                                   # counted whether or not make_album is on
+    make_album: bool               # the "Make an album from its folders" choice in effect (CC-064)
+    album_name: str                # what that album is called: the source's name, or the name of the album
+                                   # an earlier import of this source made (found by its folder) (CC-064)
+    album_clash: AlbumClash | None  # another album already has that name (D-23): ask before importing (CC-064)
     bytes: int                     # the size of the photos and videos to import (CC-008)
+
+
+class AlbumClash(TypedDict):
+    """An album, not made from this source, that already has the name its album would get (CC-064)."""
+    album_id: int
+    name: str
+    kind: Literal["hand_picked", "filter"]   # its photos are added (hand-picked) or its rules widened (smart)
 
 
 class ImportPreview(TypedDict):
@@ -261,7 +290,9 @@ def start_import(ctx: RequestContext, request: ImportRequest) -> JobId:
     negative min_file_size), NOT_FOUND (unknown root_id), PRECONDITION_FAILED
     (a source is not reachable on this machine, no archive disk with room,
     ExifTool missing), NOT_AVAILABLE (review_first asked while Review before
-    archive is off), CONFLICT (an import is already running).
+    archive is off), CONFLICT (an import is already running; or a ticked
+    make_album whose album name another album has, without add_to_album naming
+    it: details root_id, album_id, name, CC-064).
     """
     from core.imports import _job
     return _job.start(ctx, request)

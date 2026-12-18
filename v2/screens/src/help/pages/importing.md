@@ -14,7 +14,13 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
 - **Speed:** **Background** uses about a quarter of the computer's cores, **Normal** about half, **Full** every core but one.
 - **Whose photos:** the person the source's photos belong to. See [People and whose photos](#people).
 - **Review first:** that source's photos wait in staging until you approve them. See [Waiting for approval](#import-waiting).
-- **Becomes an album:** the source's folders become an album and searchable tags. On disk, every photo still goes into the date folders.
+- **Becomes an album:** tick **Make an album from its folders** when the source is a folder tree you use to find things, such as My Homes › Spain, NH, Boston or Xmas › 2025, 2024, 2023. On disk, every photo still goes into the date folders; the tree lives on as an album and as tags.
+  - The source becomes one album with its name. Open it on the Albums tab and its folders are there as a tree, just as on your drive: open and close each folder with its arrow, and click a folder to see its photos.
+  - Each photo is tagged with its folder path from the top folder: My Homes|NH, Xmas|2025. Search for "My Homes/NH" to find that folder only. Search for "NH" and each NH is suggested with its whole path (My Homes › NH, Paintball › NH), so you can pick the one you mean.
+  - It is off until you tick it. Leave it off for a part of an old archive in year, month and day folders: then no album is made and no folder name becomes a tag.
+  - The album has the source's name. To change it, click the name under the tick, or type a name in **Add a source**. If another album already has that name, the Import window asks first: add these photos to that album, or choose another name.
+  - Importing the same source again adds the new photos to the same album.
+  - Your choice is remembered for the source's next import.
 - **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
 
 ## Photos already in the archive

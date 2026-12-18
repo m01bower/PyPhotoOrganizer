@@ -186,7 +186,8 @@ def _source_shape(src: dict[str, Any]) -> ImportSource:
     reachable = src["reachable"] if src["path"] is None else os.path.isdir(src["path"])
     return {"root_id": src["root_id"], "name": src["name"], "kind": src["kind"], "is_reachable": reachable,
             "last_imported": src["last_imported"], "new_photo_count": src["new"] if reachable else None,
-            "review_first": _review_on(), "owner_id": src["owner_id"]}
+            "review_first": _review_on(), "owner_id": src["owner_id"],
+            "make_album": bool(src.get("make_album", False))}
 
 
 def _check_request(ctx: RequestContext, request: ImportRequest) -> list[dict[str, Any]]:
@@ -220,17 +221,46 @@ def _check_request(ctx: RequestContext, request: ImportRequest) -> list[dict[str
         src = _state["sources"].get(rid)
         if src is None:
             raise not_found("import source", rid)
+        if not isinstance(choice, dict) or set(choice) - {"root_id", "review_first", "make_album", "add_to_album"}:
+            raise invalid("sources", "each source is {root_id, review_first, make_album, add_to_album}")
+        make = choice.get("make_album", bool(src.get("make_album", False)))
+        if not isinstance(make, bool):
+            raise invalid("make_album", "must be true or false")
         review = choice.get("review_first", review_default)
         if review and not review_default:
             raise feature_off("review_before_archive")
         if not _source_shape(src)["is_reachable"]:
             raise ServiceError(ErrorCode.PRECONDITION_FAILED, f"{src['name']} is not connected to this machine",
                                {"root_id": rid})
-        out.append({"root_id": rid, "review_first": bool(review)})
+        add_to = choice.get("add_to_album")
+        if add_to is not None and (not isinstance(add_to, int) or isinstance(add_to, bool)):
+            raise invalid("add_to_album", "must be an album id")
+        out.append({"root_id": rid, "review_first": bool(review), "make_album": make, "add_to_album": add_to})
     return out
 
 
-def _sample_counts(rid: int, skip_videos: bool, review: bool) -> dict[str, Any]:
+def _album_clash(ctx: RequestContext, name: str) -> dict[str, Any] | None:
+    """Another album with the name the source's album would get (CC-064, D-23)."""
+    import core.albums.service as albums
+    for a in albums.find_albums(ctx, name, page_size=200)["items"]:
+        if a["name"].casefold() == name.strip().casefold() and not a.get("is_folder_tree"):
+            return {"album_id": a["album_id"], "name": a["name"],
+                    "kind": "filter" if a.get("membership") == "filter" else "hand_picked"}
+    return None
+
+
+def _check_album_names(ctx: RequestContext, sources: list[dict[str, Any]]) -> None:
+    for c in sources:
+        name = _state["sources"][c["root_id"]]["name"]
+        clash = _album_clash(ctx, name) if c["make_album"] else None
+        if clash and c.get("add_to_album") != clash["album_id"]:
+            raise ServiceError(ErrorCode.CONFLICT, f"An album called {clash['name']} already exists. Add these "
+                               f"photos to it, or choose another name for {name}",
+                               {"root_id": c["root_id"], "album_id": clash["album_id"], "name": clash["name"]})
+
+
+def _sample_counts(rid: int, skip_videos: bool, review: bool, make_album: bool = False,
+                   clash: dict[str, Any] | None = None) -> dict[str, Any]:
     src = _state["sources"][rid]
     photos = src["new"] or 0
     videos = 0 if skip_videos or not photos else 1
@@ -241,7 +271,9 @@ def _sample_counts(rid: int, skip_videos: bool, review: bool) -> dict[str, Any]:
             "unpaired_sidecars": 0, "skipped": (1 if photos else 0) + (1 if skip_videos and photos else 0),
             "already_imported": already, "straight_to_archive": 0 if review else to_import,
             "waiting_for_approval": to_import if review else 0,
-            "new_album": src["name"] if to_import else None, "album_folders": 2 if to_import else 0,
+            "new_album": src["name"] if to_import and make_album else None,
+            "album_folders": 2 if to_import else 0, "make_album": make_album, "album_name": src["name"],
+            "album_clash": clash,
             "bytes": to_import * 3_100_000}
 
 
@@ -336,6 +368,10 @@ def start_import(ctx: RequestContext, request: ImportRequest) -> JobId:
     sources = _check_request(ctx, request)
     if _import_running(ctx):
         raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
+    _check_album_names(ctx, sources)
+    with fakes.lock():
+        for c in sources:                  # the choice is remembered for the source's next import (CC-064)
+            _state["sources"][c["root_id"]]["make_album"] = c["make_album"]
     return _submit(ctx, {"kind": "import", "sources": sources, "originals": request.get("originals", "copy"),
                          "skip_videos": bool(request.get("skip_videos", False)),
                          "speed": request.get("speed", _state["settings"]["import_speed"])})
@@ -344,7 +380,8 @@ def start_import(ctx: RequestContext, request: ImportRequest) -> JobId:
 def preview_import(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
     sources = _check_request(ctx, request)
     skip = bool(request.get("skip_videos", False))
-    per = [_sample_counts(c["root_id"], skip, c["review_first"]) for c in sources]
+    per = [_sample_counts(c["root_id"], skip, c["review_first"], c["make_album"],
+                          _album_clash(ctx, _state["sources"][c["root_id"]]["name"])) for c in sources]
     return {"sources": per,  # type: ignore[typeddict-item]
             "straight_to_archive": sum(s["straight_to_archive"] for s in per),
             "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
@@ -451,7 +488,8 @@ def start_watched_folders(ctx: RequestContext) -> JobId:
         raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
     review = _review_on()
     with fakes.lock():
-        sources = [{"root_id": s["root_id"], "review_first": review} for _, s in sorted(_state["sources"].items())
+        sources = [{"root_id": s["root_id"], "review_first": review, "make_album": bool(s.get("make_album", False))}
+                   for _, s in sorted(_state["sources"].items())
                    if _source_shape(s)["is_reachable"]]
     return _submit(ctx, {"kind": "import", "sources": sources, "originals": "copy", "skip_videos": False,
                          "speed": _state["settings"]["import_speed"]}, "auto_import")

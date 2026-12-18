@@ -359,6 +359,8 @@ def _check_levels(group_by: Any, most: int = 3, allow_empty: bool = False) -> li
         raise invalid("group_by", f"at most {most} grouping levels")
     if len(set(group_by)) != len(group_by) or any(g not in LEVELS for g in group_by):
         raise invalid("group_by", "unknown or repeated grouping level")
+    if "folder" in group_by and len(group_by) > 1:
+        raise invalid("group_by", "the folder tree is the only grouping when it is used")
     for g in group_by:
         if g in FEATURE_OF_LEVEL:
             _require(FEATURE_OF_LEVEL[g])
@@ -646,7 +648,7 @@ def _sorted(photos: list[fakes.FakePhoto], sort: list[SortKey]) -> list[fakes.Fa
 
 MISSING = {"year": "No date", "month": "No date", "day": "No date", "holiday": "No holiday",
            "country": "No location", "region": "No location", "city": "No location",
-           "original_folder": "No original folder", "camera": "No camera", "import_session": "No import session",
+           "original_folder": "No original folder", "folder": "No original folder", "camera": "No camera", "import_session": "No import session",
            "album": "No album", "tag": "No tags", "rating": "Not rated", "colour_label": "No colour label",
            "date_level": "No level", "issue": "No issues", "review_status": "Not in review",
            "duplicate_group": "No duplicates", "camera_batch": "No camera", "time_cluster": "No date"}
@@ -689,7 +691,7 @@ def _group_values(ev: _Eval, level: str, p: fakes.FakePhoto) -> list[tuple[str, 
             return []
         i = {"country": 0, "region": 1, "city": 2}[level]
         return [(p.place[i], p.place[i])]
-    if level == "original_folder":
+    if level in ("original_folder", "folder"):
         return [(p.folder, p.folder)]
     if level == "camera":
         return [(p.camera, p.camera)] if p.camera else []
@@ -771,6 +773,14 @@ def list_photo_groups(ctx: RequestContext, filter: Filter | None, group_by: list
     ev = _Eval(ctx)
     photos = ev.photos(_check_filter(filter))
     by_id = {p.photo_id: p for p in photos}
+    if levels == ["folder"]:                   # the folder tree (CC-064)
+        from core.filters._foldertree import folder_tree_groups
+        counts: dict[str, int] = {}
+        for p in photos:
+            if p.folder:
+                counts[p.folder] = counts.get(p.folder, 0) + 1
+        tree = folder_tree_groups(counts, sum(1 for p in photos if not p.folder), MISSING["folder"])
+        return {"groups": _page(tree, cursor, page_size), "photo_count": len(photos)}
     rows = []
     for keys, label, level, ids in _tree_of_groups(ev, photos, levels, newest_first):
         row: dict = {"keys": keys, "label": label, "level": level, "count": len(ids)}
@@ -914,19 +924,21 @@ def _vocabulary() -> list[tuple[str, str, SearchChip]]:
         add(a["name"], "album", f"Album: {a['name']}", _rule("in_album", album_ids=[a["album_id"]],
                                                               include_sub_albums=True))
     for p in lib.photos.values():
-        for t in p.tags:
-            for i, level in enumerate(t.split("|")):
-                path = "|".join(t.split("|")[:i + 1])
-                add(level, "tag", f"Tag: {level}", _rule("tag", tag_paths=[path]))
         if p.camera:
             add(p.camera, "camera", f"Camera: {p.camera}", _rule("camera", cameras=[p.camera]))
         last = p.folder.rstrip("/").split("/")[-1]
         add(last, "original_folder", f"Original folder: {last}", _rule("original_folder", words=[last]))
+    from core.filters import _tagwords                 # each tag path its own word (CC-064)
+    for phrase, _path, chip in _tagwords.entries([t for p in lib.photos.values() for t in p.tags], _rule):
+        vocab.append((phrase, "tag", chip))  # type: ignore[arg-type]
     return vocab
 
 
 def _read_words(text: str) -> list[SearchChip]:
     vocab = _vocabulary()
+    from core.filters import _tagwords
+    tags = _tagwords.merged([(ph, c["rule"]["tag_paths"][0], c) for ph, kind, c in vocab if kind == "tag"], _rule)  # type: ignore[typeddict-item]
+    vocab = [(ph, kind, tags[ph] if kind == "tag" else c) for ph, kind, c in vocab]  # type: ignore[misc]
     words = text.split()
     chips: list[SearchChip] = []
     leftover: list[str] = []
@@ -968,8 +980,10 @@ def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None =
     t = text.strip().lower()
     ev = _Eval(ctx)
     rows: list[SearchSuggestion] = []
+    listed: set[tuple[str, str]] = set()
     for phrase, kind, chip in _vocabulary():
-        if t in phrase:
+        if t in phrase and (kind, chip["label"]) not in listed:
+            listed.add((kind, chip["label"]))
             n = len(ev.photos(_filter(chip["rule"])))
             rows.append({"kind": kind, "label": chip["label"], "count": n, "rule": chip["rule"],  # type: ignore[typeddict-item]
                          "filter_id": None})

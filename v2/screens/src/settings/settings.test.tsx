@@ -165,7 +165,7 @@ describe("Settings › Archive and disks", () => {
 
 describe("the Import window offers the page", () => {
   function source(root_id: number, name: string): ImportSource {
-    return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, owner_id: 1 };
+    return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, owner_id: 1, make_album: false };
   }
   beforeEach(() => {
     engine.on("archive/list_waiting_imports", () => page([]));

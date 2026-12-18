@@ -536,7 +536,7 @@ def level(name: str, compiler: Compiler) -> Level:
         "time_cluster": f"CASE WHEN length({T}) >= 10 THEN substr({T}, 1, 10) END",
         "camera_batch": f"CASE WHEN length({T}) >= 10 AND {CAMERA} IS NOT NULL THEN substr({T}, 1, 10) || ' ' || {CAMERA} END",
         "country": gps.format(c="country"), "region": gps.format(c="region"), "city": gps.format(c="city"),
-        "original_folder": ORIGINAL_FOLDER, "camera": CAMERA, "import_session": SESSION,
+        "original_folder": ORIGINAL_FOLDER, "folder": ORIGINAL_FOLDER, "camera": CAMERA, "import_session": SESSION,
         "rating": f"CAST(NULLIF({RATING}, 0) AS TEXT)", "colour_label": LABEL,
         "date_level": f"CAST({DATE_LEVEL} AS TEXT)", "review_status": REVIEW_STATUS,
     }

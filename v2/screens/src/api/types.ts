@@ -39,7 +39,7 @@ export type ExportPicture = "edited" | "original";
 export type Feature = "review_before_archive" | "date_names" | "similar_photos" | "map_places" | "holidays" | "ratings_labels" | "tags" | "underwater_fix" | "write_into_files" | "google_photos_export";
 export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKept" | "Queued" | "Approved" | "Archived" | "Rejected";
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
-export type GroupLevel = "year" | "month" | "day" | "holiday" | "country" | "region" | "city" | "original_folder" | "camera" | "import_session" | "album" | "tag" | "rating" | "colour_label" | "date_level" | "issue" | "review_status" | "duplicate_group" | "camera_batch" | "time_cluster";
+export type GroupLevel = "year" | "month" | "day" | "holiday" | "country" | "region" | "city" | "original_folder" | "folder" | "camera" | "import_session" | "album" | "tag" | "rating" | "colour_label" | "date_level" | "issue" | "review_status" | "duplicate_group" | "camera_batch" | "time_cluster";
 export type GroupStatus = "open" | "settled" | "kept_all";
 export type HistoryAction = "create" | "rename" | "move" | "convert" | "delete" | "merge" | "protect" | "unprotect";
 export type IPhoneAnswer = "iphone" | "mine";
@@ -105,6 +105,13 @@ export interface AlbumChange {
   copy_name_mode?: CopyNameMode;
   copy_name_template?: string | null;
   sync_deletions?: boolean;
+}
+
+/** An album, not made from this source, that already has the name its album would get (CC-064). */
+export interface AlbumClash {
+  album_id: number;
+  name: string;
+  kind: Membership;
 }
 
 export interface AlbumDeletePreview {
@@ -1215,6 +1222,7 @@ export interface ImportSource {
   new_photo_count: number | null;
   review_first: boolean;
   owner_id: number;
+  make_album: boolean;
 }
 
 /** The totals of an import, as Running and Import history show them. */
@@ -2113,6 +2121,8 @@ export interface SortKey {
 export interface SourceChoice {
   root_id: number;
   review_first?: boolean;
+  make_album?: boolean;
+  add_to_album?: number;
 }
 
 export interface SourcePreview {
@@ -2128,6 +2138,9 @@ export interface SourcePreview {
   waiting_for_approval: number;
   new_album: string | null;
   album_folders: number;
+  make_album: boolean;
+  album_name: string;
+  album_clash: AlbumClash | null;
   bytes: number;
 }
 
@@ -2524,8 +2537,8 @@ export interface ApiFunctions {
   "albums/create_albums_from_groups": { params: { filter: Filter | null; group_by: GroupLevel[]; groups: string[][]; parent_id: number | null }; result: AlbumsMade };
   /** Make album from this tag: a deliberate action, never automatic. */
   "albums/create_albums_from_tag": { params: { tag_path: string; membership: Membership; parent_id: number | null; mirror_branch: boolean }; result: AlbumsMade };
-  /** The smart album an import makes for a folder tree it brought in (called by C5). */
-  "albums/create_folder_tree_album": { params: { session_id: string; original_folder: string; name?: string | null }; result: AlbumDetail };
+  /** The one album an import makes for a folder tree it brought in, when the operator ticked "Make an album from its folders" (called by C5; CC-008, CC-064). */
+  "albums/create_folder_tree_album": { params: { session_id: string; original_folder: string; name?: string | null; add_to?: number | null }; result: AlbumDetail };
   /** Delete an album and every album below it. Photos stay in the archive. */
   "albums/delete_album": { params: { album_id: number }; result: AlbumDeleteResult };
   /** Merge into: add the album's photos to the target album, then delete it. */

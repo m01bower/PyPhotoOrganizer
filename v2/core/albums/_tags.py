@@ -26,6 +26,30 @@ from core.shared.audit_route import record_change
 
 ALBUM_ROOT = "Albums"
 
+def _folder_tree_tags(ctx: RequestContext, a: dict[str, Any], base: str, only: set[int] | None,
+                      ids: list[int] | None) -> dict[int, set[str]]:
+    """A folder-tree album's tags (Spec 3, Imported folder trees; CC-064): each photo gets the album's tag
+    (the top folder's name, "My Homes") and then the name of every folder between the top folder and its own,
+    dates included: "My Homes|NH", "Xmas|2025". A photo in the top folder itself gets "My Homes"."""
+    from core.albums._make import _folder_rules_of
+    tops = sorted((t.replace("\\", "/").rstrip("/").lower() for t in _folder_rules_of(a)), key=len, reverse=True)
+    photos = [p for p in (ids if ids is not None else mem.members(ctx, a)) if only is None or p in only]
+    folders: dict[int, str] = {}
+    for start in range(0, len(photos), 500):
+        chunk = photos[start:start + 500]
+        marks = ",".join("?" * len(chunk))
+        for r in st.q(f"SELECT photo_id, folder_path FROM PhotoFolders WHERE is_original = 1 "
+                      f"AND photo_id IN ({marks})", chunk):
+            folders.setdefault(r[0], (r[1] or "").replace("\\", "/").rstrip("/"))
+    out: dict[int, set[str]] = {}
+    for p in photos:
+        folder = folders.get(p, "")
+        top = next((t for t in tops if folder.lower() == t or folder.lower().startswith(t + "/")), None)
+        rel = folder[len(top):].strip("/") if top else ""
+        words = [part for part in rel.split("/") if part]
+        out[p] = {"|".join([base, *(_label(w) for w in words)])}
+    return out
+
 
 def writes_tags(a: dict[str, Any]) -> bool:
     return a["membership"] == "hand_picked" or (a["membership"] == "filter" and bool(a["write_tags"]))
@@ -48,6 +72,8 @@ def desired(ctx: RequestContext, a: dict[str, Any], only: set[int] | None = None
     if not writes_tags(a):
         return {}
     base = base_path(a)
+    if a.get("is_folder_tree") and a["membership"] == "filter":
+        return _folder_tree_tags(ctx, a, base, only, ids)
     levels = st.group_by(a) if a["membership"] == "filter" else []
     if not levels:
         photos = ids if ids is not None else mem.members(ctx, a)

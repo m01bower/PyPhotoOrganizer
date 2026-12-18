@@ -221,8 +221,44 @@ def test_preview_says_how_much_it_copies_and_how_many_album_folders(impl, ctx): 
         assert isinstance(s["bytes"], int) and s["bytes"] >= 0
         assert isinstance(s["album_folders"], int) and s["album_folders"] >= 0
         assert s["bytes"] > 0 or s["photos"] + s["videos"] == 0
-        assert s["album_folders"] == 0 or s["new_album"]
+        assert s["album_folders"] == 0 or s["new_album"] or not s["make_album"]
     assert preview["bytes"] == sum(s["bytes"] for s in preview["sources"])
+
+
+def test_make_album_is_off_until_chosen_and_then_remembered(impl, ctx, tmp_path):    # CC-064
+    (tmp_path / "Trips" / "Tuscany").mkdir(parents=True)
+    src = imports.add_import_source(ctx, str(tmp_path / "Trips"), name="Trips")
+    assert src["make_album"] is False                         # trees matter only when the operator says so
+    assert all(isinstance(s["make_album"], bool) for s in imports.list_import_sources(ctx)["items"])
+    card = _source(ctx, "Canon card")
+    off = imports.preview_import(ctx, {"sources": [{"root_id": card["root_id"]}]})["sources"][0]
+    assert off["make_album"] is False and off["new_album"] is None and off["album_name"] == "Canon card"
+    on = imports.preview_import(ctx, {"sources": [{"root_id": card["root_id"], "make_album": True}]})["sources"][0]
+    assert on["make_album"] is True and on["album_name"] == "Canon card"
+    assert on["new_album"] in (None, "Canon card") and (on["new_album"] or on["album_folders"] == 0)
+    assert _code(imports.preview_import, ctx, {"sources": [{"root_id": card["root_id"], "make_album": "yes"}]}) \
+        is ErrorCode.INVALID_INPUT
+    _finish(ctx, imports.start_import(ctx, {"sources": [{"root_id": card["root_id"], "make_album": True}]}))
+    assert _source(ctx, "Canon card")["make_album"] is True    # remembered for the next import
+    again = imports.preview_import(ctx, {"sources": [{"root_id": card["root_id"]}]})["sources"][0]
+    assert again["make_album"] is True
+    _finish(ctx, imports.start_import(ctx, {"sources": [{"root_id": card["root_id"], "make_album": False}]}))
+    assert _source(ctx, "Canon card")["make_album"] is False
+
+
+def test_an_album_name_already_taken_is_asked_about_before_importing(impl, ctx, tmp_path):    # CC-064, D-23
+    (tmp_path / "Tuscany 2019" / "Siena").mkdir(parents=True)
+    src = imports.add_import_source(ctx, str(tmp_path / "Tuscany 2019"))
+    off = imports.preview_import(ctx, {"sources": [{"root_id": src["root_id"]}]})["sources"][0]
+    on = imports.preview_import(ctx, {"sources": [{"root_id": src["root_id"], "make_album": True}]})["sources"][0]
+    clash = on["album_clash"]
+    assert clash is not None and clash["name"] == "Tuscany 2019" and clash["kind"] in ("hand_picked", "filter")
+    assert off["album_clash"] is None or off["album_clash"]["album_id"] == clash["album_id"]
+    choice = {"root_id": src["root_id"], "make_album": True}
+    assert _code(imports.start_import, ctx, {"sources": [choice]}) is ErrorCode.CONFLICT   # nothing read yet
+    assert imports.list_import_sessions(ctx, source_root_id=src["root_id"])["items"] == []
+    _finish(ctx, imports.start_import(ctx, {"sources": [{**choice, "add_to_album": clash["album_id"]}]}))
+    assert _code(imports.preview_import, ctx, {"sources": [{**choice, "add_to_album": "x"}]}) is ErrorCode.INVALID_INPUT
 
 
 def test_totals_count_dates_to_check_and_files_say_where_they_went(impl, ctx):    # CC-008

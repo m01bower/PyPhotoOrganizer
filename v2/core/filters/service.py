@@ -110,10 +110,14 @@ DATE_FLAGS: tuple[IssueKind, ...] = ("midnight", "lone_date", "batch_stamped_tim
 
 GroupLevel = Literal[
     "year", "month", "day", "holiday",                                     # When
-    "country", "region", "city", "original_folder", "camera", "import_session",  # Where
+    "country", "region", "city", "original_folder", "folder", "camera", "import_session",  # Where
     "album", "tag",                                                        # What
     "rating", "colour_label",                                              # Marks
     "date_level", "issue", "review_status", "duplicate_group", "camera_batch", "time_cluster"]  # Date quality
+"""folder (CC-064): the original folders as a tree, a heading per folder named by its own folder name only and
+nested level by level below the photos' common top folder ("2019 Tuscany", then "Day trips" inside it); each
+heading holds the photos directly in its folder (a folder with none still heads its sub-folders, count 0). Its
+key is the folder itself, so the same name may head groups at different places. It is the only level when used."""
 
 SortField = Literal["date_taken", "date_added", "file_name", "rating", "colour_label", "date_score",
                     "file_size", "original_folder"]
@@ -466,8 +470,10 @@ def list_photo_groups(ctx: RequestContext, filter: Filter | None, group_by: list
     Outcome: headings in display order (oldest or newest first for dates, by
     name otherwise, the missing-value group last), and the photo count with each
     photo counted once.
+    With group_by ["folder"] (CC-064) the headings are the folder tree: level is
+    the depth, and every heading holds photos.
     Errors: INVALID_INPUT (empty group_by, more than 3 levels, a level used
-    twice, a bad filter), NOT_AVAILABLE (holiday or tag grouping, or a rule, of
+    twice, folder with another level, a bad filter), NOT_AVAILABLE (holiday or tag grouping, or a rule, of
     a switched-off feature).
     """
     from core.filters import _photos

@@ -121,3 +121,13 @@ button.al-group-title { padding: 0; }
 .al-covers > li { position: relative; }
 .al-cover-menu { min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
 .al-cover-menu .menu-item { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+
+/* A folder-tree album's folders, as the tree on the drive (CC-064): big rows, an arrow to open and close. */
+.al-folders { list-style: none; margin: 2px 0 6px; padding: 0 !important; }
+.al-folder-row { display: flex; align-items: center; gap: 2px; }
+.al-folder-arrow { flex: none; width: 28px; height: 32px; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; color: var(--text-2); border-radius: var(--radius); cursor: pointer; }
+button.al-folder-arrow:hover { background: var(--surface-3); }
+.al-folder { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; background: none; border: 1px solid transparent; border-radius: var(--radius); color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
+.al-folder:hover { background: var(--surface-3); }
+.al-folder.on { background: var(--accent-soft); border-color: var(--line-strong); }
+.al-folder-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

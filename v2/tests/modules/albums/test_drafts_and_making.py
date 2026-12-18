@@ -134,7 +134,7 @@ def test_albums_from_a_tag(impl, ctx):
 def test_folder_tree_album(impl, ctx):
     tree = albums.create_folder_tree_album(ctx, CARD, "D:/Cards/2019 Tuscany")
     assert tree["name"] == "2019 Tuscany" and tree["is_folder_tree"] and tree["write_tags"]
-    assert tree["group_by"] == ["original_folder"] and tree["photo_count"] == 19
+    assert tree["group_by"] == ["folder"] and tree["photo_count"] == 19
     assert tree["rules"]["root"]["items"][0]["node"]["kind"] == "original_folder"
     again = albums.create_folder_tree_album(ctx, CARD, "D:/Cards/2019 Tuscany/")
     assert again["album_id"] == tree["album_id"]

@@ -228,6 +228,8 @@ def check_levels(group_by: Any, most: int = 3, allow_empty: bool = False) -> lis
         raise invalid("group_by", f"at most {most} grouping levels")
     if len(set(map(str, group_by))) != len(group_by) or any(g not in LEVELS for g in group_by):
         raise invalid("group_by", "unknown or repeated grouping level")
+    if "folder" in group_by and len(group_by) > 1:
+        raise invalid("group_by", "the folder tree is the only grouping when it is used")
     for g in group_by:
         if g in FEATURE_OF_LEVEL:
             require(FEATURE_OF_LEVEL[g])

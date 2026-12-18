@@ -28,6 +28,7 @@ import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
 import type { AlbumDetail, AlbumNode, Filter, GroupLevel, SortKey } from "../api/types";
 import { DetailsPanel } from "../components/DetailsPanel";
+import { FolderTreeRows, folderFilter, useFolderTree, type FolderNode } from "./FolderTree";
 import { Modal } from "../components/Dialogs";
 import { FilterBar } from "../components/FilterBar";
 import { FilterWindow } from "../components/FilterWindow";
@@ -104,6 +105,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const [asking, setAsking] = useState<number[] | null>(null);
   /** The chosen photos' details in the right panel, only when asked for (right-click › Details, or I). */
   const [showDetails, setShowDetails] = useState(false);
+  /** A folder chosen in a folder-tree album's tree (CC-064): the grid shows that folder's photos. */
+  const [folder, setFolder] = useState<FolderNode | null>(null);
   const pressed = useRef<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -137,6 +140,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     setShowDetails(false);
     setConverting(false);
     setSortKey(null);
+    setFolder(null);
     if (albumId === null) {
       setDetail(null);
       return;
@@ -165,10 +169,12 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     if (isNew || !detail) return NOTHING;
     return albumPhotosFilter(detail, null);
   }, [smart, draft, isNew, detail]);
+  const folders = useFolderTree(mode.kind === "album" ? detail : null, refreshToken);
+  const shownFilter = useMemo(() => (folder && gridFilter !== NOTHING ? folderFilter(gridFilter, folder) : gridFilter), [folder, gridFilter]);
   // The cover wall and a new hand-picked album show no photos: nothing to ask the engine.
-  const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
+  const data = useGridData(mode.kind === "wall" ? NOTHING : shownFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
   // Photos removed from the album (or deleted) leave the selection when the grid loads again.
-  useSelectionPrune(gridFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
+  useSelectionPrune(shownFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
   // Set as album cover (CC-062) loads the covers again.
   const [coverVersion, setCoverVersion] = useState(0);
   const covers = useCovers(albums, coverVersion);
@@ -213,6 +219,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   }, [changed, detail, notify]);
   const open = (id: number) => {
     if (changed) return notify(`The rules of ${detail?.name} are changed but not saved: Save rules or Cancel first.`);
+    setFolder(null);
     setMode({ kind: "album", id });
   };
   const startNew = (isSmart: boolean) => {
@@ -651,6 +658,9 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           </span>
           <span className="al-li-count">{a.photo_count_with_sub_albums.toLocaleString()}</span>
         </button>
+        {on && key.startsWith("a") && detail?.album_id === a.album_id && detail.is_folder_tree && folders.length > 0 && (
+          <FolderTreeRows nodes={folders} indent={14 + depth * 18} chosen={folder?.key ?? null} onChoose={setFolder} />
+        )}
       </li>
     );
   };
@@ -714,7 +724,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
         )}
         {strip}
         <div className="al-head">
-          <strong>{title}</strong> <span className="muted">{headWords}</span>
+          <strong>{folder && detail ? [detail.name, ...folder.path].join(" › ") : title}</strong> <span className="muted">{headWords}</span>
           <span className="spacer" />
           {!isNew && detail && (
             <button className="btn ghost small" onClick={() => {

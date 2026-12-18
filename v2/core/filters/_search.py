@@ -6,6 +6,7 @@ import re
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Page
 from core.filters import _query as q
+from core.filters import _tagwords
 from core.filters._check import check_text, make_filter, rule, small_page
 from core.filters._holidays import archive_years
 from core.filters._photos import count_filter, list_photos
@@ -36,10 +37,9 @@ def vocabulary() -> list[tuple[str, str, SearchChip]]:
     for r in db.query("SELECT id, album_name FROM Albums ORDER BY id"):
         add(r["album_name"], "album", f"Album: {r['album_name']}",
             rule("in_album", album_ids=[r["id"]], include_sub_albums=True))
-    for (path,) in db.query("SELECT DISTINCT tag_path FROM PhotoTags WHERE removed_timestamp IS NULL ORDER BY 1"):
-        levels = path.split("|")
-        for i, name in enumerate(levels):
-            add(name, "tag", f"Tag: {name}", rule("tag", tag_paths=["|".join(levels[:i + 1])]))
+    tag_paths = [r[0] for r in db.query("SELECT DISTINCT tag_path FROM PhotoTags WHERE removed_timestamp IS NULL")]
+    for phrase, _path, chip in _tagwords.entries(tag_paths, rule):   # each path its own word (CC-064)
+        out.append((phrase, "tag", chip))   # type: ignore[arg-type]
     for (camera,) in db.query(f"SELECT DISTINCT {q.CAMERA} FROM PhotoFields p WHERE {q.CAMERA} IS NOT NULL ORDER BY 1"):
         add(camera, "camera", f"Camera: {camera}", rule("camera", cameras=[camera]))
     for (folder,) in db.query("SELECT DISTINCT folder_path FROM PhotoFolders ORDER BY 1"):
@@ -51,8 +51,11 @@ def vocabulary() -> list[tuple[str, str, SearchChip]]:
 def read_words(text: str) -> list[SearchChip]:
     """Longest phrases first; a year is "Taken in"; words that match nothing become one text chip."""
     known: dict[str, SearchChip] = {}
-    for phrase, _, chip in vocabulary():
-        known.setdefault(phrase, chip)
+    vocab = vocabulary()
+    tags = _tagwords.merged([(ph, c["rule"]["tag_paths"][0], c) for ph, kind, c in vocab if kind == "tag"],  # type: ignore[typeddict-item]
+                            rule)
+    for phrase, kind, chip in vocab:
+        known.setdefault(phrase, tags[phrase] if kind == "tag" else chip)  # type: ignore[assignment]
     words = text.split()
     chips: list[SearchChip] = []
     leftover: list[str] = []
@@ -86,9 +89,13 @@ def find_photos(ctx: RequestContext, text: str, cursor: str | None, page_size: i
 def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None,
                             page_size: int | None) -> Page[SearchSuggestion]:
     t = check_text(text).casefold()
-    rows: list[SearchSuggestion] = [
-        {"kind": kind, "label": chip["label"], "count": 0, "rule": chip["rule"], "filter_id": None}  # type: ignore[typeddict-item]
-        for phrase, kind, chip in vocabulary() if t in phrase]
+    rows: list[SearchSuggestion] = []
+    shown: set[tuple[str, str]] = set()
+    for phrase, kind, chip in vocabulary():     # a tag path typed several ways is suggested once (CC-064)
+        if t in phrase and (kind, chip["label"]) not in shown:
+            shown.add((kind, chip["label"]))
+            rows.append({"kind": kind, "label": chip["label"], "count": 0, "rule": chip["rule"],  # type: ignore[typeddict-item]
+                         "filter_id": None})
     if re.fullmatch(r"\d{1,4}", t):
         rows += [{"kind": "year", "label": f"Taken in {y}", "count": 0, "rule": rule("years", years=[y]),
                   "filter_id": None} for y in archive_years() if str(y).startswith(t)]

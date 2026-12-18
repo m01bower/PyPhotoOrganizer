@@ -12,6 +12,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import DateSource, Page, PhotoDetail, PhotoId, PhotoSummary
 from core.filters import _query as q
+from core.filters._foldertree import folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
 from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, SortKey
 from core.shared import runtime
@@ -20,7 +21,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
           "November", "December"]
 MISSING = {"year": "No date", "month": "No date", "day": "No date", "holiday": "No holiday",
            "country": "No location", "region": "No location", "city": "No location",
-           "original_folder": "No original folder", "camera": "No camera", "import_session": "No import session",
+           "original_folder": "No original folder", "folder": "No original folder", "camera": "No camera", "import_session": "No import session",
            "album": "No album", "tag": "No tags", "rating": "Not rated", "colour_label": "No colour label",
            "date_level": "No level", "issue": "No issues", "review_status": "Not in review",
            "duplicate_group": "No duplicates", "camera_batch": "No camera", "time_cluster": "No date"}
@@ -354,6 +355,8 @@ def list_photo_groups(ctx: RequestContext, f: Filter | None, group_by: list[str]
         ensure_calendar(ctx)
     comp = q.Compiler(counting=True)
     where = comp.filter(check_filter(f))
+    if levels == ["folder"]:
+        return _folder_tree(comp, where, cursor, size)
     made = [q.level(n, comp) for n in levels]
     counts: list[dict[tuple[str, ...], int]] = []
     for depth in range(1, len(levels) + 1):
@@ -399,6 +402,26 @@ def list_photo_groups(ctx: RequestContext, f: Filter | None, group_by: list[str]
     if pos is not None:
         after = pos.get("after")
         index = next((i for i, g in enumerate(out) if g["keys"] == after), None)
+        if index is None:
+            raise ServiceError(ErrorCode.INVALID_INPUT, "the groups have changed; start from the first page",
+                               {"field": "cursor"})
+        start = index + 1
+    chunk = out[start:start + size]
+    nxt = encode_cursor({"after": chunk[-1]["keys"]}) if start + size < len(out) else ""
+    return {"groups": {"items": chunk, "next_cursor": nxt, "total": len(out)}, "photo_count": count(where)}
+
+
+def _folder_tree(comp: q.Compiler, where: tuple[str, list], cursor: str | None, size: int) -> PhotoGroups:
+    """The folder-tree headings (CC-064), from each original folder's photo count."""
+    rows = runtime.db().query(
+        f"SELECT {q.ORIGINAL_FOLDER} AS k, COUNT(DISTINCT p.photo_id) FROM PhotoFields p WHERE {where[0]} GROUP BY k",
+        where[1])
+    out = folder_tree_groups({r[0]: r[1] for r in rows if r[0]}, sum(r[1] for r in rows if not r[0]),
+                             MISSING["folder"])
+    pos = decode_cursor(cursor)
+    start = 0
+    if pos is not None:
+        index = next((i for i, g in enumerate(out) if g["keys"] == pos.get("after")), None)
         if index is None:
             raise ServiceError(ErrorCode.INVALID_INPUT, "the groups have changed; start from the first page",
                                {"field": "cursor"})

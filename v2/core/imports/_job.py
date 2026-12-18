@@ -117,6 +117,8 @@ def start(ctx: RequestContext, request: ImportRequest) -> JobId:
     choices = _sources.check_request(ctx, request)
     if import_running():
         raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
+    _sources.check_album_names(choices.sources)
+    _sources.remember_album_choices(ctx, choices.sources)
     params = choices.as_params()
     params.update(kind="import", speed=choices.speed or _settings.load().import_speed)
     ensure_registered()
@@ -149,7 +151,8 @@ def _watched_params() -> tuple[dict[str, Any], list[Failure]]:
     opts = _scan.WalkOptions.make(False, True, None)
     chosen: list[dict[str, Any]] = []
     unreachable: list[Failure] = []
-    for r in runtime.db().query("SELECT d.root_id, r.name FROM SourceDirectories d JOIN StorageRoots r "
+    for r in runtime.db().query("SELECT d.root_id, r.name, d.enable_sub_albums FROM SourceDirectories d "
+                                "JOIN StorageRoots r "
                                 "ON r.id = d.root_id WHERE COALESCE(d.enabled, 1) = 1 "
                                 "ORDER BY d.order_index, d.root_id"):
         if not _sources.is_reachable(r["root_id"]):
@@ -158,7 +161,8 @@ def _watched_params() -> tuple[dict[str, Any], list[Failure]]:
             continue
         counts = _sources.count_source(r["root_id"], opts)
         if counts["photos"] + counts["videos"]:
-            chosen.append({"root_id": r["root_id"], "review_first": review})
+            chosen.append({"root_id": r["root_id"], "review_first": review,
+                           "make_album": r["enable_sub_albums"] == 1})
     return {"kind": "watched", "sources": chosen, "originals": "copy", "skip_videos": False,
             "include_subfolders": True, "skip_folder_names": None, "min_file_size": None,
             "speed": _settings.load().import_speed}, unreachable
@@ -448,7 +452,9 @@ def _create_sessions(job: JobHandle, p: dict[str, Any]) -> list[str]:
                               originals=p["originals"], speed=p["speed"], skip_videos=p["skip_videos"],
                               notes={"include_subfolders": p["include_subfolders"],
                                      "skip_folder_names": p["skip_folder_names"],
-                                     "min_file_size": p["min_file_size"]})
+                                     "min_file_size": p["min_file_size"],
+                                     "make_album": bool(choice.get("make_album", False)),   # CC-064
+                                     "add_to_album": choice.get("add_to_album")})
         ids.append(sid)
     return ids
 

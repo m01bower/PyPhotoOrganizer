@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookImage, CardSim, Folder, HardDrive, Smartphone, X } from "lucide-react";
 import { ApiCallError, call, callAll } from "../api/client";
-import type { ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
+import type { AlbumClash, ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { Section } from "../components/Section";
 import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
@@ -17,6 +17,9 @@ import { desktopFolderPicker, type AfterImport } from "./engine";
 import { dayWords, plural, sizeWords } from "./words";
 import { topWindowOpen } from "../state/keyScope";
 import { useSetupScreen } from "../setup/SetupGate";
+
+export const ALBUM_HELP =
+  "Its folders become one album that opens as the tree it was, and their names become searchable tags. On disk, every photo still goes into the date folders.";
 
 const KIND_WORDS: Record<SourceKind, string> = { card: "Camera card", folder: "Folder", phone: "Phone" };
 const KIND_ICON: Record<SourceKind, ReactNode> = {
@@ -57,6 +60,11 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [review, setReview] = useState<Map<number, boolean>>(new Map());
+  // "Make an album from its folders", per source (CC-064): off until the operator ticks it, then remembered.
+  const [makeAlbum, setMakeAlbum] = useState<Map<number, boolean>>(new Map());
+  const [renaming, setRenaming] = useState<number | null>(null);
+  /** Sources whose album name another album has, where the operator chose to add the photos to that album. */
+  const [addTo, setAddTo] = useState<Map<number, number>>(new Map());
   const [reviewFeature, setReviewFeature] = useState<boolean | null>(null);
   const [folderNames, setFolderNames] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
@@ -80,6 +88,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       const list = await callAll<"imports/list_import_sources", ImportSource>("imports/list_import_sources", { page_size: 200 });
       setSources(list);
       setReview((old) => new Map(list.map((s) => [s.root_id, old.get(s.root_id) ?? s.review_first])));
+      setMakeAlbum((old) => new Map(list.map((s) => [s.root_id, old.get(s.root_id) ?? s.make_album ?? false])));
       setTicked((old) => {
         // A folder just picked is imported on its own: saved sources are looked in only when ticked.
         if (tickRoot !== undefined) return new Set([tickRoot]);
@@ -115,7 +124,13 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     if (!sources) return null;
     const kb = minKb.trim() === "" ? null : Number(minKb);
     return {
-      sources: sources.filter((s) => ticked.has(s.root_id)).map((s) => ({ root_id: s.root_id, review_first: review.get(s.root_id) ?? s.review_first })),
+      sources: sources
+        .filter((s) => ticked.has(s.root_id))
+        .map((s) => {
+          const make = makeAlbum.get(s.root_id) ?? s.make_album ?? false;
+          const into = addTo.get(s.root_id);
+          return { root_id: s.root_id, review_first: review.get(s.root_id) ?? s.review_first, make_album: make, ...(make && into !== undefined ? { add_to_album: into } : {}) };
+        }),
       originals,
       skip_videos: skipVideos,
       include_subfolders: subfolders,
@@ -123,7 +138,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       min_file_size: kb === null || !Number.isFinite(kb) || kb < 0 ? null : Math.round(kb * 1024),
       speed,
     };
-  }, [sources, ticked, review, originals, skipVideos, subfolders, folderNames, minKb, speed]);
+  }, [sources, ticked, review, makeAlbum, addTo, originals, skipVideos, subfolders, folderNames, minKb, speed]);
 
   // Ready to import: ask again shortly after the ticks stop changing.
   const ask = useRef(0);
@@ -169,6 +184,11 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       return;
     }
     if (starting) return;
+    const clash = preview?.sources.find((p) => p.make_album && p.album_clash && !request.sources.some((c) => c.root_id === p.root_id && c.add_to_album === p.album_clash?.album_id));
+    if (clash?.album_clash) {
+      notify(`An album called ${clash.album_clash.name} already exists. Choose under "Becomes an album": add these photos to it, or choose another name.`, "warn");
+      return;
+    }
     setStarting(true);
     try {
       const jobId = await call("imports/start_import", { request });
@@ -188,7 +208,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     } finally {
       setStarting(false);
     }
-  }, [request, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks, setup]);
+  }, [request, preview, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks, setup]);
 
   const scheduleOvernight = async (time: string) => {
     if (!request) return;
@@ -249,6 +269,29 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       return;
     }
     setReview((old) => new Map(old).set(s.root_id, !now));
+  };
+
+  const tickAlbum = (s: ImportSource) => {
+    const now = makeAlbum.get(s.root_id) ?? s.make_album ?? false;
+    setMakeAlbum((old) => new Map(old).set(s.root_id, !now));
+    if (!now && !ticked.has(s.root_id)) notify(`${s.name} is not ticked for this import. Tick it on the left to import from it.`, "info");
+  };
+
+  const renameAlbum = async (s: ImportSource, name: string) => {
+    setRenaming(null);
+    const clean = name.trim();
+    if (!clean) {
+      notify("Type a name for the album first.", "warn");
+      return;
+    }
+    if (clean === s.name) return;
+    try {
+      await call("storage/update_storage_root", { root_id: s.root_id, changes: { name: clean } });
+      notify(`The album will be called ${clean}. The source has the same name.`, "done");
+      await loadSources();
+    } catch (e) {
+      fail(e, "Renaming the album");
+    }
   };
 
   const saveFolderNames = async (names: string[]) => {
@@ -414,6 +457,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                 .map((s) => {
                   const on = ticked.has(s.root_id);
                   const rf = review.get(s.root_id) ?? s.review_first;
+                  const ma = makeAlbum.get(s.root_id) ?? s.make_album ?? false;
                   const pv = perSource.get(s.root_id);
                   return (
                     <tr key={s.root_id} className={on ? "" : "dim"}>
@@ -468,16 +512,20 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                         <input type="checkbox" checked={rf} aria-label={`Review first for ${s.name}`} onChange={() => tickReview(s)} />
                       </td>
                       <td>
-                        {pv?.new_album ? (
-                          <div>
-                            <span className="iw-with-icon">
-                              <BookImage size={14} aria-hidden="true" /> {pv.new_album}
-                            </span>
-                            {pv.album_folders > 0 && <div className="muted small">with {plural(pv.album_folders, "folder")}</div>}
-                          </div>
-                        ) : (
-                          <span className="muted">No album</span>
-                        )}
+                        <AlbumCell
+                          source={s}
+                          on={ma}
+                          folders={pv?.album_folders ?? null}
+                          albumName={pv?.album_name ?? s.name}
+                          clash={pv?.album_clash ?? null}
+                          addingTo={addTo.get(s.root_id) ?? null}
+                          onAddTo={(id) => setAddTo((old) => new Map(old).set(s.root_id, id))}
+                          renaming={renaming === s.root_id}
+                          onTick={() => tickAlbum(s)}
+                          onRename={() => setRenaming(s.root_id)}
+                          onRenamed={(name) => void renameAlbum(s, name)}
+                          onCancelRename={() => setRenaming(null)}
+                        />
                       </td>
                       <td>
                         <button className="btn ghost" aria-label={`Remove ${s.name} from the list`} onClick={() => setRemoving(s)}>
@@ -494,6 +542,10 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
             Ticked sources are checked for new photos only: anything already in the archive is skipped, and its details are added to the photo already there.{" "}
             <strong>Review first</strong> holds that source's photos in staging until you approve them, with copies and similar shots grouped so you can pick the
             best. It starts as set on the Features page.
+          </p>
+          <p className="iw-note iw-album-help">
+            <BookImage size={16} aria-hidden="true" /> <strong>Make an album from its folders:</strong> {ALBUM_HELP} Each photo is tagged with its folder
+            path, such as My Homes|NH. Leave it off for an old archive in date folders, such as 2015 › 06 › 12.
           </p>
         </section>
 
@@ -668,7 +720,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                   {a.album_folders > 0 && <span className="muted"> with {plural(a.album_folders, "folder")}</span>}
                 </div>
               ))}
-              <div className="muted small">Its folders become an album and searchable tags. On disk, every photo goes into the date folders.</div>
+              <div className="muted small">{ALBUM_HELP}</div>
             </div>
           )}
           {archive && (
@@ -778,6 +830,72 @@ function Overnight({ ticked, onClose, onSchedule }: { ticked: number; onClose: (
   );
 }
 
+/** The "Becomes an album" cell (CC-064): a big tick box, then the album's name (click it to rename) and its folders. */
+function AlbumCell(props: {
+  source: ImportSource;
+  on: boolean;
+  folders: number | null;
+  albumName: string;
+  clash: AlbumClash | null;
+  addingTo: number | null;
+  onAddTo: (albumId: number) => void;
+  renaming: boolean;
+  onTick: () => void;
+  onRename: () => void;
+  onRenamed: (name: string) => void;
+  onCancelRename: () => void;
+}) {
+  const { source: s, on, folders, renaming, clash, addingTo } = props;
+  const asked = on && clash && addingTo !== clash.album_id;
+  const [name, setName] = useState(s.name);
+  useEffect(() => setName(s.name), [s.name, renaming]);
+  return (
+    <div className="iw-album-cell">
+      <label className="iw-album-tick">
+        <input type="checkbox" checked={on} aria-label={`Make an album from the folders of ${s.name}`} onChange={props.onTick} />
+        <span>Make an album from its folders</span>
+      </label>
+      {on &&
+        (renaming ? (
+          <form
+            className="row-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              props.onRenamed(name);
+            }}
+          >
+            <input className="input" aria-label={`Album name for ${s.name}`} value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), props.onCancelRename())} />
+            <button className="btn" type="submit">
+              Save
+            </button>
+          </form>
+        ) : (
+          <div>
+            <button className="link iw-with-icon iw-album-name" title="Click to rename the album" aria-label={`Album name ${props.albumName}, click to rename`} onClick={props.onRename}>
+              <BookImage size={16} aria-hidden="true" /> {props.albumName}
+            </button>
+            {asked && (
+              <div className="iw-album-clash" role="alert">
+                <strong>An album called {clash.name} already exists.</strong>
+                <div className="row-gap">
+                  <button className="btn" onClick={() => props.onAddTo(clash.album_id)}>
+                    Add these photos to it
+                  </button>
+                  <button className="btn" onClick={props.onRename}>
+                    Choose another name
+                  </button>
+                </div>
+              </div>
+            )}
+            {on && clash && addingTo === clash.album_id && <div className="muted small">The photos join the album {clash.name}.</div>}
+            {folders !== null && <div className="muted small">{folders > 0 ? `with ${plural(folders, "folder")}` : "Its photos are not in folders, so no album is made"}</div>}
+          </div>
+        ))}
+      {!on && <div className="muted small">No album</div>}
+    </div>
+  );
+}
+
 /** Add a source: the desktop's folder picker when there is one, otherwise the folder typed in. */
 function AddSource({ kind: firstKind, onClose, onAdd }: { kind: SourceKind; onClose: () => void; onAdd: (folder: string, name: string | null, kind: SourceKind) => Promise<boolean> }) {
   const { notify, fail } = useNotices();
@@ -852,7 +970,7 @@ function AddSource({ kind: firstKind, onClose, onAdd }: { kind: SourceKind; onCl
         </label>
         <label className="col">
           <span>
-            Name <span className="muted small">(leave empty to use the folder's name)</span>
+            Name <span className="muted small">(leave empty to use the folder's name; an album made from its folders has this name too)</span>
           </span>
           <input className="input wide" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         </label>

@@ -18,7 +18,7 @@ const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length 
 const ENDINGS = [".jpg", ".jpeg", ".heic", ".png", ".mov", ".mp4", ".tif"];
 
 function source(root_id: number, name: string, extra: Partial<ImportSource> = {}): ImportSource {
-  return { root_id, name, kind: "folder", is_reachable: true, last_imported: "2026-12-16T10:00:00", new_photo_count: 10, review_first: false, owner_id: 1, ...extra };
+  return { root_id, name, kind: "folder", is_reachable: true, last_imported: "2026-12-16T10:00:00", new_photo_count: 10, review_first: false, owner_id: 1, make_album: false, ...extra };
 }
 
 function totals(extra: Partial<ImportTotals> = {}): ImportTotals {
@@ -113,7 +113,7 @@ describe("an import reads only the folders picked", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Import 5 photos/ }));
     await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
-    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([{ root_id: 6, review_first: false }]);
+    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([{ root_id: 6, review_first: false, make_album: false }]);
   });
 
   it("looking in a saved folder as well is an explicit tick", async () => {
@@ -123,7 +123,7 @@ describe("an import reads only the folders picked", () => {
     fireEvent.click(await screen.findByLabelText("Import from Old phone"));
     fireEvent.click(await screen.findByRole("button", { name: /Import 5 photos/ }));
     await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
-    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([{ root_id: 2, review_first: false }]);
+    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([{ root_id: 2, review_first: false, make_album: false }]);
   });
 
   it("picking a folder that is already saved ticks it on its own instead of failing", async () => {

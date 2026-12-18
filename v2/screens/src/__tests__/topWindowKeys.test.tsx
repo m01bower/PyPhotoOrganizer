@@ -56,7 +56,7 @@ async function closeSettings() {
 
 describe("keys while a top window is open", () => {
   it("Import: Ctrl+Enter under Settings starts nothing; with Settings closed it starts the import", async () => {
-    const source: ImportSource = { root_id: 1, name: "EOS_DIGITAL", kind: "card", is_reachable: true, last_imported: null, new_photo_count: 214, review_first: false, owner_id: 1 };
+    const source: ImportSource = { root_id: 1, name: "EOS_DIGITAL", kind: "card", is_reachable: true, last_imported: null, new_photo_count: 214, review_first: false, owner_id: 1, make_album: false };
     engine.on("storage/list_storage_roots", () => page([{ root_id: 1, kind: "archive", name: "Photos A", position: 1, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 412 * 1024 ** 3, first_year: null, last_year: null }]));
     engine.on("imports/list_import_sources", () => page([source]));
     engine.on("imports/list_import_sessions", () => page([]));

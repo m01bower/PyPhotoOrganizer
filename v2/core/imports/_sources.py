@@ -40,7 +40,7 @@ or the photo filter left them out (the same file is left out again)."""
 @dataclass(frozen=True)
 class Choices:
     """A checked import request, every default filled in."""
-    sources: list[dict[str, Any]]          # {"root_id", "review_first"}
+    sources: list[dict[str, Any]]          # {"root_id", "review_first", "make_album"}
     originals: str
     skip_videos: bool
     include_subfolders: bool
@@ -100,20 +100,20 @@ def _source_shape(row: sqlite3.Row) -> ImportSource:
         new = counts["photos"] + counts["videos"]
     return {"root_id": rid, "name": row["name"], "kind": _kind(rid), "is_reachable": reachable,  # type: ignore[typeddict-item]
             "last_imported": row["last_scanned"], "new_photo_count": new, "review_first": review_default(),
-            "owner_id": row["owner_id"]}
+            "owner_id": row["owner_id"], "make_album": bool(row["enable_sub_albums"] == 1)}
 
 
 def _source_row(root_id: int) -> sqlite3.Row | None:
     return runtime.db().query_one(
-        "SELECT d.root_id, r.name, d.last_scanned, d.owner_id FROM SourceDirectories d JOIN StorageRoots r "
-        "ON r.id = d.root_id "
+        "SELECT d.root_id, r.name, d.last_scanned, d.owner_id, d.enable_sub_albums FROM SourceDirectories d "
+        "JOIN StorageRoots r ON r.id = d.root_id "
         "WHERE d.root_id = ?", (root_id,))
 
 
 def list_sources(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[ImportSource]:
     size = check_page_size(page_size)
     pos = decode_cursor(cursor)
-    sql = ("SELECT d.root_id, r.name, d.last_scanned, d.owner_id FROM SourceDirectories d "
+    sql = ("SELECT d.root_id, r.name, d.last_scanned, d.owner_id, d.enable_sub_albums FROM SourceDirectories d "
            "JOIN StorageRoots r ON r.id = d.root_id")
     args: list[Any] = []
     if pos:
@@ -210,6 +210,73 @@ def set_owner(ctx: RequestContext, root_id: Any, person_id: Any) -> ImportSource
     return _source_shape(row)
 
 
+def remember_album_choices(ctx: RequestContext, sources: list[dict[str, Any]]) -> None:
+    """Keep each source's "Make an album from its folders" choice for its next import (CC-064):
+    SourceDirectories.enable_sub_albums 1 for on, 0 for off."""
+    def write(conn: sqlite3.Connection) -> None:
+        for c in sources:
+            old = conn.execute("SELECT enable_sub_albums FROM SourceDirectories WHERE root_id = ?",
+                               (c["root_id"],)).fetchone()
+            if old is None or (old[0] == 1) == c["make_album"]:
+                continue
+            conn.execute("UPDATE SourceDirectories SET enable_sub_albums = ? WHERE root_id = ?",
+                         (int(c["make_album"]), c["root_id"]))
+            audit_route.record_change(ctx, conn, "storage_root", c["root_id"], "make_album", old[0] == 1,
+                                      c["make_album"])
+    runtime.db().write(write)
+
+
+def _folders_in_rules(rules_json: str | None) -> list[str]:
+    out: list[str] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        if node.get("type") == "group":
+            for item in node.get("items", []):
+                walk(item.get("node", {}))
+        elif node.get("kind") == "original_folder" and node.get("folder"):
+            out.append(str(node["folder"]))
+    try:
+        walk(json.loads(rules_json or "{}").get("root", {}))
+    except (TypeError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def album_for(root_id: int, name: str) -> dict[str, Any]:
+    """The album a ticked make_album gives this source (CC-064): the one an earlier import of it made (an
+    album whose rules name the source's folder), else a new one with the source's name; clash: another
+    album that already has that name (D-23), for the operator to decide about before importing."""
+    root = location(root_id)
+    folder = str(root).replace("\\", "/").rstrip("/").lower() if root is not None else None
+    db = runtime.db()
+    if folder:
+        for r in db.query("SELECT id, album_name, rules_json FROM Albums WHERE rules_json IS NOT NULL "
+                          "AND rules_json LIKE '%original_folder%' ORDER BY is_folder_tree DESC, id"):
+            if any(f.replace("\\", "/").rstrip("/").lower() == folder for f in _folders_in_rules(r["rules_json"])):
+                return {"name": r["album_name"], "album_id": r["id"], "clash": None}
+    same = db.query_one("SELECT id, album_name, membership FROM Albums WHERE album_name = ? COLLATE NOCASE",
+                        (name.strip(),))
+    clash = {"album_id": same["id"], "name": same["album_name"],
+             "kind": "filter" if same["membership"] == "filter" else "hand_picked"} if same else None
+    return {"name": name, "album_id": None, "clash": clash}
+
+
+def check_album_names(sources: list[dict[str, Any]]) -> None:
+    """start_import's check (CC-064): a ticked make_album whose name another album has is refused before
+    anything is read, unless the operator chose to add the photos to that album."""
+    for c in sources:
+        if not c.get("make_album"):
+            continue
+        row = _source_row(c["root_id"])
+        assert row is not None
+        clash = album_for(c["root_id"], row["name"])["clash"]
+        if clash and c.get("add_to_album") != clash["album_id"]:
+            raise ServiceError(ErrorCode.CONFLICT,
+                               f"An album called {clash['name']} already exists. Add these photos to it, or choose "
+                               f"another name for {row['name']}",
+                               {"root_id": c["root_id"], "album_id": clash["album_id"], "name": clash["name"]})
+
+
 # -- checking a request ------------------------------------------------------------
 
 
@@ -278,8 +345,8 @@ def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
     review_on = review_default()
     out: list[dict[str, Any]] = []
     for choice in sources:
-        if not isinstance(choice, dict) or set(choice) - {"root_id", "review_first"}:
-            raise invalid("sources", "each source is {root_id, review_first}")
+        if not isinstance(choice, dict) or set(choice) - {"root_id", "review_first", "make_album", "add_to_album"}:
+            raise invalid("sources", "each source is {root_id, review_first, make_album, add_to_album}")
         rid = choice.get("root_id")
         if any(c["root_id"] == rid for c in out):
             raise invalid("sources", f"source {rid} is given twice")
@@ -292,7 +359,13 @@ def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
         if not is_reachable(rid):
             raise ServiceError(ErrorCode.PRECONDITION_FAILED, f"{row['name']} is not connected to this machine",
                                {"root_id": rid})
-        out.append({"root_id": rid, "review_first": bool(review)})
+        make = choice.get("make_album", row["enable_sub_albums"] == 1)
+        if not isinstance(make, bool):
+            raise invalid("make_album", "must be true or false")
+        add_to = choice.get("add_to_album")
+        if add_to is not None and (not isinstance(add_to, int) or isinstance(add_to, bool)):
+            raise invalid("add_to_album", "must be an album id")
+        out.append({"root_id": rid, "review_first": bool(review), "make_album": make, "add_to_album": add_to})
     if not exiftool.available():
         raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
     if not _archive_has_room():
@@ -347,12 +420,15 @@ def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
         to_import = c["photos"] + c["videos"]
         row = _source_row(rid)
         assert row is not None
+        album = album_for(rid, row["name"])
         per.append({"root_id": rid, "name": row["name"], "photos": c["photos"], "videos": c["videos"],
                     "sidecars": c["sidecars"], "unpaired_sidecars": c["unpaired"], "skipped": c["skipped"],
                     "already_imported": c["already"],
                     "straight_to_archive": 0 if choice["review_first"] else to_import,
                     "waiting_for_approval": to_import if choice["review_first"] else 0,
-                    "new_album": row["name"] if c["tree"] else None, "album_folders": c["folders"],
+                    "new_album": album["name"] if c["tree"] and choice["make_album"] else None,
+                    "album_folders": c["folders"], "make_album": choice["make_album"], "album_name": album["name"],
+                    "album_clash": album["clash"],
                     "bytes": c["bytes"]})
     return {"sources": per, "straight_to_archive": sum(s["straight_to_archive"] for s in per),
             "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
