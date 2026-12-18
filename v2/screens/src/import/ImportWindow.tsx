@@ -7,7 +7,7 @@
  * no push), and shows how many photos wait for approval.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowRightLeft, Clock, Download, HardDrive, List, LogIn, Play, Settings, Wrench, X } from "lucide-react";
+import { ArrowRightLeft, Clock, Download, HardDrive, List, LogIn, Play, Settings, Wrench } from "lucide-react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
@@ -21,6 +21,7 @@ import { Waiting } from "./Waiting";
 import { sizeWords } from "./words";
 import "./import.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { CloseButton } from "../components/CloseButton";
 
 export type ImportView = "start" | "running" | "waiting" | "history";
 
@@ -147,9 +148,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
           </span>
         )}
         <span className="spacer" />
-        <button className="btn ghost" aria-label="Close the Import window" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
+        <CloseButton onClose={onClose} label="Close the Import window" esc={false} />
       </header>
       <nav className="iw-nav" aria-label="Import views">
         {nav.map((n) => (

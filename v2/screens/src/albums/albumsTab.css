@@ -107,3 +107,6 @@ button.al-group-title { padding: 0; }
 /* links on the Albums tab read as plain accent words, as in the mockup */
 .al-tab .link, .al-save .link { text-decoration: none; }
 .al-tab .link:hover, .al-save .link:hover { text-decoration: underline; }
+
+/* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
+.al-person-x { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }

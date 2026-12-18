@@ -30,7 +30,7 @@ export function GroupLevels({ levels, onChange, onFull }: {
           <span key={l} className="al-level">
             <span className="muted">Level {i + 1}</span> {words(l)}
             <button className="al-level-x" aria-label={`Remove level ${i + 1} ${words(l)}`} onClick={() => onChange(levels.filter((x) => x !== l))}>
-              <X size={12} />
+              <X size={16} aria-hidden="true" />
             </button>
           </span>
         ))}

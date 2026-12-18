@@ -5,13 +5,14 @@
  * On the Albums tab it edits a smart album's rules, so it has no Save there.
  */
 import { useEffect, useState } from "react";
-import { Pin, Search, X } from "lucide-react";
+import { Pin, Search } from "lucide-react";
 import { call } from "../api/client";
 import { combineFilters, filterSentence, makeFilter } from "../api/filters";
 import type { Filter } from "../api/types";
 import { useNotices } from "../state/notices";
 import { FilterBuilder, useFilterPreview } from "./FilterBuilder";
 import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "./CloseButton";
 
 interface Props {
   initial: Filter | null;
@@ -58,9 +59,7 @@ export function FilterWindow({ initial, base, onShow, onClose, canSave = true, o
             <Pin size={13} aria-hidden="true" /> Pinned filters stay on the bar
           </span>
           <span className="spacer" />
-          <button className="btn ghost icon" aria-label="Close" onClick={onClose}>
-            <X size={15} aria-hidden="true" />
-          </button>
+          <CloseButton onClose={onClose} />
         </div>
         <FilterBuilder value={draft} onChange={setDraft} find={find} />
         <div className="reads-as">

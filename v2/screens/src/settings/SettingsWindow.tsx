@@ -3,7 +3,7 @@
  * the Settings menu or Ctrl+, with its pages down the left. Changes are saved as they are made;
  * there is no OK button. Help opens the page about the page shown (F1 does the same).
  */
-import { CircleHelp, Settings as SettingsIcon, X } from "lucide-react";
+import { CircleHelp, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ThemeChoice } from "../theme/useTheme";
 import { AppearancePage } from "./AppearancePage";
@@ -18,6 +18,7 @@ import { KeysPage } from "./KeysPage";
 import { AccountsPage, AdvancedPage, BackupPage, MapPage } from "./MorePages";
 import "./settings.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { CloseButton } from "../components/CloseButton";
 
 export type SettingsPage =
   | "general" | "appearance" | "disks" | "import" | "map" | "holidays" | "features" | "keys" | "accounts" | "backup" | "advanced";
@@ -79,12 +80,10 @@ export function SettingsWindow({ page, onPage, theme, marks, onPeople, onClose }
         </strong>
         <span className="muted">saved as you change them</span>
         <span className="spacer" />
-        <button className="btn ghost st-icon-btn" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true }))}>
-          <CircleHelp size={15} aria-hidden /> Help
+        <button className="btn ghost st-icon-btn head-btn" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true }))}>
+          <CircleHelp size={20} aria-hidden /> Help
         </button>
-        <button className="btn ghost" aria-label="Close Settings" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
+        <CloseButton onClose={onClose} label="Close Settings" />
       </header>
       <div className="st-body">
         <nav className="st-nav" aria-label="Settings pages">

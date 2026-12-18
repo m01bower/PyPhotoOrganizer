@@ -328,7 +328,7 @@ function DateEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRu
                   set({ ranges: ranges.filter((_, j) => j !== i) });
                 }}
               >
-                <X size={13} aria-hidden="true" />
+                <X size={16} aria-hidden="true" />
               </button>
             )}
           </div>

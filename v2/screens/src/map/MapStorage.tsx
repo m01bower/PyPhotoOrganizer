@@ -7,11 +7,12 @@
  * MapStoragePanel is the content, shown in Settings › Map storage (with the two map settings) and
  * in the dialog the map's own Map storage button opens.
  */
-import { Globe, Plus, X } from "lucide-react";
+import { Globe, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { call, callAll } from "../api/client";
 import type { JobStatus, MapArea, MapBounds, PlaceName } from "../api/types";
 import { useNotices } from "../state/notices";
+import { CloseButton } from "../components/CloseButton";
 
 /** Degrees around a found place that its area covers: a town, a region or a country. */
 const REACH: Record<PlaceName["level"], number> = { city: 0.25, region: 1.5, country: 4 };
@@ -48,9 +49,7 @@ export function MapStorage({ visible, onClose }: Props) {
           <strong>Map storage</strong>
           <span className="muted">The map works offline. The whole world down to town level is built in.</span>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close map storage" onClick={onClose}>
-            <X size={16} aria-hidden />
-          </button>
+          <CloseButton onClose={onClose} label="Close map storage" esc={false} />
         </div>
         <div className="modal-body">
           <MapStoragePanel visible={visible} />

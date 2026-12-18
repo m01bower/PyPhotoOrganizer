@@ -52,7 +52,7 @@ export function WhoCanSee({ people: ids, onChange }: { people: number[]; onChang
           <span key={id} className="al-person">
             <User size={12} aria-hidden="true" /> {nameOf(id)}
             <button className="al-person-x" aria-label={`Stop sharing with ${nameOf(id)}`} onClick={() => onChange(ids.filter((x) => x !== id))}>
-              <X size={11} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </button>
           </span>
         ))}
