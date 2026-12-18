@@ -9,6 +9,9 @@ already does (CC-004 item 26); stopping the engine stops it.
 Outcome: one JSON line on standard output once the port is bound, for the wrapper:
 {"event": "ready", "url", "port", "key", "launch_url"}. The wrapper sends the key in the
 X-PyPhoto-Key header; a plain browser opens launch_url once to get it as a cookie.
+One engine per library: before the database is opened, the engine takes an exclusive lock on
+`<database>.lock` (api/library_lock.py) and holds it until it ends. When another engine holds
+it, this one prints the plain reason and exits with EXIT_ALREADY_OPEN (3), touching nothing.
 """
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ from core.contracts import ServiceError
 import core.shared.runtime as runtime
 
 from api.app import build_app
+from api.library_lock import EXIT_ALREADY_OPEN, LibraryInUse, lock_library, tell_refusal
 from api.security import Guard
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -65,6 +69,20 @@ def _open_database(path: Path):  # type: ignore[no-untyped-def]
     return importlib.import_module("core.db").open_database(path)
 
 
+def _lock_library(db_path: Path) -> None:
+    """Take the library's lock before anything opens the database (its safety copy and schema
+    upgrade included), so a second engine on the same library is refused before it writes. A
+    missing database is left to open_database to refuse, so no lock file is made beside nothing.
+    On refusal the plain words go to standard error for the window, then the holder for the log."""
+    if not db_path.exists():
+        return
+    try:
+        lock_library(db_path)
+    except LibraryInUse as e:
+        tell_refusal(e)
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
     server_mode = args.host not in LOCAL_HOSTS
@@ -72,6 +90,10 @@ def main(argv: list[str] | None = None) -> int:
         print("server mode needs at least one --allow-host NAME (the name browsers use to reach it)",
               file=sys.stderr)
         return 2
+    try:
+        _lock_library(args.db)
+    except LibraryInUse:
+        return EXIT_ALREADY_OPEN
     try:
         db = _open_database(args.db)
     except ServiceError as e:
