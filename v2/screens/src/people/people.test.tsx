@@ -136,7 +136,7 @@ describe("Whose photos on the filter bar", () => {
 describe("the owner of each import source", () => {
   it("shows and changes whose photos a source holds", async () => {
     const src = (owner_id: number): ImportSource => ({
-      root_id: 9, name: "Anna's phone", kind: "phone", is_reachable: true, last_imported: null, new_photo_count: 3, review_first: false, owner_id,
+      root_id: 9, name: "Anna's phone", kind: "phone", is_reachable: true, last_imported: null, new_photo_count: 3, review_first: false, owner_id, make_album: false,
     });
     engine.on("imports/list_import_sources", () => page([src(1)]));
     engine.on("imports/set_source_owner", (p) => src(p.person_id as number));
@@ -158,7 +158,7 @@ describe("the owner of each import source", () => {
 
 describe("New person… where an owner is picked", () => {
   const src = (owner_id: number): ImportSource => ({
-    root_id: 9, name: "Anna's phone", kind: "phone", is_reachable: true, last_imported: null, new_photo_count: 3, review_first: false, owner_id,
+    root_id: 9, name: "Anna's phone", kind: "phone", is_reachable: true, last_imported: null, new_photo_count: 3, review_first: false, owner_id, make_album: false,
   });
   const importScreen = () => {
     engine.on("imports/list_import_sources", () => page([src(1)]));

@@ -1215,6 +1215,7 @@ export interface ImportSource {
   new_photo_count: number | null;
   review_first: boolean;
   owner_id: number;
+  make_album: boolean;
 }
 
 /** The totals of an import, as Running and Import history show them. */
@@ -2113,6 +2114,7 @@ export interface SortKey {
 export interface SourceChoice {
   root_id: number;
   review_first?: boolean;
+  make_album?: boolean;
 }
 
 export interface SourcePreview {
@@ -2128,6 +2130,8 @@ export interface SourcePreview {
   waiting_for_approval: number;
   new_album: string | null;
   album_folders: number;
+  make_album: boolean;
+  album_name: string;
   bytes: number;
 }
 

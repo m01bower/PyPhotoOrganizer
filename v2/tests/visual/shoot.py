@@ -368,6 +368,14 @@ SCENES: dict[str, dict] = {
             ("JustImportedExplained", "PhotoReview", "Just imported after imports that added nothing: the explanation above the photos"),
         ],
     },
+    "import-album-choice": {
+        "library": "fresh",
+        "prepare": "scene_imports:album_choice",
+        "title": "Make an album from its folders: ticked for a source of event folders, off for one of date folders",
+        "shots": [  # (script in boards/importalbum.js, board compared, what the shot shows)
+            ("ImportAlbumChoice", "ImportStart", "Family events ticked to make an album with its folders; Old archive 2015 left off"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",

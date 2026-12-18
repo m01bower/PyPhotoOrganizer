@@ -1,6 +1,7 @@
 """C1's import job end to end on real files: steps 1 and 2 for real, steps 3 to 10 from stand-ins."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -113,7 +114,10 @@ def test_preview_counts_without_reading(engine, source, ctx):
     p = imports.preview_import(ctx, request)
     [one] = p["sources"]
     assert (one["photos"], one["videos"], one["unpaired_sidecars"], one["skipped"]) == (6, 1, 1, 1)
-    assert one["sidecars"] == 4 and one["new_album"] == "Canon card"
+    assert one["sidecars"] == 4 and one["new_album"] is None and not one["make_album"]   # off until chosen (CC-064)
+    assert one["album_name"] == "Canon card" and one["album_folders"] > 0
+    ticked = imports.preview_import(ctx, {**request, "sources": [{"root_id": source, "make_album": True}]})
+    assert ticked["sources"][0]["new_album"] == "Canon card" and ticked["sources"][0]["make_album"]
     assert p["to_import"] == p["straight_to_archive"] == 7 and p["already_imported"] == 0
     assert engine.query_one("SELECT COUNT(*) FROM ImportStaging")[0] == 0
     assert imports.list_import_sources(ctx)["items"][0]["new_photo_count"] == 6   # @eaDir is skipped by default
@@ -177,3 +181,18 @@ def test_files_get_their_place_in_the_source_root(engine, source, card, ctx):
     assert {r["source_root_id"] for r in rows} == {source}
     assert "2019-06-14 Beach day/IMG_0001.jpg" in {r["source_relative_path"] for r in rows}
     assert all(r["step"] == "read" for r in rows if r["status"] == "Staged")
+
+
+def test_make_album_choice_goes_into_the_session_and_is_remembered(engine, source, ctx):    # CC-064
+    job = _run(ctx, {"sources": [{"root_id": source}]})
+    [sid] = job["result"]["session_ids"]
+    notes = json.loads(engine.query_one("SELECT notes FROM ImportSession WHERE session_id = ?", (sid,))[0])
+    assert notes["make_album"] is False
+    assert imports.list_import_sources(ctx)["items"][0]["make_album"] is False
+    job = _run(ctx, {"sources": [{"root_id": source, "make_album": True}]})
+    [sid] = job["result"]["session_ids"]
+    notes = json.loads(engine.query_one("SELECT notes FROM ImportSession WHERE session_id = ?", (sid,))[0])
+    assert notes["make_album"] is True
+    assert imports.list_import_sources(ctx)["items"][0]["make_album"] is True
+    assert engine.query_one("SELECT enable_sub_albums FROM SourceDirectories")[0] == 1
+    assert imports.preview_import(ctx, {"sources": [{"root_id": source}]})["sources"][0]["make_album"] is True

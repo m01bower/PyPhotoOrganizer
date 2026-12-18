@@ -38,3 +38,28 @@ def outcomes(db_path: Path, folder: Path) -> None:
     finally:
         runtime.stop_engine()
         db.close()
+
+
+def album_choice(db_path: Path, folder: Path) -> None:
+    """Two saved sources for the album-choice scene (CC-064), made up: "Family events" (folders named for
+    events and places) and "Old archive 2015" (year/month/day folders). Nothing is imported."""
+    from core.imports import service as imports
+    card = folder / "card"
+    photos = sorted(p for p in card.iterdir() if p.suffix.upper() == ".JPG")
+    events, dated = folder / "Family events", folder / "Old archive 2015"
+    places = [events / "Tuscany 1982", events / "Grandma's 80th", events / "Christmas at Anna's" / "Morning"]
+    days = [dated / "2015" / "06" / "12", dated / "2015" / "06" / "13", dated / "2015" / "07" / "04"]
+    for n, p in enumerate(photos[:12]):
+        for target in (places[n % 3], days[n % 3]):
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, target / p.name)
+    fakes.reset()
+    db = open_database(db_path)
+    runtime.start_engine(db, standins=set())
+    try:
+        ctx = RequestContext.new("scene")
+        for d in (events, dated):
+            imports.add_import_source(ctx, str(d), name=d.name, kind="folder")
+    finally:
+        runtime.stop_engine()
+        db.close()

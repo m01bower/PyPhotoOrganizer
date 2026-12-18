@@ -14,7 +14,11 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
 - **Speed:** **Background** uses about a quarter of the computer's cores, **Normal** about half, **Full** every core but one.
 - **Whose photos:** the person the source's photos belong to. See [People and whose photos](#people).
 - **Review first:** that source's photos wait in staging until you approve them. See [Waiting for approval](#import-waiting).
-- **Becomes an album:** the source's folders become an album and searchable tags. On disk, every photo still goes into the date folders.
+- **Becomes an album:** tick **Make an album from its folders** when the source's folders are named for events or places, such as "Tuscany 1982" or "Grandma's 80th". Its folders become an album, with an album for each folder, and their names become searchable tags. On disk, every photo still goes into the date folders.
+  - It is off until you tick it. Leave it off for folders named by date, such as 2015 › 06 › 12: then no album is made and no folder name becomes a tag.
+  - Folder names that are dates (2015, 06, 2015-06-12, June) never become tags, even when it is ticked. "2019-06-14 Beach day" becomes the tag "Beach day".
+  - The album has the source's name. To change it, click the name under the tick, or type a name in **Add a source**. The source is renamed with it.
+  - Your choice is remembered for the source's next import.
 - **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
 
 ## Photos already in the archive

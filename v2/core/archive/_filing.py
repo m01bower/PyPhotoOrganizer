@@ -19,6 +19,7 @@ Rules:
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -330,6 +331,16 @@ def _after_import(ctx: RequestContext, session: Any) -> list[Failure]:
     return failed
 
 
+def wants_album(session: Any) -> bool:
+    """Did the operator tick "Make an album from its folders" for this import's source (CC-064)? It is
+    kept in the session's notes by C1; an import without it makes no album (CC-008's album is opt-in)."""
+    try:
+        notes = json.loads(session["notes"] or "{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(notes, dict) and notes.get("make_album") is True
+
+
 def finish_step(ctx: RequestContext, session_id: str) -> StepProgress:
     db = runtime.db()
     session = session_row(session_id)
@@ -341,10 +352,10 @@ def finish_step(ctx: RequestContext, session_id: str) -> StepProgress:
         "SELECT source_path FROM ImportStaging WHERE session_id = ? AND is_kept = 1 AND status IN ('Archived', 'Queued')",
         (session_id,))]
     album_id = None
-    top = _top_folder(folders)
+    top = _top_folder(folders) if wants_album(session) else None
     if top:
         try:
-            album_id = albums.create_folder_tree_album(ctx, session_id, top)["album_id"]
+            album_id = albums.create_folder_tree_album(ctx, session_id, top, session["source_device"])["album_id"]
         except ServiceError as exc:
             failed.append({"id": session_id, "code": str(exc.code), "reason": f"folder-tree album: {exc.message}"})
     unfinished = db.query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged' "

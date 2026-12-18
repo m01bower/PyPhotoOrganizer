@@ -39,6 +39,12 @@ Rules every function here follows:
   NOT_AVAILABLE.
 - Evidence is raw: written once at import and never changed.
 - Settings: setting a value it already has is not a change.
+- Folder-tree albums (CC-008, opt-in since CC-064): an album is made from a
+  source's folders only when its make_album choice is on; it is off until
+  the operator ticks it. The album is named after the source; its folder
+  names become tags, but a folder name that is a date (2015, 06, 2015-06-12,
+  June) never does. With it off no album is made and no folder name becomes
+  a tag; folder words are still kept as event clues.
 - Owners (CC-004, D-39): each source records whose photos it holds (a
   person from settings.list_people; the operator by default). The archive
   gives each photo it files its source's owner; changing a source's owner
@@ -84,11 +90,15 @@ class ImportSource(TypedDict):
     new_photo_count: int | None    # files not seen before; None when not reachable
     review_first: bool             # the Review first tick's starting value (the Features page)
     owner_id: PersonId             # whose photos it holds (CC-004); 1, the operator, by default
+    make_album: bool               # "Make an album from its folders", as chosen at its last import; off until the
+                                   # operator ticks it (CC-064)
 
 
 class SourceChoice(TypedDict):
     root_id: RootId
     review_first: NotRequired[bool]          # default: the Features page value
+    make_album: NotRequired[bool]            # make an album from its folders (CC-064); default: the source's
+                                             # make_album. start_import remembers the value given.
 
 
 class ImportRequest(TypedDict):
@@ -113,8 +123,11 @@ class SourcePreview(TypedDict):
     already_imported: int          # seen at this place before; an estimate until the files are hashed
     straight_to_archive: int
     waiting_for_approval: int
-    new_album: str | None          # the folder-tree album the import will make
-    album_folders: int             # folders below the source that become albums inside new_album (CC-008)
+    new_album: str | None          # the folder-tree album the import will make; None when make_album is off (CC-064)
+    album_folders: int             # folders below the source that become albums inside new_album (CC-008); counted
+                                   # whether or not make_album is on
+    make_album: bool               # the "Make an album from its folders" choice in effect (CC-064)
+    album_name: str                # what that album is called: the source's name (CC-064)
     bytes: int                     # the size of the photos and videos to import (CC-008)
 
 

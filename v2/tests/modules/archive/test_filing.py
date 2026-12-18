@@ -19,6 +19,12 @@ def ctx():
     return RequestContext.new("import")
 
 
+def _make_album(lib, sid, on):
+    """The import's "Make an album from its folders" choice, as C1 keeps it in the session's notes (CC-064)."""
+    lib.db.write(lambda c: c.execute("UPDATE ImportSession SET notes = ? WHERE session_id = ?",
+                                     (json.dumps({"make_album": on}), sid)))
+
+
 def _file_all(ctx, sid):
     failed = []
     while True:
@@ -31,11 +37,12 @@ def _file_all(ctx, sid):
 def test_session_filed_into_date_folders_with_dated_names(lib, ctx, monkeypatch):
     made = []
     monkeypatch.setattr(albums, "create_folder_tree_album",
-                        lambda ctx, sid, folder, name=None: made.append(folder) or {"album_id": 7})
+                        lambda ctx, sid, folder, name=None: made.append((folder, name)) or {"album_id": 7})
     queued = []
     monkeypatch.setattr(filewriter, "run_queue_writes",
                         lambda ctx, ids, fields: queued.append((sorted(ids), fields)) or {"changed": 0, "failed": []})
     sid = lib.session("2024-07-01_090000")
+    _make_album(lib, sid, True)
     day = lib.photo("Homes/Spain/IMG_1.JPG", taken="2019-06-14 10:00:00")
     month = lib.photo("Homes/Old/scan.jpg", taken=None)
     none = lib.photo("Homes/Old/unknown.jpg", taken=None)
@@ -65,7 +72,7 @@ def test_session_filed_into_date_folders_with_dated_names(lib, ctx, monkeypatch)
     assert asked == {"photo_id": [p1, p2, p3], "date": [p1]}             # no date written while it needs a look
 
     result = archive.run_finish_step(ctx, sid)
-    assert result["failed"] == [] and made == [str(lib.tmp / "card/Homes")]
+    assert result["failed"] == [] and made == [(str(lib.tmp / "card/Homes"), "Card")]
     entry = lib.db.query("SELECT new_value FROM ChangeLog WHERE target_type = 'import_session' AND target_id = ?", (sid,))
     assert len(entry) == 1 and json.loads(entry[0][0])["added"] == 3 and json.loads(entry[0][0])["album_id"] == 7
     archive.run_finish_step(ctx, sid)                                   # a second call records nothing more
@@ -176,3 +183,20 @@ def test_unknown_session_is_not_found(lib, ctx):
         with pytest.raises(ServiceError) as e:
             fn(ctx, "nope")
         assert e.value.code == "NOT_FOUND"
+
+
+@pytest.mark.parametrize("notes", [False, None])
+def test_no_folder_tree_album_unless_the_operator_asked(lib, ctx, monkeypatch, notes):    # CC-064
+    made = []
+    monkeypatch.setattr(albums, "create_folder_tree_album", lambda *a, **k: made.append(a) or {"album_id": 7})
+    sid = lib.session("tree-off")
+    if notes is not None:
+        _make_album(lib, sid, notes)
+    lib.stage(sid, lib.photo("Trips/Tuscany/a.jpg", seed="a"))
+    lib.stage(sid, lib.photo("Trips/Rome/b.jpg", seed="b"))
+    _file_all(ctx, sid)
+    assert archive.run_finish_step(ctx, sid)["failed"] == [] and made == []
+    entry = lib.db.query_one("SELECT new_value FROM ChangeLog WHERE target_type = 'import_session' AND target_id = ?",
+                             (sid,))
+    assert json.loads(entry[0])["album_id"] is None and json.loads(entry[0])["added"] == 2
+    assert lib.db.query_one("SELECT COUNT(*) FROM PhotoTags WHERE origin = 'album'")[0] == 0

@@ -1380,3 +1380,38 @@ the engine-only `run_set_review_status`. Owners to build:
   a new case keeps 2000-01-01 00:03 from a Canon.
 - Who is affected: dates (C3) only; review (C11) and filters read the same flags and rows.
 - Status: done (this commit).
+
+### CC-064 · "Make an album from its folders": CC-008's folder-tree album is opt-in, per source
+- Asked by: the operator through the orchestrator, 2026-12-18, while importing. The operator decided that a
+  source's folders become an album only when they say so ("trees are only important if I SAY THEY ARE"): CC-008's
+  automatic album is now opt-in, off by default for every source. Built by the import-window builder, acting for
+  the architect.
+- Why: a section of an old archive in year/month/day folders became albums such as "2015 › 06 › 12" and tags
+  such as "06"; a tree of event or place folders is wanted as an album, but only by choice.
+- Change:
+  - imports.SourceChoice gains `make_album: NotRequired[bool]` (default: the source's remembered choice).
+    start_import remembers the value given (SourceDirectories.enable_sub_albums, 1 on, 0 off; no schema change:
+    the column is carried from version 1, where it meant the same; new sources start at 0). An unknown type is
+    INVALID_INPUT.
+  - imports.ImportSource gains `make_album: bool` (the remembered choice; False until ticked).
+  - imports.SourcePreview gains `make_album: bool` (the choice in effect) and `album_name: str` (the source's
+    name); `new_album` is None when make_album is off. `album_folders` is counted either way.
+  - The import keeps the choice in ImportSession.notes ("make_album"); archive.run_finish_step makes the
+    folder-tree album only when it is true (a session without it makes none), and names it after the source
+    (create_folder_tree_album's name argument; renaming the source renames the album to come).
+  - albums: a folder-tree album's tags are its path and then the names of the folders between its top folder and
+    the photo's ("Albums|Trips|Tuscany"), no longer the whole folder path. A folder name that is a date (2015, 06,
+    2015-06-12, 20150612, "2015 06", June, 06-Jun, a weekday) never becomes a tag; a date at the start of a name,
+    or a year at its end, is left out ("2019-06-14 Beach day" gives "Beach day"; "Route 66" stays).
+  - With it off: no album and no tags from folder names. Folder words are still kept as event clues (EventClues
+    folder_word), as before.
+  - Watched folders imports use each source's remembered choice.
+  - Screens: the Import window's "Becomes an album" cell has a big tick box "Make an album from its folders"; when
+    ticked it shows the album's name (click to rename, through storage.update_storage_root) and "with N folders".
+    A help line says what it does; the Add a source dialog's Name names the album too. Help: importing.md.
+- Tests: tests/contracts/test_imports.py (off until chosen, preview shapes, remembered, INVALID_INPUT; stand-in
+  and real); tests/modules/imports/test_import_job.py (preview and session notes); tests/modules/archive/
+  test_filing.py (no album unless asked; named after the source when asked); tests/modules/albums/
+  test_folder_tree_tags.py (date folder names never tags; event names are); Vitest in ImportWindow.test.tsx.
+- Who is affected: imports (C1), archive (C5) finish step, albums (C9) folder-tree tags, the Import window.
+- Status: done (this commit).

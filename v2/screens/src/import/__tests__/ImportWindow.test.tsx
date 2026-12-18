@@ -15,7 +15,7 @@ let engine: FakeEngine;
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
 function source(root_id: number, name: string, extra: Partial<ImportSource> = {}): ImportSource {
-  return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, owner_id: 1, ...extra };
+  return { root_id, name, kind: "folder", is_reachable: true, last_imported: null, new_photo_count: 10, review_first: false, owner_id: 1, make_album: false, ...extra };
 }
 
 function job(extra: Partial<JobStatus> = {}): JobStatus {
@@ -115,9 +115,70 @@ describe("Start an import", () => {
     });
     await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
     const req = engine.callsTo("imports/start_import")[0].request as Record<string, unknown>;
-    expect(req.sources).toEqual([{ root_id: 1, review_first: false }, { root_id: 2, review_first: false }]);
+    expect(req.sources).toEqual([{ root_id: 1, review_first: false, make_album: false }, { root_id: 2, review_first: false, make_album: false }]);
     expect(req).toMatchObject({ originals: "move", speed: "background", skip_videos: false, min_file_size: 51200, skip_folder_names: [".git", "Thumbnails"] });
     expect(await screen.findByRole("heading", { name: /Importing/ })).toBeInTheDocument();
+  });
+
+  it("Make an album from its folders: off by default, remembered per source, shown with its folders and sent with the import", async () => {
+    engine.on("imports/list_import_sources", () =>
+      page([source(1, "Trips", { new_photo_count: 30 }), source(2, "Old archive 2015", { new_photo_count: 40, make_album: true })]),
+    );
+    engine.on("imports/preview_import", (p) => {
+      const chosen = (p.request as { sources: { root_id: number; make_album: boolean }[] }).sources;
+      const names: Record<number, string> = { 1: "Trips", 2: "Old archive 2015" };
+      const sources = chosen.map((c) => ({
+        root_id: c.root_id, name: names[c.root_id], photos: 10, videos: 0, sidecars: 0, unpaired_sidecars: 0, skipped: 0, already_imported: 0,
+        straight_to_archive: 10, waiting_for_approval: 0, new_album: c.make_album ? names[c.root_id] : null, album_folders: c.root_id === 1 ? 6 : 120,
+        make_album: c.make_album, album_name: names[c.root_id], bytes: 1000,
+      }));
+      return { sources, straight_to_archive: 10 * sources.length, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 10 * sources.length, bytes: 1000 };
+    });
+    engine.on("imports/start_import", () => 7);
+    engine.on("jobs/get_job", () => job());
+    open();
+    fireEvent.click(await screen.findByLabelText("Import from Trips"));
+    fireEvent.click(screen.getByLabelText("Import from Old archive 2015"));
+    const trips = screen.getByLabelText("Make an album from the folders of Trips");
+    const old = screen.getByLabelText("Make an album from the folders of Old archive 2015");
+    expect(trips).not.toBeChecked();                    // off until the operator says so
+    expect(old).toBeChecked();                          // remembered from its last import
+    expect(screen.getByText(/Its folders become an album, with an album for each folder, and their names become searchable tags/)).toBeInTheDocument();
+    const row = (el: HTMLElement) => within(el.closest("tr")!);
+    expect(await row(old).findByText("with 120 folders")).toBeInTheDocument();
+    expect(row(old).getByRole("button", { name: "Album name Old archive 2015, click to rename" })).toBeInTheDocument();
+    expect(row(trips).getByText("No album")).toBeInTheDocument();
+
+    fireEvent.click(trips);
+    fireEvent.click(old);
+    expect(trips).toBeChecked();
+    expect(await row(trips).findByText("with 6 folders")).toBeInTheDocument();
+    expect(row(old).queryByText("with 120 folders")).toBeNull();
+    expect(row(old).getByText("No album")).toBeInTheDocument();
+    await waitFor(() => {
+      const last = engine.callsTo("imports/preview_import").at(-1)!.request as { sources: unknown[] };
+      expect(last.sources).toEqual([{ root_id: 1, review_first: false, make_album: true }, { root_id: 2, review_first: false, make_album: false }]);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Import 20 photos/ }));
+    await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
+    const req = engine.callsTo("imports/start_import")[0].request as { sources: unknown[] };
+    expect(req.sources).toEqual([{ root_id: 1, review_first: false, make_album: true }, { root_id: 2, review_first: false, make_album: false }]);
+  });
+
+  it("clicking the album's name renames it, and the source with it", async () => {
+    let name = "Trips";
+    engine.on("imports/list_import_sources", () => page([source(1, name, { make_album: true })]));
+    engine.on("storage/update_storage_root", (p) => {
+      name = (p.changes as { name: string }).name;
+      return {};
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Album name Trips, click to rename" }));
+    const field = screen.getByLabelText("Album name for Trips");
+    fireEvent.change(field, { target: { value: "Our holidays" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(engine.callsTo("storage/update_storage_root")).toEqual([{ root_id: 1, changes: { name: "Our holidays" } }]));
+    expect(await screen.findByRole("button", { name: "Album name Our holidays, click to rename" })).toBeInTheDocument();
   });
 
   it("never greys out: Review first while the feature is off explains instead", async () => {
@@ -562,7 +623,7 @@ describe("board parity (Spec 7 boards)", () => {
     await waitFor(() => expect(engine.callsTo("utilities/create_schedule")).toHaveLength(1));
     const spec = engine.callsTo("utilities/create_schedule")[0].spec as Record<string, unknown>;
     expect(spec).toMatchObject({ utility: "import", time_of_day: "01:00", enabled: true, day_of_month: null });
-    expect((spec.options as { sources: unknown[] }).sources).toEqual([{ root_id: 1, review_first: false }]);
+    expect((spec.options as { sources: unknown[] }).sources).toEqual([{ root_id: 1, review_first: false, make_album: false }]);
     expect(await screen.findByText(/It runs again each/)).toBeInTheDocument();
   });
 

@@ -40,7 +40,7 @@ or the photo filter left them out (the same file is left out again)."""
 @dataclass(frozen=True)
 class Choices:
     """A checked import request, every default filled in."""
-    sources: list[dict[str, Any]]          # {"root_id", "review_first"}
+    sources: list[dict[str, Any]]          # {"root_id", "review_first", "make_album"}
     originals: str
     skip_videos: bool
     include_subfolders: bool
@@ -100,20 +100,20 @@ def _source_shape(row: sqlite3.Row) -> ImportSource:
         new = counts["photos"] + counts["videos"]
     return {"root_id": rid, "name": row["name"], "kind": _kind(rid), "is_reachable": reachable,  # type: ignore[typeddict-item]
             "last_imported": row["last_scanned"], "new_photo_count": new, "review_first": review_default(),
-            "owner_id": row["owner_id"]}
+            "owner_id": row["owner_id"], "make_album": bool(row["enable_sub_albums"] == 1)}
 
 
 def _source_row(root_id: int) -> sqlite3.Row | None:
     return runtime.db().query_one(
-        "SELECT d.root_id, r.name, d.last_scanned, d.owner_id FROM SourceDirectories d JOIN StorageRoots r "
-        "ON r.id = d.root_id "
+        "SELECT d.root_id, r.name, d.last_scanned, d.owner_id, d.enable_sub_albums FROM SourceDirectories d "
+        "JOIN StorageRoots r ON r.id = d.root_id "
         "WHERE d.root_id = ?", (root_id,))
 
 
 def list_sources(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[ImportSource]:
     size = check_page_size(page_size)
     pos = decode_cursor(cursor)
-    sql = ("SELECT d.root_id, r.name, d.last_scanned, d.owner_id FROM SourceDirectories d "
+    sql = ("SELECT d.root_id, r.name, d.last_scanned, d.owner_id, d.enable_sub_albums FROM SourceDirectories d "
            "JOIN StorageRoots r ON r.id = d.root_id")
     args: list[Any] = []
     if pos:
@@ -210,6 +210,22 @@ def set_owner(ctx: RequestContext, root_id: Any, person_id: Any) -> ImportSource
     return _source_shape(row)
 
 
+def remember_album_choices(ctx: RequestContext, sources: list[dict[str, Any]]) -> None:
+    """Keep each source's "Make an album from its folders" choice for its next import (CC-064):
+    SourceDirectories.enable_sub_albums 1 for on, 0 for off."""
+    def write(conn: sqlite3.Connection) -> None:
+        for c in sources:
+            old = conn.execute("SELECT enable_sub_albums FROM SourceDirectories WHERE root_id = ?",
+                               (c["root_id"],)).fetchone()
+            if old is None or (old[0] == 1) == c["make_album"]:
+                continue
+            conn.execute("UPDATE SourceDirectories SET enable_sub_albums = ? WHERE root_id = ?",
+                         (int(c["make_album"]), c["root_id"]))
+            audit_route.record_change(ctx, conn, "storage_root", c["root_id"], "make_album", old[0] == 1,
+                                      c["make_album"])
+    runtime.db().write(write)
+
+
 # -- checking a request ------------------------------------------------------------
 
 
@@ -278,8 +294,8 @@ def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
     review_on = review_default()
     out: list[dict[str, Any]] = []
     for choice in sources:
-        if not isinstance(choice, dict) or set(choice) - {"root_id", "review_first"}:
-            raise invalid("sources", "each source is {root_id, review_first}")
+        if not isinstance(choice, dict) or set(choice) - {"root_id", "review_first", "make_album"}:
+            raise invalid("sources", "each source is {root_id, review_first, make_album}")
         rid = choice.get("root_id")
         if any(c["root_id"] == rid for c in out):
             raise invalid("sources", f"source {rid} is given twice")
@@ -292,7 +308,10 @@ def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
         if not is_reachable(rid):
             raise ServiceError(ErrorCode.PRECONDITION_FAILED, f"{row['name']} is not connected to this machine",
                                {"root_id": rid})
-        out.append({"root_id": rid, "review_first": bool(review)})
+        make = choice.get("make_album", row["enable_sub_albums"] == 1)
+        if not isinstance(make, bool):
+            raise invalid("make_album", "must be true or false")
+        out.append({"root_id": rid, "review_first": bool(review), "make_album": make})
     if not exiftool.available():
         raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
     if not _archive_has_room():
@@ -352,7 +371,8 @@ def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
                     "already_imported": c["already"],
                     "straight_to_archive": 0 if choice["review_first"] else to_import,
                     "waiting_for_approval": to_import if choice["review_first"] else 0,
-                    "new_album": row["name"] if c["tree"] else None, "album_folders": c["folders"],
+                    "new_album": row["name"] if c["tree"] and choice["make_album"] else None,
+                    "album_folders": c["folders"], "make_album": choice["make_album"], "album_name": row["name"],
                     "bytes": c["bytes"]})
     return {"sources": per, "straight_to_archive": sum(s["straight_to_archive"] for s in per),
             "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
