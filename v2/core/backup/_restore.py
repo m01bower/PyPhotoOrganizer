@@ -81,8 +81,47 @@ class BackupSideError(ServiceError):
     """The backup's own bytes: they do not match their checksum, or the backup folder could not be read."""
 
 
+UNREACHABLE = {errno.ENOTCONN, errno.ENODEV, errno.ESTALE, errno.EHOSTDOWN, errno.ETIMEDOUT, errno.EHOSTUNREACH,
+               errno.ENETDOWN, errno.ENETUNREACH, errno.ECONNRESET, errno.ECONNABORTED, errno.ENXIO}
+"""Errors of a backup disk or share that dropped away (not of its bytes)."""
+
+
+class BackupUnreachable(ServiceError):
+    """The backup folder cannot be reached right now: nothing is known to be wrong with what it holds."""
+
+
+def _unreachable(root: Path) -> BackupUnreachable:
+    folder = root.parent if root.name == _layout.FOLDER_NAME else root
+    return BackupUnreachable(ErrorCode.EXTERNAL_FAILED, f"The backup folder {folder} can't be reached right now. "
+                             "Reconnect it and restore again.", {"reason": "backup_unreachable", "folder": str(folder)})
+
+
+def _backup_side(exc: OSError, root: Path, sha: str) -> ServiceError:
+    """A failed read on the backup's side: unreachable when the disk or share dropped away (or the backup folder
+    itself is gone), else the backup's own trouble."""
+    if exc.errno in UNREACHABLE or (exc.errno == errno.ENOENT and not _reachable(root)):
+        return _unreachable(root)
+    return BackupSideError(ErrorCode.EXTERNAL_FAILED, f"the backup could not be read: {exc.strerror or exc}",
+                           {"sha256": sha})
+
+
+def _reachable(root: Path) -> bool:
+    try:
+        return os.path.isdir(root) and os.path.isfile(root / "BACKUP.json")
+    except OSError:
+        return False
+
+
 class DestinationError(ServiceError):
     """The folder restored into: the copy written there read back different."""
+
+
+def root_of(src: Path) -> Path:
+    """The backup folder (the one holding BACKUP.json) a file of the backup is in."""
+    for p in src.parents:
+        if p.name == _layout.FOLDER_NAME:
+            return p
+    return src.parent
 
 
 def _copy_checked(fs: FS, src: Path, dest: Path, sha: str) -> None:
@@ -96,8 +135,7 @@ def _copy_checked(fs: FS, src: Path, dest: Path, sha: str) -> None:
             fs.drop_cache(src)
             f = fs.open_read(src)
         except OSError as exc:
-            raise BackupSideError(ErrorCode.EXTERNAL_FAILED, f"the backup could not be read: {exc.strerror or exc}",
-                                  {"sha256": sha}) from exc
+            raise _backup_side(exc, root_of(src), sha) from exc
         with f, open(tmp, "xb") as out:
             chunks = iter(fs.read_chunks(f, src))
             while True:
@@ -106,8 +144,7 @@ def _copy_checked(fs: FS, src: Path, dest: Path, sha: str) -> None:
                 except StopIteration:
                     break
                 except OSError as exc:
-                    raise BackupSideError(ErrorCode.EXTERNAL_FAILED, "the backup could not be read: "
-                                          f"{exc.strerror or exc}", {"sha256": sha}) from exc
+                    raise _backup_side(exc, root_of(src), sha) from exc
                 h.update(chunk)
                 out.write(chunk)
             out.flush()
@@ -197,9 +234,17 @@ def _destination_failed(dest: Path, snap: _layout.SnapshotRef, exc: BaseExceptio
 
 def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
             progress: Callable[[int, int, str], None], should_stop: Callable[[], bool]) -> dict[str, Any]:
+    if not _reachable(root):
+        raise _unreachable(root)
     snap = find_snapshot(fs, root, snapshot_id)
     shas = snap.checked["sha256"]
-    raw = fs.read_bytes(snap.folder / "files.json.gz")
+    try:
+        raw = fs.read_bytes(snap.folder / "files.json.gz")
+    except OSError as exc:
+        err = _backup_side(exc, root, shas.get("files.json.gz", ""))
+        if isinstance(err, BackupUnreachable):
+            raise err from exc
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the snapshot's file list cannot be read in the backup") from exc
     if hashlib.sha256(raw).hexdigest() != shas["files.json.gz"]:
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the snapshot's file list is damaged in the backup")
     manifest = _layout.read_manifest(raw)
@@ -214,6 +259,8 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
     db_path = dest / "database" / f"{name}.db"
     try:
         _copy_checked(fs, snap.folder / "library.db", db_path, shas["library.db"])
+    except BackupUnreachable:
+        raise
     except BackupSideError as exc:
         raise _database_damaged(fs, root, snap) from exc
     except (OSError, DestinationError) as exc:
@@ -223,7 +270,10 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
     root_dirs: dict[int, Path] = {}
     for rid, info in sorted(manifest["roots"].items(), key=lambda kv: int(kv[0])):
         folder = dest / "files" / f"{int(rid)} {storage.safe_name(str(info.get('name') or 'disk'))[:60]}"
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise _destination_failed(dest, snap, exc) from exc
         root_dirs[int(rid)] = folder
     renamed: list[dict[str, str]] = []
     failed: list[dict[str, str]] = []
@@ -251,6 +301,8 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
                 # A name this disk refuses, or one taken: a safe name, itself registered as taken, so it can
                 # never land on another restored file.
                 attempt = names.free(_safe_rel(attempt))
+            except BackupUnreachable:
+                raise                                      # the disk or share went away: stop, say so
             except ServiceError as exc:
                 failed.append({"path": f"{rid}/{rel}", "reason": exc.message})
                 break

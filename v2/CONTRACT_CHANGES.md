@@ -937,6 +937,10 @@ the engine-only `run_set_review_status`. Owners to build:
 - Review 4 (2026-12-18): `backup_restore` failing at the destination (full, read-only, gone, or the copy reading back
   different) gives EXTERNAL_FAILED with details `{"reason": "destination_failed", "snapshot_id", "folder"}` and words
   that say the backup itself is fine; "database_damaged" is now only for the backup's own bytes.
+- Review 5 (2026-12-18): a backup disk or share that drops away during `backup_restore` (ENOTCONN, ENODEV, ESTALE,
+  EHOSTDOWN, ETIMEDOUT and the like, or the backup folder itself gone) gives EXTERNAL_FAILED with details
+  `{"reason": "backup_unreachable", "folder"}` and "The backup folder <folder> can't be reached right now. Reconnect
+  it and restore again."; never "damaged". A folder for a disk's files that cannot be made gives destination_failed.
 
 ### CC-048 · The export preview counts each outcome once, and says the Lightroom note only when it applies
 - Asked by: the operator through the export builder, 2026-12-17 ("4 photos, 4 files in all ... Photo 970: Copied, with

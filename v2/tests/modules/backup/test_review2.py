@@ -540,6 +540,74 @@ def test_a_copy_that_reads_back_different_at_the_destination_is_not_the_backups_
     assert "read back different" in caught.value.message and "damaged" not in caught.value.message
 
 
+class _ReadFails(FS):
+    def __init__(self, code: int):
+        super().__init__()
+        self.code = code
+
+    def open_read(self, path: Path):  # type: ignore[no-untyped-def]
+        if Path(path).name == "library.db":
+            raise OSError(self.code, os.strerror(self.code), str(path))
+        return super().open_read(path)
+
+
+@pytest.mark.parametrize("code", [errno.ENOTCONN, errno.ENODEV, errno.ESTALE, errno.EHOSTDOWN, errno.ETIMEDOUT])
+def test_a_backup_share_that_drops_away_says_reconnect(setup, tmp_path, code):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    sid = run_at(lib, server)["snapshot_id"]
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(_ReadFails(code), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(),
+                         lambda d, t, m: None, lambda: False)
+    err = caught.value
+    assert err.details["reason"] == "backup_unreachable" and "damaged" not in err.message
+    assert err.message == f"The backup folder {server} can't be reached right now. Reconnect it and restore again."
+
+
+def test_a_backup_folder_that_is_gone_says_reconnect(setup, tmp_path):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    sid = run_at(lib, server)["snapshot_id"]
+    root = server / _layout.FOLDER_NAME
+    root.rename(tmp_path / "unplugged")
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(FS(), root, sid, tmp_path / "r", storage.machine_id(), lambda d, t, m: None, lambda: False)
+    assert caught.value.details["reason"] == "backup_unreachable"
+
+
+def test_a_missing_database_copy_in_a_reachable_backup_is_damaged(setup, tmp_path):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    run_at(lib, server)
+    lib.import_photo()
+    sid = run_at(lib, server)["snapshot_id"]
+    (server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / sid / "library.db").unlink()
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(),
+                         lambda d, t, m: None, lambda: False)
+    assert caught.value.details["reason"] == "database_damaged"
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EROFS])
+def test_a_root_folder_that_cannot_be_made_is_the_destinations_trouble(setup, tmp_path, monkeypatch, code):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    sid = run_at(lib, server)["snapshot_id"]
+    real = Path.mkdir
+
+    def refuse(self, *a, **k):  # type: ignore[no-untyped-def]
+        if self.parent == tmp_path / "r" / "files":
+            raise OSError(code, os.strerror(code), str(self))
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "mkdir", refuse)
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(),
+                         lambda d, t, m: None, lambda: False)
+    err = caught.value
+    assert err.details["reason"] == "destination_failed" and os.strerror(code) in err.message
+    assert "The backup itself is fine" in err.message
+
+
 def test_an_old_backup_gets_the_newer_restore_script(setup):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"

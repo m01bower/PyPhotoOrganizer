@@ -466,6 +466,7 @@ took the safe one.
   the backup's own bytes (a checksum that does not match, or the backup unreadable); a destination that
   is full, read-only, gone or reads back different gets its own words ("The backup itself is fine").
   A snapshot whose snapshot.json names another line or library is never sealed again.
+  A backup that drops away during a restore is "can't be reached right now", never "damaged".
 - **Known limits**: a share that only pretends to flush can lose the newest work if the server loses
   power; until the next run repairs it from the laptop (missing files are found by the listing every run
   makes), the newest snapshot may then be incomplete — older snapshots are not affected. The read-back after a write may be served by a

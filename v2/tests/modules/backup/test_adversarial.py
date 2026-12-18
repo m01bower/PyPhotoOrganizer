@@ -1026,9 +1026,6 @@ def _two_backups(lib: Lib, server: Path) -> str:
     return run_at(lib, server)["snapshot_id"]
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 5: a backup disk or share that drops away during a restore "
-                   "(ENOTCONN, ENODEV, ESTALE) is reported as the backup's database being damaged, and the user is "
-                   "told to choose the previous backup")
 @pytest.mark.parametrize("code", [errno.ENOTCONN, errno.ENODEV, errno.ESTALE])
 def test_a_backup_that_drops_away_is_not_called_damaged(setup, tmp_path, code):
     lib, server, inv = setup
