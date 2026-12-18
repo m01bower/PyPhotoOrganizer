@@ -376,6 +376,15 @@ SCENES: dict[str, dict] = {
             ("ImportAlbumChoice", "ImportStart", "Family events ticked to make an album with its folders; Old archive 2015 left off"),
         ],
     },
+    "folder-trees": {
+        "library": "fresh",
+        "prepare": "scene_imports:folder_trees",
+        "title": "Folder trees imported as albums: the album opens as the tree, and each NH is its own tag",
+        "shots": [  # (script in boards/foldertree.js, board compared, what the shot shows)
+            ("AlbumFolderTree", "AlbumsTab", "My Homes opened as its tree (Boston, NH, Spain, Stockholm), NH chosen"),
+            ("TagSuggestionsNH", "PhotoReview", "Typing NH suggests My Homes › NH and Paintball › NH, each on its own line"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",

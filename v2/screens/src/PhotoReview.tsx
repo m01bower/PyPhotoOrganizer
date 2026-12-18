@@ -9,7 +9,7 @@ import { combineFilters, makeFilter } from "./api/filters";
 import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { useIssueNav } from "./state/useIssueNav";
-import type { Filter, GroupLevel, ViewerTab } from "./api/types";
+import type { Filter, GroupLevel, SearchSuggestion, ViewerTab } from "./api/types";
 import { DetailsPanel } from "./components/DetailsPanel";
 import { KeysHelp, TabsBar } from "./components/Dialogs";
 import { ALL_ISSUES, usePhotoGridControls, type PhotoActions } from "./components/usePhotoGridControls";
@@ -406,6 +406,20 @@ export function PhotoReview() {
     [filter, view.groupBy, fail],
   );
 
+  // A suggestion picked under the search field (CC-064): its own rule, or the saved filter it names.
+  const pickSuggestion = useCallback(
+    async (s: SearchSuggestion) => {
+      try {
+        const f = s.rule ? makeFilter([s.rule]) : (await call("filters/get_saved_filter", { filter_id: s.filter_id as number })).filter;
+        setView((v) => ({ ...v, title: s.label, nodeRef: null, nodeFilter: null, barFilter: f, activeKey: null }));
+        setSelection(EMPTY_SELECTION);
+      } catch (e) {
+        fail(e, "Search");
+      }
+    },
+    [fail],
+  );
+
   const notBuilt = useCallback((what: string) => notify(`${what} is not built in the screens yet.`), [notify]);
 
   const search = useCallback(
@@ -595,6 +609,7 @@ export function PhotoReview() {
         onSettings={() => settingsScreens.open()}
         onHelp={() => help.open()}
         onSearch={search}
+        onPick={(s) => void pickSuggestion(s)}
       />
       {showSidebar && (
         <Sidebar

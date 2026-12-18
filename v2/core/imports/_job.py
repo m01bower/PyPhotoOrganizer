@@ -117,6 +117,7 @@ def start(ctx: RequestContext, request: ImportRequest) -> JobId:
     choices = _sources.check_request(ctx, request)
     if import_running():
         raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
+    _sources.check_album_names(choices.sources)
     _sources.remember_album_choices(ctx, choices.sources)
     params = choices.as_params()
     params.update(kind="import", speed=choices.speed or _settings.load().import_speed)
@@ -452,7 +453,8 @@ def _create_sessions(job: JobHandle, p: dict[str, Any]) -> list[str]:
                               notes={"include_subfolders": p["include_subfolders"],
                                      "skip_folder_names": p["skip_folder_names"],
                                      "min_file_size": p["min_file_size"],
-                                     "make_album": bool(choice.get("make_album", False))})   # CC-064
+                                     "make_album": bool(choice.get("make_album", False)),   # CC-064
+                                     "add_to_album": choice.get("add_to_album")})
         ids.append(sid)
     return ids
 

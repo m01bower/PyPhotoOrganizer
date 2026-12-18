@@ -205,3 +205,4 @@
 .iw-album-name { font-size: 14px; font-weight: 600; padding: 4px 0; min-height: 32px; }
 .iw-album-help { border-top: none; padding-top: 0; font-size: 13px; }
 .iw-album-help svg { vertical-align: -3px; }
+.iw-album-clash { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--amber); background: var(--amber-soft); border-radius: var(--radius); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }

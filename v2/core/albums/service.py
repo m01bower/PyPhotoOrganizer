@@ -471,17 +471,24 @@ def create_albums_from_tag(ctx: RequestContext, tag_path: str, membership: Liter
 
 @contract
 def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, original_folder: str,
-                             name: str | None = None) -> AlbumDetail:
-    """The smart album an import makes for a folder tree it brought in (called by C5).
+                             name: str | None = None, add_to: AlbumId | None = None) -> AlbumDetail:
+    """The one album an import makes for a folder tree it brought in, when the operator ticked
+    "Make an album from its folders" (called by C5; CC-008, CC-064).
 
-    Outcome: a top-level smart album (name None: the folder's last part) whose
-    own rules are "original folder under <folder>", grouped by original folder,
-    Write as tags on, marked as a folder-tree album. A second import of the
-    same tree reuses it.
-    Errors: NOT_FOUND (session, or no photo came from that folder), CONFLICT
-    (name taken by another top-level album).
+    Outcome: one top-level smart album (name None: the folder's last part) whose
+    own rules are "original folder under <folder>", grouped by the folder tree
+    (filters group level "folder": a heading per folder, its own name only,
+    nested), Write as tags on with its own name as the tag target, so each photo
+    gets the folder path as a tag ("My Homes|NH", "Xmas|2025": every level, dates
+    too), marked as a folder-tree album. No sub-album is
+    ever made. A second import of the same tree reuses it (found by its folder,
+    not its name). add_to: an album of the same name the operator chose to add
+    these photos to: a smart album's rules gain "or original folder under
+    <folder>"; a hand-picked album gets the session's photos from the folder.
+    Errors: NOT_FOUND (session, add_to album, or no photo came from that folder),
+    CONFLICT (name taken by another album, D-23).
     """
-    return get_album(ctx, _make.folder_tree(ctx, session_id, original_folder, name))
+    return get_album(ctx, _make.folder_tree(ctx, session_id, original_folder, name, add_to))
 
 
 @contract

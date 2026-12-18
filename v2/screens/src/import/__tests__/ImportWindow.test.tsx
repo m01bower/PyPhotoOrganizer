@@ -143,7 +143,7 @@ describe("Start an import", () => {
     const old = screen.getByLabelText("Make an album from the folders of Old archive 2015");
     expect(trips).not.toBeChecked();                    // off until the operator says so
     expect(old).toBeChecked();                          // remembered from its last import
-    expect(screen.getByText(/Its folders become an album, with an album for each folder, and their names become searchable tags/)).toBeInTheDocument();
+    expect(screen.getByText(/Its folders become one album that opens as the tree it was, and their names become searchable tags/)).toBeInTheDocument();
     const row = (el: HTMLElement) => within(el.closest("tr")!);
     expect(await row(old).findByText("with 120 folders")).toBeInTheDocument();
     expect(row(old).getByRole("button", { name: "Album name Old archive 2015, click to rename" })).toBeInTheDocument();
@@ -163,6 +163,34 @@ describe("Start an import", () => {
     await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
     const req = engine.callsTo("imports/start_import")[0].request as { sources: unknown[] };
     expect(req.sources).toEqual([{ root_id: 1, review_first: false, make_album: true }, { root_id: 2, review_first: false, make_album: false }]);
+  });
+
+  it("an album name another album already has is asked about before importing: add to it, or another name", async () => {
+    engine.on("imports/list_import_sources", () => page([source(1, "Tuscany 2019", { new_photo_count: 5, make_album: true })]));
+    engine.on("imports/preview_import", (p) => {
+      const c = (p.request as { sources: { root_id: number; make_album: boolean }[] }).sources[0];
+      return {
+        sources: [{
+          root_id: 1, name: "Tuscany 2019", photos: 5, videos: 0, sidecars: 0, unpaired_sidecars: 0, skipped: 0, already_imported: 0,
+          straight_to_archive: 5, waiting_for_approval: 0, new_album: c.make_album ? "Tuscany 2019" : null, album_folders: 3, make_album: c.make_album,
+          album_name: "Tuscany 2019", album_clash: { album_id: 7, name: "Tuscany 2019", kind: "hand_picked" }, bytes: 100,
+        }],
+        straight_to_archive: 5, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 5, bytes: 100,
+      };
+    });
+    engine.on("imports/start_import", () => 7);
+    engine.on("jobs/get_job", () => job());
+    open();
+    expect(await screen.findByText("An album called Tuscany 2019 already exists.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Import 5 photos/ }));
+    expect(await screen.findByText(/Choose under "Becomes an album"/)).toBeInTheDocument();
+    expect(engine.callsTo("imports/start_import")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Add these photos to it" }));
+    expect(await screen.findByText("The photos join the album Tuscany 2019.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Import 5 photos/ }));
+    await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
+    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([
+      { root_id: 1, review_first: false, make_album: true, add_to_album: 7 }]);
   });
 
   it("clicking the album's name renames it, and the source with it", async () => {

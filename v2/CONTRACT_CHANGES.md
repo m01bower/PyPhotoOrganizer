@@ -1381,37 +1381,58 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: dates (C3) only; review (C11) and filters read the same flags and rows.
 - Status: done (this commit).
 
-### CC-064 · "Make an album from its folders": CC-008's folder-tree album is opt-in, per source
-- Asked by: the operator through the orchestrator, 2026-12-18, while importing. The operator decided that a
-  source's folders become an album only when they say so ("trees are only important if I SAY THEY ARE"): CC-008's
-  automatic album is now opt-in, off by default for every source. Built by the import-window builder, acting for
-  the architect.
-- Why: a section of an old archive in year/month/day folders became albums such as "2015 › 06 › 12" and tags
-  such as "06"; a tree of event or place folders is wanted as an album, but only by choice.
+### CC-064 · "Make an album from its folders": the folder-tree album of Spec 3 is made only when the operator ticks it
+- Asked by: the operator through the orchestrator, 2026-12-18, while importing. Decisions of the operator on
+  2026-12-18: (1) a source's folders become an album only when they say so ("trees are only important if I SAY
+  THEY ARE"): CC-008's automatic folder-tree album is now opt-in, off by default for every source; (2) "The Name
+  of the Album in the APP UX must be unique, none of the folder names in the physical tree have to be unique":
+  D-23 is unchanged, so a tree makes ONE album and never sub-albums; (3) the album opens as the tree on the drive,
+  and its tags are the folder paths from the top folder, every level, dates included ("Xmas|2025",
+  "My Homes|NH"), exactly as Spec 3 "Imported folder trees become albums, not folders" and Spec 2 "Folder trees at
+  import" say. Built by the import-window builder, acting for the architect.
+- Why: a section of an old archive in year/month/day folders must not become an album; a tree of homes, trips or
+  holidays must become one, browsable as the tree it was and searchable by path.
 - Change:
-  - imports.SourceChoice gains `make_album: NotRequired[bool]` (default: the source's remembered choice).
-    start_import remembers the value given (SourceDirectories.enable_sub_albums, 1 on, 0 off; no schema change:
-    the column is carried from version 1, where it meant the same; new sources start at 0). An unknown type is
-    INVALID_INPUT.
-  - imports.ImportSource gains `make_album: bool` (the remembered choice; False until ticked).
-  - imports.SourcePreview gains `make_album: bool` (the choice in effect) and `album_name: str` (the source's
-    name); `new_album` is None when make_album is off. `album_folders` is counted either way.
-  - The import keeps the choice in ImportSession.notes ("make_album"); archive.run_finish_step makes the
-    folder-tree album only when it is true (a session without it makes none), and names it after the source
-    (create_folder_tree_album's name argument; renaming the source renames the album to come).
-  - albums: a folder-tree album's tags are its path and then the names of the folders between its top folder and
-    the photo's ("Albums|Trips|Tuscany"), no longer the whole folder path. A folder name that is a date (2015, 06,
-    2015-06-12, 20150612, "2015 06", June, 06-Jun, a weekday) never becomes a tag; a date at the start of a name,
-    or a year at its end, is left out ("2019-06-14 Beach day" gives "Beach day"; "Route 66" stays).
-  - With it off: no album and no tags from folder names. Folder words are still kept as event clues (EventClues
-    folder_word), as before.
-  - Watched folders imports use each source's remembered choice.
-  - Screens: the Import window's "Becomes an album" cell has a big tick box "Make an album from its folders"; when
-    ticked it shows the album's name (click to rename, through storage.update_storage_root) and "with N folders".
-    A help line says what it does; the Add a source dialog's Name names the album too. Help: importing.md.
-- Tests: tests/contracts/test_imports.py (off until chosen, preview shapes, remembered, INVALID_INPUT; stand-in
-  and real); tests/modules/imports/test_import_job.py (preview and session notes); tests/modules/archive/
-  test_filing.py (no album unless asked; named after the source when asked); tests/modules/albums/
-  test_folder_tree_tags.py (date folder names never tags; event names are); Vitest in ImportWindow.test.tsx.
-- Who is affected: imports (C1), archive (C5) finish step, albums (C9) folder-tree tags, the Import window.
+  - imports.SourceChoice gains `make_album: NotRequired[bool]` (default: the source's remembered choice) and
+    `add_to_album: NotRequired[int]`. start_import remembers make_album (SourceDirectories.enable_sub_albums, 1 on,
+    0 off; carried from version 1, no schema change; new sources start at 0).
+  - imports.ImportSource gains `make_album: bool`. imports.SourcePreview gains `make_album`, `album_name` (the
+    source's name, or the name of the album an earlier import of it made) and `album_clash: AlbumClash | None`
+    (another album has that name, D-23); `new_album` is None when make_album is off. New shape AlbumClash
+    {album_id, name, kind}.
+  - start_import refuses a ticked make_album whose name another album has with CONFLICT (details root_id,
+    album_id, name) before anything is read, unless add_to_album names that album. The Import window asks first:
+    "An album called X already exists. Add these photos to it / Choose another name".
+  - The import keeps make_album and add_to_album in ImportSession.notes. archive.run_finish_step makes the album only
+    when make_album is true, for the source's own folder, named after the source.
+  - albums.create_folder_tree_album gains `add_to: AlbumId | None = None`. It makes exactly one smart album:
+    rules "original folder under <the source's folder>", group_by ["folder"], Write as tags on, tag target its own
+    name (tag_mode custom), is_folder_tree. A second import of the source finds it by its folder (not its name) and
+    adds to it. add_to: a smart album's rules gain "or original folder under <folder>"; a hand-picked album gets
+    the photos. No sub-album is ever made.
+  - Folder-tree tags: each photo gets the album's tag and every folder name below the top folder: "My Homes|NH",
+    "Xmas|2025", "My Homes|Stockholm|Kitchen"; a photo in the top folder gets "My Homes". Written as hierarchical
+    keywords (lr:hierarchicalSubject) and plain keywords by the write job, as every album tag.
+  - filters: new group level "folder": the original folders as a tree below the photos' common top folder, a
+    heading per folder named by its own name only, level = depth, key = the folder; only alone. Shared by the
+    module and its stand-in (core/filters/_foldertree.py).
+  - filters search: every tag path and the paths above it are search words by their last level and by the whole
+    path typed with |, / or › ("My Homes/NH"). A suggestion names the whole path ("Tag: My Homes › NH",
+    "Tag: Paintball › NH" are two suggestions). A search run on "NH" matches every path with an NH level; on
+    "My Homes/NH" only that path (core/filters/_tagwords.py, shared with the stand-in).
+  - With make_album off: no album and no tags from folder names; folder words stay event clues as before.
+  - Watched folders imports use each source's remembered choice (a name clash there is reported, not asked).
+  - Screens: the Import window's "Becomes an album" cell (big tick box, the album name to click and rename, "with N
+    folders", the clash question); the Albums tab shows a folder-tree album's folders under it as a tree (arrows
+    to open and close, a folder shows its photos and those below); the search field lists suggestions as you type.
+    Help: importing.md.
+- Tests: tests/contracts/test_imports.py (make_album off until chosen and remembered; a name clash asked about
+  before importing; stand-in and real); tests/modules/imports/test_folder_tree_album.py (Xmas › 2025, 2024, 2023,
+  My Homes › Spain, NH, Boston, Stockholm › Kitchen and Paintball › NH, every module real: one album each, the
+  trees, the path tags with dates, a folder's photos, NH suggested twice with its paths, My Homes/NH once, a
+  second import adds no album and no node; ticked off: no album, no tags); tests/modules/imports/
+  test_import_job.py; tests/modules/archive/test_filing.py; tests/modules/albums/test_folder_tree_tags.py;
+  Vitest: folderTree.test.tsx, topBarSearch.test.tsx, ImportWindow.test.tsx.
+- Who is affected: imports (C1), archive (C5) finish step, albums (C9), filters (C8) grouping and search, the
+  Import window, the Albums tab, the search field.
 - Status: done (this commit).

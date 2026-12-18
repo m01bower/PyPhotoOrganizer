@@ -16,7 +16,6 @@ album keeps exactly one row per photo and path.
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from core.albums import _members as mem
@@ -27,44 +26,13 @@ from core.shared.audit_route import record_change
 
 ALBUM_ROOT = "Albums"
 
-_MONTHS = {"january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
-           "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
-           "dec", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue",
-           "wed", "thu", "fri", "sat", "sun"}
-_PARTS = re.compile(r"[\s._,-]+")
-_YEAR = re.compile(r"(?:18|19|20)\d\d")
-_DATE = re.compile(r"(?:18|19|20)\d\d(?:[-_.]\d{1,2}){0,2}|(?:18|19|20)\d{6}")
-
-
-def _date_token(t: str) -> bool:
-    """A word of a folder name that is a date part: a number (2015, 06, 12, 20150612), a month or a weekday."""
-    return t.isdigit() and (len(t) <= 4 or len(t) == 8) or t.lower() in _MONTHS
-
-
-def folder_tag_word(name: str) -> str | None:
-    """The tag a folder-tree album gives a folder (CC-064): its name without a date at either end, or
-    None when the name is only a date ("2015", "06", "2015-06-12", "2015 06", "June", "06-Jun").
-    "2019-06-14 Beach day" gives "Beach day"; "Paris 2015" gives "Paris"; "Route 66" stays."""
-    words = [w for w in _PARTS.split(name.strip()) if w]
-    if not words or all(_date_token(w) for w in words):
-        return None
-    text = name.strip()
-    lead = re.match(r"^(?:" + _DATE.pattern + r")[\s._,-]+", text)
-    if lead:
-        text = text[lead.end():]
-    trail = re.search(r"[\s._,-]+(?:" + _YEAR.pattern + r")$", text)
-    if trail:
-        text = text[:trail.start()]
-    return text.strip() or None
-
-
 def _folder_tree_tags(ctx: RequestContext, a: dict[str, Any], base: str, only: set[int] | None,
                       ids: list[int] | None) -> dict[int, set[str]]:
-    """A folder-tree album's tags (CC-064): each photo gets the album's path and then the names of the
-    folders between the album's top folder and its own, leaving out folder names that are dates."""
-    items = (st.rules(a) or {"root": {"items": []}})["root"]["items"]
-    tops = [n.get("folder") for item in items if (n := item["node"]).get("kind") == "original_folder"]
-    top = (tops[0] or "").replace("\\", "/").rstrip("/").lower() if tops else ""
+    """A folder-tree album's tags (Spec 3, Imported folder trees; CC-064): each photo gets the album's tag
+    (the top folder's name, "My Homes") and then the name of every folder between the top folder and its own,
+    dates included: "My Homes|NH", "Xmas|2025". A photo in the top folder itself gets "My Homes"."""
+    from core.albums._make import _folder_rules_of
+    tops = sorted((t.replace("\\", "/").rstrip("/").lower() for t in _folder_rules_of(a)), key=len, reverse=True)
     photos = [p for p in (ids if ids is not None else mem.members(ctx, a)) if only is None or p in only]
     folders: dict[int, str] = {}
     for start in range(0, len(photos), 500):
@@ -76,8 +44,9 @@ def _folder_tree_tags(ctx: RequestContext, a: dict[str, Any], base: str, only: s
     out: dict[int, set[str]] = {}
     for p in photos:
         folder = folders.get(p, "")
-        rel = folder[len(top):].strip("/") if top and folder.lower().startswith(top) else ""
-        words = [w for part in rel.split("/") if part and (w := folder_tag_word(part))]
+        top = next((t for t in tops if folder.lower() == t or folder.lower().startswith(t + "/")), None)
+        rel = folder[len(top):].strip("/") if top else ""
+        words = [part for part in rel.split("/") if part]
         out[p] = {"|".join([base, *(_label(w) for w in words)])}
     return out
 

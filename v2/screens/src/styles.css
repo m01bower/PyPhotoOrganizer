@@ -124,6 +124,12 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   width: min(420px, 36vw);
 }
 .search input { flex: 1; background: none; border: none; outline: none; padding: 3px 0; }
+/* Suggestions under the search field (CC-064): each tag with its whole path, big enough to hit. */
+.search { position: relative; }
+.search-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 60; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); max-height: 60vh; overflow: auto; }
+.search-suggest-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border: none; background: none; color: var(--text); font-size: 14px; text-align: left; border-radius: var(--radius); cursor: pointer; }
+.search-suggest-item:hover, .search-suggest-item:focus-visible { background: var(--accent-soft); }
+.search-suggest-label { flex: 1; }
 
 /* Popovers and dialogs */
 .shortcut-wrap { position: relative; display: inline-flex; }

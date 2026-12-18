@@ -284,6 +284,7 @@ export const GROUP_LEVEL_WORDS: Partial<Record<GroupLevel, string>> = {
   region: "Region",
   city: "Location",
   original_folder: "Original folder",
+  folder: "Folders, as a tree",
   camera: "Camera",
   import_session: "Import session",
   album: "Album",

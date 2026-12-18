@@ -37,7 +37,7 @@ def _file_all(ctx, sid):
 def test_session_filed_into_date_folders_with_dated_names(lib, ctx, monkeypatch):
     made = []
     monkeypatch.setattr(albums, "create_folder_tree_album",
-                        lambda ctx, sid, folder, name=None: made.append((folder, name)) or {"album_id": 7})
+                        lambda ctx, sid, folder, name=None, add_to=None: made.append((folder, name)) or {"album_id": 7})
     queued = []
     monkeypatch.setattr(filewriter, "run_queue_writes",
                         lambda ctx, ids, fields: queued.append((sorted(ids), fields)) or {"changed": 0, "failed": []})

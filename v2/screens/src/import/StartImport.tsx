@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookImage, CardSim, Folder, HardDrive, Smartphone, X } from "lucide-react";
 import { ApiCallError, call, callAll } from "../api/client";
-import type { ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
+import type { AlbumClash, ImportPreview, ImportRequest, ImportSource, ImportSpeed, JobStatus, OriginalsMode, SourceKind, StorageRoot } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { Section } from "../components/Section";
 import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
@@ -19,7 +19,7 @@ import { topWindowOpen } from "../state/keyScope";
 import { useSetupScreen } from "../setup/SetupGate";
 
 export const ALBUM_HELP =
-  "Its folders become an album, with an album for each folder, and their names become searchable tags. On disk, every photo still goes into the date folders.";
+  "Its folders become one album that opens as the tree it was, and their names become searchable tags. On disk, every photo still goes into the date folders.";
 
 const KIND_WORDS: Record<SourceKind, string> = { card: "Camera card", folder: "Folder", phone: "Phone" };
 const KIND_ICON: Record<SourceKind, ReactNode> = {
@@ -63,6 +63,8 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   // "Make an album from its folders", per source (CC-064): off until the operator ticks it, then remembered.
   const [makeAlbum, setMakeAlbum] = useState<Map<number, boolean>>(new Map());
   const [renaming, setRenaming] = useState<number | null>(null);
+  /** Sources whose album name another album has, where the operator chose to add the photos to that album. */
+  const [addTo, setAddTo] = useState<Map<number, number>>(new Map());
   const [reviewFeature, setReviewFeature] = useState<boolean | null>(null);
   const [folderNames, setFolderNames] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
@@ -124,7 +126,11 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     return {
       sources: sources
         .filter((s) => ticked.has(s.root_id))
-        .map((s) => ({ root_id: s.root_id, review_first: review.get(s.root_id) ?? s.review_first, make_album: makeAlbum.get(s.root_id) ?? s.make_album ?? false })),
+        .map((s) => {
+          const make = makeAlbum.get(s.root_id) ?? s.make_album ?? false;
+          const into = addTo.get(s.root_id);
+          return { root_id: s.root_id, review_first: review.get(s.root_id) ?? s.review_first, make_album: make, ...(make && into !== undefined ? { add_to_album: into } : {}) };
+        }),
       originals,
       skip_videos: skipVideos,
       include_subfolders: subfolders,
@@ -132,7 +138,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       min_file_size: kb === null || !Number.isFinite(kb) || kb < 0 ? null : Math.round(kb * 1024),
       speed,
     };
-  }, [sources, ticked, review, makeAlbum, originals, skipVideos, subfolders, folderNames, minKb, speed]);
+  }, [sources, ticked, review, makeAlbum, addTo, originals, skipVideos, subfolders, folderNames, minKb, speed]);
 
   // Ready to import: ask again shortly after the ticks stop changing.
   const ask = useRef(0);
@@ -178,6 +184,11 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       return;
     }
     if (starting) return;
+    const clash = preview?.sources.find((p) => p.make_album && p.album_clash && !request.sources.some((c) => c.root_id === p.root_id && c.add_to_album === p.album_clash?.album_id));
+    if (clash?.album_clash) {
+      notify(`An album called ${clash.album_clash.name} already exists. Choose under "Becomes an album": add these photos to it, or choose another name.`, "warn");
+      return;
+    }
     setStarting(true);
     try {
       const jobId = await call("imports/start_import", { request });
@@ -197,7 +208,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     } finally {
       setStarting(false);
     }
-  }, [request, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks, setup]);
+  }, [request, preview, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks, setup]);
 
   const scheduleOvernight = async (time: string) => {
     if (!request) return;
@@ -505,6 +516,10 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                           source={s}
                           on={ma}
                           folders={pv?.album_folders ?? null}
+                          albumName={pv?.album_name ?? s.name}
+                          clash={pv?.album_clash ?? null}
+                          addingTo={addTo.get(s.root_id) ?? null}
+                          onAddTo={(id) => setAddTo((old) => new Map(old).set(s.root_id, id))}
                           renaming={renaming === s.root_id}
                           onTick={() => tickAlbum(s)}
                           onRename={() => setRenaming(s.root_id)}
@@ -529,8 +544,8 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
             best. It starts as set on the Features page.
           </p>
           <p className="iw-note iw-album-help">
-            <BookImage size={16} aria-hidden="true" /> <strong>Make an album from its folders:</strong> {ALBUM_HELP} Leave it off for folders named
-            by date, such as 2015 › 06 › 12. Folder names that are dates never become tags.
+            <BookImage size={16} aria-hidden="true" /> <strong>Make an album from its folders:</strong> {ALBUM_HELP} Each photo is tagged with its folder
+            path, such as My Homes|NH. Leave it off for an old archive in date folders, such as 2015 › 06 › 12.
           </p>
         </section>
 
@@ -820,13 +835,18 @@ function AlbumCell(props: {
   source: ImportSource;
   on: boolean;
   folders: number | null;
+  albumName: string;
+  clash: AlbumClash | null;
+  addingTo: number | null;
+  onAddTo: (albumId: number) => void;
   renaming: boolean;
   onTick: () => void;
   onRename: () => void;
   onRenamed: (name: string) => void;
   onCancelRename: () => void;
 }) {
-  const { source: s, on, folders, renaming } = props;
+  const { source: s, on, folders, renaming, clash, addingTo } = props;
+  const asked = on && clash && addingTo !== clash.album_id;
   const [name, setName] = useState(s.name);
   useEffect(() => setName(s.name), [s.name, renaming]);
   return (
@@ -851,9 +871,23 @@ function AlbumCell(props: {
           </form>
         ) : (
           <div>
-            <button className="link iw-with-icon iw-album-name" title="Click to rename the album" aria-label={`Album name ${s.name}, click to rename`} onClick={props.onRename}>
-              <BookImage size={16} aria-hidden="true" /> {s.name}
+            <button className="link iw-with-icon iw-album-name" title="Click to rename the album" aria-label={`Album name ${props.albumName}, click to rename`} onClick={props.onRename}>
+              <BookImage size={16} aria-hidden="true" /> {props.albumName}
             </button>
+            {asked && (
+              <div className="iw-album-clash" role="alert">
+                <strong>An album called {clash.name} already exists.</strong>
+                <div className="row-gap">
+                  <button className="btn" onClick={() => props.onAddTo(clash.album_id)}>
+                    Add these photos to it
+                  </button>
+                  <button className="btn" onClick={props.onRename}>
+                    Choose another name
+                  </button>
+                </div>
+              </div>
+            )}
+            {on && clash && addingTo === clash.album_id && <div className="muted small">The photos join the album {clash.name}.</div>}
             {folders !== null && <div className="muted small">{folders > 0 ? `with ${plural(folders, "folder")}` : "Its photos are not in folders, so no album is made"}</div>}
           </div>
         ))}

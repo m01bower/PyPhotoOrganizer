@@ -210,6 +210,12 @@ not in the database.
   confirms one, it scores 89, Level 2, and is Approved, so it leaves Needs review.
 - **D-23 changed.** Album names are unique across the whole archive, ignoring case.
   The database enforces it.
+- **Folder trees at import (2026-12-18, CC-064).** D-23 stays as it is. A source's folder tree
+  becomes an album only when the operator ticks "Make an album from its folders" for it. It is one
+  album, named after the source (unique by D-23), never sub-albums: it opens as the tree on the
+  drive, and each photo is tagged with its folder path from the top folder, every level and dates
+  included ("Xmas|2025", "My Homes|NH"). Folder names in the tree need not be unique; a search for
+  "NH" offers each path on its own.
 - **D-28 accepted.** Function names are internal; the operator never sees them. None of
   them is a Python built-in or keyword (checked by a test).
 - **D-30 accepted.**

@@ -219,31 +219,61 @@ def from_tag(ctx: RequestContext, tag_path: Any, membership: Any, parent_id: int
 
 # --- The folder-tree album of an import --------------------------------------------------------
 
-def _folder_rule_of(ctx: RequestContext, a: dict[str, Any]) -> str | None:
-    rules = [n for item in (st.rules(a) or {"root": {"items": []}})["root"]["items"]
-             if (n := item["node"]).get("kind") == "original_folder"]
-    return rules[0].get("folder") if rules else None
+def _folder_rules_of(a: dict[str, Any]) -> list[str]:
+    """Every "original folder under" folder an album's rules name, at any depth (CC-064)."""
+    out: list[str] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        if node.get("type") == "group":
+            for item in node.get("items", []):
+                walk(item["node"])
+        elif node.get("kind") == "original_folder" and node.get("folder"):
+            out.append(node["folder"])
+    walk((st.rules(a) or {"root": {"type": "group", "items": []}})["root"])
+    return out
 
 
-def folder_tree(ctx: RequestContext, session_id: Any, original_folder: Any, name: Any) -> int:
+def folder_tree(ctx: RequestContext, session_id: Any, original_folder: Any, name: Any, add_to: Any = None) -> int:
     if st.q1("SELECT 1 FROM ImportSession WHERE session_id = ?", (session_id,)) is None:
         raise not_found("import session", session_id)
     folder = original_folder.replace("\\", "/").rstrip("/") if isinstance(original_folder, str) else ""
     if not folder:
         raise invalid("original_folder", "the imported top folder is needed")
-    for r in st.q("SELECT * FROM Albums WHERE is_folder_tree = 1 AND membership = 'filter' ORDER BY id"):
-        if (_folder_rule_of(ctx, dict(r)) or "").lower() == folder.lower():
-            return r["id"]
     like = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
     if st.q1("SELECT 1 FROM PhotoFolders WHERE import_session_id = ? AND (folder_path = ? COLLATE NOCASE "
              "OR folder_path LIKE ? ESCAPE '\\')", (session_id, folder, like)) is None:
         raise not_found("original folder", folder)
+    for r in st.q("SELECT * FROM Albums WHERE membership = 'filter' AND is_folder_tree = 1 ORDER BY id"):
+        if any(f.lower() == folder.lower() for f in _folder_rules_of(dict(r))):
+            return r["id"]                 # the same tree again: the album it made before (by its folder)
+    rule = {"type": "rule", "kind": "original_folder", "folder": folder}
+    if add_to is not None:                 # the operator chose to add these photos to an album of that name
+        a = st.album(add_to)
+        if a["membership"] == "filter":
+            if any(f.lower() == folder.lower() for f in _folder_rules_of(a)):
+                return a["id"]
+            old = st.rules(a) or _filter_of()
+            both = {**old, "root": {"type": "group", "negate": False, "items": [
+                {"join": "and", "node": old["root"]}, {"join": "or", "node": rule}]}}
+
+            def widen(op: ops.Op) -> int:
+                ops.update(op, a["id"], {"rules": both})
+                return int(a["id"])
+            return ops.run(ctx, widen)
+        ids = [r[0] for r in st.q("SELECT DISTINCT photo_id FROM PhotoFolders WHERE import_session_id = ? AND "
+                                  "(folder_path = ? COLLATE NOCASE OR folder_path LIKE ? ESCAPE '\\')",
+                                  (session_id, folder, like))]
+
+        def add(op: ops.Op) -> int:
+            _add_all(op, a["id"], ids)
+            return int(a["id"])
+        return ops.run(ctx, add)
     album_name = st.check_name(name if isinstance(name, str) and name.strip() else folder.split("/")[-1])
-    f = _filter_of({"type": "rule", "kind": "original_folder", "folder": folder}, include_in_review=True)
+    f = _filter_of(rule, include_in_review=True)
 
     def make(op: ops.Op) -> int:
-        aid = ops.create(op, {"name": album_name, "membership": "filter", "rules": f,
-                              "group_by": ["original_folder"], "write_tags": True})
+        aid = ops.create(op, {"name": album_name, "membership": "filter", "rules": f, "group_by": ["folder"],
+                              "write_tags": True, "tag_mode": "custom", "tag_path": album_name})
         op.set_columns(aid, {"is_folder_tree": 1})
         return aid
     return ops.run(ctx, make)

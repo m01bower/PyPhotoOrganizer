@@ -8,8 +8,10 @@
  * Everything else is where you use it: right-click on a photo, the selection bar, the sidebar and
  * the keys (see TOP_BAR_HOMES in PhotoReview.tsx). The tab whose place is open is shown as chosen.
  */
-import { useState } from "react";
-import { Album, CircleHelp, Download, Images, Search, Settings, Wrench } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Album, CircleHelp, Download, Images, Search, Settings, Tag, Wrench } from "lucide-react";
+import { call } from "../api/client";
+import type { SearchSuggestion } from "../api/types";
 import { StatusSlot, UndoButton } from "../state/notices";
 
 export type Place = "photos" | "albums" | "import" | "utilities";
@@ -20,6 +22,29 @@ interface Props {
   onSettings: () => void;
   onHelp: () => void;
   onSearch: (text: string) => void;
+  /** A suggestion picked from the list under the search field (CC-064: a tag is shown with its whole path,
+   * "My Homes › NH" and "Paintball › NH" each on its own line, so the one meant can be picked). */
+  onPick?: (s: SearchSuggestion) => void;
+}
+
+/** Suggestions as the operator types (filters.find_search_suggestions), a moment after typing stops. */
+function useSuggestions(text: string): [SearchSuggestion[], () => void] {
+  const [items, setItems] = useState<SearchSuggestion[]>([]);
+  const ask = useRef(0);
+  useEffect(() => {
+    const n = ++ask.current;
+    if (!text.trim()) {
+      setItems([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      call("filters/find_search_suggestions", { text: text.trim(), page_size: 12 })
+        .then((page) => n === ask.current && setItems(page.items))
+        .catch(() => n === ask.current && setItems([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return [items, () => setItems([])];
 }
 
 const LEFT: { key: Place; label: string; icon: typeof Images }[] = [
@@ -28,8 +53,16 @@ const LEFT: { key: Place; label: string; icon: typeof Images }[] = [
   { key: "import", label: "Import", icon: Download },
 ];
 
-export function TopBar({ active, onPlace, onSettings, onHelp, onSearch }: Props) {
+export function TopBar({ active, onPlace, onSettings, onHelp, onSearch, onPick }: Props) {
   const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [suggestions, clearSuggestions] = useSuggestions(onPick ? text : "");
+  const pick = (s: SearchSuggestion) => {
+    setOpen(false);
+    clearSuggestions();
+    setText(s.label.replace(/^[^:]+: /, ""));
+    onPick?.(s);
+  };
   const tab = (key: Place, label: string, Icon: typeof Images) => (
     <button
       key={key}
@@ -51,6 +84,7 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch }: Props)
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
+          setOpen(false);
           onSearch(text);
         }}
       >
@@ -60,10 +94,29 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch }: Props)
           placeholder="Search photos, tags, albums and folders"
           aria-label="Search photos, tags, albums and folders"
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            setText(e.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") setOpen(false);
+          }}
         />
         <span className="kbd">Ctrl+K</span>
+        {open && suggestions.length > 0 && (
+          <ul className="search-suggest" role="listbox" aria-label="Suggestions">
+            {suggestions.map((s, i) => (
+              <li key={`${s.kind}${s.label}${i}`} role="option" aria-selected={false}>
+                <button type="button" className="search-suggest-item" onClick={() => pick(s)}>
+                  {s.kind === "tag" && <Tag size={14} aria-hidden="true" className="muted" />}
+                  <span className="search-suggest-label">{s.label}</span>
+                  <span className="muted small">{s.count.toLocaleString()}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </form>
       <StatusSlot />
       <nav className="top-tabs top-right" aria-label="Tools">

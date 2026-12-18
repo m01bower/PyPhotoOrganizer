@@ -713,7 +713,7 @@ def create_albums_from_tag(ctx: RequestContext, tag_path: str, membership: Liter
 
 
 def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, original_folder: str,
-                             name: str | None = None) -> AlbumDetail:
+                             name: str | None = None, add_to: AlbumId | None = None) -> AlbumDetail:
     filters.get_node_filter(ctx, f"session:{session_id}")          # NOT_FOUND for an unknown session
     folder = original_folder.rstrip("/") if isinstance(original_folder, str) else ""
     if not folder:
@@ -726,10 +726,21 @@ def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, origina
                  "root": {"type": "group", "negate": False, "items": [{"join": "and", "node": rule}]}}  # type: ignore[typeddict-item]
     if not _filter_ids(ctx, f):
         raise not_found("original folder", folder)
+    if add_to is not None:                 # CC-064: the operator chose to add these photos to that album
+        target = _album(add_to)
+        if target["membership"] == "filter":
+            both = {**target["rules"], "root": {"type": "group", "negate": False, "items": [
+                {"join": "and", "node": target["rules"]["root"]}, {"join": "or", "node": rule}]}}
+            update_album(ctx, add_to, {"rules": both})
+        else:
+            add_to_album(ctx, add_to, _filter_ids(ctx, f))
+        _state["folder_trees"][folder.lower()] = add_to
+        return _detail(ctx, _albums()[add_to])
     album_name = name.strip() if isinstance(name, str) and name.strip() else folder.split("/")[-1]
     _check_name(album_name, None)
     album = create_album(ctx, {"name": album_name, "membership": "filter", "rules": f,
-                               "group_by": ["original_folder"], "write_tags": True})
+                               "group_by": ["folder"], "write_tags": True, "tag_mode": "custom",
+                               "tag_path": album_name})
     _albums()[album["album_id"]]["is_folder_tree"] = True
     _state["folder_trees"][folder.lower()] = album["album_id"]
     return _detail(ctx, _albums()[album["album_id"]])

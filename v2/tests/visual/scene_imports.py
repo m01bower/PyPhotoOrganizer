@@ -63,3 +63,41 @@ def album_choice(db_path: Path, folder: Path) -> None:
     finally:
         runtime.stop_engine()
         db.close()
+
+
+TREES = {
+    "Xmas": ["2025", "2024", "2023"],
+    "My Homes": ["Spain", "NH", "Boston", "Stockholm"],
+    "Paintball": ["NH"],
+}
+
+
+def folder_trees(db_path: Path, folder: Path) -> None:
+    """The folder-tree scene (CC-064), made up: three folder trees on a drive, Xmas › 2025, 2024, 2023,
+    My Homes › Spain, NH, Boston, Stockholm and Paintball › NH, each imported with "Make an album from its
+    folders" ticked, through the real import service. Each gets one album that opens as its tree, and its
+    photos get path tags (Xmas|2025, My Homes|NH, Paintball|NH)."""
+    from core.imports import service as imports
+    from tests.photo_factory import make_photo
+    drive = folder / "drive"
+    n = 0
+    for top, subs in TREES.items():
+        for sub in subs:
+            for k in range(3):
+                n += 1
+                colour = ((n * 53) % 200 + 40, (n * 97) % 200 + 40, (n * 31) % 200 + 40)
+                make_photo(drive / top / sub / f"IMG_{n:04d}.jpg", taken=f"2023-{(n % 12) + 1:02d}-{(k * 7) + 3:02d} 10:00:00",
+                           seed=f"tree{n}", colour=colour, size=(1200, 900))
+    fakes.reset()
+    db = open_database(db_path)
+    runtime.start_engine(db, standins=set())
+    try:
+        ctx = RequestContext.new("scene")
+        for top in TREES:
+            rid = imports.add_import_source(ctx, str(drive / top), name=top, kind="folder")["root_id"]
+            job = imports.start_import(ctx, {"sources": [{"root_id": rid, "make_album": True}]})
+            state = runtime.jobs().wait(job, timeout=300)
+            assert state == "succeeded", (top, state)
+    finally:
+        runtime.stop_engine()
+        db.close()
