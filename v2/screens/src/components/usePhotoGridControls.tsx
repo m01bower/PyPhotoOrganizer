@@ -260,6 +260,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       x={menu.x}
       y={menu.y}
       count={ctxIds.length}
+      photoId={ctxIds.length === 1 ? ctxIds[0] : null}
       onClose={() => setMenu(null)}
       actions={{
         setRating: (n) => void actions.marks.setRating(ctxIds, n),

@@ -775,3 +775,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .head-btn { min-height: var(--head-btn-size); }
 .rv-tabs .close-btn.rv-close { align-self: center; margin: 0 0 3px; }
 .tab-x { display: inline-flex; align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); }
+/* The Details panel's Open original / Open archive copy links (CC-056, components/OpenFiles.tsx). */
+.file-links { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.file-links-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.file-links .link { display: inline-flex; align-items: center; gap: 4px; }

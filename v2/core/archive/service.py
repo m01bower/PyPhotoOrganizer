@@ -58,6 +58,7 @@ from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
 from core.contracts.shapes import BatchResult
 from core.archive import _filing, _names, _revisions, _waiting
+from core.archive import _files  # CC-056
 
 
 class WaitingImport(TypedDict):
@@ -100,6 +101,31 @@ class ArchiveMove(TypedDict):
     """One pure folder move for run_move_archive_files: the photo's file keeps its name and its disk."""
     photo_id: PhotoId
     folder: str                    # the new folder, relative to the photo's archive root: "2019/06/14"
+
+
+CopyPlace = Literal["archive", "vault", "waiting"]
+"""Where a photo's copy is (CC-056): in the archive, in the delete vault, or waiting for approval in staging."""
+
+
+class PhotoFile(TypedDict):
+    """One file of a photo on this computer, for opening it in the system viewer (CC-056).
+
+    Paths here are for the desktop app's Open and Show in folder only; they are never stored."""
+    path: str | None               # the full path on this computer; None when there is no record of it, or
+                                   # this computer does not know where its disk is
+    folder: str | None             # the folder it is (or was) in, for "no longer at ..."
+    exists: bool                   # a regular file is there now
+    root: str | None               # the copy's disk folder (archive, vault or staging root) it must lie inside;
+                                   # None for the original
+    disk_name: str | None          # the copy's disk as the operator named it; None for the original
+
+
+class PhotoFiles(TypedDict):
+    """A photo's original (where it was imported from) and its copy in the archive or delete vault (CC-056)."""
+    photo_id: PhotoId
+    original: PhotoFile
+    copy: PhotoFile
+    copy_place: CopyPlace
 
 
 class RenamePreview(TypedDict):
@@ -217,6 +243,22 @@ def set_photo_owner(ctx: RequestContext, photo_ids: list[PhotoId], person_id: Pe
     such person); per photo NOT_FOUND (unknown, or in the delete vault) in failed.
     """
     return _revisions.set_photo_owner(ctx, photo_ids, person_id)
+
+
+@contract
+def get_photo_files(ctx: RequestContext, photo_id: PhotoId) -> PhotoFiles:
+    """Where a photo's original and its archive (or delete vault) copy are on this computer (CC-056).
+
+    Why: the operator opens the files in the system viewer "just to check things" (the desktop app's
+    Open original, Show original in folder, Open archive copy, Show archive copy in folder).
+    Outcome: read only; nothing is written, moved or locked. The original is the file the photo was
+    imported from (its import source's disk and path when this computer knows that disk, else the
+    recorded path, which is history); the copy is the photo's current file in the archive, in the
+    delete vault while it is there, or in the staging folder while it waits for approval. `exists`
+    says whether a regular file is there now.
+    Errors: NOT_FOUND (no such photo, or it was erased from the delete vault).
+    """
+    return _files.photo_files(ctx, photo_id)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------

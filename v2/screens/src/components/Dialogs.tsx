@@ -11,6 +11,7 @@ import { KEY_LIST } from "../help/keys";
 import { KeysWindow } from "../help/KeysWindow";
 import { X } from "lucide-react";
 import { CloseButton } from "./CloseButton";
+import { PhotoFileMenuItems, photoFileOpener } from "./OpenFiles";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   tabs: ViewerTab[];
@@ -110,7 +111,8 @@ export interface MenuExtra {
   keys?: string;
 }
 
-export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void }) {
+/** `photoId`: the one photo the menu acts on; with it, the desktop app adds Open original and the rest (CC-056). */
+export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void; photoId?: number | null }) {
   useEffect(() => {
     const close = () => onClose();
     const t = setTimeout(() => document.addEventListener("mousedown", close), 0);
@@ -171,6 +173,7 @@ export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: num
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
         {actions.more?.length ? <li className="sep" role="separator" /> : null}
         {actions.more?.map((m) => <Fragment key={m.label}>{item(m.label, m.run, m.keys)}</Fragment>)}
+        {count === 1 && photoId != null && photoFileOpener() && <PhotoFileMenuItems photoId={photoId} onClose={onClose} />}
         <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}
       </ul>

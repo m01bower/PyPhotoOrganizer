@@ -13,8 +13,8 @@ import hashlib
 import re
 from typing import Any
 
-from core.archive.service import (ArchiveMove, FilenameTemplate, NamePreview, RenamePreview, RevisionReason,
-                                  WaitingImport, WaitingPhoto)
+from core.archive.service import (ArchiveMove, FilenameTemplate, NamePreview, PhotoFile, PhotoFiles, RenamePreview,
+                                  RevisionReason, WaitingImport, WaitingPhoto)
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
@@ -341,3 +341,38 @@ def run_move_archive_files(ctx: RequestContext, moves: list[ArchiveMove]) -> Bat
             _state["folders"][pid] = folder
             changed += 1
     return {"changed": changed, "failed": failed}
+
+
+# -- a photo's files (CC-056): made-up places; the copies are there, the originals are not -----------------
+_DISKS = {"archive": ("/media/Archive disk A", "Archive disk A"), "vault": ("/media/Archive disk A/Delete vault",
+                                                                            "Delete vault"),
+          "waiting": ("/media/Archive disk A", "Archive disk A")}
+
+
+def get_photo_files(ctx: RequestContext, photo_id: PhotoId) -> PhotoFiles:
+    import core.vault.service as vault               # here: the vault's records (deleted_id, purged)
+    if not isinstance(photo_id, int) or isinstance(photo_id, bool):
+        raise not_found("photo", photo_id)
+    lib = fakes.library()
+    if photo_id in _waiting:
+        p, place, rel = _waiting[photo_id]["photo"], "waiting", f"_Import/{_waiting[photo_id]['session_id']}"
+    elif photo_id in lib.photos:
+        p, place = lib.photos[photo_id], "archive"
+        rel = _state["folders"].get(photo_id, _folder(p))
+    elif photo_id in lib.vault:
+        rec = next((r for r in vault.list_deleted_photos(ctx, page_size=500)["items"]
+                    if r["photo"]["photo_id"] == photo_id), {})
+        if rec.get("purged"):
+            raise ServiceError(ErrorCode.NOT_FOUND, f"photo {photo_id} was erased from the delete vault",
+                               {"kind": "photo", "id": photo_id})
+        p, place, rel = lib.vault[photo_id], "vault", ""
+        p = fakes.FakePhoto(**{**p.__dict__, "file_name": f"{rec.get('deleted_id', 0):04d}_{p.file_name}"})
+    else:
+        raise not_found("photo", photo_id)
+    root, disk = _DISKS[place]
+    folder = f"{root}/{rel}" if rel else root
+    copy: PhotoFile = {"path": f"{folder}/{p.file_name}", "folder": folder, "exists": True, "root": root,
+                       "disk_name": disk}
+    original: PhotoFile = {"path": f"{p.folder}/{p.file_name}", "folder": p.folder,
+                           "exists": False, "root": None, "disk_name": None}
+    return {"photo_id": photo_id, "original": original, "copy": copy, "copy_place": place}  # type: ignore[typeddict-item]

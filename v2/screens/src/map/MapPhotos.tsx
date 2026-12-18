@@ -152,6 +152,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
           x={menu.x}
           y={menu.y}
           count={ctxIds.length}
+          photoId={ctxIds.length === 1 ? ctxIds[0] : null}
           onClose={() => setMenu(null)}
           actions={{
             setRating: (n) => void marks.setRating(ctxIds, n),

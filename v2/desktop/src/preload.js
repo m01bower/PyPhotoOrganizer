@@ -3,10 +3,13 @@
  *
  * What: exposes window.pyphotoDesktop.pickFolder(options) (the native folder picker),
  * showLogFolder() (opens the app's log folder: Help › Show log folder) and
- * showPickedFolder(folder) (Export's Show folder: opens a folder the picker returned this session).
+ * showPickedFolder(folder) (Export's Show folder: opens a folder the picker returned this session) and
+ * openPhotoFile({ photoId, which, how }) (open a photo's original or archive copy in the system viewer,
+ * or show it in its folder, CC-056: the page names the photo, never a path; the main process asks the
+ * engine for the path and checks it).
  * Why: the page runs sandboxed with no Node; anything else it needs from the desktop is added
  * here deliberately, one function at a time (Spec 5, C18).
- * Outcome: window.pyphotoDesktop has exactly these three functions.
+ * Outcome: window.pyphotoDesktop has exactly these four functions.
  */
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
@@ -21,4 +24,10 @@ contextBridge.exposeInMainWorld('pyphotoDesktop', Object.freeze({
   showLogFolder: () => ipcRenderer.invoke('pyphoto:show-log-folder'),
   /** Open a folder the picker returned this session. Resolves true when opened; anything else is refused. */
   showPickedFolder: (folder) => ipcRenderer.invoke('pyphoto:show-picked-folder', typeof folder === 'string' ? folder : ''),
+  /** Open a photo's file read only. which: 'original' | 'archive'; how: 'open' | 'folder'. Resolves { ok, reason }. */
+  openPhotoFile: (request) => ipcRenderer.invoke('pyphoto:open-photo-file', {
+    photoId: request && request.photoId,
+    which: request && request.which,
+    how: request && request.how,
+  }),
 }));
