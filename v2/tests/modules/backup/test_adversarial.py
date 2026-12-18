@@ -866,3 +866,108 @@ def test_backups_every_nine_days_still_prune(setup):
         lib.import_photo()
         assert run_at(lib, server, day + timedelta(days=9 * k))["outcome"] == "checked"
     assert len(inv.snapshots()) <= _prune.KEEP_NEWEST + 16, len(inv.snapshots())
+
+
+# -- review 4: reseal, the renamed-ID journal, the restore error ---------------------------------------
+
+class _Hides(FaultyFS):
+    """A share whose listing still lags behind a rename made by an earlier run: the named folders stay unseen."""
+
+    def __init__(self, target: Path, hidden: set[str]):
+        super().__init__(target)
+        self.hidden = set(hidden)
+
+    def read_bytes(self, path: Path) -> bytes:
+        if Path(path).parent.name in self.hidden:
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(path))
+        return super().read_bytes(path)
+
+    def scandir(self, path: Path):  # type: ignore[no-untyped-def]
+        return [e for e in super().scandir(path) if e.name not in self.hidden]
+
+
+def _cancelled_after_settle(lib: Lib, server: Path, fs: FS) -> None:
+    """A run stopped after it settled the journal and before it made a snapshot (the app closed mid-scan)."""
+    from core.backup import _fs
+    from tests.modules.backup.faults import Killed, kill_at
+    _fs.set_point_hook(kill_at("identity_checked"))
+    try:
+        with pytest.raises(Killed):
+            _run.run(lib.env(server, fs))
+    finally:
+        _fs.set_point_hook(None)
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 4: a renamed snapshot unseen by two runs that stopped early (the app "
+                   "closed, the share's listing still lagging) is dropped from the lineage; when the share shows it, "
+                   "the laptop is refused as an older database of its own newest backup")
+def test_a_snapshot_the_share_shows_after_two_stopped_runs_keeps_its_id(setup):
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    lib.import_photo()
+    first = run_at(lib, server, fs=_StaleAfterPublish(server))
+    assert first["outcome"] == "stopped"
+    names = _layout.snapshot_names(FS(), server / _layout.FOLDER_NAME, "main")
+    late = max(names, key=lambda n: _layout.parse_id(n)[1])  # renamed into place, the share not showing it yet
+    for _ in range(2):                                    # two runs the user closed while the share still lagged
+        _cancelled_after_settle(lib, server, _Hides(server, {late}))
+    result = run_at(lib, server)                          # the share now shows it
+    assert result["outcome"] in ("checked", "nothing_new"), result.get("refusal")
+
+
+def test_reseal_refuses_a_snapshot_whose_database_or_list_also_changed(setup):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    olds = []
+    for _ in range(3):
+        lib.import_photo()
+        olds.append(run_at(lib, server)["snapshot_id"])
+    snaps = root / "lines" / "main" / "snapshots"
+    a, b = snaps / olds[0], snaps / olds[1]
+    flip_byte(a / "CHECKED.json")
+    flip_byte(a / "library.db")
+    flip_byte(b / "CHECKED.json")
+    raw = _layout.read_manifest((b / "files.json.gz").read_bytes())
+    raw["files"] = raw["files"][:-1]                     # a list that still reads, one file short
+    (b / "files.json.gz").write_bytes(_layout.manifest_bytes(raw))
+    lib.import_photo()
+    result = run_at(lib, server)
+    assert not set(result.get("resealed") or []) & {olds[0], olds[1]}
+    assert _layout.read_checked(FS(), a) is None and _layout.read_checked(FS(), b) is None
+
+
+def test_reseal_keeps_the_lineage_tail_it_had(setup):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    ids = []
+    for _ in range(3):
+        lib.import_photo()
+        ids.append(run_at(lib, server)["snapshot_id"])
+    folder = root / "lines" / "main" / "snapshots" / ids[1]
+    before = _layout.read_checked(FS(), folder)
+    flip_byte(folder / "CHECKED.json")
+    lib.import_photo()
+    assert ids[1] in (run_at(lib, server).get("resealed") or [])
+    after = _layout.read_checked(FS(), folder)
+    assert after["lineage_tail"] == before["lineage_tail"]
+    assert after["sha256"] == before["sha256"]
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 4: any OSError writing the restored database (destination full, "
+                   "read-only, unplugged) is reported as the backup's database being damaged, and the user is "
+                   "told to choose the previous backup")
+def test_a_destination_that_cannot_be_written_is_not_called_a_damaged_backup(setup, tmp_path):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    run_at(lib, server)
+    lib.import_photo()
+    newest = run_at(lib, server)["snapshot_id"]
+    dest = tmp_path / "r"
+    (dest / "database").mkdir(parents=True)
+    (dest / "database").chmod(0o555)                     # the destination refuses writes (full, read-only)
+    try:
+        with pytest.raises(Exception) as caught:
+            _restore.restore(FS(), root, newest, dest, storage.machine_id(), *NOTHING)
+    finally:
+        (dest / "database").chmod(0o755)
+    assert "damaged" not in str(caught.value)
