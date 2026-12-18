@@ -14,7 +14,15 @@ Select photos and press `A` (or right-click one and choose **Add to album…**).
 
 ## The album editor
 
-The **Albums** tab at the top shows the tree on the left, the chosen album's settings in the middle and its photos on the right. Changes to the tree wait at the bottom until you press **Write** (`Ctrl+S`); **Discard** throws them away, and unwritten changes are still there next time. `Ctrl+Z` undoes the last one.
+The **Albums** screen is for setting up an album: its name, who can see it, its rules and its export. Your albums are listed on the left, the album's photos are in the middle, and the album itself is always on the right. Choosing photos does not change the right side.
+
+Browsing and editing photos is easiest in **Photos** (**Open in Photos** shows the album's photos there). In an album you can still act on photos:
+
+- **Right-click** a photo for what you can do with it: stars, Favourite, Edit, Add to album… and, in a hand-picked album, **Remove from album**.
+- Choose two or more photos and the **bar** under them offers the same actions.
+- To see a photo's details, press `I` or right-click it and choose **Details**. They show on the right under **Photo details**. Press **Back to album** (or `Esc`, or `I` again) to see the album again.
+
+`Ctrl+Z` undoes the last change.
 
 - A protected album cannot be deleted or have albums moved out of it.
 - A pinned album comes first in the sidebar.
