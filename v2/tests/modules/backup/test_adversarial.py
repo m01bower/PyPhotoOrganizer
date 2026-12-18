@@ -610,3 +610,194 @@ def test_a_safe_name_never_overwrites_another_restored_file(tmp_path, monkeypatc
     lib.close()
     restored = sorted(p.name for p in (tmp_path / "r" / "files").rglob("*.jpg"))
     assert len(restored) == 2, (restored, out["renamed"], out["failed"])
+
+
+# -- second review (after the fixes of 741b43f) -------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 2: a clock set one year ahead (a wrong year) is under MAX_GAP (400 "
+                   "days), and CLOCK_SLACK compares 'now' with the snapshot this run just made, so history is "
+                   "aged from the wrong year and pruned, ten per run")
+def test_a_clock_one_year_ahead_never_prunes_the_history(setup):
+    lib, server, inv = setup
+    day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    for i in range(25):                                  # 25 daily backups
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=i))["outcome"] == "checked"
+    assert len(inv.snapshots()) == 25
+    wrong = day + timedelta(days=24 + 365)               # the year typed wrong; three runs that day
+    for k in range(3):
+        lib.import_photo()
+        assert run_at(lib, server, wrong + timedelta(hours=4 * k))["outcome"] == "checked"
+    assert len(inv.snapshots()) >= 28, len(inv.snapshots())
+
+
+def test_a_monthly_backup_keeps_bounded_history_and_ends_the_grace(setup):
+    """Someone who backs up once a month: history does not grow for ever, and a purged photo's bytes do go
+    (later than for a daily user, never sooner than the grace)."""
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    start = datetime(2026, 1, 3, 12, tzinfo=timezone.utc)
+    gone = lib.current(3)["file_hash"]
+    removed_at = None
+    for m in range(30):
+        if m == 2:
+            lib.delete(3)
+            lib.purge(3)
+        lib.import_photo()
+        assert run_at(lib, server, start + timedelta(days=31 * m))["outcome"] == "checked"
+        if removed_at is None and not _layout.object_path(root, gone).exists():
+            removed_at = m
+    assert len(inv.snapshots()) <= _prune.KEEP_NEWEST + 13, len(inv.snapshots())
+    assert removed_at is not None and removed_at >= 3, removed_at
+    inv.check(lost_ok=True)
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 2: every run that fails after _identity.bump (disk full, folder gone, "
+                   "paused) adds an unpublished ID; after LINEAGE_KEEP of them (5000: 52 days of 15-minute retries "
+                   "on a full disk) the laptop's own newest snapshot leaves its lineage and it is refused")
+def test_failed_runs_never_make_the_laptop_a_stranger_to_its_own_backup(setup, monkeypatch):
+    from core.backup import _identity
+    lib, server, inv = setup
+    assert run_at(lib, server)["outcome"] == "checked"
+    monkeypatch.setattr(_identity, "LINEAGE_KEEP", 5)    # 5000 in the app; 5 here to keep the test short
+    full = FaultyFS(server)
+    full.free = 0                                        # the server's disk is full
+    for _ in range(6):
+        lib.import_photo()
+        result = run_at(lib, server, fs=full)
+        assert result["outcome"] == "stopped", result.get("refusal")      # only "the folder is full"
+    result = run_at(lib, server)                         # space was freed
+    assert result["outcome"] == "checked", result.get("refusal")
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 2: one older snapshot whose CHECKED.json is damaged turns removal of "
+                   "unneeded files off for good (collect returns 0), and backup runs never say so")
+def test_a_damaged_old_seal_does_not_silently_stop_removing_old_files(setup):
+    lib, server, inv = setup
+    day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+    first = run_at(lib, server, day)["snapshot_id"]
+    for i in range(1, 3):
+        lib.import_photo()
+        assert run_at(lib, server, day + timedelta(days=i))["outcome"] == "checked"
+    flip_byte(server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / first / "CHECKED.json")
+    lib.import_photo()
+    assert run_at(lib, server, day + timedelta(days=3))["outcome"] == "checked"
+    kinds = {p["kind"] for p in lib.journal().problems()}
+    assert "damaged_in_backup" in kinds, kinds
+
+
+@pytest.mark.skipif(not shutil.which("rclone") or not os.path.exists("/dev/fuse") or not shutil.which("fusermount"),
+                    reason="needs rclone and FUSE for a real loopback mount")
+@pytest.mark.xfail(strict=True, reason="REVIEW 2: rclone FUSE mounts (seen here; sshfs and others may too) report ctime = mtime, so a folder "
+                   "copied by hand with its times kept (cp -a, rsync -a) keeps every journal 'checked' entry")
+def test_a_hand_copied_folder_behind_a_fuse_mount_is_read_again(tmp_path):
+    lib = Lib(tmp_path / "laptop")
+    populate(lib, 120, sidecars=0)
+    store_a, store_b, point = tmp_path / "disk-a", tmp_path / "disk-b", tmp_path / "mount"
+    store_a.mkdir()
+    point.mkdir()
+
+    def mount(store: Path) -> subprocess.Popen:  # type: ignore[type-arg]
+        p = subprocess.Popen(["rclone", "mount", f":local:{store}", str(point), "--vfs-cache-mode", "off"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not _wait_mounted(point):
+            p.terminate()
+            pytest.skip("the FUSE mount did not come up")
+        return p
+
+    def unmount(p: subprocess.Popen) -> None:  # type: ignore[type-arg]
+        subprocess.run(["fusermount", "-u", "-z", str(point)], capture_output=True)
+        p.terminate()
+        p.wait(10)
+        for _ in range(50):
+            if not os.path.ismount(point):
+                break
+            time.sleep(0.1)
+
+    proc = mount(store_a)
+    try:
+        assert run_at(lib, point)["outcome"] == "checked"
+        unmount(proc)
+        proc = None
+        subprocess.run(["cp", "-a", str(store_a), str(store_b)], check=True)   # moved to a bigger disk, times kept
+        root = store_b / _layout.FOLDER_NAME
+        j = lib.journal()
+        cursor = j.get(f"spot:{j.get('target_id')}", "")
+        hashes = sorted(p.name for p in (root / "objects").glob("*/*"))
+        start = next((i for i, h in enumerate(hashes) if h > cursor), 0)
+        window = {hashes[(start + k) % len(hashes)] for k in range(_run.SPOT_MIN)}
+        victim = next(h for h in reversed(hashes) if h not in window)
+        flip_byte(_layout.object_path(root, victim))     # the copy damaged one file (size and time kept)
+        proc = mount(store_b)                            # the same mount point, now serving the copy
+        result = run_at(lib, point)
+        problems = {p["kind"] for p in lib.journal().problems()}
+        assert result.get("repaired") or "damaged_in_backup" in problems, (result, problems)
+    finally:
+        lib.close()
+        if proc is not None:
+            unmount(proc)
+
+
+NTFS_DIR = os.environ.get("PYPHOTO_TEST_NTFS_DIR")
+"""A writable folder on a scratch NTFS file system mounted by ntfs-3g (fuseblk), for example a loop-mounted
+image made with mkntfs; never a real disk. The test is skipped without it."""
+
+
+@pytest.mark.skipif(not NTFS_DIR, reason="set PYPHOTO_TEST_NTFS_DIR to a folder on a scratch ntfs-3g mount")
+def test_a_real_ntfs_3g_target(tmp_path):
+    from core.backup._fs import mount_of, write_back_cache
+    base = Path(str(NTFS_DIR)) / f"review-{os.getpid()}"
+    base.mkdir()
+    lib = Lib(tmp_path / "laptop")
+    try:
+        populate(lib, 40)
+        for rel in ("2015/01/a:b.jpg", "2015/01/a_b.jpg", "2015/01/trailing..jpg", "2015/01/CON.jpg",
+                    "2015/01/IMG_X.jpg", "2015/01/img_x.jpg"):
+            lib.import_photo(rel=rel)                    # names Windows refuses, and names that differ by case
+        server = base / "server"
+        server.mkdir()
+        assert mount_of(server)[0] == "fuseblk"
+        assert write_back_cache(server) is None          # ntfs-3g writes through: not a caching share
+        inv = Invariants(server / _layout.FOLDER_NAME)
+        assert run_at(lib, server)["outcome"] == "checked"
+        lib.edit(2)
+        lib.delete(4)
+        lib.rename(7, "Renamed.JPG")
+        assert run_at(lib, server)["outcome"] == "checked"
+        assert run_at(lib, server)["outcome"] == "nothing_new"
+        assert _check.run(lib.env(server))["outcome"] == "checked"
+        inv.check()
+        assert manifest_of(inv.latest()) == lib.truth()
+        st = lib.journal().get("warnings") or []
+        assert not any("cache" in w for w in st), st
+        dest = base / "restored"                         # restored onto NTFS too: link-then-unlink, safe names
+        out = _restore.restore(FS(), server / _layout.FOLDER_NAME, inv.latest().snapshot_id, dest,
+                               storage.machine_id(), *NOTHING)
+        assert out["hashes_match"] and out["counts_match"] and not out["failed"], out
+        names = {p.name for p in (dest / "files").rglob("*.jpg")} | {p.name for p in (dest / "files").rglob("*.JPG")}
+        assert len([p for p in (dest / "files").rglob("*") if p.is_file()]) == len(lib.truth())
+        assert "a_b.jpg" in names and any(n.startswith("a_b (") for n in names), names
+    finally:
+        lib.close()
+        shutil.rmtree(base, ignore_errors=True)
+
+
+@pytest.mark.skipif(not NTFS_DIR, reason="set PYPHOTO_TEST_NTFS_DIR to a folder on a scratch ntfs-3g mount")
+@pytest.mark.xfail(strict=True, reason="REVIEW 2: restore_without_the_app.py's safe() does not rename Windows "
+                   "reserved names (CON, NUL, COM1...), so restoring onto NTFS skips them, and it calls them "
+                   "'Missing in the backup' although the backup holds them")
+def test_the_standalone_restore_onto_ntfs_restores_reserved_names(tmp_path):
+    base = Path(str(NTFS_DIR)) / f"review-{os.getpid()}"
+    base.mkdir()
+    lib = Lib(tmp_path / "laptop")
+    try:
+        lib.import_photo(rel="2015/01/CON.jpg")
+        lib.import_photo(rel="2015/01/nul.txt")
+        server = tmp_path / "server"
+        server.mkdir()
+        assert run_at(lib, server)["outcome"] == "checked"
+        done = script(server, base / "by-script")
+        assert done.returncode == 0 and "every checksum matches" in done.stdout, done.stdout + done.stderr
+    finally:
+        lib.close()
+        shutil.rmtree(base, ignore_errors=True)
