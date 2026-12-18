@@ -55,6 +55,11 @@ Instruction settings (params) by kind:
   step: the squared print is level and is the crop. A straighten added later
   is drawn on the squared picture.
 - brightness, contrast, saturation: {"amount": -100..100}.
+- Edits made on an iPhone (CC-058): a straighten or crop the engine made from Apple's edit record
+  (or the iPhone's edited copy) also has "source": "iphone", and is named "... · From iPhone".
+  Changing one in the edit view makes it the operator's own. The iPhone's turn is part of the
+  orientation flag; EditList.iphone says what else the iPhone did (looks only noted) and asks the
+  question when the iPhone and the operator changed the same kind (set_iphone_edits_choice).
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
@@ -87,9 +92,30 @@ class NewEdit(TypedDict):
 class Edit(TypedDict):
     edit_id: int
     kind: EditKind
-    name: str                      # as the edit view lists it: "Crop 4:3", "Brightness +20"
+    name: str                      # as the edit view lists it: "Crop 4:3", "Brightness +20",
+                                   # "Crop free · From iPhone"
     position: int                  # 1 = applied first
     params: dict[str, Any]
+    from_iphone: bool              # made from the photo's iPhone edits (CC-058)
+
+
+IPhoneHow = Literal["record", "compared", "none"]
+IPhoneAnswer = Literal["iphone", "mine"]
+
+
+class IPhoneEdits(TypedDict):
+    """What the photo's edits made on an iPhone became (CC-058)."""
+    notes: list[str]               # looks the iPhone applied that are only noted: ["Vivid", "Light"]
+    how: IPhoneHow                 # read from Apple's record, or worked out from the iPhone's edited copy
+    question: str | None           # Needs review: the iPhone and you changed the same kind
+
+
+class IPhoneOutcome(TypedDict):
+    """run_apply_iphone_edits: photos whose iPhone edits changed, photos sent to Needs review, and
+    photos whose iPhone edits were already as recorded."""
+    changed: list[PhotoId]
+    asked: list[PhotoId]
+    same: list[PhotoId]
 
 
 class EditList(TypedDict):
@@ -97,6 +123,7 @@ class EditList(TypedDict):
     photo_id: PhotoId
     edits: list[Edit]              # active instructions, in the order they are applied
     quarter_turns: int             # orientation flag: 0 to 3 clockwise quarter turns from the file as imported
+    iphone: IPhoneEdits | None     # the photo's iPhone edits (CC-058); None when it has none
     can_undo: bool
     can_redo: bool
 
@@ -396,3 +423,41 @@ def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: di
     """
     from core.edits import _edits
     return _edits.set_underwater(ctx, photo_ids, params, params_by_photo)
+
+
+@contract
+def run_apply_iphone_edits(ctx: RequestContext, photo_ids: list[PhotoId], session_id: str | None = None
+                           ) -> IPhoneOutcome:
+    """Make each photo's edits made on an iPhone its own instructions, "From iPhone" (CC-058).
+
+    Why: an iPhone keeps the original and records its edits beside it (Apple's .AAE, or the
+    Adjustments.plist in Mylio's .myb); the archive keeps the original, so the edits become
+    instructions and the file is never changed.
+    Outcome: from the photo's newest iPhone edit record (else its edited copy, IMG_E1234.* or the
+    FullSizeRender in the .myb, compared with the photo at a reduced size), its turn, straighten and
+    crop become the photo's iPhone edits; looks are only noted. The same record again changes nothing;
+    a newer one replaces only the iPhone's edits, never the operator's. When the iPhone changed a kind
+    the operator also changed here (crop, straighten or turn), nothing changes and the photo goes to
+    Needs review (issue 'iphone_edits') with a plain question. Photos without iPhone sidecars, or whose
+    record and edited copy cannot be read, are in none of the lists. One Undo step. session_id: the
+    import doing it (its outcome counts the photos). Called by the import and at engine start.
+    Engine-only. Errors: INVALID_INPUT (not a list of at most 10,000 photo IDs).
+    """
+    from core.edits import _iphone_apply
+    return _iphone_apply.apply(ctx, _iphone_apply.check_photo_ids(photo_ids), session_id)  # type: ignore[return-value]
+
+
+@contract
+def set_iphone_edits_choice(ctx: RequestContext, photo_ids: list[PhotoId], use: IPhoneAnswer) -> BatchResult:
+    """Answer Needs review's question about iPhone edits (CC-058).
+
+    Why: when the iPhone and the operator both changed the crop, straighten or turn of a photo, only the
+    operator can say which stays.
+    Outcome: "iphone" puts the iPhone's edits in place of the operator's of those kinds (one Undo step);
+    "mine" keeps the operator's and leaves the iPhone's as they were. The question goes either way, and
+    the same iPhone record never asks again.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs, use not iphone or mine); per photo NOT_FOUND
+    (no question about iPhone edits) in failed.
+    """
+    from core.edits import _iphone_apply
+    return _iphone_apply.answer(ctx, photo_ids, use)

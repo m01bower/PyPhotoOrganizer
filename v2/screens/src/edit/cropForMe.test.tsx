@@ -39,11 +39,11 @@ function key(k: string, extra: Partial<KeyboardEventInit> = {}) {
 function editsEngine(start: Omit<Edit, "position">[] = []) {
   let edits: Edit[] = start.map((e, i) => ({ ...e, position: i + 1 }));
   let next = 100;
-  const listOf = (id: number): EditList => ({ photo_id: id, edits: edits.map((e, i) => ({ ...e, position: i + 1 })), quarter_turns: 0, can_undo: true, can_redo: false });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits: edits.map((e, i) => ({ ...e, position: i + 1 })), quarter_turns: 0, can_undo: true, can_redo: false, iphone: null });
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {
     const e = p.edit as { kind: Edit["kind"]; params: Record<string, unknown> };
-    edits = [...edits, { edit_id: next++, kind: e.kind, name: e.kind, position: 0, params: e.params }];
+    edits = [...edits, { edit_id: next++, from_iphone: false, kind: e.kind, name: e.kind, position: 0, params: e.params }];
     return { changed: 1, failed: [] };
   });
   engine.on("edits/update_edit", (p) => {
@@ -166,8 +166,8 @@ describe("Crop for me in the edit view", () => {
 
   it("opens from Shift+C; accepting a border suggestion straightens first, then crops after the straighten", async () => {
     const eng = editsEngine([
-      { edit_id: 1, kind: "crop", name: "Crop", params: box(0.1, 0.1, 0.9, 0.9) },
-      { edit_id: 2, kind: "straighten", name: "Straighten", params: { angle: 3 } },
+      { edit_id: 1, from_iphone: false, kind: "crop", name: "Crop", params: box(0.1, 0.1, 0.9, 0.9) },
+      { edit_id: 2, from_iphone: false, kind: "straighten", name: "Straighten", params: { angle: 3 } },
     ]);
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 3, suggestions: [FACES, BORDER], notes: [] }));
     const view = await openEdit();
@@ -190,7 +190,7 @@ describe("Crop for me in the edit view", () => {
   });
 
   it("Cancel and Esc change nothing", async () => {
-    const eng = editsEngine([{ edit_id: 2, kind: "straighten", name: "Straighten", params: { angle: 3 } }]);
+    const eng = editsEngine([{ edit_id: 2, from_iphone: false, kind: "straighten", name: "Straighten", params: { angle: 3 } }]);
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 3, suggestions: [BORDER, FACES], notes: [] }));
     const view = await openEdit();
     fireEvent.click(within(view).getByRole("button", { name: /Crop for me/ }));
@@ -268,8 +268,8 @@ describe("Crop for me in the edit view", () => {
 
   it("offers the corners crop live while straightening a square-cropped photo by hand, asking once the slider rests", async () => {
     editsEngine([
-      { edit_id: 1, kind: "straighten", name: "Straighten", params: { angle: 1 } },
-      { edit_id: 2, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9, "square") },
+      { edit_id: 1, from_iphone: false, kind: "straighten", name: "Straighten", params: { angle: 1 } },
+      { edit_id: 2, from_iphone: false, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9, "square") },
     ]);
     const corners: CropSuggestion = { ...WHOLE, crop: box(0.15, 0.05, 0.85, 0.95, "square") };
     engine.on("edits/find_crop_suggestions", (p) => ({ photo_id: 1, angle: p.angle as number, suggestions: [corners], notes: [] }));
@@ -293,7 +293,7 @@ describe("Crop for me in the edit view", () => {
   });
 
   it("makes no offer for a photo cropped to its own shape", async () => {
-    editsEngine([{ edit_id: 2, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9, "as_taken") }]);
+    editsEngine([{ edit_id: 2, from_iphone: false, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9, "as_taken") }]);
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [], notes: [] }));
     const view = await openEdit();
     fireEvent.change(within(view).getByRole("slider", { name: "Angle" }), { target: { value: "4" } });
@@ -338,7 +338,7 @@ describe("Crop for me in the edit view", () => {
   });
 
   it("a straighten slider let go where it already is, after a crop, keeps the editor working", async () => {
-    editsEngine([{ edit_id: 2, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9) }]);
+    editsEngine([{ edit_id: 2, from_iphone: false, kind: "crop", name: "Crop", params: box(0.2, 0.1, 0.8, 0.9) }]);
     const view = await openEdit();
     const slider = within(view).getByRole("slider", { name: "Angle" });
     fireEvent.change(slider, { target: { value: "3" } });

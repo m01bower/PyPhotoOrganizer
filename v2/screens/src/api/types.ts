@@ -42,9 +42,11 @@ export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_sessi
 export type GroupLevel = "year" | "month" | "day" | "holiday" | "country" | "region" | "city" | "original_folder" | "camera" | "import_session" | "album" | "tag" | "rating" | "colour_label" | "date_level" | "issue" | "review_status" | "duplicate_group" | "camera_batch" | "time_cluster";
 export type GroupStatus = "open" | "settled" | "kept_all";
 export type HistoryAction = "create" | "rename" | "move" | "convert" | "delete" | "merge" | "protect" | "unprotect";
+export type IPhoneAnswer = "iphone" | "mine";
+export type IPhoneHow = "record" | "compared" | "none";
 export type ImageSize = "phone" | "small" | "medium" | "large" | "screen" | "full";
 export type ImportSpeed = "background" | "normal" | "full";
-export type IssueKind = "no_date" | "partial_date" | "dates_disagree" | "sidecar_conflict" | "likely_duplicate" | "similar_stack" | "before_1900" | "places_disagree" | "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier" | "metadata_conflict" | "underwater_check";
+export type IssueKind = "no_date" | "partial_date" | "dates_disagree" | "sidecar_conflict" | "likely_duplicate" | "similar_stack" | "before_1900" | "places_disagree" | "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier" | "metadata_conflict" | "underwater_check" | "iphone_edits";
 export type JobState = "queued" | "running" | "paused" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
 export type JoinWord = "and" | "or";
 export type KeepReason = "best_own_date" | "most_metadata" | "only_copy" | "operator";
@@ -70,7 +72,7 @@ export type RotationKind = "quarter_turns" | "straighten";
 export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword";
 export type SameStep = "exact" | "normal" | "loose";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
-export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeout_json" | "picasa_ini" | "myb" | "other";
+export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeout_json" | "picasa_ini" | "myb" | "iphone_render" | "other";
 export type SortField = "date_taken" | "date_added" | "file_name" | "rating" | "colour_label" | "date_score" | "file_size" | "original_folder";
 export type Source = "screen" | "job" | "import" | "web" | "mcp" | "migration" | "test";
 export type SourceKind = "card" | "folder" | "phone";
@@ -758,6 +760,7 @@ export interface Edit {
   name: string;
   position: number;
   params: Record<string, unknown>;
+  from_iphone: boolean;
 }
 
 /** Everything the edit view's list needs for one photo. */
@@ -765,6 +768,7 @@ export interface EditList {
   photo_id: number;
   edits: Edit[];
   quarter_turns: number;
+  iphone: IPhoneEdits | null;
   can_undo: boolean;
   can_redo: boolean;
 }
@@ -1080,6 +1084,13 @@ export interface HolidayDate {
   end: string;
 }
 
+/** What the photo's edits made on an iPhone became (CC-058). */
+export interface IPhoneEdits {
+  notes: string[];
+  how: IPhoneHow;
+  question: string | null;
+}
+
 /** An image ready to send to a browser. data is the only bytes value in any contract. */
 export interface ImageData {
   data: Blob;
@@ -1197,6 +1208,9 @@ export interface ImportTotals {
   rejected: number;
   favourites_found: number;
   dates_to_check: number;
+  iphone_edited_copies: number;
+  iphone_edits_updated: number;
+  iphone_edits_to_check: number;
 }
 
 export interface JobStatus {
@@ -1964,6 +1978,7 @@ export interface SidecarInfo {
   sha256: string;
   session_id: string | null;
   read: string;
+  not_kept: string | null;
 }
 
 export interface SidecarLink {
@@ -2651,6 +2666,8 @@ export interface ApiFunctions {
   "edits/remove_edit": { params: { photo_id: number; edit_id: number }; result: EditList };
   /** Redo: bring back the newest undone change on this photo, on every photo it touched. */
   "edits/restore_edit": { params: { photo_id: number }; result: BatchResult };
+  /** Answer Needs review's question about iPhone edits (CC-058). */
+  "edits/set_iphone_edits_choice": { params: { photo_ids: number[]; use: IPhoneAnswer }; result: BatchResult };
   /** Write stored rotations into the files themselves (the Apply rotations utility). */
   "edits/start_apply_rotations": { params: { kinds: RotationKind[]; photo_ids?: number[] | null }; result: number };
   /** Undo the newest edit change on this photo (Ctrl+Z), on every photo that change touched. */

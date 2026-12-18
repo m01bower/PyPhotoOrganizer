@@ -2,7 +2,7 @@
 
 What: run_file_step copies each kept copy into its date folder (review off)
 or into the import staging area (review on), verified by reading the copy
-back, with its large sidecars beside it (CC-006); run_finish_step makes the folder-tree album, deletes Move originals
+back (sidecars are absorbed, never copied: CC-058); run_finish_step makes the folder-tree album, deletes Move originals
 whose copies were verified, and records the import's one audit entry.
 Why: the moment an import finishes the app holds a checked copy of every
 file, and nothing reaches the date folders unapproved when review is on
@@ -20,14 +20,14 @@ Rules:
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import core.albums.service as albums
 import core.places.service as places
 import core.similar.service as similar
-from core.archive import _naming, _records, _sidecars, _store
+from core.archive import _naming, _records, _store
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, not_found
 from core.contracts.shapes import Failure, StepProgress
@@ -81,7 +81,6 @@ class _Filing:
     stem: str = ""
     ext: str = ""
     photo_tmp: Path | None = None
-    sidecar_tmps: list[_sidecars.Copied] = field(default_factory=list)
     problem: Exception | None = None
 
     def drop(self) -> None:
@@ -89,8 +88,6 @@ class _Filing:
         if self.photo_tmp is not None:
             self.photo_tmp.unlink(missing_ok=True)
             self.photo_tmp = None
-        _sidecars.drop_copies(self.sidecar_tmps)
-        self.sidecar_tmps = []
 
 
 def _in_archive(db: Any, file_hash: str) -> Any:
@@ -122,13 +119,13 @@ def _plan(row: Any, review: bool, s: dict[str, Any], roots: dict[tuple[str, str]
 
 
 def _copy(f: Any) -> Any:
-    """Copy and check a planned file and its large sidecars under temporary names (many at once)."""
+    """Copy and check a planned file under a temporary name (many at once). Sidecars are never copied into
+    the archive: they are absorbed into the database at import (CC-058)."""
     if not isinstance(f, _Filing) or f.source is None:
         return f
     db = runtime.db()
     try:
         f.photo_tmp = _store.copy_to_part(db, f.source, f.root_id, f.folder, f.row["file_hash"])
-        f.sidecar_tmps = _sidecars.copy_beside(db, f.row["id"], f.root_id, f.folder)
     except (ServiceError, OSError) as exc:
         f.drop()
         f.problem = exc
@@ -136,20 +133,11 @@ def _copy(f: Any) -> Any:
 
 
 def _file_already(row: Any, session: Any, there: Any) -> str:
-    """The same file is in the archive: only its large sidecars to copy."""
-    db = runtime.db()
-    placed = _sidecars.place(db, row["id"], there["root_id"], there["relative_path"]) \
-        if there["root_id"] is not None and there["relative_path"] else []
-
+    """The same file is in the archive: nothing to copy."""
     def already(conn: Any) -> None:
         _records.add_folder(conn, row, session["source_device"], original=True)
-        _sidecars.record(conn, placed)
         _set_filed(conn, row["id"], "Archived")
-    try:
-        db.write(already)
-    except BaseException:
-        _sidecars.discard(db, placed)
-        raise
+    runtime.db().write(already)
     return "Archived"
 
 
@@ -171,16 +159,9 @@ def _file_one(f: _Filing, session: Any, review: bool, s: dict[str, Any]) -> str:
         f.drop()
         raise
     root_id = f.root_id
-    copies, f.sidecar_tmps = f.sidecar_tmps, []
-    try:
-        placed = _sidecars.name_copies(db, copies, root_id, rel)     # large sidecars go beside it (CC-006)
-    except BaseException:
-        storage.resolve(db, root_id, rel).unlink(missing_ok=True)
-        raise
 
     def record(conn: Any) -> str:
         _records.write_photo_info(conn, row, session["source_device"])
-        _sidecars.record(conn, placed)
         if review:
             _set_filed(conn, row["id"], "Queued", staging_root_id=root_id, staging_relative_path=rel)
             return "Queued"
@@ -191,7 +172,6 @@ def _file_one(f: _Filing, session: Any, review: bool, s: dict[str, Any]) -> str:
         return db.write(record)
     except BaseException:
         storage.resolve(db, root_id, rel).unlink(missing_ok=True)
-        _sidecars.discard(db, placed)
         raise
 
 

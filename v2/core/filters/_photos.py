@@ -31,7 +31,8 @@ ISSUE_NAMES = {"no_date": "No date", "partial_date": "Partial date", "dates_disa
                "batch_stamped_time": "Batch-stamped time", "stale_sidecar": "Stale notes file",
                "sidecar_date_from_modified": "Notes-file date from file modified time",
                "unset_clock": "Camera clock not set", "impossible_date": "Impossible date", "outlier": "Outlier",
-               "metadata_conflict": "Metadata conflict", "underwater_check": "Underwater check"}
+               "metadata_conflict": "Metadata conflict", "underwater_check": "Underwater check",
+               "iphone_edits": "iPhone edits to check"}
 DATE_SOURCES = frozenset(get_args(DateSource))
 TAKEN_NULL, TAKEN = "taken_null", "taken"
 

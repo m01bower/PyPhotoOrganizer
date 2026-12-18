@@ -87,6 +87,7 @@ export const ISSUE_WORDS: Record<IssueKind, string> = {
   outlier: "Date far from the rest",
   metadata_conflict: "Details disagree",
   underwater_check: "Underwater colours to check",
+  iphone_edits: "iPhone edits to check",
 };
 
 /** Worst first: red, then orange, then yellow (Spec 7, Issues box). */

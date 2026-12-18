@@ -24,7 +24,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page
 from core.db.connection import utc_now
 from core.imports.service import (EventClue, EvidenceLine, ImportFile, ImportSession, ImportTotals, SidecarInfo)
-from core.shared import runtime
+from core.shared import runtime, sidecars as sidecar_rules
 
 STATUSES = ("Unpaired", "Skipped", "Filtered", "Staged", "NotKept", "Queued", "Approved", "Archived", "Rejected")
 STATES = ("running", "paused", "waiting_for_approval", "finished", "failed", "cancelled", "interrupted")
@@ -119,7 +119,23 @@ def totals(session_id: str) -> ImportTotals:
             "similar_shots": groups.get("similar", 0), "looks_like_archived": groups.get("duplicate", 0),
             "filtered": r["filtered"] or 0, "skipped": r["skipped"] or 0, "unpaired": r["unpaired"] or 0,
             "failed": r["failed"] or 0, "rejected": r["rejected"] or 0,
-            "favourites_found": _favourites(session_id), "dates_to_check": r["doubtful"] or 0}
+            "favourites_found": _favourites(session_id), "dates_to_check": r["doubtful"] or 0, **_iphone(session_id)}
+
+
+def _iphone(session_id: str) -> dict[str, int]:
+    """The import's iPhone counts (CC-058): edited copies used for the edits (IMG_E1234.* files, and the
+    edited copies counted in a .myb's dropped note), photos already in the archive whose iPhone edits it
+    updated, and photos whose iPhone edits wait for a question."""
+    db = runtime.db()
+    copies = db.query_one(
+        "SELECT COUNT(DISTINCT source_path) FROM Sidecars WHERE session_id = ? AND (kind = 'iphone_render' "
+        "OR (kind = 'myb' AND dropped LIKE ?))", (session_id, f"%{sidecar_rules.EDITED_NOTE}%"))[0]
+    r = db.query_one(
+        f"SELECT SUM(e.waiting IS NULL AND EXISTS (SELECT 1 FROM ImportStaging s WHERE s.session_id = e.session_id "
+        f"AND s.photo_id = e.photo_id AND s.status = 'NotKept' AND NOT {_KEPT_HERE})) AS updated, "
+        f"SUM(e.waiting IS NOT NULL) AS asked FROM IPhoneEdits e WHERE e.session_id = ?", (session_id,))
+    return {"iphone_edited_copies": copies or 0, "iphone_edits_updated": r["updated"] or 0,
+            "iphone_edits_to_check": r["asked"] or 0}
 
 
 def _favourites(session_id: str) -> int:
@@ -311,12 +327,13 @@ def list_sidecars(ctx: RequestContext, photo_id: int) -> list[SidecarInfo]:
     _check_photo(photo_id)
     rows = runtime.db().query(
         f"SELECT id, kind, source_path, link_strength, is_stale, version_kind, size, sha256, session_id, "
-        f"read_timestamp FROM Sidecars WHERE photo_id = ? OR staging_id IN {_PHOTO_FILES} ORDER BY id",
+        f"read_timestamp, dropped FROM Sidecars WHERE photo_id = ? OR staging_id IN {_PHOTO_FILES} ORDER BY id",
         (photo_id, photo_id))
     return [{"sidecar_id": r["id"], "kind": r["kind"],
              "file_name": r["source_path"].replace("\\", "/").rsplit("/", 1)[-1],
              "link_strength": r["link_strength"], "is_stale": bool(r["is_stale"]), "version_kind": r["version_kind"],
-             "size": r["size"], "sha256": r["sha256"], "session_id": r["session_id"], "read": r["read_timestamp"]}
+             "size": r["size"], "sha256": r["sha256"], "session_id": r["session_id"], "read": r["read_timestamp"],
+             "not_kept": r["dropped"]}
             for r in rows]
 
 

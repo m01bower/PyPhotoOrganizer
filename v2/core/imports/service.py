@@ -68,7 +68,9 @@ SourceKind = Literal["card", "folder", "phone"]
 SessionState = Literal["running", "paused", "waiting_for_approval", "finished", "failed", "cancelled",
                        "interrupted"]
 EvidenceOrigin = Literal["file", "sidecar", "filename", "folder", "os"]
-SidecarKind = Literal["xmp", "aae", "dop", "cos", "on1", "pp3", "takeout_json", "picasa_ini", "myb", "other"]
+SidecarKind = Literal["xmp", "aae", "dop", "cos", "on1", "pp3", "takeout_json", "picasa_ini", "myb", "iphone_render",
+                      "other"]
+"""iphone_render: Apple's edited copy IMG_E1234.* beside IMG_1234.*, used only for the edits (CC-058)."""
 ClueType = Literal["folder_word", "keyword", "xmp_event", "album", "picasa_event"]
 
 
@@ -143,6 +145,10 @@ class ImportTotals(TypedDict):
     rejected: int
     favourites_found: int
     dates_to_check: int            # kept photos with a doubtful date (level 3 or worse): shown in Needs review (CC-008)
+    iphone_edited_copies: int      # Apple's edited copies (IMG_E1234.*, FullSizeRender in a .myb): not photos of
+                                   # their own, used for the edits (CC-058)
+    iphone_edits_updated: int      # photos already in the archive whose iPhone edits this import updated
+    iphone_edits_to_check: int     # photos whose iPhone edits wait for a question in Needs review
 
 
 class ImportSession(TypedDict):
@@ -227,6 +233,7 @@ class SidecarInfo(TypedDict):
     sha256: str
     session_id: SessionId | None
     read: str
+    not_kept: str | None            # what was not kept of a large sidecar: "3 pictures, 8.8 MB, not kept" (CC-058)
 
 
 class EventClue(TypedDict):

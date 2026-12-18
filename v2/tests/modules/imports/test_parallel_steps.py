@@ -80,7 +80,7 @@ def test_a_restart_in_the_middle_of_parallel_filing_resumes(tmp_path, ctx, monke
         assert sorted(r["status"] for r in rows if r["step"] == "filed") == ["Archived"] * 9 + ["NotKept"]
         files = [p for p in (tmp_path / "archive").rglob("*") if p.is_file()]
         assert not [p for p in files if p.name.endswith(".part")]           # no temporary copy left behind
-        assert sorted(p.suffix for p in files) == [".jpg"] * 9 + [".myb"]   # each filed once, sidecar beside it
+        assert sorted(p.suffix for p in files) == [".jpg"] * 9     # each filed once, no sidecar in the archive (CC-058)
         assert db.query_one("SELECT COUNT(DISTINCT photo_id) FROM UniquePhotos")[0] == 9
         assert db.query_one("SELECT COUNT(DISTINCT file_hash) FROM ThumbnailCache")[0] == 9
     finally:

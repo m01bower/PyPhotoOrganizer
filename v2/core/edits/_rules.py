@@ -147,8 +147,17 @@ def check_proposed(edits: Any) -> list[tuple[str, dict[str, Any]]]:
     return out
 
 
+IPHONE_LABEL = "From iPhone"
+
+
 def name(kind: str, params: dict[str, Any]) -> str:
-    """As the edit view lists it: "Crop 4:3", "Brightness +20"."""
+    """As the edit view lists it: "Crop 4:3", "Brightness +20", "Crop free · From iPhone" (CC-058)."""
+    if params.get("source") == "iphone":
+        return f"{_name(kind, params)} · {IPHONE_LABEL}"
+    return _name(kind, params)
+
+
+def _name(kind: str, params: dict[str, Any]) -> str:
     if kind in SLIDERS:
         return f"{kind.capitalize()} {params['amount']:+g}"
     if kind == "crop" and params.get("corners"):

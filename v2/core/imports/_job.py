@@ -36,24 +36,25 @@ import core.dates.service as dates
 from core.db.connection import BATCH_SIZE, utc_now
 from core.imports import _query, _read, _scan, _settings, _sources, _workers
 from core.imports.service import ImportRequest
+import core.edits.service as edits
 import core.merge.service as merge
 from core.shared import audit_route, exiftool, runtime, storage
 from core.shared import workers as step_pool
-from core.shared import sidecars as sidecar_files
 from core.shared.jobs import JobHandle
 
 STEPS: tuple[tuple[str, Any, str], ...] = (
     ("filter", copies, "run_filter_step"), ("hash", copies, "run_hash_step"), ("group", copies, "run_group_step"),
     ("score", dates, "run_score_step"), ("choose", merge, "run_choose_step"), ("merge", merge, "run_merge_step"),
     ("file", archive, "run_file_step"), ("finish", archive, "run_finish_step"))
-STAGES = ("scan", "read", *(s[0] for s in STEPS))
+STAGES = ("scan", "read", *(s[0] for s in STEPS), "iphone")
 STEP_ORDER = ("found", "read", "filtered", "hashed", "grouped", "scored", "chosen", "merged", "filed")
 STAGE_STEP = {"filter": "filtered", "hash": "hashed", "group": "grouped", "score": "scored", "choose": "chosen",
               "merge": "merged", "file": "filed"}
 """The ImportStaging.step a file has once a stage is done with it (finish moves no file on)."""
 STAGE_LABELS = {"scan": "Looking for files", "read": "Reading metadata", "filter": "Filtering",
                 "hash": "Finding copies", "group": "Grouping copies", "score": "Judging dates",
-                "choose": "Choosing copies", "merge": "Merging metadata", "file": "Filing", "finish": "Finishing"}
+                "choose": "Choosing copies", "merge": "Merging metadata", "file": "Filing", "finish": "Finishing",
+                "iphone": "Reading iPhone edits"}
 ACTIVE_JOB_STATES = ("queued", "running", "paused", "cancelling", "interrupted")
 
 
@@ -185,6 +186,8 @@ class _Run:
             self.checkpoint(stage=stage)
             if stage in ("scan", "read"):
                 done = self.scan(session_id, params) if stage == "scan" else self.read(session_id, params)
+            elif stage == "iphone":
+                done = self.iphone(session_id)
             else:
                 with step_pool.pool(self.workers(session_id, params)):    # the steps' per-file work (C2 to C7)
                     done = self.step(session_id, stage)
@@ -210,6 +213,22 @@ class _Run:
         # (write_plan skips the files the session already has).
         _scan.write_plan(session_id, _query.session_root(session_id), root, _until(found, stop))
         return not stop(now=True)
+
+    def iphone(self, session_id: str) -> bool:
+        """After filing: the iPhone edits of every photo of the session with an iPhone sidecar become its
+        own "From iPhone" edits (CC-058), photos already in the archive (a byte-identical duplicate, the
+        iPhone original copied again) included. Safe to run again: the same record changes nothing."""
+        self.job.progress(0, None, f"{_query.session_name(session_id)}: {STAGE_LABELS['iphone']}")
+        ids = [r[0] for r in runtime.db().query(
+            "SELECT DISTINCT s.photo_id FROM ImportStaging s WHERE s.session_id = ? AND s.photo_id IS NOT NULL "
+            "AND s.media_kind = 'photo' AND s.status IN ('NotKept', 'Queued', 'Approved', 'Archived') "
+            "AND EXISTS (SELECT 1 FROM Sidecars c WHERE c.staging_id = s.id AND c.kind IN ('aae', 'myb', "
+            "'iphone_render') AND c.link_strength != 'none') ORDER BY s.photo_id", (session_id,))]
+        for start in range(0, len(ids), BATCH_SIZE):
+            if self.job.should_stop():
+                return False
+            edits.run_apply_iphone_edits(self.job.ctx, ids[start:start + BATCH_SIZE], session_id)
+        return True
 
     @staticmethod
     def workers(session_id: str, params: dict[str, Any]) -> int:
@@ -344,16 +363,14 @@ def _files_to_read(session_id: str, root: Path | None, limit: int) -> list[_read
         return []
     ids = [r["id"] for r in rows]
     sidecars: dict[int, list[tuple[int, str, Path, bytes | None]]] = {}
-    # only a .picasa.ini is parsed from its bytes; ExifTool reads every other sidecar from its file (CC-006)
-    for s in db.query(f"SELECT id, staging_id, kind, source_path, root_id, relative_path, sha256, "
-                      f"CASE WHEN kind = 'picasa_ini' THEN content END AS content FROM Sidecars WHERE staging_id IN "
-                      f"({','.join('?' * len(ids))}) ORDER BY id", ids):
+    # Picasa's and Apple's records are parsed from their stored bytes (a .myb's kept parts, CC-058);
+    # ExifTool reads every other sidecar from its file
+    for s in db.query(f"SELECT id, staging_id, kind, source_path, "
+                      f"CASE WHEN kind IN ('picasa_ini', 'myb', 'aae') THEN content END AS content FROM Sidecars "
+                      f"WHERE staging_id IN ({','.join('?' * len(ids))}) ORDER BY id", ids):
         content = s["content"]
         if content is None and s["kind"] == "picasa_ini":
-            try:
-                content = sidecar_files.read_bytes(db, s)
-            except ServiceError:
-                content = b""
+            content = b""
         sidecars.setdefault(s["staging_id"], []).append((s["id"], s["kind"], Path(s["source_path"]), content))
     out = []
     for r in rows:

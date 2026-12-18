@@ -10,7 +10,7 @@ stops the rest.
 Rules:
 - A waiting photo is a kept ImportStaging row with status Queued (Approved
   while its approval is being carried out). Its file sits in _Import/<session>/
-  on the disk being filled, its large sidecars beside it (CC-006), so approval is a move
+  on the disk being filled (no sidecars beside it: CC-058), so approval is a move
   within that disk.
 - Approval renames by the current template while Date-based file names is on.
 - Rejection records the photo (so the vault can hold it), gives it the red X
@@ -21,7 +21,7 @@ from __future__ import annotations
 import posixpath
 from typing import TYPE_CHECKING, Any, Callable
 
-from core.archive import _filing, _naming, _records, _sidecars, _store
+from core.archive import _filing, _naming, _records, _store
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
@@ -163,16 +163,10 @@ def _approve_one(ctx: RequestContext, pid: PhotoId, s: dict[str, Any]) -> None:
     root_id, old_rel = row["staging_root_id"], row["staging_relative_path"]
     folder, stem, ext = _target(row, s)
     new_rel = _store.move_within(db, root_id, old_rel, folder, stem, ext)
-    try:
-        moved = _sidecars.follow(db, pid, root_id, old_rel, new_rel)
-    except BaseException:
-        _store.undo_move(db, root_id, new_rel, old_rel)
-        raise
     kind = db.query_one("SELECT kind FROM StorageRoots WHERE id = ?", (root_id,))[0]
 
     def record(conn: Any) -> None:
         _records.write_archived(conn, row, root_id, new_rel, kind, 0)
-        _sidecars.record(conn, moved)
         conn.execute("UPDATE ImportStaging SET status = 'Archived', status_timestamp = ? WHERE id = ?",
                      (utc_now(), row["id"]))
         audit_route.record_changes(ctx, conn, [("photo", pid, "stage", "queued", "archived"),
@@ -180,7 +174,6 @@ def _approve_one(ctx: RequestContext, pid: PhotoId, s: dict[str, Any]) -> None:
     try:
         db.write(record)
     except BaseException:
-        _sidecars.undo(db, moved)
         _store.undo_move(db, root_id, new_rel, old_rel)
         raise
 

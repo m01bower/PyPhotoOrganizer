@@ -23,11 +23,11 @@ beforeEach(() => {
   engine = fakeEngine(N);
   // The editor: one photo's instructions; Quick Fix is a real change to how the picture looks.
   let edits: Edit[] = [];
-  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: 0, can_undo: edits.length > 0, can_redo: false });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: 0, can_undo: edits.length > 0, can_redo: false, iphone: null });
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {
     const e = p.edit as { kind: Edit["kind"]; params: Record<string, unknown> };
-    edits = [...edits, { edit_id: edits.length + 1, kind: e.kind, name: "Quick Fix", position: edits.length + 1, params: e.params }];
+    edits = [...edits, { edit_id: edits.length + 1, from_iphone: false, kind: e.kind, name: "Quick Fix", position: edits.length + 1, params: e.params }];
     return { changed: 1, failed: [] };
   });
   // Pictures come as image bytes, outside the JSON client.

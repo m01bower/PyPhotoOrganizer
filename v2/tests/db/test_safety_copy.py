@@ -45,7 +45,7 @@ def test_an_upgrade_from_3_makes_a_checked_copy_first(tmp_path, capfd):
     open_database(path).close()
     [copy] = safety_copy.copies(path)
     assert copy.name.startswith(f"library.before-schema-{SCHEMA_VERSION}-")
-    assert _at(path)[:2] == (5, 5)
+    assert _at(path)[:2] == (SCHEMA_VERSION, SCHEMA_VERSION)
     con = sqlite3.connect(copy)
     assert con.execute("PRAGMA user_version").fetchone()[0] == 3
     assert con.execute("SELECT schema_version FROM DatabaseMetadata").fetchone()[0] == 3
@@ -84,9 +84,9 @@ def test_schema_3_gets_one_checked_copy_then_both_steps_to_5(tmp_path):
         None, 0, "[]")
     db.close()
     assert seen == [(3, 1), (4, 1)]                                     # one copy, there before the first step
-    assert _at(path) == (5, 5, NEW) and BACKUP_COLUMNS <= _columns(path)
+    assert _at(path) == (SCHEMA_VERSION, SCHEMA_VERSION, NEW) and BACKUP_COLUMNS <= _columns(path)
     [copy] = safety_copy.copies(path)
-    assert copy.name.startswith("library.before-schema-5-")
+    assert copy.name.startswith(f"library.before-schema-{SCHEMA_VERSION}-")
     assert _at(copy) == (3, 3, set()) and not BACKUP_COLUMNS & _columns(copy)   # the copy is the schema 3 one
     con = sqlite3.connect(copy)
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -102,7 +102,7 @@ def test_schema_4_gets_a_checked_copy_then_the_backup_columns(tmp_path):
     open_database(path).close()
     [copy] = safety_copy.copies(path)
     assert _at(copy) == (4, 4, NEW) and not BACKUP_COLUMNS & _columns(copy)
-    assert _at(path) == (5, 5, NEW) and BACKUP_COLUMNS <= _columns(path)
+    assert _at(path) == (SCHEMA_VERSION, SCHEMA_VERSION, NEW) and BACKUP_COLUMNS <= _columns(path)
 
 
 def test_the_copy_is_made_before_any_upgrade_step(tmp_path, monkeypatch):
@@ -206,7 +206,7 @@ def test_a_copy_killed_half_way_is_redone_and_nothing_was_upgraded(tmp_path):
     open_database(path).close()                                            # the next start
     [copy] = safety_copy.copies(path)
     assert _rows(copy) == PHOTOS + 1
-    assert _at(path)[:2] == (5, 5)
+    assert _at(path)[:2] == (SCHEMA_VERSION, SCHEMA_VERSION)
     assert not any(safety_copy.PARTIAL in p.name for p in tmp_path.iterdir())
 
 

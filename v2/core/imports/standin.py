@@ -162,7 +162,8 @@ def _totals(files: list[dict[str, Any]], sid: str) -> dict[str, int]:
             "filtered": n("Filtered"), "skipped": n("Skipped"), "unpaired": n("Unpaired"),
             "failed": sum(1 for f in files if f["problem"]), "rejected": n("Rejected"), "favourites_found": fav,
             "dates_to_check": sum(1 for f in files if f["is_kept"] and f["photo_id"] in lib.photos
-                                  and (lib.photos[f["photo_id"]].date_level or 0) >= 3)}
+                                  and (lib.photos[f["photo_id"]].date_level or 0) >= 3),
+            "iphone_edited_copies": 0, "iphone_edits_updated": 0, "iphone_edits_to_check": 0}
 
 
 def _session_shape(s: dict[str, Any]) -> ImportSession:
@@ -550,7 +551,8 @@ def _sidecars(photo_id: int) -> list[SidecarInfo]:
     def add(kind: str, name: str, strength: str, size: int) -> None:
         out.append({"sidecar_id": photo_id * 10 + len(out) + 1, "kind": kind, "file_name": name,  # type: ignore[typeddict-item]
                     "link_strength": strength, "is_stale": False, "version_kind": "original",  # type: ignore[typeddict-item]
-                    "size": size, "sha256": f"{photo_id * 10 + len(out) + 1:064x}", "session_id": sid, "read": read})
+                    "size": size, "sha256": f"{photo_id * 10 + len(out) + 1:064x}", "session_id": sid, "read": read,
+                    "not_kept": None})
     if photo_id == 1:
         add("xmp", f"{base}.xmp", "locked", 6_144)
     elif 19 <= photo_id <= 32:

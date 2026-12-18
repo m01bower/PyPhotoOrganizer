@@ -7,7 +7,11 @@ What each photo's export writes (plan):
   for byte.
 - Each stored sidecar of the photo (Sidecars, imported, locked or probable pairing) whose
   format is chosen, named in its own app's style and renamed in step with the image.
-  Google Takeout .json, .picasa.ini and other kinds are never exported.
+  Google Takeout .json, .picasa.ini and other kinds are never exported. Every sidecar is recreated
+  from what the database keeps of it (CC-058): a large one that kept only its metadata goes out as
+  kept (an .xmp without its embedded pictures); one that kept nothing, Mylio's .myb (a bundle of
+  pictures: its iPhone edits are the photo's own edits and are drawn into an edited copy) and Apple's
+  edited copy (IMG_E1234.*) are never written.
 - Enriched: the approved archive values go into the standard XMP sidecar (updated in
   place), else into a JPEG, HEIC, TIFF, PNG or WebP itself, else into a companion .xmp
   (RAW files, videos). App-specific sidecars are copied unchanged. Original: nothing is
@@ -40,6 +44,8 @@ RAW = {".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", "
        ".srw", ".x3f", ".3fr", ".iiq", ".rwl", ".erf", ".mrw", ".kdc", ".dcr"}
 WRITABLE = {".jpg", ".jpeg", ".heic", ".heif", ".tif", ".tiff", ".png", ".webp"}
 APP_SPECIFIC = {"aae", "dop", "cos", "on1", "pp3"}
+NEVER_WRITTEN = {"myb", "iphone_render"}
+"""Sidecars never recreated on export (CC-058): Mylio's bundle of pictures, Apple's edited copy."""
 LIGHTROOM_WARNING = ("Edits made in Lightroom with \"Automatically write changes into XMP\" off stay in its "
                      "catalog and cannot come back")
 # An XMP sidecar Lightroom or Camera Raw wrote: its tool's name or its develop settings (CC-048)
@@ -53,10 +59,9 @@ _EMPTY_XMP = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
 class _Sidecar:
     kind: str
     stored_name: str                    # the name it was imported with
-    content: bytes | None               # None: a companion .xmp made here, or a stored file (source)
+    content: bytes | None               # None: a companion .xmp made here
     action: str
     name: str = ""                      # the name it gets in the export folder
-    source: Path | None = None          # a large sidecar kept as a file (CC-006): copied from here
 
 
 @dataclass
@@ -79,7 +84,7 @@ class _Plan:
 def _stored_sidecars(db: Database, pid: int) -> list[sqlite3.Row]:
     """One stored sidecar per kind: locked before probable, newest first."""
     # Imported sidecars are recorded against the staged file; the kept copy's are the photo's.
-    rows = db.query("SELECT kind, source_path, content, root_id, relative_path, sha256 FROM Sidecars WHERE (photo_id = ? "
+    rows = db.query("SELECT kind, source_path, content, dropped, sha256 FROM Sidecars WHERE (photo_id = ? "
                     "OR staging_id IN (SELECT id FROM ImportStaging WHERE photo_id = ? AND is_kept = 1)) "
                     "AND version_kind = 'original' AND link_strength IN ('locked', 'probable') "
                     "ORDER BY CASE link_strength WHEN 'locked' THEN 0 ELSE 1 END, id DESC", (pid, pid))
@@ -87,13 +92,6 @@ def _stored_sidecars(db: Database, pid: int) -> list[sqlite3.Row]:
     for r in rows:
         seen.setdefault(r["kind"], r)
     return list(seen.values())
-
-
-def _stored_file(db: Database, row: sqlite3.Row) -> Path:
-    try:
-        return sidecars_kept.path_of(db, row)
-    except ServiceError as e:
-        raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, e.message) from e
 
 
 def _base(path: str) -> str:
@@ -155,14 +153,14 @@ def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[s
     xmp = None
     for s in _stored_sidecars(db, pid):
         name = renamed(_base(s["source_path"]), old_name, image)
-        if s["kind"] not in formats:              # named as it was imported: it does not go out
+        if s["kind"] not in formats or s["kind"] in NEVER_WRITTEN or s["content"] is None or \
+                (s["dropped"] is not None and s["kind"] not in sidecars_kept.TEXT_KINDS):
+            # named as it was imported: it does not go out (CC-058: nothing kept to recreate it from)
             p.sidecars.append(_Sidecar(s["kind"], _base(s["source_path"]), None, "not_exported",
                                        _base(s["source_path"])))
             continue
         action = "updated" if mode == "enriched" and s["kind"] == "xmp" else "copied_unchanged"
-        stored = s["content"] is not None
-        sc = _Sidecar(s["kind"], name, bytes(s["content"]) if stored else None, action, name,
-                      None if stored else _stored_file(db, s))
+        sc = _Sidecar(s["kind"], name, bytes(s["content"]), action, name)
         p.sidecars.append(sc)
         if s["kind"] == "xmp":
             xmp = sc
@@ -191,14 +189,7 @@ def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[s
 
 def _from_lightroom(sc: _Sidecar) -> bool:
     """The XMP sidecar was written by Lightroom or Camera Raw (its first 64 KB are looked at)."""
-    head = sc.content[:65536] if sc.content is not None else b""
-    if sc.content is None and sc.source is not None:
-        try:
-            with open(sc.source, "rb") as f:
-                head = f.read(65536)
-        except OSError:
-            return False
-    head = head.lower()
+    head = (sc.content[:65536] if sc.content is not None else b"").lower()
     return any(m in head for m in _LIGHTROOM_MARKS)
 
 
@@ -334,10 +325,7 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
         for s in sidecars:
             path = folder / s.name
             written.append(path)
-            if s.source is not None:
-                shutil.copyfile(s.source, path)
-            else:
-                path.write_bytes(s.content if s.content is not None else _EMPTY_XMP.encode("utf-8"))
+            path.write_bytes(s.content if s.content is not None else _EMPTY_XMP.encode("utf-8"))
             if s.kind == "xmp":
                 xmp_path = path
         if pl.knowledge is not None:
@@ -352,7 +340,7 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
         pixels = c.pixel_hash(image)
         read = exiftool.read_tags([image] + ([xmp_path] if xmp_path else []))
         fields = _fields.read(read)
-        finals = [(s, sidecars_kept.measure(folder / s.name)) for s in sidecars]
+        finals = [(s, sidecars_kept.absorb(folder / s.name, s.kind)) for s in sidecars]
     except (OSError, ServiceError) as e:
         for path in written:
             path.unlink(missing_ok=True)
@@ -367,12 +355,10 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
             "export_mode, sidecar_format, sidecar_document_id, exported_checksum) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (now, job_id, pid, pl.file_hash, p["root_id"], pl.image_name, p["mode"], knowledge_format,
              document_id if pl.knowledge else None, checksum)).lastrowid
-        for s, (content, sha, size) in finals:       # a large one is recorded where it was written (CC-006)
+        for s, a in finals:                          # absorbed like any sidecar (CC-058)
             conn.execute("INSERT INTO Sidecars (photo_id, source_path, kind, link_strength, version_kind, content, "
-                         "sha256, size, read_timestamp, root_id, relative_path) "
-                         "VALUES (?, ?, ?, 'locked', 'exported', ?, ?, ?, ?, ?, ?)",
-                         (pid, s.name, s.kind, content, sha, size, now,
-                          *((None, None) if content is not None else (p["root_id"], s.name))))
+                         "sha256, size, read_timestamp, dropped) VALUES (?, ?, ?, 'locked', 'exported', ?, ?, ?, ?, ?)",
+                         (pid, s.name, s.kind, a.content, a.sha256, a.size, now, a.dropped))
         if not p["check_out"]:
             return
         cid = int(conn.execute(
@@ -384,7 +370,7 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
             "check_out_id": cid, "destination": c.root_name(db, p["root_id"]), "fields": fields, "pixels": pixels,
             **({"edits_drawn": drawn[0], "orientation_drawn": drawn[1]} if drawn else {}),
             "document_id": document_id if pl.knowledge else None,
-            "sidecars": [{"name": s.name, "kind": s.kind, "sha256": m[1]} for s, m in finals]})
+            "sidecars": [{"name": s.name, "kind": s.kind, "sha256": a.sha256} for s, a in finals]})
 
     db.write(save)
     return len(written)

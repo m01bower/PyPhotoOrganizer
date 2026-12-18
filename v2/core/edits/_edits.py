@@ -18,7 +18,7 @@ import core.images.service as images
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import BatchResult, Failure, PhotoId
-from core.edits import _draw, _rules, _store
+from core.edits import _draw, _iphone_apply, _rules, _store
 from core.shared import runtime, storage
 
 if TYPE_CHECKING:  # service.py imports this module
@@ -108,9 +108,10 @@ def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
     flag = row["orientation"] or 1
     turns = _store.turns_between(_store.imported_orientation(conn, photo_id, flag), flag)
     edits = [{"edit_id": e["id"], "kind": e["kind"], "name": _rules.name(e["kind"], e["params"]),
-              "position": n, "params": e["params"]} for n, e in enumerate(_store.active(conn, photo_id), 1)]
+              "position": n, "params": e["params"], "from_iphone": _iphone_apply.is_iphone(e)}
+             for n, e in enumerate(_store.active(conn, photo_id), 1)]
     return {"photo_id": photo_id, "edits": edits, "quarter_turns": turns,  # type: ignore[typeddict-item]
-            "can_undo": bool(st.undo), "can_redo": bool(st.redo)}
+            "iphone": _iphone_apply.info(conn, photo_id), "can_undo": bool(st.undo), "can_redo": bool(st.redo)}
 
 
 def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> BatchResult:

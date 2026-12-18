@@ -23,10 +23,19 @@ A photo that is already in the archive is not copied again. Any details it bring
 
 ## Companion files
 
-Some apps keep a companion file beside a photo, with the same name and its own ending: .xmp, .myb, .aae, .json and others. The import keeps each one with its photo and reads the details in it.
+Some apps keep a companion file beside a photo, with the same name and its own ending: .xmp, .myb, .aae, .json and others. The import reads the details in each one and keeps what it needs with its photo. No companion file is ever copied into the archive: the archive holds your photos and videos only.
 
-- Large companion files, such as .myb, are copied into the archive beside their photo and renamed to match it. When the photo is moved or renamed later, they go with it.
-- Small ones, such as most .xmp files, are kept inside the app's database.
+- Small companion files, such as most .xmp and .aae files, are kept whole inside the app's database.
+- Of a large one, only the part with the details is kept. Mylio's .myb, for example, holds the photo again, the iPhone's edited copy and a Live Photo's video; only the iPhone's edit notes are kept, and the photo's Details say what was left out, such as "3 pictures, 8.8 MB, not kept".
+- Dates and keywords in a companion file count as evidence for the photo, like the ones in the photo itself. The time an iPhone edit was made is never taken as the date the photo was taken.
+
+## Photos edited on an iPhone
+
+An iPhone keeps the original photo and notes its edits beside it (an .aae file, or inside a .myb). The import turns those notes into this app's own edits, marked **From iPhone**: the turn, the crop and the straightening. The original file is never changed. Looks such as Vivid are only noted: the photo's Details say "Edited on iPhone: Vivid". When there are no edit notes, the iPhone's edited copy is compared with the original to find the turn and the crop.
+
+The iPhone's edited copies (IMG_E1234 files, and the edited picture in a .myb) are not imported as photos. The import's message counts them as "iPhone edited copies, used for the edits".
+
+Importing the same photos again reads their edit notes again. When a photo was edited again on the iPhone, only its From iPhone edits are updated, never the edits you made here; the message says "Updated iPhone edits on N photos already in your archive". When the iPhone and you both changed the same thing (the crop, the straightening or the turn), nothing is changed: the photo goes to **Needs review**, which asks whether to use the iPhone's edit or keep yours.
 
 The companion files in the folder you imported from are never deleted, even with Move.
 
