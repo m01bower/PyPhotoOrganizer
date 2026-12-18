@@ -21,7 +21,10 @@ Rules every function here follows:
   filter is involved, and changing one album's rules never changes another.
   It looks in the whole archive; to look only inside other albums its rules
   name them (an in_album rule, "Album Italy, and inside it"). Smart album
-  members are worked out, never stored. A hand-picked album with no photos
+  members are worked out, never stored. A smart album with no rules (its
+  rules' root holds no item) holds every photo, exactly Photos › All photos
+  (filters.get_node_filter "library:all", photos in review too); each rule
+  narrows it (D-47). A hand-picked album with no photos
   of its own that holds albums is how a "folder" of albums is made (the old
   third kind, "none", is gone).
 - Nothing hand-picked may sit inside a smart album (CONFLICT); a smart album

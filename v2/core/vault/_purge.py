@@ -19,18 +19,20 @@ from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import utc_now
 from core.shared import audit_route, runtime, storage
 from core.shared.jobs import ACTIVE_STATES, JobHandle, JobRunner
+import core.images.service as images
+from core.vault import _forget
 from core.vault._vault import active_record, check_ids, failure
 
 CHECKPOINT_EVERY = 100
 
 
-def _submit(ctx: RequestContext, photo_ids: list[int] | None) -> int:
+def _submit(ctx: RequestContext, photo_ids: list[int] | None, forget: bool = False) -> int:
     marks = ",".join("?" * len(ACTIVE_STATES))
     busy = runtime.db().query_one(f"SELECT id FROM Jobs WHERE type = 'purge_vault' AND state IN ({marks}) LIMIT 1",
                                   ACTIVE_STATES)
     if busy is not None:
         raise ServiceError(ErrorCode.CONFLICT, "the vault is already being purged", {"job_id": busy[0]})
-    return runtime.jobs().submit(ctx, "purge_vault", {"photo_ids": photo_ids})
+    return runtime.jobs().submit(ctx, "purge_vault", {"photo_ids": photo_ids, "forget": forget})
 
 
 def start_all(ctx: RequestContext) -> int:
@@ -39,6 +41,11 @@ def start_all(ctx: RequestContext) -> int:
 
 def start_selected(ctx: RequestContext, photo_ids: list[int]) -> int:
     return _submit(ctx, check_ids(photo_ids))
+
+
+def start_forget(ctx: RequestContext, photo_ids: list[int]) -> int:
+    """Erase and forget completely (CC-041): the same job type, so it never runs beside a purge."""
+    return _submit(ctx, check_ids(photo_ids), forget=True)
 
 
 def _erase(ctx: RequestContext, pid: Any) -> tuple[str, Any]:
@@ -81,8 +88,15 @@ def _purge(handle: JobHandle) -> dict[str, Any] | None:
                 "AND photo_id IS NOT NULL ORDER BY id")]
         state = {"ids": ids, "next": 0, "changed": 0, "bytes_freed": 0, "failed": []}
     ids = state["ids"]
+    forgetting = bool(handle.params.get("forget"))
     while state["next"] < len(ids):
-        outcome, value = _erase(handle.ctx, ids[state["next"]])
+        if forgetting:
+            outcome, value = _forget.forget(handle.ctx, ids[state["next"]])
+            if outcome == "changed":
+                value, hashes = value
+                images.run_forget_thumbnails(handle.ctx, hashes)
+        else:
+            outcome, value = _erase(handle.ctx, ids[state["next"]])
         state["next"] += 1
         if outcome == "changed":
             state["changed"] += 1
@@ -94,6 +108,8 @@ def _purge(handle: JobHandle) -> dict[str, Any] | None:
             handle.progress(state["next"], len(ids))
             if handle.should_stop():
                 return None
+    if forgetting:
+        _forget.record(handle.ctx, handle.job_id, state["changed"])
     return {"changed": state["changed"], "failed": state["failed"], "bytes_freed": state["bytes_freed"]}
 
 

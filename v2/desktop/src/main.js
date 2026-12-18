@@ -28,6 +28,7 @@ const engineLauncher = require('./engine');
 const { createLog } = require('./log');
 const security = require('./security');
 const { appKey, macAppMenu } = require('./menu');
+const { recentCalls, hangWatch, HANG_MS } = require('./watchdog');
 
 const argv = process.argv.slice(app.isPackaged ? 1 : 2);
 const isDev = !app.isPackaged;
@@ -38,6 +39,7 @@ let engineOrigin = null;
 let mainWindow = null;
 let quitting = false;
 let exitCode = 0;
+const calls = recentCalls(); // the window's last engine calls, for the log when it gets stuck
 
 // The log first, so everything after it is kept, then crash dumps for crashes no log can catch.
 const printLine = console.log.bind(console); // the terminal only (development engine output)
@@ -103,6 +105,48 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
+/**
+ * A stuck or broken window is never silent (watchdog.js): its errors, stops and crashes go to the
+ * log with the last engine calls; stuck for HANG_MS, the user may reload it. Saved changes are in
+ * the engine, so a reload loses only a slider still moving.
+ */
+function watchWindow(win) {
+  const contents = win.webContents;
+  let reloading = false;
+  const hang = hangWatch({
+    onLongHang: async () => {
+      log.write('warn', `the window has not responded for ${HANG_MS / 1000} s; last engine calls: ${calls.words()}`);
+      const { response } = await dialog.showMessageBox(win, { type: 'warning', title: 'PyPhotoOrganizer',
+        message: 'PyPhotoOrganizer is not responding',
+        detail: 'Your saved changes are kept. Reload the window to carry on, or wait a little longer.',
+        buttons: ['Reload the window', 'Wait'], defaultId: 0, cancelId: 1 });
+      if (response !== 0 || win.isDestroyed()) return;
+      log.write('info', 'reloading the stuck window');
+      reloading = true;
+      contents.forcefullyCrashRenderer(); // a stuck page cannot reload itself
+      contents.reload();
+    },
+  });
+  win.on('unresponsive', () => {
+    log.write('warn', `the window stopped responding; last engine calls: ${calls.words()}`);
+    hang.unresponsive();
+  });
+  win.on('responsive', () => {
+    log.write('info', 'the window responds again');
+    hang.responsive();
+  });
+  win.on('closed', hang.stop);
+  contents.on('render-process-gone', (_e, details) => {
+    log.write('error', `the window process went away (${details.reason}); last engine calls: ${calls.words()}`);
+    if (reloading) reloading = false;
+    else fatal('The window stopped unexpectedly', new Error(`${details.reason} (exit ${details.exitCode})`));
+  });
+  // The page's own errors (a screen that failed to draw) are kept too.
+  contents.on('console-message', (event) => {
+    if (event.level === 'error') log.write('error', `window: ${String(event.message).slice(0, 2000)}`);
+  });
+}
+
 function lockSession(ses) {
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
@@ -112,6 +156,9 @@ function lockSession(ses) {
     if (!ok) console.warn(`blocked request to ${details.url}`);
     callback({ cancel: !ok });
   });
+  const mine = (url) => engineOrigin && url.startsWith(`${engineOrigin}/api/v1/`);
+  ses.webRequest.onCompleted((d) => mine(d.url) && calls.add(d.url, d.statusCode));
+  ses.webRequest.onErrorOccurred((d) => mine(d.url) && calls.add(d.url, d.error));
 }
 
 async function start() {
@@ -206,11 +253,7 @@ async function start() {
     else if (key === 'reload') mainWindow.webContents.reload();
     else mainWindow.webContents.toggleDevTools();
   });
-  mainWindow.webContents.on('render-process-gone', (_e, details) => {
-    fatal('The window stopped unexpectedly', new Error(`${details.reason} (exit ${details.exitCode})`));
-  });
-  mainWindow.on('unresponsive', () => log.write('warn', 'the window stopped responding'));
-  mainWindow.on('responsive', () => log.write('info', 'the window responds again'));
+  watchWindow(mainWindow);
 
   if (screensDir) {
     await mainWindow.loadURL(engine.ready.launchUrl); // sets the key cookie, then goes to '/'

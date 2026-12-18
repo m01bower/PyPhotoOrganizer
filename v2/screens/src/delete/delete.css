@@ -1,4 +1,4 @@
-/* Delete marked photos and the delete vault (Spec 7; boards DeleteMarked, DeleteKept, DeleteVault).
+/* Trash: Marked to delete and In the delete vault in one window (D-46; Spec 7; boards DeleteMarked, DeleteKept, DeleteVault).
    Colours come from theme.css tokens only; behind photos follows the theme (D-42). */
 
 .modal.dl-window { width: min(1100px, 96vw); height: 86vh; }
@@ -43,3 +43,34 @@
 /* The delete vault cannot be made beside the archive (CC-026): choose where deleted photos go. */
 .dl-novault { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--amber); border-radius: 6px; padding: 12px 14px; margin: 0 0 12px; }
 .dl-novault p { margin: 0; }
+
+/* Trash (D-46): one window, two sections, each with its own action bar in the board's footer look. */
+.dl-explain { margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+.dl-section { display: flex; flex-direction: column; flex-shrink: 0; margin-bottom: 22px; }
+/* each section's header sticks at the top of the list while its section scrolls (the user's report:
+   "the button to remove the new ones is way down"), so the operator always knows where they are */
+.dl-section-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin: 0 0 10px;
+  position: sticky; top: -12px; z-index: 3; background: var(--surface); padding: 10px 0 8px; border-bottom: 1px solid var(--line); }
+.dl-section-sub { font-size: 13px; font-weight: normal; }
+/* One action bar pinned at the bottom of the window, outside the scrolling list: the actions of the
+   section in view, a switch between the sections, and the confirmations right above it. */
+.dl-window .modal-foot { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 14px; }
+.dl-pinned { display: flex; flex-direction: column; gap: 8px; }
+.dl-ask-slot { max-height: 42vh; overflow: auto; }
+.dl-ask-slot:empty { display: none; }
+.dl-ask-slot > .dl-confirm, .dl-ask-slot > .dl-novault { margin: 0; }
+.dl-bar { display: flex; align-items: center; gap: 12px; }
+.dl-bar-actions { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px 10px; flex-wrap: wrap; }
+/* the vault has five buttons: its words take their own row above them */
+.dl-bar-actions > .dl-words-row { flex-basis: 100%; }
+.dl-switch { flex: none; display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.dl-switch-part { background: var(--surface-2); color: var(--text); border: 0; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.dl-switch-part + .dl-switch-part { border-left: 1px solid var(--line-strong); }
+.dl-switch-part.on { background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.dl-show-all { margin: 0 0 12px; align-self: flex-start; }
+.dl-show-row td { border-bottom: 0; }
+.dl-show-row .dl-show-all { margin: 4px 0; }
+.dl-none { margin: 0 0 10px; }
+.dl-anchor { scroll-margin-top: 8px; }
+.dl-erased-toggle { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 0; color: var(--text); font-weight: 600; cursor: pointer; }
+.dl-table tr.dl-erased-head td { background: none; }

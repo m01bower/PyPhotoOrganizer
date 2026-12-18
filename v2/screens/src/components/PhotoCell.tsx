@@ -1,8 +1,8 @@
 /**
  * One photo in a grid or strip with its marks in the corners (Spec 7, Grid): the tick, then an
  * orange warning sign for a photo with an issue, else its date level (2-5) while it waits for review, top left;
- * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X crosses the whole
- * photo and fades when pointed at. Badges keep a dark backing in both themes.
+ * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X sits over the
+ * photo and fades in the grid when pointed at. Badges keep a dark backing in both themes.
  */
 import { Check, Heart, Pencil, Play, Star, TriangleAlert } from "lucide-react";
 import { memo, type MouseEvent } from "react";
@@ -30,11 +30,29 @@ interface Props {
   onContextMenu?: (id: number, e: MouseEvent) => void;
 }
 
+/**
+ * The red X of a photo marked for delete (D), the boards' look (DeleteMarked): a thick, rounded,
+ * see-through red cross in the middle of the photo. The one mark for the grid, the strip, the large
+ * view and every other window, so they cannot drift apart. It is drawn in a 100-unit square fitted
+ * to the photo's shorter side, so its stroke grows with the photo: thin on a small thumbnail,
+ * thick on the full screen.
+ */
+export const RED_X_SPAN = [20, 80] as const;
+/** The stroke as a share of the photo's shorter side, in percent. */
+export const RED_X_STROKE = 5.5;
+/** The stroke in pixels the red X has on a photo box this size. */
+export function redXStrokePx(width: number, height: number): number {
+  return (Math.min(width, height) * RED_X_STROKE) / 100;
+}
+
 export function RedX() {
+  const [a, b] = RED_X_SPAN;
   return (
-    <svg className="red-x" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <line x1="2" y1="2" x2="98" y2="98" />
-      <line x1="98" y1="2" x2="2" y2="98" />
+    <svg className="red-x" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true" data-mark="red-x">
+      <g>
+        <line x1={a} y1={a} x2={b} y2={b} strokeWidth={RED_X_STROKE} />
+        <line x1={b} y1={a} x2={a} y2={b} strokeWidth={RED_X_STROKE} />
+      </g>
     </svg>
   );
 }

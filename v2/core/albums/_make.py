@@ -102,7 +102,7 @@ def from_generated(ctx: RequestContext, album_id: int, keys: Any, name: Any) -> 
         raise not_found("generated sub-album", "/".join(keys))
     if "none" in keys:
         raise invalid("keys", "the group of photos with nothing to group by cannot be its own album")
-    base: Filter = st.rules(a)  # type: ignore[assignment]
+    base: Filter = mem.own_filter(ctx, a)     # no rules yet: All photos (D-47)
     new: Filter = copy.deepcopy(base)
     new["root"] = _filter_of(base["root"], *[_group_rule(levels[i], k) for i, k in enumerate(keys)])["root"]  # type: ignore[arg-type]
     label = name.strip() if isinstance(name, str) and name.strip() else f"{a['album_name']}, {group['label']}"

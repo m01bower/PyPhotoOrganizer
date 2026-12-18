@@ -3,8 +3,9 @@
  * is a small corner badge), and the one event every way into the compare view sends.
  *
  * PhotoSummary has no stack field, so the IDs come from the filter engine's "Several almost the
- * same" issue (similar_stack), which L4 keeps in step with the open stacks. One call per page of
- * 1,000, loaded when Photo Review opens and after every stack decision.
+ * same" issue (similar_stack), which L4 puts in step with the open stacks whenever its stacks are
+ * listed (CC-046): so loadStacks asks L4 first. One call per page of 1,000, loaded when Photo Review
+ * opens, after every stack decision and Undo, and after the grid reloads (a Delete or a restore).
  */
 import { useSyncExternalStore } from "react";
 import { call } from "../api/client";
@@ -24,7 +25,14 @@ class StackStore {
   has = (id: number): boolean => this.ids.has(id);
 
   set(ids: Iterable<number>): void {
-    this.ids = new Set(ids);
+    const next = new Set(ids);
+    if (next.size === this.ids.size && [...next].every((id) => this.ids.has(id))) return; // nothing moved
+    this.ids = next;
+    this.version++;
+    for (const fn of this.listeners) fn();
+  }
+
+  touch(): void {
     this.version++;
     for (const fn of this.listeners) fn();
   }
@@ -41,6 +49,8 @@ export const stackStore = new StackStore();
 
 /** Reload the stacked photo IDs. Failures leave the badges as they were (the grid still works). */
 export async function loadStacks(): Promise<void> {
+  // L4 puts the stack flags in step (a decision, Undo, Delete or restore) before it answers.
+  await call("similar/list_similar_groups", { page_size: 1 }).catch(() => undefined);
   const filter = makeFilter([{ type: "rule", kind: "issue", issues: ["similar_stack"] }]);
   const ids: number[] = [];
   let cursor: string | null = null;
@@ -51,6 +61,13 @@ export async function loadStacks(): Promise<void> {
     if (!cursor) break;
   }
   stackStore.set(ids);
+}
+
+/** After a stack decision or Undo: reload the flags, and re-render what shows a stack even when the
+ * same photos stay flagged (a count or a settled stack's panel may have changed). */
+export async function reloadStacks(): Promise<void> {
+  await loadStacks();
+  stackStore.touch();
 }
 
 /** True when the photo is in an open stack; re-renders when the stacks change. */

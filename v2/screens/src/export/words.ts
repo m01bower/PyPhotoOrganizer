@@ -4,7 +4,7 @@ import type { CheckInOutcome, CheckOutStatus, ExportItemPreview, SidecarAction }
 export const IMAGE_WORDS: Record<ExportItemPreview["image_action"], string> = {
   copy: "Copied as it is",
   copy_with_metadata: "Copied, with the archive's knowledge written in",
-  copy_straightened: "Copied and straightened",
+  copy_edited: "Copied with its edits, as shown in the app",
   copy_raw_untouched: "RAW copied untouched",
 };
 

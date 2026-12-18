@@ -26,8 +26,9 @@ from core.backup._fs import FS
 from core.backup._journal import Journal
 from core.backup._lock import Lock
 from core.db import open_database
-from core.db.connection import _schema_sql, _upgrade_4_to_5, create_database
+from core.db.connection import _upgrade_4_to_5
 from core.shared import storage
+from tests.db.test_upgrade_v4 import NEW, _as_schema_3, _as_schema_4, _at
 from tests.modules.backup.faults import FaultyFS, Invariants, flip_byte, manifest_of
 from tests.modules.backup.library import ARCHIVE, Lib, populate, sha
 
@@ -459,26 +460,6 @@ def test_a_sidecar_rewritten_in_place_with_its_time_kept(setup):
 
 # -- the schema 4 upgrade -----------------------------------------------------------------------------------
 
-def _schema_3(path: Path) -> None:
-    create_database(path).close()
-    schema = _schema_sql()
-    start = schema.index("CREATE TABLE DatabaseMetadata (")
-    table = schema[start:schema.index("\n);", start) + 3]
-    cut = table.index("    -- the library's identity for its backup")
-    v3 = table[:cut].rstrip().rstrip("-").rstrip()
-    v3 = v3[:v3.rindex("--")].rstrip().rstrip(",") + "\n);"
-    con = sqlite3.connect(path, isolation_level=None)
-    con.execute("PRAGMA foreign_keys = OFF")
-    con.execute("ALTER TABLE DatabaseMetadata RENAME TO DatabaseMetadataNew")
-    con.execute(v3)
-    cols = [r[1] for r in con.execute("PRAGMA table_info(DatabaseMetadata)")]
-    con.execute(f"INSERT INTO DatabaseMetadata ({', '.join(cols)}) SELECT {', '.join(cols)} FROM DatabaseMetadataNew")
-    con.execute("DROP TABLE DatabaseMetadataNew")
-    con.execute("PRAGMA user_version = 3")
-    con.execute("UPDATE DatabaseMetadata SET schema_version = 3")
-    con.close()
-
-
 class _Dies:
     """A connection that dies (as a crash would) at its n-th ALTER TABLE."""
 
@@ -493,19 +474,10 @@ class _Dies:
         return self.conn.execute(sql, *args)
 
 
-def _schema_4(path: Path) -> None:
-    """A schema 4 database: the backup columns not there yet (they come with schema 5, CC-030)."""
-    _schema_3(path)
-    con = sqlite3.connect(path, isolation_level=None)
-    con.execute("PRAGMA user_version = 4")
-    con.execute("UPDATE DatabaseMetadata SET schema_version = 4")
-    con.close()
-
-
 @pytest.mark.parametrize("dies_at", [1, 2, 3])
 def test_an_interrupted_schema_5_upgrade_changes_nothing(tmp_path, dies_at):
     path = tmp_path / "v4.db"
-    _schema_4(path)
+    _as_schema_4(path)
     conn = sqlite3.connect(path, isolation_level=None)
     with pytest.raises(KeyboardInterrupt):
         _upgrade_4_to_5(_Dies(conn, dies_at))  # type: ignore[arg-type]
@@ -524,11 +496,12 @@ def test_an_interrupted_schema_5_upgrade_changes_nothing(tmp_path, dies_at):
 
 def test_a_schema_3_database_goes_to_5_in_one_start(tmp_path):
     path = tmp_path / "v3.db"
-    _schema_3(path)
+    _as_schema_3(path)
     db = open_database(path)
     assert db.query_one("PRAGMA user_version")[0] == 5
     assert db.query_one("SELECT schema_version, library_generation FROM DatabaseMetadata")[:] == (5, 0)
     db.close()
+    assert _at(path) == (5, 5, NEW)                      # the schema 4 indexes too
 
 
 # -- a real loopback mount (FUSE) --------------------------------------------------------------------------

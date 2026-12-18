@@ -16,10 +16,10 @@ Rules every function here follows:
   schedule (start_refresh_all_exports cannot be scheduled, L2).
 - Refresh has two modes, chosen by sync deletions (CC-025). Off, "copies
   only": it copies in new members and replaces copies whose photo was
-  revised; whatever else is in the folder is left as it is. On, "keep the
+  revised or whose edits changed since it was copied; whatever else is in the folder is left as it is. On, "keep the
   folder exactly like the album": it also looks at what is really in the
   folder (or the Meural folders meural1 to meural4), puts back the album's
-  copies that are missing or damaged (size differs from the archive file),
+  copies that are missing or damaged (size differs from the copy written),
   removes copies of members that left, and removes the files the album did
   not make that the operator confirmed in the preview. System files the OS
   makes (.DS_Store, Thumbs.db, desktop.ini, .Trashes, System Volume
@@ -40,6 +40,9 @@ Rules every function here follows:
   off) and a sign-in (PRECONDITION_FAILED when signed out or the sign-in
   has expired). Tokens are kept only in the system keyring, with no
   fallback (PRECONDITION_FAILED when no keyring is available).
+- Each copy looks as the photo does in the app (CC-029): a photo with edits
+  or a turn is drawn with them at full size, upright with orientation flag 1,
+  keeping its EXIF; any other is the archive file's bytes.
 - Copy names use the archive name or a template with the archive filename
   template's placeholders plus {order}; clashes get _1, _2. A template
   change takes effect at the next Rebuild.
@@ -64,6 +67,12 @@ TargetType = Literal["folder", "meural", "google_photos"]
 CopyNameMode = Literal["archive", "template"]
 
 
+class AllPhotos(TypedDict):
+    """A smart album with no rules holds every photo (D-47): what its export would copy (CC-042)."""
+    photos: int                    # the album's photos: every photo, as Photos › All photos counts them
+    bytes: int                     # their archive files' total size
+
+
 class AlbumExport(TypedDict):
     album_id: AlbumId
     enabled: bool
@@ -74,11 +83,12 @@ class AlbumExport(TypedDict):
     copy_name_template: str | None
     sync_deletions: bool
     new: int                       # members not yet copied, since the last Refresh
-    changed: int                   # members revised since they were copied
+    changed: int                   # members revised or edited since they were copied
     gone: int                      # copies whose photo left the album
     exported_count: int            # copies the album made
     last_refresh: str | None
     last_rebuild: str | None
+    no_rules: AllPhotos | None     # set for a smart album with no rules: it holds every photo; a warning, never a block (CC-042)
 
 
 class AlbumExportChange(TypedDict, total=False):
@@ -118,6 +128,7 @@ class ExportPlan(TypedDict):
     extra_files: list[str]         # Refresh with sync deletions: files in the folder the album did not make, removed once confirmed (CC-025)
     left_alone: list[LeftAlone]    # Refresh with sync deletions: files seen and left as they are (CC-025)
     mirror: bool                   # Refresh keeps the folder exactly like the album (sync deletions on); false for Rebuild (CC-025)
+    no_rules: AllPhotos | None     # set for a smart album with no rules: it holds every photo (CC-042)
 
 
 class GoogleAccount(TypedDict):
@@ -195,7 +206,7 @@ def start_refresh_export(ctx: RequestContext, album_id: AlbumId, remove_files: l
     """Bring an album's copies up to date (Refresh).
 
     Outcome: a job ("export_album") that copies new members and replaces
-    revised ones. With sync deletions on it also puts back missing or damaged
+    revised or re-edited ones. With sync deletions on it also puts back missing or damaged
     copies, removes copies of members that left, and removes the files named
     in remove_files (the preview's extra_files the operator confirmed) that
     are still files the album did not make; a file not named is never

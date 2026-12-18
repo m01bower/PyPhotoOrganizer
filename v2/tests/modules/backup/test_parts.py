@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import errno
 import shutil
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -16,8 +15,9 @@ from core.backup import jobs as backup_jobs
 from core.backup import service as backup
 from core.backup._fs import FS
 from core.contracts.errors import ErrorCode, ServiceError
-from core.db.connection import _schema_sql, create_database, open_database
+from core.db.connection import open_database
 from core.shared import runtime
+from tests.db.test_upgrade_v4 import _as_schema_3
 from tests.modules.backup.faults import FaultyFS, Invariants, flip_byte, manifest_of
 from tests.modules.backup.library import ARCHIVE, VAULT, Lib, populate, sha
 
@@ -203,24 +203,7 @@ def test_a_file_rewritten_in_place_is_hashed_again(lib, tmp_path):
 def test_schema_3_database_gains_the_backup_columns(tmp_path):
     """A schema 3 database (DatabaseMetadata as version 3 has it, holding its row) is upgraded in place."""
     path = tmp_path / "old.db"
-    create_database(path).close()
-    schema = _schema_sql()
-    start = schema.index("CREATE TABLE DatabaseMetadata (")
-    table = schema[start:schema.index("\n);", start) + 3]
-    cut = table.index("    -- the library's identity for its backup")
-    v3 = table[:cut].rstrip().rstrip("-").rstrip()
-    v3 = v3[:v3.rindex("--")].rstrip().rstrip(",") + "\n);"
-    con = sqlite3.connect(path, isolation_level=None)
-    con.execute("PRAGMA foreign_keys = OFF")
-    con.execute("ALTER TABLE DatabaseMetadata RENAME TO DatabaseMetadataNew")
-    con.execute(v3)
-    cols = [r[1] for r in con.execute("PRAGMA table_info(DatabaseMetadata)")]
-    assert "library_id" not in cols and "scheduler_running_job_id" in cols
-    con.execute(f"INSERT INTO DatabaseMetadata ({', '.join(cols)}) SELECT {', '.join(cols)} FROM DatabaseMetadataNew")
-    con.execute("DROP TABLE DatabaseMetadataNew")
-    con.execute("PRAGMA user_version = 3")
-    con.execute("UPDATE DatabaseMetadata SET schema_version = 3")
-    con.close()
+    _as_schema_3(path)
     db = open_database(path)
     me = _identity.identity(db)
     assert (me.library_id, me.generation, me.lineage) == (None, 0, [])

@@ -23,6 +23,9 @@ export type ClueKind = "tag_or_album" | "gps_nearby" | "folder" | "copies" | "pr
 export type ClueType = "folder_word" | "keyword" | "xmp_event" | "album" | "picasa_event";
 export type ColourLabel = "Red" | "Yellow" | "Green" | "Blue" | "Purple";
 export type CopyNameMode = "archive" | "template";
+export type CropOrientation = "wide" | "tall";
+export type CropShape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
+export type CropSuggestionKind = "corners" | "border" | "framing";
 export type DateFlag = "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier";
 export type DateSource = "camera" | "iptc" | "xmp" | "video" | "gps" | "sidecar" | "filename" | "folder" | "neighbours" | "os" | "operator";
 export type Decision = "keep" | "reject" | "linked_edit" | "separate";
@@ -31,6 +34,7 @@ export type DuplicateListKind = "nothing_to_choose" | "needs_operator";
 export type EditKind = "quick_fix" | "auto_enhance" | "red_eye" | "straighten" | "crop" | "brightness" | "contrast" | "saturation" | "underwater";
 export type EvidenceOrigin = "file" | "sidecar" | "filename" | "folder" | "os";
 export type ExportMode = "enriched" | "original";
+export type ExportPicture = "edited" | "original";
 export type Feature = "review_before_archive" | "date_names" | "similar_photos" | "map_places" | "holidays" | "ratings_labels" | "tags" | "underwater_fix" | "write_into_files" | "google_photos_export";
 export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKept" | "Queued" | "Approved" | "Archived" | "Rejected";
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
@@ -165,6 +169,7 @@ export interface AlbumExport {
   exported_count: number;
   last_refresh: string | null;
   last_rebuild: string | null;
+  no_rules: AllPhotos | null;
 }
 
 /** Any subset; keys left out are not changed. */
@@ -239,6 +244,12 @@ export interface AlbumsMade {
   created: number[];
   updated: number[];
   photos_added: number;
+}
+
+/** A smart album with no rules holds every photo (D-47): what its export would copy (CC-042). */
+export interface AllPhotos {
+  photos: number;
+  bytes: number;
 }
 
 /** What reading the archive's files after the copy gave 3.0 (CC-014). */
@@ -521,6 +532,32 @@ export interface CopyNamePreview {
   clashes: number;
 }
 
+/** A crop instruction's settings, ready for add_edit or update_edit (CC-028). */
+export interface CropParams {
+  shape: CropShape;
+  orientation: CropOrientation;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** One "Crop for me" suggestion (CC-028). */
+export interface CropSuggestion {
+  kind: CropSuggestionKind;
+  crop: CropParams;
+  angle: number | null;
+  reason: string;
+  print_corners?: number[][];
+}
+
+export interface CropSuggestions {
+  photo_id: number;
+  angle: number;
+  suggestions: CropSuggestion[];
+  notes: string[];
+}
+
 /** A date the operator types: '1987', '1987-08' or '1987-08-14' at year, month or day precision. */
 export interface DateAnswer {
   value: string;
@@ -764,7 +801,7 @@ export interface EvidenceLine {
 
 export interface ExportItemPreview {
   photo_id: number;
-  image_action: "copy" | "copy_with_metadata" | "copy_straightened" | "copy_raw_untouched";
+  image_action: "copy" | "copy_with_metadata" | "copy_edited" | "copy_raw_untouched";
   sidecars: SidecarAction[];
   warnings: string[];
 }
@@ -778,6 +815,7 @@ export interface ExportPlan {
   extra_files: string[];
   left_alone: LeftAlone[];
   mirror: boolean;
+  no_rules: AllPhotos | null;
 }
 
 export interface ExportPreview {
@@ -2522,7 +2560,7 @@ export interface ApiFunctions {
   /** Every export, newest first, optionally for one photo. */
   "checkout/list_export_log": { params: { photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<ExportRecord> };
   /** What an export would write for each photo: the image and each sidecar, with warnings. */
-  "checkout/preview_export": { params: { photo_ids: number[]; mode?: ExportMode; sidecar_formats?: string[] | null }; result: ExportPreview };
+  "checkout/preview_export": { params: { photo_ids: number[]; mode?: ExportMode; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: ExportPreview };
   /** Turn down the changes of check-outs waiting In review. */
   "checkout/reject_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
   /** Choose the sidecar types written on export. */
@@ -2530,7 +2568,7 @@ export interface ApiFunctions {
   /** Check photos back in from where they were checked out. */
   "checkout/start_check_in": { params: { check_out_ids: number[] }; result: number };
   /** Export photos with their sidecars to a folder; with check_out, check each one out. */
-  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null }; result: number };
+  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: number };
   /** Every copy of one photo ever found, kept first (details panel, Copies view). */
   "copies/get_copy_group": { params: { photo_id: number }; result: CopyGroup };
   /** The photo filter's settings, with the camera override (Settings, Import page). */
@@ -2569,6 +2607,8 @@ export interface ApiFunctions {
   "edits/add_edit": { params: { photo_ids: number[]; edit: NewEdit }; result: BatchResult };
   /** Back to the original: remove every instruction and quarter turn from the photos. */
   "edits/delete_edits": { params: { photo_ids: number[] }; result: BatchResult };
+  /** Crop for me: suggested crops the operator can accept or adjust (CC-028). */
+  "edits/find_crop_suggestions": { params: { photo_id: number; kinds?: CropSuggestionKind[] | null; angle?: number | null; shape?: CropShape | null; orientation?: CropOrientation | null }; result: CropSuggestions };
   /** Find red eyes in a photo automatically (the red-eye tool). */
   "edits/find_red_eyes": { params: { photo_id: number; cursor?: string | null; page_size?: number | null }; result: Page<EyePosition> };
   /** The instructions on one photo, its quarter turns, and whether Undo and Redo can act. */
@@ -2895,7 +2935,7 @@ export interface ApiFunctions {
   "similar/get_similar_group": { params: { group_id: number }; result: SimilarGroupDetail };
   /** The similar-photo settings: after import, time window and threshold. */
   "similar/get_similar_settings": { params: {  }; result: SimilarSettings };
-  /** The similar groups (stacks), oldest first; only one status, or only the group a photo is in. */
+  /** The similar groups (stacks), oldest first; only one status, or only the group a photo is in. A photo a stack decision sent to the delete vault and that was brought back rejoins its stack undecided, and the stack is open again (CC-043). count is the stack's photos still in the archive (members in the delete vault are not counted), and the grid's stack flag (issue similar_stack) is put in step first: the photos of open stacks that still hold two (CC-046). */
   "similar/list_similar_groups": { params: { status?: GroupStatus | null; photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<SimilarGroup> };
   /** Group similar photos over the whole archive, a date range or a selection (the Find similar photos utility). */
   "similar/start_find_similar": { params: { scope?: "archive" | "date_range" | "photos"; date_from?: string | null; date_to?: string | null; photo_ids?: number[] | null }; result: number };
@@ -2985,6 +3025,8 @@ export interface ApiFunctions {
   "vault/preview_purge_vault": { params: {  }; result: VaultPurgePreview };
   /** Bring photos back from the delete vault. */
   "vault/restore_deleted_photos": { params: { photo_ids: number[] }; result: BatchResult };
+  /** Erase and forget completely: chosen vault photos, their files erased or not (CC-041, D-46). */
+  "vault/start_forget_deleted_photos": { params: { photo_ids: number[] }; result: number };
   /** Erase the files of chosen photos in the vault (today's Permanently Delete Selected). */
   "vault/start_purge_deleted_photos": { params: { photo_ids: number[] }; result: number };
   /** Empty the vault: erase every file in it that is not yet purged. */

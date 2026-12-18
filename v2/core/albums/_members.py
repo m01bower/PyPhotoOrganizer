@@ -7,7 +7,8 @@ Why: smart album members are worked out, never stored (Spec 3, How albums are
 stored); each smart album owns its rules (CC-018).
 Outcome: members(), members_below() and the dependency checks every change uses.
 
-Where a smart album looks: the whole archive, narrowed only by its rules. An
+Where a smart album looks: the whole archive, narrowed only by its rules. With no rules yet it
+holds every photo, exactly the photos of Photos › All photos (D-47); each rule narrows it. An
 in_album rule naming an album ABOVE it, with what is inside ("Album Italy, and
 inside it"), is how it looks only among other albums: the album itself is left
 out of that rule (C8's compiler skips an album while working it out). Naming
@@ -83,6 +84,18 @@ def in_album_filter(album_id: int) -> Filter:
 
 # --- Members -----------------------------------------------------------------------------------
 
+def has_rules(f: Filter | None) -> bool:
+    """Does a smart album's filter hold at least one rule? (none: every photo, D-47)"""
+    return bool(f and f["root"].get("items"))  # type: ignore[typeddict-item]
+
+
+def own_filter(ctx: RequestContext, a: dict[str, Any]) -> Filter:
+    """The filter a smart album's photos are worked out from: its rules, or with no rules yet
+    Photos › All photos' own filter (D-47), so the two can never differ."""
+    f = st.rules(a)
+    return f if has_rules(f) else filters.get_node_filter(ctx, "library:all")  # type: ignore[return-value]
+
+
 def members(ctx: RequestContext, a: dict[str, Any]) -> list[int]:
     """The album's own photos: manual order for hand-picked albums, the rules' order for smart albums."""
     if a["membership"] == "hand_picked":
@@ -92,7 +105,7 @@ def members(ctx: RequestContext, a: dict[str, Any]) -> list[int]:
         return []
     _busy.ids = busy | {a["id"]}
     try:
-        return filter_ids(ctx, st.rules(a))   # type: ignore[arg-type]
+        return filter_ids(ctx, own_filter(ctx, a))
     finally:
         _busy.ids = busy
 

@@ -86,11 +86,11 @@ def test_a_row_that_cannot_be_copied_fails_with_its_reason(engine, ctx, old):
 
 
 def test_a_column_version_2_lacks_is_reported(engine, ctx, old):
-    v1_write(old, "ALTER TABLE SavedQueries ADD COLUMN last_used TEXT",     # database_schema.py's variant
-             "UPDATE SavedQueries SET last_used = '2021-01-01'")
+    v1_write(old, "ALTER TABLE FileRenameHistory ADD COLUMN last_used TEXT",     # a column of an older or newer 2.x
+             "UPDATE FileRenameHistory SET last_used = '2021-01-01'")
     job, report = migrate(ctx, old)
     text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text()
-    assert "SavedQueries.last_used: 1 values not copied (3.0 has no such column)" in text
+    assert "FileRenameHistory.last_used: 1 values not copied (3.0 has no such column)" in text
 
 
 def test_a_table_version_2_does_not_know_is_dropped(engine, ctx, old):
@@ -325,3 +325,26 @@ def test_terminal_run(old, tmp_path, capsys):
     blocked = sample_v1.build(tmp_path / "blocked", blocked=True)
     assert main([str(blocked.db), str(tmp_path / "v2.db")]) == 2
     assert "BLOCKED: PendingOperations" in capsys.readouterr().out
+
+
+def test_saved_searches_become_smart_albums_or_are_listed(engine, ctx, old):
+    v1_write(old, "INSERT INTO SavedQueries (name, query_json, is_system, created_date) VALUES "
+                  "('italy', '{\"creation_date_from\": \"2019-06-01\"}', 0, '2021-01-01'), "
+                  "('Beach', '{\"search_text\": \"beach\"}', 0, '2021-01-01'), "
+                  "('All Photos', '{}', 1, '2021-01-01')")
+    job, report = migrate(ctx, old)
+    t = {x["table"]: x for x in report["tables"]}["SavedQueries"]
+    assert (t["action"], t["new_rows"], t["matches"]) == ("rebuilt", 0, True)
+    assert q("SELECT COUNT(*) AS n FROM SavedQueries WHERE is_system = 0")[0]["n"] == 0
+    smart = q("SELECT album_name, parent_id, membership, rules_json, write_tags FROM Albums WHERE membership = 'filter' "
+              "ORDER BY id")
+    assert [(a["album_name"], a["parent_id"], a["write_tags"]) for a in smart] == \
+        [("italy (smart)", None, 0)]                                 # 'Italy' is an album: names stay unique
+    assert json.loads(smart[0]["rules_json"])["root"]["items"][0]["node"]["ranges"] == [{"start": "2019-06-01",
+                                                                                           "end": None}]
+    text = (Path(runtime.db().path).parent / job["result"]["report_file"]).read_text()
+    section = text.split("Saved searches (")[1].split("Failures")[0]
+    assert "'Summer': not converted: it uses month, which 3.0 does not know" in section
+    assert "Beach': not converted: it searches file names and paths" in section
+    assert "All Photos': a search 2.x made itself" in section
+    assert "'italy': became the smart album 'italy (smart)'" in section

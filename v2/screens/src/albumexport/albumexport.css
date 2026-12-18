@@ -34,3 +34,6 @@
 .ae-mode { margin: 0 0 8px; }
 .ae-lines { margin: 0 0 10px; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .ae-files { margin: 0 0 10px; padding: 6px 10px 6px 26px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: 12px; }
+/* A smart album with no rules holds every photo (D-47): a warning, never a block. */
+.ae-norules { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--amber); border-radius: var(--radius); background: var(--amber-soft); color: var(--text); font-size: 13px; }
+.ae-norules > svg { color: var(--amber); flex-shrink: 0; margin-top: 2px; }

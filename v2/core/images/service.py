@@ -156,3 +156,45 @@ def run_make_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchR
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
     return _impl().run_make_thumbnails(ctx, photo_ids)
+
+
+@contract
+def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
+    """What a photo's exported copy must show: "" when the photo shows exactly as its file (no edit
+    instruction and no turn of its own: a copy is the file's bytes), otherwise a short fingerprint of
+    its turn and edit instructions that changes whenever they change (CC-029).
+
+    Why: album export (L1) tells a copy made before an edit from one made after it, as it does for revisions.
+    Engine-only. Errors: NOT_FOUND, EXTERNAL_FAILED (the file could not be read),
+    PRECONDITION_FAILED (its storage root has no location on this machine).
+    """
+    return _impl().run_get_edit_state(ctx, photo_id)
+
+
+@contract
+def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
+    """Drop the cached thumbnails of these files: their rows on every machine and this machine's
+    files. Returns how many cache rows went.
+
+    Why: a photo forgotten completely (vault.start_forget_deleted_photos, CC-041) leaves no record,
+    so a file imported again later is drawn afresh as a new photo.
+    Engine-only (CC-041). Errors: INVALID_INPUT (not a list of hashes).
+    """
+    return _impl().run_forget_thumbnails(ctx, file_hashes)
+
+
+@contract
+def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
+    """Write the photo at full size exactly as the app shows it to destination, an absolute file path (CC-029).
+
+    Why: every copy handed outside the app (export, check-out, album and photo-frame copies, Google
+    Photos) must look as the photo does in the app; the original file is never changed.
+    Outcome: with edits or a turn, the full-size file is decoded, every instruction drawn (turns, crop,
+    straighten, red-eye, sliders, Quick Fix, Auto Enhance, underwater fix) and written in the file's own
+    format (JPEG quality 95) upright with orientation flag 1, keeping its EXIF (dates, GPS, camera) and
+    colour profile; its embedded XMP is left out. Without (and for videos and RAW files) the file's bytes
+    are copied. Returns run_get_edit_state's value for what was written.
+    Engine-only. Errors: INVALID_INPUT (destination not absolute), NOT_FOUND, EXTERNAL_FAILED (the file
+    could not be read or the copy written), PRECONDITION_FAILED (no location on this machine).
+    """
+    return _impl().run_write_edited_copy(ctx, photo_id, destination)

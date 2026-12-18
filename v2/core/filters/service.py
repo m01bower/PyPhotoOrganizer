@@ -452,7 +452,7 @@ def list_photos(ctx: RequestContext, filter: Filter | None = None, group_by: lis
     cursor or page size), NOT_AVAILABLE (a rule of a switched-off feature).
     """
     from core.filters import _photos
-    return _photos.list_photos(filter, group_by, group_keys, sort, cursor, page_size)
+    return _photos.list_photos(ctx, filter, group_by, group_keys, sort, cursor, page_size)
 
 
 @contract
@@ -500,7 +500,7 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
     Errors: NOT_FOUND (unknown, or in the delete vault).
     """
     from core.filters import _photos
-    return _photos.get_photo(photo_id)
+    return _photos.get_photo(ctx, photo_id)
 
 
 @contract
@@ -516,7 +516,7 @@ def find_next_issue(ctx: RequestContext, after_photo_id: PhotoId | None = None) 
     Errors: none (an unknown after_photo_id is only a starting point).
     """
     from core.filters import _photos
-    return _photos.find_next_issue(after_photo_id)
+    return _photos.find_next_issue(ctx, after_photo_id)
 
 
 @contract

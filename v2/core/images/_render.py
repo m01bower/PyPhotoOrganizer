@@ -11,8 +11,11 @@ core.shared.edit_maths, the same code as C12's preview (CC-004 item 18).
 from __future__ import annotations
 
 import io
+import math
 import shutil
 import subprocess
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,6 +42,9 @@ THUMB_SIZES = ("phone", "small", "medium", "large")
 WEBP_SIZES = frozenset({"phone"})
 QUALITY = {"phone": 60, "small": 82, "medium": 85, "large": 85, "screen": 88, "full": 92}
 FULL_PIXELS = 0  # thumbnail_size value used for "full" (never cached)
+MARGIN = 1.25    # decode at least this much more than the size drawn, so straightening stays sharp
+WORK_SIDE = 2400  # long side of the reduced working copy kept of a HEIC, PNG or TIFF
+WORK_KEEP = 4     # working copies kept in memory (about 13 MB each at 2400 x 1800)
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".avi", ".mpg", ".mpeg", ".3gp", ".mts", ".m2ts",
                               ".wmv", ".mkv", ".webm"})
@@ -84,27 +90,115 @@ def _turn_between(file_orientation: int, wanted: int) -> Image.Transpose | None:
     return _OPS[next(o for o, mat in _MATRIX.items() if mat == m)]
 
 
-def _open_upright(path: Path, orientation: int | None, draft_px: int | None) -> tuple[Image.Image, bytes | None]:
+def edited_long_side(w: float, h: float, edits: list[tuple[str, dict[str, Any]]]) -> float:
+    """The long side, in source pixels, of what the straightens and crops keep of a w x h picture."""
+    for kind, p in edits:
+        if kind == "straighten" and float(p.get("angle", 0) or 0):
+            t = math.radians(abs(float(p["angle"])))
+            scale = min(w / (w * math.cos(t) + h * math.sin(t)), h / (w * math.sin(t) + h * math.cos(t)))
+            w, h = max(1.0, w * scale), max(1.0, h * scale)
+        elif kind == "crop":
+            fw = min(1.0, float(p.get("right", 1))) - max(0.0, float(p.get("left", 0)))
+            fh = min(1.0, float(p.get("bottom", 1))) - max(0.0, float(p.get("top", 0)))
+            if fw * w >= 1 and fh * h >= 1:
+                w, h = w * fw, h * fh
+    return max(w, h)
+
+
+def _share(size: tuple[int, int], long_side: int | None, edits: list[tuple[str, dict[str, Any]]]) -> float:
+    """The part of the full resolution a picture drawn at long_side needs (1.0: all of it). Crops are
+    measured on the picture as shown, so both ways round are tried and the larger need is kept."""
+    if long_side is None:
+        return 1.0
+    kept = min(edited_long_side(size[0], size[1], edits), edited_long_side(size[1], size[0], edits))
+    return min(1.0, long_side * MARGIN / max(kept, 1.0))
+
+
+@dataclass(frozen=True)
+class _Decoded:
+    image: Image.Image          # as the decoder gave it, before any turn
+    file_flag: int              # the file's own orientation flag
+    left: int                   # the flag the decoder has not applied
+    icc: bytes | None
+    full: tuple[int, int]       # the decoded size at full resolution
+
+
+_work: OrderedDict[tuple[str, int, int], _Decoded] = OrderedDict()
+_work_lock = threading.Lock()
+
+
+def _file_key(path: Path) -> tuple[str, int, int]:
+    st = path.stat()
+    return str(path), st.st_mtime_ns, st.st_size
+
+
+def _decode(path: Path, long_side: int | None, edits: list[tuple[str, dict[str, Any]]]) -> _Decoded:
+    """The file decoded at the smallest size that still draws long_side well (None: full size).
+
+    A JPEG is decoded reduced by the decoder itself (draft mode, 1/2 to 1/8). Other formats
+    (HEIC above all) cannot be: they are decoded whole once and a reduced working copy (long
+    side WORK_SIDE, or more when a crop needs it) is kept in memory for the next few drawings
+    of the same file, so saving edit after edit stays fast."""
+    key = _file_key(path)
+    if long_side is not None:
+        with _work_lock:
+            hit = _work.get(key)
+            if hit is not None:
+                need = _share(hit.full, long_side, edits)
+                if max(hit.image.size) >= math.ceil(max(hit.full) * need):
+                    _work.move_to_end(key)
+                    return hit
+    img = Image.open(path)
+    file_flag = int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
+    need = _share(img.size, long_side, edits)
+    if img.format == "JPEG" and need < 1.0:
+        img.draft("RGB", (math.ceil(img.size[0] * need), math.ceil(img.size[1] * need)))
+        img.load()
+        return _Decoded(img, file_flag, int(img.getexif().get(0x0112) or 1), img.info.get("icc_profile"),
+                        (img.size[0], img.size[1]))
+    full = img.size
+    img.load()
+    out = _Decoded(img, file_flag, int(img.getexif().get(0x0112) or 1), img.info.get("icc_profile"), full)
+    if long_side is None or need >= 1.0:
+        return out
+    side = max(math.ceil(max(full) * need), WORK_SIDE)
+    if side >= max(full) or img.mode not in ("RGB", "RGBA", "L", "LA"):
+        return out
+    scale = side / max(full)
+    small = img.resize((max(1, round(full[0] * scale)), max(1, round(full[1] * scale))),
+                       Image.Resampling.LANCZOS, reducing_gap=2.0)
+    work = _Decoded(small, out.file_flag, out.left, out.icc, full)
+    with _work_lock:
+        _work[key] = work
+        _work.move_to_end(key)
+        while len(_work) > WORK_KEEP:
+            _work.popitem(last=False)
+    return work
+
+
+def forget() -> None:
+    """Drop the working copies kept in memory."""
+    with _work_lock:
+        _work.clear()
+
+
+def _open_upright(path: Path, orientation: int | None, long_side: int | None,
+                  edits: list[tuple[str, dict[str, Any]]]) -> tuple[Image.Image, bytes | None]:
     """Decode the file shown as its orientation flag says. orientation None: the file's own flag.
 
     Pillow turns TIFFs on load and pillow_heif shows HEIC by its irot box,
     leaving the EXIF flag in original_orientation; JPEG and PNG keep the flag.
     """
-    img = Image.open(path)
-    if draft_px and img.format == "JPEG":
-        img.draft("RGB", (draft_px, draft_px))
-    file_flag = int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
-    img.load()
-    left = int(img.getexif().get(0x0112) or 1)  # what the decoder has not applied
-    icc = img.info.get("icc_profile")
-    if left in _OPS and _OPS[left] is not None:
-        img = img.transpose(_OPS[left])  # type: ignore[arg-type]
-    wanted = orientation or file_flag
-    if file_flag in _MATRIX and wanted in _MATRIX:
-        turn = _turn_between(file_flag, wanted)
+    d = _decode(path, long_side, edits)
+    img = d.image
+    if d.left in _OPS and _OPS[d.left] is not None:
+        img = img.transpose(_OPS[d.left])  # type: ignore[arg-type]
+    wanted = orientation or d.file_flag
+    if d.file_flag in _MATRIX and wanted in _MATRIX:
+        turn = _turn_between(d.file_flag, wanted)
         if turn is not None:
             img = img.transpose(turn)
-    return img, icc
+    return img, d.icc
 
 
 def _to_rgb(img: Image.Image) -> tuple[Image.Image, bool]:
@@ -147,9 +241,8 @@ def render(path: Path, sizes: list[str], *, video: bool, orientation: int | None
     if video or path.suffix.lower() in VIDEO_EXTENSIONS:
         img, icc = _video_frame(path, SIZES[sizes[0]] or 1600), None
     else:
-        draft = None if any(k in ("crop", "straighten") for k, _ in edits) else SIZES[sizes[0]]
         try:
-            img, icc = _open_upright(path, orientation, draft)
+            img, icc = _open_upright(path, orientation, SIZES[sizes[0]], edits)
             img, icc_fits = _to_rgb(img)
         except FileNotFoundError as exc:
             raise _failed(path, "the file is missing") from exc
@@ -161,6 +254,57 @@ def render(path: Path, sizes: list[str], *, video: bool, orientation: int | None
     for size in sizes:
         out[size] = _encode(img, size, icc)
     return out
+
+
+# -- full-size copies --------------------------------------------------------
+
+# Formats an edited copy is written in (its own); any other file (RAW) goes out as it is.
+WRITE_FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".heic": "HEIF", ".heif": "HEIF", ".tif": "TIFF",
+                 ".tiff": "TIFF", ".png": "PNG", ".webp": "WEBP"}
+COPY_QUALITY = 95
+# Tags of a TIFF's first IFD that describe its pixel layout (or hold XMP, IPTC, Photoshop data or the
+# colour profile), not the photo: never carried into a copy, which has its own layout.
+_LAYOUT_TAGS = {254, 255, 256, 257, 258, 259, 262, 263, 266, 273, 277, 278, 279, 280, 281, 284, 317, 320, 322,
+                323, 324, 325, 338, 339, 340, 341, 513, 514, 529, 530, 531, 532, 700, 33723, 34377, 34675}
+
+
+def file_flag(path: Path) -> int:
+    """The orientation flag the file itself carries (1 when it has none). Reads the header only."""
+    with Image.open(path) as img:
+        return int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
+
+
+def write_full(path: Path, dest: Path, *, orientation: int | None, edits: list[tuple[str, dict[str, Any]]]) -> None:
+    """Write the photo at full size as it is shown, every edit drawn, into dest in the file's own
+    format: upright with orientation flag 1, keeping its EXIF (dates, GPS, camera) and colour profile.
+    The file's embedded XMP is not carried over: it may hold the old orientation and the app's own
+    edit instructions, which are now in the pixels. EXTERNAL_FAILED when unreadable or unwritable."""
+    fmt = WRITE_FORMATS[path.suffix.lower()]
+    try:
+        with Image.open(path) as raw:
+            exif = raw.getexif()
+            sub = exif.get_ifd(0x8769)                              # read now: TIFF reads it lazily
+            exif.get_ifd(0x8825)
+        img, icc = _open_upright(path, orientation, None, [])
+        img, icc_fits = _to_rgb(img)
+        img = edit_maths.apply(img, edits)
+        for tag in _LAYOUT_TAGS & set(exif):
+            del exif[tag]
+        exif[0x0112] = 1
+        if sub:
+            sub[0xA002], sub[0xA003] = img.width, img.height       # ExifImageWidth and Height
+        extra: dict[str, Any] = {"exif": exif.tobytes()}
+        if icc and icc_fits:
+            extra["icc_profile"] = icc
+        if fmt in ("JPEG", "WEBP", "HEIF"):
+            extra["quality"] = COPY_QUALITY
+        img.save(dest, fmt, **extra)
+    except FileNotFoundError as exc:
+        raise _failed(path, "the file is missing") from exc
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        dest.unlink(missing_ok=True)
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"{path.name}: the edited copy could not be written",
+                           {"reason": str(exc)}) from exc
 
 
 # -- videos ----------------------------------------------------------------

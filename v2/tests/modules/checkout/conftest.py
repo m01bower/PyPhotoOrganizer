@@ -1,5 +1,6 @@
 """Fixtures for L5 tests: the real checkout module over a fresh database with one archive disk
-in the test's folder; every other module is served from its stand-in. The owner calls a
+in the test's folder; images (C7) is real too, as it draws the edited copies (CC-029); every
+other module is served from its stand-in. The owner calls a
 check-in makes (dates, rating, tags, places) are recorded instead of run."""
 from __future__ import annotations
 
@@ -103,7 +104,7 @@ def lib(tmp_path, monkeypatch):
                   "VALUES (?, 'archive', 'Archive disk A', 1, 'active', ?)", (ARCHIVE, utc_now())),
         c.execute("INSERT INTO RootLocations (root_id, machine_id, path) VALUES (?, ?, ?)",
                   (ARCHIVE, machine_id(), str(root / "archive")))))
-    runtime.start_engine(db, standins=MODULES - {"checkout"})
+    runtime.start_engine(db, standins=MODULES - {"checkout", "images"})
     lib = Lib(db, root)
     from core.places import standin as places
     from core.ratings import standin as ratings

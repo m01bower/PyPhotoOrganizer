@@ -602,6 +602,289 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: storage (L7), vault, archive (C5), Delete marked photos (asks for a place when the vault cannot be
   made), Settings › Archive and disks (shows the defaults, moves them, tidies a vault), every screen that said
   "(and others)" or showed only the first failure's reason (state/failureWords.ts).
+
+### CC-028 · Crop for me: suggested crops in the edit view
+- Asked by: the operator, 2026-12-17 ("Auto crop would be a nice feature"; all three kinds approved); built by
+  the crop-suggestions builder.
+- Change, in `core/edits/service.py` (real module and stand-in):
+  - New function `find_crop_suggestions(ctx, photo_id, kinds: list[CropSuggestionKind] | None = None,
+    angle: float | None = None, shape: CropShape | None = None, orientation: CropOrientation | None = None)
+    -> CropSuggestions`. Read-only: nothing is saved and no file is written. Errors: NOT_FOUND, INVALID_INPUT (a
+    video, an empty or unknown kinds list, angle outside -45..45, an unknown shape or orientation),
+    EXTERNAL_FAILED.
+  - New shapes `CropSuggestions` {photo_id, angle, suggestions: list[CropSuggestion], notes: list[str]},
+    `CropSuggestion` {kind, crop: CropParams, angle: float | None, reason}, `CropParams` {shape, orientation,
+    left, top, right, bottom} (a crop instruction's settings, taken by add_edit and update_edit as they are);
+    choice lists `CropSuggestionKind` ("corners" | "border" | "framing"), `CropShape`, `CropOrientation`.
+  - Kinds: corners (offered whenever the photo is straightened: the largest crop with no empty corner, in the
+    photo's shape or the crop shape chosen; exact geometry mirroring `edit_maths.straighten`); border (a scanned
+    print's plain white, black or grey border, with `angle` set to the straighten angle that squares the print;
+    none on ordinary photos, with the note "No scanner border was found."); framing (the faces, else the most
+    eye-catching part, on the thirds or in the centre; a face is never cut; at least 70% of the photo kept
+    unless the subject is tiny; the photo's own shape, then 4:3, 3:2, 16:9 and square, a shape the same as the
+    photo's own left out).
+  - The crop's frame: fractions of the crop tool's picture, the photo upright with every active instruction
+    but its crop, straightened by `angle` (the photo's saved straighten when None; a border suggestion's own
+    angle for that suggestion). This is how the photo is drawn when its crop comes after its straighten.
+  - New dependency `opencv-python-headless==4.14.0.94` (pinned in pyproject.toml; 5.x no longer ships the Haar
+    face cascade). Offline: the face detector is OpenCV's own `haarcascade_frontalface_alt2.xml`, bundled by
+    `packaging/pyphoto-engine.spec`; saliency is computed with numpy. Frozen engine grows by about 150 MB
+    on disk (about 60 MB compressed).
+- Tests: contract tests `test_crop_suggestions` and `test_crop_suggestions_refuse_bad_input` in
+  `tests/contracts/test_edits.py`; module tests `tests/modules/edits/test_autocrop.py` (corners drawn through
+  the engine with no blank pixel, generated scans, ordinary photos with no border, framing, timing, read-only);
+  types in `screens/src/api/types.ts`.
+- Who is affected: edits (C12), the Edit view (a "Crop for me" button: not built yet).
+- Status: done
+
+### CC-029 · Exports look as the photo does in the app
+- Asked by: the operator through the editor builder, 2026-12-17 (exports ignored crops and other edits: checkout
+  applied only the straighten angle, album copies were the archive file's bytes); built by the export builder,
+  acting for the architect.
+- Change:
+  - `core/images/service.py` (real module and stand-in), engine-only:
+    - `run_get_edit_state(ctx, photo_id) -> str`: "" when the photo shows exactly as its file (no edit
+      instruction, no turn of its own; videos and RAW files always ""), else a fingerprint of its turn and
+      instructions that changes when they change.
+    - `run_write_edited_copy(ctx, photo_id, destination: str) -> str`: writes the photo at full size as the app
+      shows it to an absolute file path: every instruction and the turn drawn, in the file's own format (JPEG
+      quality 95), upright with orientation flag 1, EXIF (dates, GPS, camera) and colour profile kept, embedded
+      XMP left out (it may hold the old orientation and the app's own instructions); with state "" the file's
+      bytes are copied. INVALID_INPUT (destination not absolute), NOT_FOUND, EXTERNAL_FAILED, PRECONDITION_FAILED.
+  - `core/checkout/service.py` (real module and stand-in):
+    - New choice list `ExportPicture` ("edited" | "original"); `preview_export` and `start_export` gain
+      `picture: ExportPicture = "edited"` (last parameter; INVALID_INPUT for anything else). "original" sends the
+      archive file byte for byte, with a warning when the photo has edits.
+    - `ExportItemPreview.image_action`: "copy_straightened" is replaced by "copy_edited" (drawn with every edit).
+    - Behaviour: quarter turns no longer stay the orientation flag of an edited copy (the copy is upright, flag 1;
+      enriched mode writes Orientation 1 into it). Approving a check-in whose picture changed, when the copy went
+      out drawn with edits, takes those edit instructions off the photo (edits.remove_edit) and turns it
+      (edits.update_orientation) so its new file shows with only the turns made since it went out (mirrored flags
+      are left as they are). The check-out audit entry records `edits_drawn` and `orientation_drawn`.
+  - `core/albumexport/service.py`: documentation only. Each copy is drawn with the member's edits; Refresh
+    replaces a copy whose member's edit state changed since it was copied (counted in `changed`), and "damaged"
+    compares with the size of the copy written. The edit state and size of each copy are kept in its
+    `export_copy` / `export_copy_put_back` audit entry (`edits`, `size`): no schema change. A Google Photos copy
+    replaced on Refresh is now sent under its own name, not its media ID.
+- Not a contract change, same work: thumbnails and the screen image of a straightened or cropped photo are drawn
+  from a reduced decode (JPEG draft mode; HEIC, PNG and TIFF from a reduced working copy kept in memory for the
+  last four files), so saving an edit on a 48 MP photo takes about 0.25 s instead of 2.3 s (JPEG) or 3.4 s (HEIC).
+- Tests: contract tests `test_edit_state_and_edited_copy` (tests/contracts/test_images.py) and
+  `test_an_edited_photo_goes_out_edited_unless_original_is_asked` (tests/contracts/test_checkout.py); module tests
+  tests/modules/images/test_edited_copy.py (with the four-colour photo helper edited_photo.py),
+  tests/modules/checkout/test_edited_export.py, tests/modules/albumexport/test_edited_copies.py; the checkout
+  module tests now run images for real. Types in `screens/src/api/types.ts`; the preview's words in
+  `screens/src/export/words.ts`.
+- Who is affected: images (C7), checkout (L5), albumexport (L1), edits (C12, called on approval), the Export
+  dialog (offering "original" needs a new choice there: not built), the Check-outs window.
+- Status: done
+
+### CC-040 · "Has edits" means the photo's edit state, so a turn alone counts
+- Asked by: the operator through the export builder, 2026-12-17 (a photo only turned in the app goes out turned when
+  exported "edited" (CC-029), but its grid badge, the Export dialog's "N of these photos have edits" and the
+  checkout preview's originals warning missed it); built by the engine builder, acting for the architect.
+- Change:
+  - `PhotoSummary.is_edited` (core/contracts/shapes.py, documentation only): true when the photo has an active edit
+    instruction, or when `images.run_get_edit_state` is not "": a turn or flip that differs from its file's own
+    orientation flag. The camera's own flag (6, never turned in the app) is not an edit; a turn turned back is not
+    either. For drawable photos this is exactly "edit state not ''"; RAW files and videos keep their badge for an
+    active instruction (their edit state is always "", as they go out as they are).
+  - Filters (C8): a summary asks images only for a photo with no instruction that was ever turned in the app
+    (ChangeLog field orientation or applied_rotation), so a listing reads no file for the rest; a file that cannot
+    be read counts as not edited. Once the write job puts the turn into the file's own flag, the photo no longer
+    counts (it shows as its file does).
+  - Checkout (L5): `preview_export` with picture "original" warns from the edit state, so a turn alone warns.
+  - No signature, schema or error change. The stand-ins already agree (the made-up library has no turns).
+- Tests: tests/modules/filters/test_edited_badge.py (turn alone, camera flag, turn undone, instruction, unreadable
+  file; the summary agrees with run_get_edit_state), tests/modules/checkout/test_edited_export.py (originals warn for
+  a turn alone, not for the camera's flag, not after turning back).
+- Who is affected: filters (C8), checkout (L5); the grid's Edited badge and the Export dialog's edited count
+  (`screens/src/export/picture.ts`, which counts `is_edited`), unchanged on screen.
+- Not changed: albums, places, similar, ratings, review and other modules that build a PhotoSummary without
+  `is_edited` (the screen reads it as false there); album export already uses the edit state (CC-029).
+- Status: done
+
+### CC-041 · Erase and forget completely
+- Asked by: the operator through the Trash builder, 2026-12-17 (D-46); built by the Trash builder, acting for the
+  architect.
+- Change:
+  - `vault.start_forget_deleted_photos(ctx, photo_ids) -> JobId` (new). A `purge_vault` job (params
+    `{"photo_ids": [...], "forget": true}`), so it never runs beside a purge and is refused with CONFLICT while one
+    runs. Per photo in the vault (its file erased or not), in one transaction: the vault file (if still there) and
+    its prior revisions' files on a prior-revision disk are renamed aside, every row naming the photo, its staged
+    import files or its file hashes is deleted, and the renamed files are erased just before the commit. A file
+    that cannot be erased puts the others back and leaves the photo as it was (failed, EXTERNAL_FAILED); a photo
+    not in the vault is NOT_FOUND. Result: BatchResult plus bytes_freed, as the purge.
+  - Rows removed (core/vault/_forget.py): DeletedFiles, UniquePhotos, PhotoIds, ImportStaging, Sidecars,
+    MetadataEvidence, MetadataResolutions, DateEvidence, EventClues, AlbumMembers, AlbumPhotos,
+    AlbumCandidateMembers, SimilarGroupMembers (SimilarGroups.pick_photo_id cleared), PhotoGPS (others'
+    based_on_photo_id cleared), PhotoLinks, PhotoMarks, PhotoTags, PhotoEdits, PhotoFields, PhotoFolders,
+    PhotoIssues, UnderwaterState, PendingFileWrites, TriageActions, UnreliableDates, CheckOuts, CheckOutFields,
+    ExportLog, CloudSyncStatus, CloudUploadQueue, FileLocations, FileRenameHistory, PendingOperations,
+    MetadataUpgradeHistory, DuplicateMapping, ProcessedFiles, FileProcessingLog; ThumbnailCache through images.
+    This is the one write outside the vault's own table that removes other modules' rows; it is allowed here
+    because the rows must go in the photo's own transaction.
+  - History: ChangeLog entries that name the photo (target photo, the import session's `file <staging id>`
+    entries, and entries whose value carries its `photo_id`) are deleted rather than anonymised: an entry with
+    the photo blanked out says nothing and cannot be undone. Entries that undid one lose the link. The job
+    records one entry, target `job`, field `vault_forgotten`, `{"photos": N, "words": "N photos forgotten
+    completely"}`. ImportSession totals are kept.
+  - Not removed: Jobs rows (job parameters may list the IDs), and sidecar files filed beside the photo in the
+    archive (the archive is never touched); their rows go.
+  - `images.run_forget_thumbnails(ctx, file_hashes) -> int` (new, engine-only): deletes the ThumbnailCache rows of
+    those files on every machine and this machine's cached files.
+  - Stand-ins: vault removes the photo from the made-up vault; images returns 0. Contract test
+    `test_forget_removes_the_photo_from_the_vault_list` (stand-in and real); types.ts regenerated.
+- Tests: tests/modules/vault/test_forget.py (a vault photo, an erased record, a file that cannot be erased, imported
+  again as a new photo, refused while a purge runs; no row left in any table with a photo ID or file hash column).
+- Who calls it: the Trash window's "Erase and forget completely…" (screens/src/delete/VaultSection.tsx).
+
+### CC-042 · Album export says when a smart album with no rules holds every photo
+- Asked by: the operator through the albums builder, 2026-12-17 (D-47: a smart album with no rules now holds
+  every photo, so exporting one by mistake would copy the whole archive to a photo frame); built by the albums
+  builder, acting for the architect.
+- Change:
+  - `core/albumexport/service.py` (real module and stand-in): new shape `AllPhotos` {`photos`: int, `bytes`: int}.
+    `AlbumExport` and `ExportPlan` gain `no_rules: AllPhotos | None`: set for a smart album with no rules (its
+    rules' root holds no item), with its photo count and its archive files' total size (the newest revision,
+    or the copy waiting in review); None for every other album. A warning only: nothing is refused.
+  - Behaviour, documentation only (`core/albums/service.py`): a smart album with no rules holds every photo,
+    exactly filters.get_node_filter("library:all") (D-47). The real albums module works its photos out from that
+    filter, and the filter compiler (C8) treats an Albums rule naming such an album as every photo, so counts,
+    grids, sub-album counts, tags and exports agree. The albums stand-in does the same, and lists photos still in
+    review (not in the sample library) after the others.
+- Tests: contract tests `test_a_smart_album_with_no_rules_warns_it_holds_every_photo`
+  (tests/contracts/test_albumexport.py) and `test_a_smart_album_with_no_rules_holds_every_photo`
+  (tests/contracts/test_albums.py); module tests tests/modules/albums/test_empty_smart_album.py. Types in
+  `screens/src/api/types.ts` (regenerated); the warning's words in `screens/src/albumexport/ExportWindow.tsx`
+  (`noRulesWords`, `NoRulesWarning`), shown by the export settings, the Refresh preview and Rebuild in both the
+  Export window and the album's right panel.
+- Who is affected: albumexport (L1), albums (C9), filters (C8, the compiler's album rule), the Albums tab and both
+  export screens.
+
+### CC-043 · A photo brought back from the delete vault rejoins its similar stack undecided
+- Asked by: the operator through the compare builder, 2026-12-17 (photos removed by a Similar decision and brought
+  back from Trash showed again, but Compare side by side refused them: their stack stayed settled, so the screen
+  found no open stack and sent no compare request); built by the compare builder, acting for the architect.
+- Change:
+  - Similar (L4), `list_similar_groups` and `get_similar_group` (documentation of the first): before answering, a
+    settled similar group with a member whose decision is `reject` and that is no longer in the delete vault opens
+    again. Every member's decision is cleared, members still in the vault leave the group (they are deleted photos;
+    Find similar may group them again once they are back), and the pick is cleared if it left. A group left with
+    fewer than two photos stays as it was. PhotoIssues `similar_stack` is put in step, so the grid's stack badge
+    shows again. Each restored photo gets one ChangeLog entry (target photo, field `similar_group`, old
+    settled/reject, new open), written in the same transaction.
+  - Why in L4 and not in the vault: SimilarGroups belong to L4, and the vault module is not changed; L4 puts its own
+    groups in step whenever they are listed or opened, which every way into compare does first.
+  - No signature, schema, shape or error change; types.ts regenerated (the doc line only). The similar stand-in has
+    no vault and is unchanged.
+- Tests: tests/modules/similar/test_rejoin_restored.py (decide a stack, restore from the vault: open again, decisions
+  cleared, compare opens, badge issue back, audited, decided again; members still in the vault leave; a stack kept
+  whole is left alone). Contract tests unchanged: the stand-ins do not model the vault.
+- Who is affected: similar (L4) only; merge's `undo_merge` of the first decision afterwards answers CONFLICT for the
+  photos already brought back, as it did before.
+- Not changed: duplicate groups (kind duplicate, decided through Duplicates); the vault.
+- Status: done
+
+### CC-044 · Crop for me finds the print on a desk, and gives its corners
+- Asked by: the operator through the print-finder builder, 2026-12-17 ("crop for me ... can't find photos in
+  background very well"; "it just guesses and does not find a picture on a desk top with a brown background");
+  built by the print-finder builder, acting for the architect.
+- Change, in `core/edits/service.py` (real module and stand-in):
+  - `CropSuggestion` gains `print_corners: NotRequired[list[list[float]]]`, set on border suggestions only: the
+    print's four corners, top left first and clockwise, as [x, y] fractions of the photo upright (before any
+    straighten). It may be no rectangle: a print photographed at an angle is given as it is.
+  - The border kind now means a print lying on a desk, carpet, fabric, stone or a scanner (core/edits/
+    _printfinder.py): the crop is the largest straight box inside the print once squared by `angle`. Reasons:
+    "Finds the print and squares it" / "Finds the print and crops to it". Notes: "No print with clear edges was
+    found." (none found: never a guess; replaces "No scanner border was found."), "This print is photographed at
+    an angle; a perspective fix is not available yet", "N prints were found; splitting them into separate photos
+    is not available yet" (the largest is the suggestion).
+  - New bundled file `core/edits/models/u2netp.onnx` (U-2-Net-p salient-object model, Apache 2.0, 4.6 MB, licence
+    and source in `u2netp.LICENSE.txt`), run by OpenCV's own dnn module: no new dependency, nothing downloaded.
+    pyproject.toml package data and `packaging/pyphoto-engine.spec` ship it.
+- Tests: contract tests `_check_suggestion` (print_corners on border suggestions only) and
+  `test_crop_suggestions_for_a_print` in `tests/contracts/test_edits.py`; module tests in
+  `tests/modules/edits/test_autocrop.py` (desk photos on wood and carpet, a print seen at an angle, two prints,
+  the notes); the benchmark `tests/modules/edits/print_finder_bench` with `test_print_finder_bench.py` (a fast
+  subset in the suite; the whole held-out set when PYPHOTO_SLOW=1); types in `screens/src/api/types.ts`.
+- Who is affected: edits (C12); the Edit view's Crop for me (may draw `print_corners`, and its words still say
+  "a scanner's border" in places: screens to update).
+- Not built: a perspective fix (a new edit kind) and splitting a scan of several prints into separate photos.
+- Status: done
+
+### CC-046 · A decided stack counts only its photos left, and opens again on them
+- Asked by: the operator through the compare builder, 2026-12-17 ("I review 6 similar photos, remove all but 2, go
+  back to Photos: the panel still says compare 6 side by side, and the button gives an error ... I can't see the
+  ones left side by side"); built by the compare builder, acting for the architect.
+- Why: a stack decision is saved by the merge (C4), which settles the group but cannot clear L4's own stack flag
+  (PhotoIssues `similar_stack`); the flag stayed until a Find similar job, so the kept photos still looked stacked,
+  their panel kept the old count, and compare refused the settled group (CONFLICT). A photo deleted from an open
+  stack made compare refuse the whole stack the same way.
+- Change:
+  - Similar (L4), `list_similar_groups` and `get_similar_group` (documentation): `count` is the stack's photos
+    still in the archive (members in the delete vault are not counted). Before answering, besides CC-043, the
+    stack flags are put in step: exactly the photos still in the archive of the open stacks that hold two or more
+    of them (`_groups.keep_in_step`; the Find similar job's `sync_issues` uses the same rule). `members` of
+    `get_similar_group` still lists the members in the vault (stage in_vault).
+  - Merge (C4), `get_merge_view`, `preview_merge`, `approve_merge` on a `similar_group`: the group is its members
+    still in the archive, and it opens whether open, settled or kept all; fewer than two left is CONFLICT ("fewer
+    than two photos of this stack are left", detail `status`, `left`). Approving decides those photos again:
+    members already in the vault keep their decision (reject); the status is `settled` when any member is
+    rejected, else `kept_all`. The group's ChangeLog entry holds its real old status and settled time, so Undo of
+    a second decision puts back the first one, not an open stack. Duplicate groups are unchanged (settled is still
+    CONFLICT). The merge stand-in does the same over its made-up library.
+  - No signature, schema, shape or error code change; types.ts regenerated (doc lines only).
+- Tests: contract test `test_a_settled_similar_stack_opens_again_on_the_photos_kept` (tests/contracts/test_merge.py,
+  stand-in and real); module tests tests/modules/similar/test_compare_again.py (six decided to three: flags cleared,
+  live count, compare on the three, a second decision and its Undo; a Delete from an open stack counts and compares
+  only the photos left, one left is nothing to compare; a stack kept whole opens again).
+- Screens (src/similar): the stack flags are asked for again after every decision, Undo and grid reload; the details
+  panel, the Issues box's stack line and the badges reload from the engine when they change; a photo of a decided
+  stack shows "You kept these N · Compare these N again", which opens the kept photos marked "You kept this".
+  Compare on a selection of two or more (C, the selection bar, right-click) always opens those photos, in a stack
+  or not (built from filters.get_photo; nothing merged; Apply sends the photos marked to delete to the delete vault
+  with one Undo); "This photo is not in a stack" shows only for one photo's stack, and offers the selection.
+- Who is affected: similar (L4), merge (C4); Photo Review's compare, stack badge, Issues box and details panel.
+
+### CC-045 · Schema 4: indexes for a large archive; the places job takes turns; a job's last write is retried
+- Asked by: the migration builder's 10,000 and 50,000-photo scale runs (the operator's archive is about 40,000
+  photos and growing); built by the scale builder, acting for the architect, 2026-12-17.
+- Change:
+  - Schema version 4 (`core/db/schema.sql`, `SCHEMA_VERSION = 4`; CC-030's backup identity follows as 4 to 5).
+    Five indexes, no table, column or row change:
+    `idx_evidence_staging` MetadataEvidence(staging_id), `idx_clues_staging` EventClues(staging_id),
+    `idx_gps_photo` PhotoGPS(photo_id, status), `idx_staging_folder` ImportStaging(replace(source_path, '\', '/')),
+    `idx_unique_root_path` UniquePhotos(root_id, relative_path).
+    `open_database` upgrades a schema 3 database in one transaction with CREATE INDEX IF NOT EXISTS
+    (`core/db/upgrade_v4.py`); a failure or a killed process leaves it at schema 3, and the next start upgrades it. Upgrade notes for every step are in `SCHEMA_VERSION`'s docstring (`core/db/connection.py`).
+  - `Database.try_write(fn) -> bool` (`core/db/connection.py`): a write made only if no other writer holds the
+    database at that moment. Albums (C9) uses it to keep a smart album's count while listing, so `list_albums` never
+    waits behind a long job. Albums also builds a page of the tree (`list_albums`, pinned, recent, found) from one
+    read of the whole tree and one count query for the page's hand-picked albums, instead of about five queries an
+    album: with a job's threads busy in the same process each statement waited its turn for Python's lock (1.6 s
+    for 125 albums at 40,000 photos).
+  - Job runner (`core/shared/jobs.py`): a job's final state is written with retries and growing waits
+    (`FINISH_WAITS`, about a minute); if every try fails the runner keeps it and tries again before its next job and
+    at shutdown; if the process ends first, the next start marks the job interrupted (`mark_interrupted`).
+  - Places (L3), the `place_photos` job and `run_record_import_places`: camera GPS is placed in transactions of 200
+    photos and suggestions are worked out with reads only, then written 200 at a time, with a 100 ms pause between
+    batches so the app's writes take their turn; place words are read for a whole batch by index. Progress from the
+    first moment: "Placing camera positions" (with its count), then "Working out suggested positions". The
+    checkpoint gains `camera`. No signature, shape or error change.
+  - Archive (C5), filing: the names taken in an archive folder are found by a range on `idx_unique_root_path`
+    instead of reading every archive record of the disk for each file filed.
+  - Dates (C3): a folder's reading is kept between step calls and runs while the folder's files and the evidence
+    read are unchanged (`core/dates/_data.py`), and found through `idx_staging_folder`.
+- Why: without the indexes each lookup of one file's evidence, clues, positions or folder read the whole table, so
+  the migration, imports and the places job grew with the square of the archive (10,000 photos: 26 minutes; 50,000:
+  the places job alone about 30 minutes, app writes failing as busy while it ran).
+- Who is affected: the database (schema 4: an older 3.0 build refuses a schema 4 database), places (L3), dates (C3),
+  albums (C9, `cached_count`), the job runner. Screens: none.
+- Tests: `tests/db/test_upgrade_v4.py`, `tests/shared/test_jobs_finish.py`,
+  `tests/modules/places/test_places_job_shares.py` (a concurrent writer with a 300 ms busy wait never fails while
+  the job runs; it fails on the old code), `tests/modules/dates/test_folder_cache.py`; opt-in scale run
+  `tests/scale/engine_scale.py` (`PYPHOTO_SCALE_TESTS=1`, `tests/scale/test_engine_scale.py`).
 - Status: done
 
 ### CC-030 · Backup to a home server: a new module, schema 5, three job types
@@ -619,9 +902,8 @@ the engine-only `run_set_review_status`. Owners to build:
     status shows the backup folder back.
   - Schema 5: `DatabaseMetadata.library_id`, `library_generation`, `backup_lineage`, written only by core.backup;
     `core/db/connection.py` upgrades 4 → 5 by adding the columns in one transaction (an interruption leaves
-    schema 4). Schema 4 is the scale branch's index-only upgrade, merged first; a schema 3 database goes 3 → 4 → 5
-    in one start. Until that merge reaches this branch, its 3 → 4 step here only moves the version on (tests/db
-    and the albums v3 upgrade test now expect 5).
+    schema 4). Schema 4 is CC-045's index-only upgrade; a schema 3 database gets one checked safety copy and then
+    goes 3 → 4 → 5 in one start (tests/db, the albums v3 and schema 4 upgrade tests now expect 5).
   - Job types `backup_check` and `backup_restore` (core.shared.jobs.JOB_TYPES); `backup_database` is now the
     whole-library backup run, registered by core/backup/jobs.py (resumable) instead of core.shared.backup.
   - `core.shared.backup.start_backup` (Utilities' Back up the database and its schedules) starts the backup module's

@@ -126,10 +126,15 @@ def start_find_similar(ctx: RequestContext, scope: Literal["archive", "date_rang
 def list_similar_groups(ctx: RequestContext, status: GroupStatus | None = None, photo_id: PhotoId | None = None,
                         cursor: str | None = None, page_size: int | None = None) -> Page[SimilarGroup]:
     """The similar groups (stacks), oldest first; only one status, or only the group a photo is in.
+    A photo a stack decision sent to the delete vault and that was brought back rejoins its stack
+    undecided, and the stack is open again (CC-043). count is the stack's photos still in the
+    archive (members in the delete vault are not counted), and the grid's stack flag (issue
+    similar_stack) is put in step first: the photos of open stacks that still hold two (CC-046).
 
     Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE (similar_photos off).
     """
     _common.on()
+    _groups.keep_in_step(ctx)
     return _groups.list_groups(status, photo_id, cursor, page_size)  # type: ignore[return-value]
 
 
@@ -138,10 +143,14 @@ def get_similar_group(ctx: RequestContext, group_id: int) -> SimilarGroupDetail:
     """One stack with its members, each with its closeness and decision, and the suggested pick.
 
     Why: the compare view opens a stack side by side; the decisions are then
-    saved through the merge (C4).
+    saved through the merge (C4). members still lists those in the delete vault (stage in_vault,
+    decision reject); count and the compare view hold only the others (CC-046). A settled or kept-all
+    stack with two or more photos left opens in compare again, so the operator can look at the
+    kept ones and change their mind (merge, CC-046).
     Errors: NOT_FOUND, NOT_AVAILABLE (similar_photos off).
     """
     _common.on()
+    _groups.keep_in_step(ctx)
     return _groups.get_group(group_id)  # type: ignore[return-value]
 
 

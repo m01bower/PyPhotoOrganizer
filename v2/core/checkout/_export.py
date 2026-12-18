@@ -1,8 +1,10 @@
 """Export with sidecars, and check-out (Spec 3, Export, check-out and check-in).
 
 What each photo's export writes (plan):
-- The image: copied byte for byte; straightened first when it has an active straighten
-  (quarter turns stay the orientation flag); a RAW file or a video is never written.
+- The image (CC-029): picture "edited" (default) writes it as the app shows it, every edit and
+  turn drawn at full size, upright with orientation flag 1, EXIF kept (images.run_write_edited_copy);
+  a photo with no edits and no turn, picture "original", a RAW file and a video are copied byte
+  for byte.
 - Each stored sidecar of the photo (Sidecars, imported, locked or probable pairing) whose
   format is chosen, named in its own app's style and renamed in step with the image.
   Google Takeout .json, .picasa.ini and other kinds are never exported.
@@ -15,7 +17,6 @@ copy already there (perhaps checked out and edited) is never overwritten.
 """
 from __future__ import annotations
 
-import math
 import os
 import shutil
 import sqlite3
@@ -24,12 +25,11 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from PIL import Image
-
+import core.images.service as images
 from core.checkout import _common as c
 from core.checkout import _fields
 from core.contracts.context import RequestContext
-from core.contracts.errors import ErrorCode, ServiceError
+from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.db.connection import Database, utc_now
 from core.shared import audit_route, exiftool, runtime, sidecars as sidecars_kept, storage
 from core.shared.jobs import JobHandle
@@ -45,7 +45,6 @@ LIGHTROOM_WARNING = ("Edits made in Lightroom with \"Automatically write changes
 _EMPTY_XMP = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
               '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
               '</rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>\n')
-_MIRRORED = {2, 4, 5, 7}
 
 
 @dataclass
@@ -66,7 +65,7 @@ class _Plan:
     relative_path: str
     image_name: str
     image_action: str
-    angle: float
+    edit_state: str                     # "" unless the copy is drawn with the photo's edits
     knowledge: str | None               # 'image', 'sidecar' (the xmp) or None
     sidecars: list[_Sidecar] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -112,7 +111,17 @@ def renamed(sidecar: str, old_image: str, new_image: str) -> str:
     return sidecar
 
 
-def plan(db: Database, pid: int, mode: str, formats: list[str]) -> _Plan:
+def check_picture(picture: Any) -> str:
+    if picture not in ("edited", "original"):
+        raise invalid("picture", "must be edited or original")
+    return str(picture)
+
+
+def _has_edits(db: Database, pid: int) -> bool:
+    return db.query_one("SELECT 1 FROM PhotoEdits WHERE photo_id = ? AND state = 'active' LIMIT 1", (pid,)) is not None
+
+
+def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[str], picture: str) -> _Plan:
     """What exporting one photo writes. ItemFailed NOT_FOUND when the photo has no archive file."""
     row = c.current_file(db, pid)
     if row is None:
@@ -122,14 +131,21 @@ def plan(db: Database, pid: int, mode: str, formats: list[str]) -> _Plan:
     media = db.query_one("SELECT media_kind FROM PhotoFields WHERE photo_id = ?", (pid,))
     video = media is not None and media["media_kind"] == "video"
     raw = ext in RAW
-    angles = [r[0] for r in db.query("SELECT json_extract(params, '$.angle') FROM PhotoEdits WHERE photo_id = ? "
-                                     "AND kind = 'straighten' AND state = 'active'", (pid,))]
-    angle = float(sum(a or 0 for a in angles))
-    p = _Plan(pid, row["file_hash"], row["root_id"], row["relative_path"], image, "copy", 0.0, None)
-    if angle and (raw or video or ext not in WRITABLE):
-        p.warnings.append("The straightening cannot be applied to this kind of file; it goes out as it is")
-    elif angle:
-        p.angle, p.image_action = angle, "copy_straightened"
+    p = _Plan(pid, row["file_hash"], row["root_id"], row["relative_path"], image, "copy", "", None)
+    if raw or video or ext not in WRITABLE:
+        if _has_edits(db, pid):
+            p.warnings.append("The edits cannot be drawn into this kind of file; it goes out as it is")
+    else:
+        try:
+            state = images.run_get_edit_state(ctx, pid)      # has edits exactly when not "" (CC-040)
+        except ServiceError as e:
+            raise c.ItemFailed(e.code, e.message) from e
+        if picture == "edited":
+            p.edit_state = state
+            if state:
+                p.image_action = "copy_edited"
+        elif state:
+            p.warnings.append("The original picture goes out, without the edits made in the app")
     if raw:
         p.image_action = "copy_raw_untouched"
     old_name = _base(row["file_name"] or image)
@@ -174,17 +190,20 @@ def _shape(p: _Plan) -> dict[str, Any]:
             "sidecars": [{"name": s.name, "action": s.action} for s in p.sidecars], "warnings": list(p.warnings)}
 
 
-def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any) -> dict[str, Any]:
+def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any,
+            picture: Any) -> dict[str, Any]:
     ids = c.check_ids(photo_ids, "photo_ids")
     mode = c.check_mode(mode)
+    picture = check_picture(picture)
     db = runtime.db()
     formats = c.check_formats(sidecar_formats) if sidecar_formats is not None else c.get_formats(db)
     items, warnings = [], []
     for pid in ids:
         try:
-            items.append(_shape(plan(db, pid, mode, formats)))
-        except c.ItemFailed:
-            warnings.append(f"photo {pid} was not found")
+            items.append(_shape(plan(ctx, db, pid, mode, formats, picture)))
+        except c.ItemFailed as e:
+            warnings.append(f"photo {pid} was not found" if e.code is ErrorCode.NOT_FOUND
+                            else f"photo {pid}: {e.reason}")
     warnings.append(LIGHTROOM_WARNING)
     files = sum(1 + sum(1 for s in i["sidecars"] if s["action"] != "not_exported") for i in items)
     return {"photos": len(items), "files": files, "warnings": warnings, "sample": items[:SAMPLE]}
@@ -193,14 +212,16 @@ def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any
 # -- starting -------------------------------------------------------------------------------
 
 def start(ctx: RequestContext, photo_ids: Any, destination: Any, mode: Any, check_out: Any,
-          sidecar_formats: Any) -> int:
+          sidecar_formats: Any, picture: Any) -> int:
     ids = c.check_ids(photo_ids, "photo_ids")
     mode = c.check_mode(mode)
+    picture = check_picture(picture)
     db = runtime.db()
     formats = c.check_formats(sidecar_formats) if sidecar_formats is not None else c.get_formats(db)
     root_id = c.export_root(ctx, db, destination)
     return runtime.jobs().submit(ctx, JOB_TYPE, {"photo_ids": ids, "mode": mode, "check_out": bool(check_out),
-                                                 "formats": formats, "root_id": root_id})
+                                                 "formats": formats, "root_id": root_id,
+                                                 "picture": picture})
 
 
 # -- the job --------------------------------------------------------------------------------
@@ -256,32 +277,17 @@ def _free_names(folder: Path, pl: _Plan) -> None:
     pl.image_name = image
 
 
-def _straighten(src: Path, dest: Path, angle: float) -> None:
-    """Turn the picture by angle degrees clockwise (as the screens show it) and crop the angled
-    edges away, keeping its shape and its orientation flag, EXIF and colour profile."""
-    with Image.open(src) as img:
-        img.load()
-        flag = int(img.getexif().get(0x0112) or 1)
-        a = -angle if flag in _MIRRORED else angle
-        w, h = img.size
-        t = math.radians(abs(a))
-        scale = min(w / (w * math.cos(t) + h * math.sin(t)), h / (w * math.sin(t) + h * math.cos(t)))
-        turned = img.rotate(-a, resample=Image.Resampling.BICUBIC)
-        cw, ch = max(1, int(w * scale)), max(1, int(h * scale))
-        left, top = (w - cw) // 2, (h - ch) // 2
-        out = turned.crop((left, top, left + cw, top + ch))
-        kw: dict[str, Any] = {}
-        if img.info.get("exif"):
-            kw["exif"] = img.info["exif"]
-        if img.info.get("icc_profile"):
-            kw["icc_profile"] = img.info["icc_profile"]
-        if img.format == "JPEG":
-            kw["quality"] = 95
-        out.save(dest, format=img.format, **kw)
+def _drawn(conn: sqlite3.Connection, pid: int) -> tuple[list[int], int]:
+    """The edit instructions (IDs) and orientation flag drawn into an edited copy: what approving its
+    returned picture takes off the photo (CC-029)."""
+    ids = [r[0] for r in conn.execute("SELECT id FROM PhotoEdits WHERE photo_id = ? AND state = 'active' "
+                                      "ORDER BY position", (pid,))]
+    flag = conn.execute("SELECT orientation FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
+    return ids, int(flag[0]) if flag and flag[0] else 1
 
 
 def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pid: int, p: dict[str, Any]) -> int:
-    pl = plan(db, pid, p["mode"], p["formats"])
+    pl = plan(ctx, db, pid, p["mode"], p["formats"], p.get("picture", "edited"))
     src = c.resolve(db, pl.root_id, pl.relative_path)
     if not src.is_file():
         raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, "the archive file is missing")
@@ -291,8 +297,8 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
     try:
         image = folder / pl.image_name
         written.append(image)
-        if pl.angle:
-            _straighten(src, image, pl.angle)
+        if pl.edit_state:
+            images.run_write_edited_copy(ctx, pid, str(image))
         else:
             shutil.copyfile(src, image)
         sidecars = [s for s in pl.sidecars if s.action != "not_exported"]
@@ -309,9 +315,11 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
         if pl.knowledge is not None:
             target = image if pl.knowledge == "image" else xmp_path
             assert target is not None
-            exiftool.write_tags(target, _fields.tags_to_write(_fields.approved(db, pid), target.name,
-                                                              pl.knowledge != "image", document_id),
-                                keep_modified_time=False)
+            approved = _fields.approved(db, pid)
+            if pl.edit_state:                    # the turn is drawn into the pixels: the copy's flag is 1
+                approved["orientation"] = 1
+            exiftool.write_tags(target, _fields.tags_to_write(approved, target.name, pl.knowledge != "image",
+                                                              document_id), keep_modified_time=False)
         checksum = c.sha256_file(image)
         pixels = c.pixel_hash(image)
         read = exiftool.read_tags([image] + ([xmp_path] if xmp_path else []))
@@ -343,8 +351,10 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
             "INSERT INTO CheckOuts (photo_id, file_hash, export_log_id, root_id, relative_path, export_mode, "
             "checksum_out, checked_out_timestamp, status) VALUES (?,?,?,?,?,?,?,?, 'Out')",
             (pid, pl.file_hash, export_id, p["root_id"], pl.image_name, p["mode"], checksum, now)).lastrowid or 0)
+        drawn = _drawn(conn, pid) if pl.edit_state else None
         audit_route.record_change(ctx, conn, "photo", pid, "check_out", None, {
             "check_out_id": cid, "destination": c.root_name(db, p["root_id"]), "fields": fields, "pixels": pixels,
+            **({"edits_drawn": drawn[0], "orientation_drawn": drawn[1]} if drawn else {}),
             "document_id": document_id if pl.knowledge else None,
             "sidecars": [{"name": s.name, "kind": s.kind, "sha256": m[1]} for s, m in finals]})
 

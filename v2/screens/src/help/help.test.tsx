@@ -49,6 +49,7 @@ describe("F1 finds the page for the window in front", () => {
     ["Utilities", "utilities"],
     ["Delete marked photos", "deleting"],
     ["Delete vault", "deleting"],
+    ["Trash", "deleting"],
     ["Settings › People", "people"],
     ["Set owner", "people"],
     ["Migrate from PyPhotoOrganizer 2.x", "migration"],
@@ -205,7 +206,7 @@ describe("Help in Photo Review", () => {
   it.each([
     ["actions.needs-review", "Needs review", "Needs review and dates"],
     ["actions.duplicates", "Duplicates", "Copies, duplicates and similar shots"],
-    ["file.delete-vault", "Delete vault", "Deleting and the delete vault"],
+    ["file.delete-vault", "Trash", "Deleting: Trash and the delete vault"],
   ])("F1 in the window %s opens its page", async (command, name, title) => {
     await start();
     act(() => {

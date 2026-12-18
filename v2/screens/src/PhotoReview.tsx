@@ -115,13 +115,13 @@ export const COMMAND_HOMES: Record<string, string> = {
   "actions.duplicates": "the sidebar's Review › Duplicates",
   "review.similar": "the sidebar's Review › Similar photos",
   "review.location": "the sidebar's Review › Location review",
-  "file.delete-vault": "the sidebar's Review › Trash › Delete vault",
+  "file.delete-vault": "the sidebar's Review › Trash › Delete vault (Trash, at In the delete vault)",
   "albums.new": "the Albums tab › New album (also the sidebar's Albums › New album)",
   "albums.add": "right-click a photo › Add to album… (A)",
   "review.edit": "right-click a photo › Edit (E)",
   "review.underwater": "right-click a photo › Underwater fix (U)",
   "review.compare": "right-click a photo › Compare side by side (C)",
-  "review.delete": "right-click a photo › Delete marked photos… (Del)",
+  "review.delete": "right-click a photo › Delete marked photos… (Del): Trash, at Marked to delete",
 };
 
 /**
@@ -148,8 +148,8 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Review", "Compare side by side", "right-click a photo, the selection bar, or C"],
   ["Review", "Set owner…", "right-click a photo › Set owner…"],
   ["Review", "Map", "the sidebar's Map, or M"],
-  ["Review", "Delete marked photos…", "right-click a photo, the selection bar, Del or Ctrl+Del"],
-  ["Review", "Delete vault", "the sidebar's Review › Trash › Delete vault"],
+  ["Review", "Delete marked photos…", "Trash: right-click a photo, the selection bar, Del or Ctrl+Del"],
+  ["Review", "Delete vault", "Trash: the sidebar's Review › Trash › Delete vault"],
   ["Albums", "Album editor…", "the Albums tab"],
   ["Albums", "New album…", "the Albums tab's New album and New smart album"],
   ["Albums", "Add to album…", "right-click a photo, the selection bar, or A"],
@@ -212,7 +212,7 @@ export function PhotoReview() {
   );
   const marks = useMarks(useCallback(() => data.reload(), [data]));
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
-  const similar = useSimilar({ focusId: selection.focus, onChanged: data.reload, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  const similar = useSimilar({ focusId: selection.focus, selectedIds: targetIds(selection), gridVersion: data.version, onChanged: () => { data.reload(); setSideToken((t) => t + 1); }, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
   const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: data.reload });
 

@@ -98,8 +98,11 @@ module.exports = {
     await ui.click({ selector: '.dl-cell[aria-label$=": delete"]', nth: 1 });
     await ui.click({ selector: '.dl-cell[aria-label$=": delete"]', nth: -1 });
   },
+  // Trash (D-46): the board's vault is section 2 of the one Trash window, its erased row in the Erased files group
   async DeleteVault(ui) {
     await ui.menu('Review', 'Delete vault');
+    await ui.waitFor({ selector: '.dl-table' });
+    if (await ui.has({ selector: '.dl-erased-toggle' })) await ui.click({ selector: '.dl-erased-toggle' });
     await ui.click({ selector: 'input[aria-label^="Tick "]', nth: 0 });
     await ui.click({ selector: 'input[aria-label^="Tick "]', nth: 1 });
   },

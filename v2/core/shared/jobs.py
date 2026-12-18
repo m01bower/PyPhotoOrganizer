@@ -13,6 +13,11 @@ running -> paused -> queued (resume_job); running -> cancelling -> cancelled.
 On engine start, a job left 'running' or 'cancelling' by a runner that has gone
 becomes 'interrupted', and resume_interrupted() queues the resumable ones again.
 
+The final state is written with retries and growing waits (FINISH_WAITS), so a job never
+stays 'running' because the database was busy at its last write. If every try fails, the
+runner keeps the final state and tries again before its next job and at shutdown; should the
+process end first, the next start marks the job interrupted, as for any runner that has gone.
+
 Two engines on one database (CC-004 item 27): each runner has an ID, machine_id
 + process ID + process start (+ a number for each runner made in the process),
 and a job records the runner that runs it (Jobs.runner_id). mark_interrupted
@@ -31,8 +36,11 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import logging
 import subprocess
 import sys
+import threading
+import time
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -59,6 +67,10 @@ JOB_TYPES: frozenset[str] = frozenset({
 
 ACTIVE_STATES = ("queued", "running", "paused", "cancelling")
 RESUMABLE_TYPES: set[str] = set()
+FINISH_WAITS: tuple[float, ...] = (0.5, 1, 2, 4, 8, 15, 30)
+"""Seconds between tries of a job's final write (about a minute in all, on top of the busy wait)."""
+
+_log = logging.getLogger(__name__)
 
 
 def process_start(pid: int) -> str | None:
@@ -172,6 +184,9 @@ class JobRunner:
         self._handlers: dict[str, tuple[Handler, bool]] = {}
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
         self.runner_id = new_runner_id()
+        self._unfinished: dict[int, Callable[[Any], None]] = {}
+        """Final writes that failed every try: job ID -> the write, tried again later."""
+        self._unfinished_lock = threading.Lock()
 
     # -- registration ------------------------------------------------------
     def register(self, job_type: str, handler: Handler, *, resumable: bool = False) -> None:
@@ -276,11 +291,11 @@ class JobRunner:
 
     def shutdown(self, wait: bool = True) -> None:
         self._pool.shutdown(wait=wait)
+        self._write_unfinished()
         retire_runner_id(self.runner_id)
 
     def wait(self, job_id: int, timeout: float = 30.0) -> str:
         """Tests only: wait until a job leaves the active states; returns its state."""
-        import time
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             state = self._state(job_id)
@@ -303,6 +318,7 @@ class JobRunner:
         self.db.write(lambda c: c.execute(f"UPDATE Jobs SET {sets} WHERE id = ?", (*cols.values(), job_id)))
 
     def _run(self, job_id: int) -> None:
+        self._write_unfinished()
         claimed = self.db.write(lambda c: c.execute(      # one runner only, even with two engines
             "UPDATE Jobs SET state = 'running', runner_id = ?, started_timestamp = COALESCE(started_timestamp, ?) "
             "WHERE id = ? AND state = 'queued'", (self.runner_id, utc_now(), job_id)).rowcount)
@@ -327,16 +343,44 @@ class JobRunner:
                                                       "traceback": traceback.format_exc()}},
                          [{"id": job_id, "code": "INTERNAL", "reason": str(exc)}])
             return
-        state = self._state(job_id)
-        if state == "paused":
-            return
-        final = "cancelled" if state == "cancelling" else "succeeded"
-        self._finish(job_id, final, result or {}, [])
+        self._finish(job_id, None, result or {}, [])
 
-    def _finish(self, job_id: int, state: str, result: dict[str, Any], errors: list[Failure]) -> None:
+    def _finish(self, job_id: int, state: str | None, result: dict[str, Any], errors: list[Failure]) -> None:
+        """Write the job's final state; state None: succeeded, or cancelled when it was asked to stop
+        (a paused job is left paused). Retried with growing waits; see the module text."""
         if errors:
             result = {**result, "errors": errors}
-        self._update(job_id, state=state, result=json.dumps(result), finished_timestamp=utc_now())
+        text = json.dumps(result)
+
+        def write(c: Any) -> None:
+            now = c.execute("SELECT state FROM Jobs WHERE id = ?", (job_id,)).fetchone()
+            final = state or {"cancelling": "cancelled", "paused": None}.get(now[0] if now else "", "succeeded")
+            if final is not None:
+                c.execute("UPDATE Jobs SET state = ?, result = ?, finished_timestamp = ? WHERE id = ?",
+                          (final, text, utc_now(), job_id))
+        for wait in (*FINISH_WAITS, None):
+            try:
+                self.db.write(write)
+                return
+            except Exception as exc:          # busy, or the disk refused: wait and try again
+                if wait is None:
+                    _log.error("job %s: its final state could not be written: %s", job_id, exc)
+                    with self._unfinished_lock:
+                        self._unfinished[job_id] = write
+                    return
+                time.sleep(wait)
+
+    def _write_unfinished(self) -> None:
+        """One more try for each final write that failed every try before."""
+        with self._unfinished_lock:
+            pending = list(self._unfinished.items())
+        for job_id, write in pending:
+            try:
+                self.db.write(write)
+            except Exception:
+                continue
+            with self._unfinished_lock:
+                self._unfinished.pop(job_id, None)
 
 
 def _status(row: Any) -> JobStatus:

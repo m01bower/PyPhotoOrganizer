@@ -98,3 +98,28 @@ test('closing the wrapper side of stdin stops the engine (no orphan when the wra
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('progress lines keep the start-up wait open; a quiet engine still times out', { timeout: 30_000 }, async (t) => {
+  if (process.platform === 'win32') return t.skip('uses a shell script as the engine');
+  assert.ok(engine.isProgressLine('progress: safety copy before the schema 5 update: 40% (4 of 10 pages)'));
+  assert.ok(!engine.isProgressLine('making a safety copy: progress: 1%'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-desktop-'));
+  try {
+    // A stand-in engine: a slow start-up step that reports every 0.3 s for 1.5 s, then the ready line.
+    const slow = path.join(dir, 'slow-python');
+    fs.writeFileSync(slow, '#!/bin/sh\nfor i in 1 2 3 4 5; do echo "progress: safety copy: $i" >&2; sleep 0.3; done\n' +
+      'echo \'{"event":"ready","url":"http://127.0.0.1:1/","port":1,"key":"k","launch_url":"http://127.0.0.1:1/launch/t"}\'\n' +
+      'sleep 5\n', { mode: 0o755 });
+    const started = await engine.startEngine({ python: slow, engineDir: dir, dbPath: path.join(dir, 'x.db'),
+                                               timeoutMs: 1000 });
+    assert.strictEqual(started.ready.port, 1);
+    await started.stop();
+
+    const quiet = path.join(dir, 'quiet-python');
+    fs.writeFileSync(quiet, '#!/bin/sh\necho "working, no progress" >&2\nsleep 5\n', { mode: 0o755 });
+    await assert.rejects(engine.startEngine({ python: quiet, engineDir: dir, dbPath: path.join(dir, 'x.db'),
+                                              timeoutMs: 1000 }), /did not start within 1 s/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

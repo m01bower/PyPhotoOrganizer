@@ -57,6 +57,7 @@ def target(conn: sqlite3.Connection, kind: str, target_id: int) -> Target:
         raise not_found(kind.replace("_", " "), target_id)
     if kind == "similar_group":
         features.require_feature(runtime.db(), "similar_photos")
+        return _similar_target(conn, target_id, g)
     if g["status"] != "open":
         raise ServiceError(ErrorCode.CONFLICT, "the group is already settled", {"status": g["status"]})
     members = [r[0] for r in conn.execute("SELECT photo_id FROM SimilarGroupMembers WHERE group_id = ? "
@@ -64,6 +65,18 @@ def target(conn: sqlite3.Connection, kind: str, target_id: int) -> Target:
     if len(members) < 2 or any(_details.in_vault(conn, p) for p in members):
         raise ServiceError(ErrorCode.CONFLICT, "the group has changed since it was shown")
     return Target(kind, target_id, members, group=g)
+
+
+def _similar_target(conn: sqlite3.Connection, target_id: int, g: sqlite3.Row) -> Target:
+    """A similar stack is its photos still in the archive; those a decision or a Delete sent to the
+    delete vault are left out. Settled or kept all, it opens again on them, so the operator can look
+    at the photos kept and change their mind (CC-046); fewer than two left is nothing to compare."""
+    members = [r[0] for r in conn.execute("SELECT photo_id FROM SimilarGroupMembers WHERE group_id = ? "
+                                          "ORDER BY photo_id", (target_id,)) if not _details.in_vault(conn, r[0])]
+    if len(members) < 2:
+        raise ServiceError(ErrorCode.CONFLICT, "fewer than two photos of this stack are left",
+                           {"status": g["status"], "left": len(members)})
+    return Target("similar_group", target_id, members, group=g)
 
 
 def suggest_keep(conn: sqlite3.Connection, members: list[int], det: dict[int, dict[str, Any]],

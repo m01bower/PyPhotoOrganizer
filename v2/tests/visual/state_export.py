@@ -31,3 +31,15 @@ def add(conn: sqlite3.Connection) -> None:
     (frame / ".DS_Store").write_bytes(b"made by a Mac")
     (frame / "Thumbs.db").write_bytes(b"made by Windows")
     (frame / "System Volume Information").mkdir(exist_ok=True)
+
+
+def one_video(db_path: Path, folder: Path) -> None:  # noqa: ARG001 (a scene's prepare)
+    """Scene export-picture: the newest archived photo is marked a video, so the Export dialog's
+    selection holds something that always goes out as it is (the sample library has no videos)."""
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("UPDATE PhotoFields SET media_kind = 'video' WHERE photo_id = (SELECT MAX(photo_id) FROM PhotoFields "
+                     "WHERE photo_id IN (SELECT photo_id FROM UniquePhotos WHERE root_id IS NOT NULL))")
+        conn.commit()
+    finally:
+        conn.close()

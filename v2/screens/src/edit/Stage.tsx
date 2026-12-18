@@ -53,10 +53,12 @@ interface FitProps {
   pan?: boolean;
   /** The picture's live look while a slider moves (a turn, filters), before the engine draws it. */
   imgStyle?: CSSProperties;
+  /** Ctrl + the mouse wheel zooms in (1) or out (-1); without Ctrl the wheel scrolls a zoomed photo. */
+  onZoom?: (dir: 1 | -1) => void;
   children?: ReactNode;
 }
 
-export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", onClick, onPointerMove, onPointerUp, onSize, pan = true, imgStyle, children }: FitProps) {
+export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", onClick, onPointerMove, onPointerUp, onSize, pan = true, imgStyle, onZoom, children }: FitProps) {
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const [own, setOwn] = useState<{ w: number; h: number } | null>(null);
@@ -86,6 +88,21 @@ export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", o
     el.scrollLeft = (el.scrollLeft + el.clientWidth / 2) * k - el.clientWidth / 2;
     el.scrollTop = (el.scrollTop + el.clientHeight / 2) * k - el.clientHeight / 2;
   }, [zoom]);
+
+  // Ctrl + wheel zooms (a listener that may stop the browser's own page zoom)
+  const zoomRef = useRef(onZoom);
+  zoomRef.current = onZoom;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !zoomRef.current) return;
+      e.preventDefault();
+      zoomRef.current(e.deltaY < 0 ? 1 : -1);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   const panning = pan && zoom > 1;
   return (

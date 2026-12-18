@@ -290,7 +290,7 @@ Saved filters section is removed; the system lists stay inside the engine for Ne
 bar's checklist ("Review lists"). Contract changes CC-018 to CC-021. An album's count is the photos its
 view shows (photos still in review included); an album that holds albums counts every distinct photo inside
 it, on the covers, the group headings and the list. A smart album with no rules yet holds no photos (not an
-error), and rules that are on or off read in plain words (Red X not marked, Favourite marked).
+error; amended by D-47: it holds every photo), and rules that are on or off read in plain words (Red X not marked, Favourite marked).
 - **The Albums tab** opens on a cover wall grouped by what each album is in (Pinned first, "Not in
   a group" last), with Smart and Shared marks, New album, New smart album, All / Hand-picked /
   Smart and Sort. A cover opens the album view: the album list on the left (cover, kind, count),
@@ -435,3 +435,69 @@ took the safe one.
   makes), the newest snapshot may then be incomplete — older snapshots are not affected. The read-back after a write may be served by a
   share's own cache on some SMB/NFS mounts (the folder's cache is dropped where the system allows; the
   spot checks and the monthly check read it again later).
+
+**D-46 · One Trash window, two ways in; Erase and forget completely (operator, 2026-12-17).** "We
+really should not be 2 ways. Just one screen two ways to get to it is fine." Delete marked photos and
+the delete vault were two windows that looked unrelated. They are now one window, **Trash**:
+- One line at the top: "Delete moves photos to the delete vault. You can bring them back from there
+  until you erase them. Erasing removes the file for good but keeps a record."
+- **Marked to delete** (board DeleteMarked): the red-X photos, not deleted yet, grouped by why, click
+  to unmark, Unmark all, Delete N photos (Ctrl+Del). **In the delete vault** (board DeleteVault): the
+  table with ticks, Restore, Erase N files for good…, Erase and forget completely… and Empty the
+  vault…, each erase confirmed twice on screen. Both sections are always there; an empty one says so.
+- The Delete key, the selection bar, right-click and Ctrl+Del open Trash at Marked to delete; the
+  sidebar's Review › Trash › Delete vault opens it at In the delete vault.
+- After Delete the window stays open and the photos show in the vault. After any action both
+  sections load again from the engine, so the window always shows what a reopen shows.
+- Erased records (Erase for good, Empty the vault) stay in the list in a group "Erased files (N):
+  records kept, files gone", closed until opened (it opens by itself after an erase).
+- **Erase and forget completely** (CC-041), approved the same day: for ticked rows, erased ones too.
+  "Erase for good: the file is gone, a record stays so the app can recognise the photo if it turns
+  up again. Erase and forget completely: the file and every record are gone; if the photo is
+  imported again it comes back as new." Those rows leave the list. The history keeps one entry,
+  "N photos forgotten completely", and loses the entries that named the photos; import sessions
+  keep their totals.
+
+**D-47 · A smart album with no rules holds every photo (operator, 2026-12-17, after building a new
+smart album that showed nothing).** Amends D-44, which had a smart album with no rules hold no
+photos. A smart album with no rules holds every photo, exactly as Photos with no filter shows every
+photo (All photos, photos still in Needs review included); each rule added narrows it. This keeps
+the two the same.
+- **Engine:** a smart album whose rules hold no rule is worked out from All photos' own filter
+  (filters.get_node_filter "library:all"), everywhere its photos are read: its count on the covers,
+  the album list and the sub-album counts (photo_count_with_sub_albums), its grid, an Albums rule
+  naming it, its generated sub-albums, Write as tags, album export (folder, Meural, Google Photos)
+  and slideshows. A sub-album split off from it starts from All photos too.
+- **Albums tab:** an empty smart album shows every photo with its count, and under its rules a
+  quiet line: "No rules yet: this album holds all N photos. Add a rule above to narrow it." The
+  "Pick what it holds" empty state is gone; a new smart album can be created with no rules, and
+  taking every rule away and saving is allowed. Open in Photos opens All photos.
+- **Export safety (CC-042):** for a smart album with no rules, album export says plainly, when the
+  export is set up, beside the "Keep the folder exactly like the album" setting, and in the Refresh
+  and Rebuild previews: "This smart album has no rules, so it holds all N photos (X GB). Add a rule
+  first if you only want some." It is a warning only; Refresh and Rebuild still go ahead.
+
+**D-48 · Compare fits the window, and marking says what Apply does (operator, 2026-12-17).** Every
+compare view (Compare, key C; Similar photos; Duplicates' Compare copies; Waiting for approval's
+Similar shots, Side by side) is the one compare screen, and behaves the same:
+- **Layout.** Two to four photos side by side, as the boards show. Five or more fill a grid that
+  fits the window, the columns and rows chosen so each photo is as big as it can be; it never
+  scrolls sideways. **Side by side / Grid** (key G) overrides the choice and is remembered.
+- **Details.** Side by side shows every detail under each photo. The grid shows one short line
+  (when, how big, and what this photo has that the others lack: larger, sharpest, has GPS; smaller
+  as a warning). **Details** (I) shows every detail for all photos; the photo under the mouse, or
+  the chosen one, shows its details on the right.
+- **Marks.** K keeps, D marks to delete and D again unmarks, Enter or O keeps only this one (every
+  other photo marked to delete), arrows move, Space opens it large, Esc goes back, Ctrl+Z takes back
+  a mark, Ctrl+Enter applies. Right-click: Keep this one, Keep only this one, Mark to delete, Unmark,
+  Open large. Once photos are marked with D, the unmarked ones are the keepers ("D all but three");
+  while only keepers are chosen, the others go. A mark never flips another photo the operator can
+  see. The red X, the Trash button and the status line read one outcome, so they always agree.
+- **Apply.** A quiet line says exactly what Apply does ("Keeping 3, 9 marked to delete"); long
+  lists of letters become counts, the names on hover. Nothing changes until Apply, which is one
+  action with one Undo: the group's own merge (`merge.approve_merge`: the keepers kept, the others to
+  the delete vault). Every photo marked says "All 12 are marked to delete — nothing will be kept"
+  and asks once more on screen; then the photos go through the Delete flow (red X, Delete marked
+  photos; Waiting for approval rejects its own), with Undo.
+- **Brought back.** A photo a stack decision sent to the delete vault rejoins its stack undecided
+  when brought back, so it can be compared again (CC-043).

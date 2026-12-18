@@ -189,13 +189,13 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
   "Review › Edit": [() => rightClick(/^Edit/), () => screen.findByRole("dialog", { name: "Edit view" })],
   "Review › Underwater fix": [() => rightClick(/^Underwater fix/), () => screen.findByRole("dialog", { name: "Underwater fix" })],
   "Review › Set owner…": [() => rightClick(/^Set owner/), () => screen.findByRole("dialog", { name: "Set owner" })],
-  "Review › Delete marked photos…": [() => rightClick(/^Delete marked photos/), () => screen.findByRole("dialog", { name: "Delete marked photos" })],
+  "Review › Delete marked photos…": [() => rightClick(/^Delete marked photos/), () => screen.findByRole("dialog", { name: "Trash" })],
   "Review › Delete vault": [
     async () => {
       fireEvent.click(await within(sidebar()).findByRole("button", { name: "Open Trash" }));
       fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Delete vault/ }));
     },
-    () => screen.findByRole("dialog", { name: /vault/i }),
+    () => screen.findByRole("dialog", { name: "Trash" }),
   ],
   "Albums › Album editor…": [() => fireEvent.click(tab("Albums")), () => screen.findByRole("region", { name: "Albums" })],
   "Albums › New album…": [async () => fireEvent.click(await within(sidebar()).findByRole("button", { name: /^New album/ })), () => screen.findByRole("button", { name: /Create album/ })],

@@ -9,7 +9,7 @@ import { Calendar, Check, Trash } from "lucide-react";
 import { ApiCallError, call, callAll, photoImage } from "../api/client";
 import type { CopyGroup, PhotoSummary, SimilarShotGroup, WaitingImport, WaitingPhoto } from "../api/types";
 import { LargeView } from "../components/LargeView";
-import { CompareWindow } from "../similar/CompareWindow";
+import { CompareWindow, sendToDeleteVault } from "../similar/CompareWindow";
 import { RedX } from "../components/PhotoCell";
 import { parseAnswer, takenWords } from "../components/IssuesBox";
 import { photoStore } from "../state/photoStore";
@@ -585,6 +585,13 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
             void reload();
           }}
           onOpenLarge={(ids, start) => setLarge({ ids, start })}
+          onDeleteAll={async (photos) => {
+            // every shot marked to delete: waiting ones are rejected (Ctrl+Z here brings them back), archived ones deleted
+            const waiting = photos.filter((p) => byId.has(p.photo_id)).map((p) => p.photo_id);
+            const archived = photos.filter((p) => !byId.has(p.photo_id));
+            if (waiting.length) await runBatch("reject", waiting);
+            return archived.length ? sendToDeleteVault(archived) : null;
+          }}
         />
       )}
       {large && (

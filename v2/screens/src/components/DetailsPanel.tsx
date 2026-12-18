@@ -6,7 +6,7 @@
  * Favourite and Red X happen at once.
  */
 import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate } from "../api/filters";
 import type { ColourLabel, PhotoAlbum, PhotoDetail } from "../api/types";
@@ -16,6 +16,8 @@ import type { Marks } from "../state/useMarks";
 import { IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from "./IssuesBox";
 import { COLOUR_HEX, LEVEL_NAMES, waitingLevel } from "./PhotoCell";
 import { Section } from "./Section";
+import { SimilarAgain } from "../similar/SimilarAgain";
+import { stackStore } from "../similar/stacks";
 
 export interface Staged {
   rating?: number;
@@ -172,6 +174,8 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   const [dateText, setDateText] = useState("");
   const [zoomed, setZoomed] = useState(false);
   const quickEdit = useQuickEdits(onChanged);
+  // A stack decided, undone or changed elsewhere: the photo's issues (and its Compare N) are asked again.
+  const stacks = useSyncExternalStore(stackStore.subscribe, stackStore.getVersion);
 
   useEffect(() => {
     setCorrecting(false);
@@ -195,7 +199,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
     return () => {
       live = false;
     };
-  }, [single, refresh]);
+  }, [single, refresh, stacks]);
 
   // After the photo's own reset above, so a Correct date asked for on opening stays open.
   useEffect(() => {
@@ -332,6 +336,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   return (
     <aside className="details" aria-label="Details">
       {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} />}
+      {!detail.issues.includes("similar_stack") && <SimilarAgain photoId={summary.photo_id} />}
       {!inLarge && (
         <div className={`preview${zoomed ? " zoomed" : ""}`}>
           <img src={photoImage(summary, zoomed ? "full" : "large")} alt={summary.file_name} />

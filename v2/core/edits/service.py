@@ -52,7 +52,7 @@ signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
 """
 from __future__ import annotations
 
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, ImageSize, JobId, Page, PhotoId, PhotoSummary
@@ -63,6 +63,10 @@ EditKind = Literal["quick_fix", "auto_enhance", "red_eye", "straighten", "crop",
 """'underwater' is listed so get_edits can show it; only core.underwater adds or changes it."""
 
 RotationKind = Literal["quarter_turns", "straighten"]
+
+CropSuggestionKind = Literal["corners", "border", "framing"]
+CropShape = Literal["free", "as_taken", "square", "4:3", "3:2", "7:5", "16:9"]
+CropOrientation = Literal["wide", "tall"]
 
 
 class NewEdit(TypedDict):
@@ -107,6 +111,37 @@ class EyePosition(TypedDict):
 class StraightenAngle(TypedDict):
     angle: float                   # degrees, clockwise positive; 0.0 when the photo looks level
     confident: bool                # False: no clear horizon or edge was found
+
+
+class CropParams(TypedDict):
+    """A crop instruction's settings, ready for add_edit or update_edit (CC-028)."""
+    shape: CropShape
+    orientation: CropOrientation
+    left: float                    # fractions 0..1 of the crop tool's picture (see find_crop_suggestions)
+    top: float
+    right: float
+    bottom: float
+
+
+class CropSuggestion(TypedDict):
+    """One "Crop for me" suggestion (CC-028)."""
+    kind: CropSuggestionKind       # corners: empty corners after straightening; border: a scan's
+                                   # border; framing: a better composition
+    crop: CropParams
+    angle: float | None            # border only: set the photo's straighten to this angle (0.0: none)
+                                   # before the crop; None leaves the straighten as it is
+    reason: str                    # plain words: "Finds the print and squares it"
+    print_corners: NotRequired[list[list[float]]]   # border only (CC-044): the print's four corners, top
+                                   # left first and clockwise, as [x, y] fractions of the photo upright
+                                   # (before any straighten); it may be no rectangle (seen at an angle)
+
+
+class CropSuggestions(TypedDict):
+    photo_id: PhotoId
+    angle: float                   # the straighten angle the corners and framing crops were worked out for
+    suggestions: list[CropSuggestion]   # corners first, then border, then framing (own shape first)
+    notes: list[str]               # what was looked for and not found, or cannot be done yet:
+                                   # "No print with clear edges was found."
 
 
 class RotationPreview(TypedDict):
@@ -248,6 +283,32 @@ def get_straighten_angle(ctx: RequestContext, photo_id: PhotoId) -> StraightenAn
     """
     from core.edits import _look
     return _look.get_straighten_angle(ctx, photo_id)
+
+
+@contract
+def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[CropSuggestionKind] | None = None,
+                          angle: float | None = None, shape: CropShape | None = None,
+                          orientation: CropOrientation | None = None) -> CropSuggestions:
+    """Crop for me: suggested crops the operator can accept or adjust (CC-028).
+
+    Why: trimming the empty corners after straightening, cropping a photo of a print to the print,
+    or framing the subject well by hand is slow (operator, 2026-12-17).
+    Outcome: for one photo, suggestions of the kinds asked for (all three when kinds is None):
+    corners (offered whenever the photo is straightened: the largest crop with no empty corner,
+    in the photo's shape or the crop shape chosen; exact geometry, fast), border (a print lying
+    on a desk or a scanner: the straight crop inside it, the angle that squares it and its four
+    corners; none when no print has clear edges, never a guess, CC-044) and framing (the faces, else the most eye-catching part, on the thirds
+    or in the centre, never cutting a face, in the photo's own shape and 4:3, 3:2, 16:9 and
+    square). Each crop is given as fractions of the crop tool's picture: the photo upright,
+    drawn with every active instruction but its crop, straightened by angle (the photo's saved
+    straighten angle when None; a border suggestion's own angle for that suggestion). Save it as
+    the photo's crop after its straighten. shape and orientation are the crop shape chosen in
+    the crop tool (the photo's crop's shape when None). Nothing is saved; no file is written.
+    Errors: NOT_FOUND, INVALID_INPUT (a video, an unknown kind, shape or orientation, an empty
+    kinds list, angle outside -45..45), EXTERNAL_FAILED (the file cannot be read).
+    """
+    from core.edits import _autocrop
+    return _autocrop.find_crop_suggestions(ctx, photo_id, kinds, angle, shape, orientation)
 
 
 @contract

@@ -82,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     sock = socket.socket(family, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind((args.host, args.port))
+    # Listen now, before "ready" is printed: the window connects as soon as it reads that line,
+    # and start-up work after it (catch-ups, uvicorn's own start) can take seconds. Connections
+    # made meanwhile wait in the queue instead of being refused.
+    sock.listen(128)
     port = sock.getsockname()[1]
 
     guard = Guard.local(port, extra_hosts=args.allow_host, extra_origins=args.allow_origin,

@@ -253,8 +253,13 @@ def get_merge_view(ctx: RequestContext, kind: MergeKind, target_id: int,
     """Open the compare view on a duplicate group, a similar group or a sidecar conflict. With kept
     photos given, it shows what the merge will do to them; with None, only the photos and their details.
 
-    Errors: NOT_FOUND, INVALID_INPUT (a kept photo not in the group), CONFLICT (the group is already
-    settled), NOT_AVAILABLE (similar_group with similar_photos off).
+    A similar group is its photos still in the archive (members in the delete vault are left out), and
+    it opens even when settled or kept all, so the kept photos can be compared and decided again;
+    the photos already in the vault stay rejected (CC-046).
+
+    Errors: NOT_FOUND, INVALID_INPUT (a kept photo not in the group), CONFLICT (a duplicate group
+    already settled; a similar group with fewer than two photos left), NOT_AVAILABLE (similar_group
+    with similar_photos off).
     """
     return _impl.merge_view(kind, target_id, kept_photo_ids, None)  # type: ignore[return-value]
 

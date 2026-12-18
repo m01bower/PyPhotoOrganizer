@@ -204,6 +204,7 @@ CREATE INDEX idx_unique_year ON UniquePhotos(create_year);
 CREATE INDEX idx_file_name_prefix ON UniquePhotos(file_name);
 CREATE INDEX idx_unique_photo_id ON UniquePhotos(photo_id);
 CREATE INDEX idx_unique_root_year ON UniquePhotos(root_id, create_year);
+CREATE INDEX idx_unique_root_path ON UniquePhotos(root_id, relative_path);  -- the files of one archive folder [schema 4]
 CREATE INDEX idx_unique_date_level ON UniquePhotos(date_level);
 CREATE INDEX idx_unique_import_session ON UniquePhotos(import_session_id);
 CREATE INDEX idx_unique_cluster ON UniquePhotos(cluster_status, cluster_pass);
@@ -405,6 +406,7 @@ CREATE INDEX idx_staging_hash ON ImportStaging(file_hash);
 CREATE INDEX idx_staging_content ON ImportStaging(content_hash);
 CREATE INDEX idx_staging_photo ON ImportStaging(photo_id);
 CREATE INDEX idx_staging_queued ON ImportStaging(status) WHERE status = 'Queued';
+CREATE INDEX idx_staging_folder ON ImportStaging(replace(source_path, '\', '/'));  -- a folder's files (C3) [schema 4]
 
 -- Sidecars: new [D-17]. Every sidecar stored byte for byte with its pairing
 -- strength, including each version written on export or read on check-in.
@@ -458,6 +460,7 @@ CREATE INDEX idx_evidence_hash ON MetadataEvidence(file_hash);
 CREATE INDEX idx_evidence_tag ON MetadataEvidence(tag_name);
 CREATE INDEX idx_evidence_photo_tag ON MetadataEvidence(photo_id, tag_name);
 CREATE INDEX idx_evidence_session ON MetadataEvidence(session_id);
+CREATE INDEX idx_evidence_staging ON MetadataEvidence(staging_id);  -- one file's evidence [schema 4]
 
 -- EventClues: new. Folder words, keywords, XMP events and album names per file.
 CREATE TABLE EventClues (
@@ -472,6 +475,7 @@ CREATE TABLE EventClues (
 );
 CREATE INDEX idx_clues_photo ON EventClues(photo_id);
 CREATE INDEX idx_clues_type_value ON EventClues(clue_type, value);
+CREATE INDEX idx_clues_staging ON EventClues(staging_id);  -- one file's clues [schema 4]
 
 -- DateEvidence: new. Each date found for a photo, its source and points.
 -- Recalculated when the rules change; rules_version says which rules made it.
@@ -1027,6 +1031,7 @@ CREATE UNIQUE INDEX idx_gps_one_approved ON PhotoGPS(photo_id) WHERE status = 'a
 CREATE INDEX idx_gps_latlon ON PhotoGPS(latitude, longitude);
 CREATE INDEX idx_gps_suggested ON PhotoGPS(photo_id) WHERE status = 'suggested';
 CREATE INDEX idx_gps_place ON PhotoGPS(country, region, city);
+CREATE INDEX idx_gps_photo ON PhotoGPS(photo_id, status);  -- every position of a photo [schema 4]
 
 CREATE TABLE SavedPlaces (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

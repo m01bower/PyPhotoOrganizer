@@ -47,9 +47,9 @@ function view(extra: Partial<MergeView> = {}): MergeView {
   };
 }
 
-function key(k: string) {
+function key(k: string, ctrlKey = false) {
   act(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey, bubbles: true }));
   });
 }
 
@@ -70,9 +70,10 @@ describe("compare words", () => {
     expect(finishWords(view({ choices_needed: 1 }), ["B"], ["A"])).toBe("Choose 1 detail above to finish");
     expect(finishWords(view(), ["A", "B", "C"], [])).toBe("Keep all 3");
     const col = view().columns[0];
-    expect(outcome(col, {}, 0)).toBeNull();
-    expect(outcome(col, {}, 1)).toBe("trash"); // not kept once another one is
-    expect(outcome(col, { 1: "keep" }, 1)).toBe("keep");
+    expect(outcome(col, {})).toBeNull();
+    expect(outcome(col, { 2: "keep" })).toBe("trash"); // not kept once another one is
+    expect(outcome(col, { 2: "trash" })).toBe("keep"); // kept once another one is marked to delete
+    expect(outcome(col, { 1: "keep" })).toBe("keep");
   });
 
   it("shows each value in plain words, as the boards do", () => {
@@ -111,8 +112,8 @@ describe("compare side by side", () => {
     expect(screen.getByText("Sharpest")).toBeTruthy();
     expect(screen.getAllByText("Blank")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Choose a photo to keep" })).toBeNull(); // the board shows no finish button yet
-    key("Enter"); // Enter explains
-    expect(await screen.findByText(/Choose at least one photo to keep/)).toBeTruthy();
+    key("Enter", true); // Ctrl+Enter applies; nothing marked yet, so it explains
+    expect(await screen.findByText(/Nothing marked yet: D marks a photo to delete/)).toBeTruthy();
     expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep only B, the sharpest" }));
     await screen.findByText("You are keeping B");
@@ -124,7 +125,7 @@ describe("compare side by side", () => {
     expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
-  it("uses K, D, O and Enter, and waits for a detail to be chosen", async () => {
+  it("uses K, O and Ctrl+Enter, and waits for a detail to be chosen", async () => {
     engine.on("merge/get_merge_view", () => view());
     engine.on("merge/preview_merge", (p) => {
       const chosen = (p.choices as Record<string, string>).caption ?? null;
@@ -145,13 +146,13 @@ describe("compare side by side", () => {
     key("k"); // C
     await screen.findByText("You are keeping A and C");
     expect(await screen.findByRole("button", { name: "Choose 1 detail above to finish" })).toBeTruthy();
-    key("Enter");
+    key("Enter", true);
     expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
     expect(screen.getByText("1 detail needs your choice")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /Lagoon\s*From C/ }));
     await screen.findByRole("button", { name: "Keep A and C, move B to Trash" });
     expect(screen.getByText(/Keep both linked/)).toBeTruthy();
-    key("Enter");
+    key("Enter", true);
     await waitFor(() => expect(engine.callsTo("merge/approve_merge")).toHaveLength(1));
     expect(engine.callsTo("merge/approve_merge")[0]).toMatchObject({ kept_photo_ids: [1, 3], choices: { caption: "photo:3" } });
     key("o"); // keep only C

@@ -283,3 +283,16 @@ def test_drafts_write_all_or_nothing(impl, ctx):
     assert albums.list_album_drafts(ctx)["items"] == []
     assert code_of(lambda: albums.add_album_draft_change(ctx, "nope", {"change_type": "delete", "album_ref": "2",
                                                                        "payload": {}})) is ErrorCode.NOT_FOUND
+
+
+def test_a_smart_album_with_no_rules_holds_every_photo(impl, ctx):
+    # D-47: no rules means every photo, exactly Photos › All photos; one rule narrows it.
+    empty = {"version": 1, "include_in_review": False, "root": {"type": "group", "negate": False, "items": []}}
+    a = albums.create_album(ctx, {"name": "Everything", "parent_id": None, "membership": "filter", "rules": empty})
+    every = filters.list_photos(ctx, filters.get_node_filter(ctx, "library:all"), page_size=1)["total"]
+    assert a["photo_count"] == every > 0
+    assert albums.list_album_photos(ctx, a["album_id"], page_size=1)["total"] == every
+    four_up = {"type": "rule", "kind": "rating", "number_ranges": [{"min": 4, "max": None}]}
+    narrowed = albums.update_album(ctx, a["album_id"], {"rules": {**empty, "root": {**empty["root"], "items": [
+        {"join": "and", "node": four_up}]}}})
+    assert 0 < narrowed["photo_count"] < every

@@ -14,7 +14,11 @@ Where the copies are recorded: one FileLocations row per copy the album made
 (a unique key), storage_backend the target type, cloud_bucket the target's
 identity (the export root ID, or the Google album title), relative_path the
 copy below the root (or "<Google album ID>/<media item ID>"), verified_at
-when it was copied, file_hash the revision copied. AlbumPhotos belongs to
+when it was copied, file_hash the revision copied. What the copy was drawn
+with (CC-029: the photo's edit state, "" for the file's own bytes) and its
+size are kept in the audit entry that recorded it (fields export_copy and
+export_copy_put_back), as the schema has no column for them; a copy is out of
+date when its member's revision or edit state changed. AlbumPhotos belongs to
 C9, which deletes a member's row when it leaves a hand-picked album, so a
 copy record kept there would be lost exactly when sync deletions needs it.
 
@@ -29,14 +33,16 @@ Layout of the copies at the target (folder is relative to the target):
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
 from typing import Any
 
 import core.albums.service as albums
+import core.images.service as images
 from core.contracts.context import RequestContext
-from core.contracts.errors import invalid
+from core.contracts.errors import ServiceError, invalid
 from core.shared import runtime
 from core.shared.storage import safe_name
 
@@ -81,6 +87,7 @@ class Want:
     order: int
     original_name: str
     taken: str | None
+    edit_state: str = ""                    # "" when the copy is the archive file's bytes (CC-029)
 
 
 @dataclass(frozen=True)
@@ -91,6 +98,8 @@ class Copy:
     backend: str
     bucket: str
     rel: str
+    edit_state: str = ""                    # what the copy was drawn with (CC-029)
+    size: int | None = None                 # its size when written, if recorded
 
     @property
     def folder(self) -> str:
@@ -123,7 +132,7 @@ def settings(ctx: RequestContext, album_id: int) -> Settings:
 
 # --- what the album should hold ---------------------------------------------------------------
 
-def _photos(ctx: RequestContext, album_id: int, below: bool) -> list[int]:
+def photos(ctx: RequestContext, album_id: int, below: bool) -> list[int]:
     out: list[int] = []
     cursor: str | None = None
     while True:
@@ -146,7 +155,7 @@ def _children(ctx: RequestContext, album_id: int) -> list[tuple[int, str]]:
 
 
 def _tree(ctx: RequestContext, album_id: int, folder: str) -> list[tuple[str, list[int]]]:
-    out = [(folder, _photos(ctx, album_id, below=False))]
+    out = [(folder, photos(ctx, album_id, below=False))]
     for child_id, child_name in _children(ctx, album_id):
         out += _tree(ctx, child_id, f"{folder}/{safe_name(child_name)}".lstrip("/"))
     return out
@@ -155,14 +164,14 @@ def _tree(ctx: RequestContext, album_id: int, folder: str) -> list[tuple[str, li
 def layout(ctx: RequestContext, s: Settings) -> list[tuple[str, list[int]]]:
     """(folder, photo IDs in album order) for every folder the album fills at its target."""
     if s.target_type == "google_photos" or (s.shape == "one_folder" and s.target_type != "meural"):
-        return [("", _photos(ctx, s.album_id, below=True))]
+        return [("", photos(ctx, s.album_id, below=True))]
     if s.target_type == "meural":
         if s.shape == "one_folder":
-            return [(MEURAL_FOLDERS[0], _photos(ctx, s.album_id, below=True))]
-        groups = [(MEURAL_FOLDERS[0], _photos(ctx, s.album_id, below=False))]
+            return [(MEURAL_FOLDERS[0], photos(ctx, s.album_id, below=True))]
+        groups = [(MEURAL_FOLDERS[0], photos(ctx, s.album_id, below=False))]
         for i, (child_id, _name) in enumerate(_children(ctx, s.album_id)):
             folder = MEURAL_FOLDERS[min(i + 1, 3)]
-            groups.append((folder, _photos(ctx, child_id, below=True)))
+            groups.append((folder, photos(ctx, child_id, below=True)))
         return groups
     return _tree(ctx, s.album_id, "")
 
@@ -191,8 +200,16 @@ def wants(ctx: RequestContext, s: Settings) -> list[Want]:
             out.append(Want(folder=folder, photo_id=pid, file_hash=row["file_hash"], root_id=row["root_id"],
                             rel=row["relative_path"], order=orders[folder],
                             original_name=os.path.basename(row["file_name"].replace("\\", "/")),
-                            taken=row["create_datetime"]))
+                            taken=row["create_datetime"], edit_state=_edit_state(ctx, pid)))
     return out
+
+
+def _edit_state(ctx: RequestContext, photo_id: int) -> str:
+    """The member's edit state (CC-029); "" when it cannot be read now (copying it reports why)."""
+    try:
+        return images.run_get_edit_state(ctx, photo_id)
+    except ServiceError:
+        return ""
 
 
 # --- what it holds ----------------------------------------------------------------------------
@@ -201,13 +218,33 @@ def location_key(album_id: int, backend: str, bucket: str, folder: str) -> str:
     return f"album_export:{album_id}:{backend}:{bucket}:{folder}"
 
 
+def _drawn(album_id: int) -> dict[str, tuple[str, int | None]]:
+    """Each copy's (edit state, size) from the newest audit entry that wrote it."""
+    out: dict[str, tuple[str, int | None]] = {}
+    for (value,) in runtime.db().query(
+            "SELECT new_value FROM ChangeLog WHERE target_type = 'album' AND target_id = ? "
+            "AND field IN ('export_copy', 'export_copy_put_back') ORDER BY id", (str(album_id),)):
+        v = json.loads(value) if value else None
+        if isinstance(v, dict) and v.get("copy"):
+            out[v["copy"]] = (str(v.get("edits") or ""), v.get("size"))
+    return out
+
+
 def copies(album_id: int) -> list[Copy]:
+    drawn = _drawn(album_id)
     rows = runtime.db().query(
         "SELECT f.id, f.file_hash, f.storage_backend, f.cloud_bucket, f.relative_path, u.photo_id "
         "FROM FileLocations f JOIN UniquePhotos u ON u.file_hash = f.file_hash "
         "WHERE f.location_type LIKE ? ORDER BY f.id", (f"album_export:{album_id}:%",))
     return [Copy(id=r["id"], photo_id=r["photo_id"], file_hash=r["file_hash"], backend=r["storage_backend"],
-                 bucket=r["cloud_bucket"] or "", rel=r["relative_path"]) for r in rows]
+                 bucket=r["cloud_bucket"] or "", rel=r["relative_path"],
+                 edit_state=drawn.get(r["relative_path"], ("", None))[0],
+                 size=drawn.get(r["relative_path"], ("", None))[1]) for r in rows]
+
+
+def current(w: Want, c: Copy) -> bool:
+    """The copy holds the member as it is now: the same revision drawn with the same edits."""
+    return c.file_hash == w.file_hash and c.edit_state == w.edit_state
 
 
 def plan(ctx: RequestContext, s: Settings) -> Plan:
@@ -224,8 +261,8 @@ def plan(ctx: RequestContext, s: Settings) -> Plan:
     gone += [c for k, c in here.items() if k not in wanted]
     add = [w for w in want_list if (w.folder, w.photo_id) not in here]
     held = [(w, here[(w.folder, w.photo_id)]) for w in want_list if (w.folder, w.photo_id) in here]
-    replace = [(w, c) for w, c in held if c.file_hash != w.file_hash]
-    same = [(w, c) for w, c in held if c.file_hash == w.file_hash]
+    replace = [(w, c) for w, c in held if not current(w, c)]
+    same = [(w, c) for w, c in held if current(w, c)]
     return Plan(add=add, replace=replace, gone=gone, copies=have, wants=want_list, same=same)
 
 

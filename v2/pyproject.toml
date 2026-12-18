@@ -10,7 +10,10 @@ requires-python = ">=3.12"
 dependencies = ["Pillow>=10", "pillow-heif>=0.16", "numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29",
                 "keyring>=24",
                 # The holiday catalogue (core/filters/_catalogue.py): offline, MIT; pinned so holiday keys stay put.
-                "holidays==0.111"]
+                "holidays==0.111",
+                # Crop for me (core/edits/_border.py, _framing.py, CC-028): offline, Apache 2.0; 4.x because
+                # 5.x no longer ships the Haar face detector files (cv2/data) the framing uses.
+                "opencv-python-headless==4.14.0.94"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "httpx>=0.27"]
@@ -23,7 +26,10 @@ include = ["core*", "api*"]
 [tool.setuptools.package-data]
 "core.shared" = ["exiftool.config"]
 "core.db" = ["schema.sql"]
+# Crop for me's print finder (core/edits/_printfinder.py, CC-044): U-2-Net-p, Apache 2.0, run by cv2.dnn.
+"core.edits" = ["models/u2netp.onnx", "models/u2netp.LICENSE.txt", "models/face_detection_yunet_2023mar.onnx", "models/face_detection_yunet_2023mar.LICENSE.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["slow: long benchmarks, skipped unless PYPHOTO_SLOW=1 (tests/modules/edits/test_print_finder_bench.py)"]

@@ -80,7 +80,7 @@ def read_words(text: str) -> list[SearchChip]:
 def find_photos(ctx: RequestContext, text: str, cursor: str | None, page_size: int | None) -> FoundPhotos:
     chips = read_words(check_text(text))
     f = make_filter(*[c["rule"] for c in chips])
-    return {"chips": chips, "filter": f, "photos": list_photos(f, None, None, None, cursor, page_size)}
+    return {"chips": chips, "filter": f, "photos": list_photos(ctx, f, None, None, None, cursor, page_size)}
 
 
 def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None,

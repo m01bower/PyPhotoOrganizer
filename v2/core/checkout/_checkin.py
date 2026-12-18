@@ -4,7 +4,9 @@ Each copy is read from where it was written (root + relative path) with the side
 went out with it, and compared with what went out (the check-out's audit entry):
 - image and sidecars byte for byte the same: Returned unchanged
 - the picture itself changed (decoded pixels differ): pixels_changed, In review; approving
-  it files the copy as a new revision (archive.run_add_revision, reason check_in)
+  it files the copy as a new revision (archive.run_add_revision, reason check_in). When the copy
+  went out drawn with the photo's edits (CC-029), those edits are taken off the photo (they are
+  in its new file) and its turn is set so it shows as it did, plus any turn made since
 - the archive picture was replaced while the copy was out: conflict, In review
 - Date, Keywords, Rating or Place changed: metadata_changed. A new value that disagrees
   with an approved archive value is a conflict. With a conflict, or with Review before
@@ -226,6 +228,7 @@ def decide(ctx: RequestContext, check_out_ids: Any, approve: bool) -> BatchResul
             if approve:
                 if rec.get("pixels_changed"):
                     _add_revision(ctx, co)
+                    _take_off_drawn(ctx, db, co)
                 apply(ctx, co["photo_id"], [ch for ch in rec.get("changes", []) if ch["field"] != PICTURE])
             _set_status(ctx, db, co, "Accepted" if approve else "Returned changed")
             changed += 1
@@ -241,6 +244,33 @@ def _add_revision(ctx: RequestContext, co: sqlite3.Row) -> None:
         archive.run_add_revision(ctx, co["photo_id"], co["root_id"], co["relative_path"], "check_in")
     except ServiceError as e:
         raise c.ItemFailed(e.code, e.message) from e
+
+
+_CYCLE = [1, 6, 3, 8]                  # the orientation flag after each clockwise quarter turn from 1
+
+
+def _take_off_drawn(ctx: RequestContext, db: Database, co: sqlite3.Row) -> None:
+    """After an edited copy came back as the new file: remove the edits drawn into it, and turn the
+    photo so its new file (upright, flag 1) shows with only the turns made since it went out."""
+    import core.edits.service as edits
+    pid = co["photo_id"]
+    out = c.record(db, pid, "check_out", co["id"]) or {}
+    if "edits_drawn" not in out:
+        return
+    try:
+        active = {r[0] for r in db.query("SELECT id FROM PhotoEdits WHERE photo_id = ? AND state = 'active'", (pid,))}
+        for edit_id in out["edits_drawn"]:
+            if edit_id in active:
+                edits.remove_edit(ctx, pid, edit_id)
+        row = db.query_one("SELECT orientation FROM PhotoFields WHERE photo_id = ?", (pid,))
+        now, sent = (int(row[0]) if row and row[0] else 1), int(out.get("orientation_drawn") or 1)
+        if now in _CYCLE and sent in _CYCLE:
+            since = (_CYCLE.index(now) - _CYCLE.index(sent)) % 4
+            turns = (since - _CYCLE.index(now)) % 4
+            if turns:
+                edits.update_orientation(ctx, [pid], turns)
+    except ServiceError as e:
+        raise c.ItemFailed(e.code, f"the new file is in, but its edits could not be taken off: {e.message}") from e
 
 
 def _set_status(ctx: RequestContext, db: Database, co: sqlite3.Row, status: str) -> None:

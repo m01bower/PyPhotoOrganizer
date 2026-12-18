@@ -93,12 +93,25 @@ def _counts(album_id: AlbumId) -> tuple[int, int, int]:
     return new, changed, gone
 
 
+STANDIN_BYTES = 4_000_000                   # every made-up photo's file size, for the no-rules warning
+
+
+def _no_rules(album_id: AlbumId) -> dict[str, int] | None:
+    """A smart album with no rules holds every photo (D-47, CC-042)."""
+    import core.albums.service as albums
+    a = albums.get_album(RequestContext.new("job"), album_id)
+    if a["membership"] != "filter" or ((a["rules"] or {}).get("root") or {}).get("items"):
+        return None
+    n = len(_members(album_id))
+    return {"photos": n, "bytes": n * STANDIN_BYTES}
+
+
 def _shape(album_id: AlbumId) -> AlbumExport:
     s = _settings(album_id)
     new, changed, gone = _counts(album_id)
     out = {k: v for k, v in s.items() if k != "copies"}
     return {"album_id": album_id, **out, "new": new, "changed": changed, "gone": gone,  # type: ignore[typeddict-item]
-            "exported_count": len(s["copies"])}
+            "exported_count": len(s["copies"]), "no_rules": _no_rules(album_id)}
 
 
 def _check_template(template: Any) -> None:
@@ -196,14 +209,14 @@ def preview_refresh_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan
         new, changed, gone = _counts(album_id)
         mirror = bool(s["sync_deletions"])
         return {"add": new, "replace": changed, "remove": gone if mirror else 0, "missing": 0, "extra_files": [],
-                "left_alone": [], "mirror": mirror}
+                "left_alone": [], "mirror": mirror, "no_rules": _no_rules(album_id)}
 
 
 def preview_rebuild_export(ctx: RequestContext, album_id: AlbumId) -> ExportPlan:
     with fakes.lock():
         s = _enabled(album_id)
         return {"add": len(_members(album_id)), "replace": 0, "remove": len(s["copies"]), "missing": 0,
-                "extra_files": [], "left_alone": [], "mirror": False}
+                "extra_files": [], "left_alone": [], "mirror": False, "no_rules": _no_rules(album_id)}
 
 
 def _check_target(album_id: AlbumId) -> dict[str, Any]:

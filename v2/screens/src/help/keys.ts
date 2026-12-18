@@ -54,10 +54,24 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     group: "Changing things",
     items: [
       { keys: "Ctrl+Z", words: "Undo the last marks change", id: "undo", std: "Ctrl+Z" },
-      { keys: "Ctrl+Del", words: "Delete marked photos", id: "delete_marked", std: "Ctrl+Delete" },
-      { keys: "Delete", words: "Delete the marked or selected photos (asks first)" },
+      { keys: "Ctrl+Del", words: "Trash: delete the marked photos", id: "delete_marked", std: "Ctrl+Delete" },
+      { keys: "Delete", words: "Trash: delete the marked or selected photos (asks first)" },
       { keys: "Ctrl+S", words: "Write album changes (Albums tab)" },
       { keys: "Ctrl+Enter", words: "Start the import (Import tab)" },
+    ],
+  },
+  {
+    group: "Edit view",
+    items: [
+      { keys: "Q", words: "Quick Fix (Edit view)" },
+      { keys: "C", words: "Crop by hand (Edit view)" },
+      { keys: "Shift+C", words: "Crop for me: finds a print on a desk, carpet or scanner, or suggests a crop (Edit view)" },
+      { keys: "Up and Down arrows", words: "Step through Crop for me's suggestions" },
+      { keys: "Enter, Esc", words: "Crop as shown, or cancel the crop (Edit view)" },
+      { keys: "Arrow keys, Shift+arrow", words: "Move the crop corner, side or box grabbed last by 1 screen dot, or 10 (crop tool)" },
+      { keys: "Ctrl+wheel, Space+drag", words: "Zoom in or out, and move around a zoomed photo (crop tool)" },
+      { keys: "S", words: "Straighten for me (Edit view)" },
+      { keys: "R", words: "Turn right (Edit view)" },
     ],
   },
   {
@@ -65,8 +79,14 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     items: [
       { keys: "A, D, C", words: "Approve, reject, correct the date (Waiting for approval)" },
       { keys: "K, D, O", words: "Keep, Trash, keep only this (compare)" },
+      { keys: "D again", words: "Unmark it (compare); once photos are marked to delete, the unmarked ones are kept" },
+      { keys: "Enter, O", words: "Keep only this one: every other photo is marked to delete (compare)" },
+      { keys: "Ctrl+Enter", words: "Apply: keep and delete as the status line says (compare)" },
+      { keys: "Ctrl+Z", words: "Undo the last mark (compare)" },
+      { keys: "G", words: "Side by side or grid (compare)" },
+      { keys: "Right-click", words: "Keep this one, Keep only this one, Mark to delete, Unmark, Open large (compare)" },
       { keys: "L", words: "Leave this group for later (Needs review)" },
-      { keys: "I", words: "Show or hide details (large view)", id: "details", std: "I" },
+      { keys: "I", words: "Show or hide details (large view and compare)", id: "details", std: "I" },
     ],
   },
 ];

@@ -100,7 +100,7 @@ class PhotoSummary(TypedDict):
     thumbnail_version: int         # part of the thumbnail address, with the file hash
     file_hash: str                 # the current revision's hash (thumbnail address; SD-13)
     has_issue: bool                # at least one PhotoIssues row: the grid's issue badge (CC-004)
-    is_edited: bool                # at least one active edit instruction (CC-004)
+    is_edited: bool                # has edits: an active edit instruction, or a turn or flip of its own (CC-040)
     stack_id: int | None           # its open similar group (stack); None when not in a stack (CC-004)
 
 

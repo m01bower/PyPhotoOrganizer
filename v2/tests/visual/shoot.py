@@ -21,9 +21,13 @@ real import of made-up photos (no albums, saved filters or marks of the operator
 the very first start (a new database, no archive disk). albums: the Albums tab on the boards'
 library, frame by frame of the approved album mockup (designs AlbumsCoverWall... in docs/v2/screens).
 fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-start: the first start, area by area. fresh-all: every
-other area after the first import, then marking, and importing a second time. fresh-delete, vault-by-hand, vault-unplugged:
-Delete always has a delete vault (CC-026); a scene's "prepare" (tests/visual/scene_vault.py) makes its state on its copy.
-backup, backup-problem, backup-refused: Settings › Backup (CC-030), made with the real engine by tests/visual/scene_backup.py.
+other area after the first import, then marking, and importing a second time. trash: Trash's two ways in (D-46).
+fresh-delete, vault-by-hand, vault-unplugged:
+Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
+"module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028).
+backup, backup-problem, backup-refused: Settings › Backup (CC-030), made with the real engine by
+tests/visual/scene_backup.py. compare-again: a stack of six decided, then its three kept compared again (CC-046).
+empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -59,6 +63,16 @@ SCENES: dict[str, dict] = {
             ("FreshAlbumsSmartMade", "AlbumsPicasa", "A smart album made from Favourite: Yes, named and created"),
             ("FreshAlbumsHandPicked", "AlbumsHandPicked", "New album: a hand-picked album, named and created, nothing in it yet"),
             ("FreshSaveSmartAlbum", "SaveSmartAlbum", "Photos: Favourite on the bar, then Save as smart album (frame 8)"),
+        ],
+    },
+    "empty-smart-album": {
+        "library": "fresh",
+        "title": "A smart album with no rules holds every photo (D-47), and its export says so first (CC-042)",
+        "shots": [  # (script in boards/norules.js, design compared, what the shot shows); in this order
+            ("NoRulesNewSmart", "AlbumsNewSmartEmpty", "New smart album, no rules yet: every photo, as All photos shows"),
+            ("NoRulesAlbum", "AlbumsPicasa", "Named and created with no rules: every photo, the quiet line above them"),
+            ("NoRulesExportSetUp", "AlbumExport", "Its export set up to a folder: the warning by the settings"),
+            ("NoRulesExportRefresh", "AlbumExport", "Refresh: the preview says it holds every photo; Refresh still goes ahead"),
         ],
     },
     "albums": {
@@ -106,6 +120,18 @@ SCENES: dict[str, dict] = {
             ("ExportRefreshCopiesOnly", "AlbumExport", "Copies only: files already in the folder are left as they are"),
         ],
     },
+    "export-picture": {
+        "library": "boards",
+        "prepare": "state_export.one_video",
+        "title": "Export: the pictures as you see them (with your edits) or the original files (CC-029); five photos "
+                 "selected, two with a Quick Fix, one marked a video (made up)",
+        "shots": [  # (script in boards/export.js, board compared, what the shot shows)
+            ("ExportPictureEdited", "AlbumExport",
+             "The default, photos as you see them: the video goes as it is (no board for this dialog)"),
+            ("ExportPictureOriginal", "AlbumExport",
+             "The original files chosen: 2 of the photos have edits, which stay behind (no board for this dialog)"),
+        ],
+    },
     "edit-turn": {
         "library": "boards",
         "title": "The Edit view: Turn, a crop that turns with the photo, and the Straighten slider dragged",
@@ -116,6 +142,58 @@ SCENES: dict[str, dict] = {
             ("EditCropAfterTurn", "EditCrop", "The same crop after Turn: it stays on the same part of the photo, now 3 : 4"),
             ("EditStraightenDrag", "EditView", "The Straighten slider in the middle of a drag: the photo turns on screen"),
             ("EditStraightenEnd", "EditView", "The Straighten slider let go: the engine's straightened photo"),
+        ],
+    },
+    "red-x": {
+        "library": "boards",
+        "title": "The red X (D): one drawing on the grid and the large view, growing with the photo; a burst of D shows one message",
+        "shots": [  # (script in boards/marks.js, board compared, what the shot shows)
+            ("RedXGrid", "DeleteMarked", "Two photos marked with D in the grid"),
+            ("RedXLarge", "LargePhoto", "A photo marked with D, opened in the large view: the same X, thicker with the photo"),
+            ("RedXKeyBurst", "PhotoReview", "D pressed five times on one photo: one message that follows the last press"),
+        ],
+    },
+    "crop-for-me": {
+        "library": "boards",
+        "prepare": "scene_crop:paint",
+        "title": "Crop for me (CC-028, CC-044): prints found on a brown desk and a scanner lid, and an ordinary photo with one clear subject",
+        "shots": [  # (script in boards/cropforme.js, board compared, what the shot shows)
+            ("CropForMeDeskLooking", "EditView", "A print on a brown wooden desk, Crop for me just pressed: Looking for the print… on the button and the picture"),
+            ("CropForMeDesk", "EditCrop", "The print found on the desk: its outline with corner dots, the crop box inside it"),
+            ("CropForMeDeskDone", "EditView", "The print's suggestion accepted: squared, then cropped to the print"),
+            ("CropForMeAngled", "EditCrop", "A print on the desk seen at an angle: its outline as it is, the note beside it"),
+            ("CropForMeOrdinary", "EditCrop", "An ordinary photo: No print with clear edges was found, the framing suggestions instead"),
+            ("CropLoupe", "EditCrop", "A corner of the box dragged on the print on the desk: the loupe shows the corner magnified, away from the pointer"),
+            ("EditStateUnedited", "EditView", "A photo with no changes: Not edited beside its name, Show: No changes yet"),
+            ("EditStateEdited", "EditView", "The same photo after Quick Fix: Edited beside its name, Show: With changes"),
+            ("CropForMeNothing", "EditCrop", "A plain wall: nothing found, said plainly; the crop tool stays open on the whole photo to crop by hand"),
+            ("CropForMeScan", "EditCrop", "A print on a scanner lid, Crop for me pressed: the print found, outlined"),
+            ("CropForMeScanDone", "EditView", "The scanned print's suggestion accepted: straightened, then cropped to the print"),
+            ("CropForMeSubject", "EditCrop", "A photo with one clear subject, Crop for me: the framing suggestions to step through"),
+            ("CropForMeSubjectNext", "EditCrop", "The next suggestion chosen"),
+            ("CropForMeSubjectDone", "EditView", "The suggestion accepted"),
+            ("CropForMeCorners", "EditView", "Cropped square, then straightened by hand: the corners crop offered live"),
+            ("CropForMeCornersDone", "EditView", "The corners crop shown and accepted: the crop now after the straighten, as it was shown"),
+            ("StraightenAgain", "EditView", "The crooked print turned, Straighten for me, Crop for me in 4 : 3 accepted, then Straighten for me again: still drawn"),
+        ],
+    },
+    "compare-grid": {
+        "library": "boards",
+        "prepare": "scene_compare:twelve",
+        "title": "Compare with twelve similar photos (D-48): a grid that fits the window, D on nine, the details on",
+        "shots": [  # (script in boards/compare.js, board compared, what the shot shows)
+            ("CompareGrid12", "ComparePhotos", "Twelve similar photos open with C: a grid, every photo as big as it can be, one short line each"),
+            ("CompareGrid12Marked", "CompareKeep", "D on nine photos: the three left unmarked are kept, the status line says so"),
+            ("CompareGrid12Details", "ComparePhotos", "Details on (I): every detail under each photo; the grid scrolls down, never sideways"),
+        ],
+    },
+    "compare-again": {
+        "library": "boards",
+        "prepare": "scene_compare:six",
+        "title": "A stack of six decided (three kept), back in Photos, then the three kept compared again (CC-046)",
+        "shots": [  # (script in boards/compare.js, board compared, what the shot shows)
+            ("CompareAgainPanel", "PhotoReviewSimilar", "After keeping three of six: the panel says You kept these 3, its button Compare these 3 again; no stale Compare 6"),
+            ("CompareAgainOpen", "ComparePhotos", "Compare these 3 again: the three kept, each marked You kept this, ready for a change of mind"),
         ],
     },
     "sidebar": {
@@ -136,6 +214,18 @@ SCENES: dict[str, dict] = {
             ("FreshDeleteDisks", "SettingsAppearance", "Settings › Archive and disks: the delete vault made beside the archive"),
             ("FreshRotateApplied", "UtilRunning", "A photo turned with R, then Utilities › Apply rotations run: needs prior revisions"),
             ("FreshPriorDisks", "SettingsAppearance", "Settings › Archive and disks: prior revisions made beside the archive"),
+        ],
+    },
+    "trash": {
+        "library": "fresh",
+        "title": "Trash (D-46): one window with two ways in, Marked to delete and In the delete vault",
+        "shots": [  # (script in boards/vault.js, board compared, what the shot shows); in this order
+            ("TrashEmpty", "DeleteVault", "Review › Trash › Delete vault on a fresh library: both sections say they are empty"),
+            ("TrashFromDelete", "DeleteMarked", "Three photos selected, the Delete key: Trash at Marked to delete, offering to mark them"),
+            ("TrashAfterDelete", "DeleteVault", "Mark these 3 photos and delete: the window stays open, the photos in the delete vault"),
+            ("TrashFromVault", "DeleteVault", "Two more marked with D, then the sidebar's Delete vault: Trash at In the delete vault"),
+            ("TrashErased", "DeleteVault", "Erase 1 file for good: the record stays, in the Erased files group, opened"),
+            ("TrashForgetAsk", "DeleteVault", "Erase and forget completely…: the confirmation spells out the difference"),
         ],
     },
     "vault-by-hand": {
@@ -277,8 +367,8 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
         os.environ.update(env)
         prepare = SCENES.get(scene, {}).get("prepare")
         if prepare:                            # the scene's own state, on this copy of the library
-            import importlib                   # "module:function" (tests/visual/<module>.py), or scene_vault's
-            module, _, fn = prepare.rpartition(":")
+            import importlib
+            module, _, fn = prepare.rpartition(":" if ":" in prepare else ".")
             getattr(importlib.import_module(f"tests.visual.{module or 'scene_vault'}"), fn)(db, folder)
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
                "out": str(out), "boards": group, "pick_folder": str(folder / SCENES.get(scene, {}).get("pick_folder", "card2")),
