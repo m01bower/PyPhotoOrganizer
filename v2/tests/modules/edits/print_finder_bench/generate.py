@@ -353,6 +353,10 @@ SIZES = ((1400, 1050), (1050, 1400), (1400, 933), (1240, 1700))
 
 
 def make(case: Case) -> tuple[Image.Image, list[Quad]]:
+    if case.group in ("scan", "scan_none"):           # the scanner-app cases (CC-049)
+        from tests.modules.edits.print_finder_bench import scanner
+        a, quads, quality = scanner.make(case)
+        return to_jpeg(a, quality), quads
     rng = np.random.default_rng(case.seed)
     if case.group == "none":
         w, h = SIZES[case.seed % 3]

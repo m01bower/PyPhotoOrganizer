@@ -10,7 +10,8 @@
  * group that needs you, Space shows the focused group large, Esc goes back to the photos.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { call, photoImage } from "../api/client";
+import { call } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type { DuplicateGroupSummary, SettlePreview } from "../api/types";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
@@ -21,6 +22,7 @@ import { RedX } from "../components/PhotoCell";
 import { Filter, Images } from "lucide-react";
 import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
 import "./review.css";
+import { topWindowOpen } from "../state/keyScope";
 
 interface Props {
   startWithRules?: boolean;
@@ -147,7 +149,7 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
   keyState.current = { compareFirst, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".large-view, .compare-view, .modal-back")) return;
+      if (topWindowOpen() || document.querySelector(".large-view, .compare-view, .modal-back")) return;
       const t = e.target as HTMLElement | null;
       e.stopPropagation(); // Photo Review's grid keys wait while Duplicates is open
       if (t && (t.tagName === "INPUT" || t.tagName === "SELECT") && e.key !== "Escape") return;
@@ -189,7 +191,7 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
           const trash = withTick && p.photo_id !== g.kept_photo_id;
           return (
             <span key={p.photo_id} className={`dp-photo${withTick ? (trash ? " trash" : " kept") : ""}`} title={withTick ? (trash ? "Goes to Trash" : "Kept") : undefined}>
-              <img alt={p.file_name} src={photoImage(p, "small")} onDoubleClick={() => onOpenLarge(g.photos.map((x) => x.photo_id), p.photo_id)} />
+              <Thumb photo={p} size="small" alt={p.file_name} onDoubleClick={() => onOpenLarge(g.photos.map((x) => x.photo_id), p.photo_id)} />
               {trash && <RedX />}
             </span>
           );

@@ -7,6 +7,7 @@
  * Everything beside the sidebar sits in Photo Review's grid, whose first column is --side-w.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { topWindowOpen } from "../state/keyScope";
 
 export const SIDE_DEFAULT = 248;
 export const SIDE_MIN = 180;
@@ -60,7 +61,7 @@ export function useSidebarLayout() {
   // Ctrl+B: hide or show the sidebar (a changed key in Settings › Keys arrives as Ctrl+B).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b" || typing(e.target)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b" || typing(e.target) || topWindowOpen()) return;
       e.preventDefault();
       setShown((s) => !s);
     };

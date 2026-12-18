@@ -1,10 +1,14 @@
-"""Crop for me, the print finder (CC-028, CC-044): find a printed photo lying on a desk or a scanner.
+"""Crop for me, the print finder (CC-028, CC-044, CC-049): find a printed photo lying on a desk or a scanner.
 
 What: find_prints(img) finds each print in a picture: a photo lying on wood, carpet, fabric or stone
 and photographed with a phone, or on a scanner's glass or lid. It gives each print's four corners,
 turned and seen at an angle (perspective) as they are.
 Why: the operator's verdict on the scanner-border finder was "it just guesses and does not find a
 picture on a desk top with a brown background" (2026-12-17); he expects what phone scanner apps do.
+Then on this finder: "Crop for me found no borders ... if the photo is put on a dark surface it
+should find it. Like if you scan receipts" (2026-12-17): a borderless print with dark content on a
+dark desk, which the backdrop model cannot tell from the desk, is found by its straight edges
+(_scanfinder.py).
 Outcome: the prints found with clear edges on all four sides, largest first; none when it is not
 sure. It never guesses: an ordinary photo gives none (benchmark: tests/modules/edits/
 print_finder_bench, where it was chosen against other designs).
@@ -12,7 +16,9 @@ print_finder_bench, where it was chosen against other designs).
 How, on a copy shrunk to WORK_SIDE:
 1. The backdrop is learnt from the picture's outer ring (RING): each of colour (Lab) and fine texture
    as a smooth surface over the picture (the lighting) plus the spread round it. Every pixel gets its
-   distance from the backdrop (Mahalanobis).
+   distance from the backdrop (Mahalanobis). The ring's surfaces are also learnt each on its own
+   (up to MAX_MODES clusters): wood with grey trousers along the frame's bottom is two, and the one
+   backdrop spread over both would take a print's off-white border for the surface (Picture.not_surface).
 2. Candidate pieces come from two masks: what is unlike the backdrop, and the eye-catching object
    found by a small salient-object model (U-2-Net-p, MODEL_FILE: Apache 2.0, 4.6 MB, run by OpenCV's
    own dnn module, so no extra runtime). Each piece gives a quad (approxPolyDP, else minAreaRect).
@@ -21,19 +27,28 @@ How, on a copy shrunk to WORK_SIDE:
    segment for the exact angle; corners are where the sides meet. A white paper border round the
    picture, which the side may stop inside, is then taken in.
 4. A quad counts only when it is a real print (is_print): big enough, a plausible shape, filling the
-   piece it came from, with a clear colour step all round and no backdrop inside. Of quads for the
-   same print, the one that best matches its piece wins.
+   piece it came from, with a clear colour step all round and no backdrop inside (across a strong
+   step, a point counts as backdrop only when it is like one of the ring's surfaces). Of quads for
+   the same print, the one that best matches its piece wins.
+5. Then the scanner path (_scanfinder): quads from the edges (outlines and straight lines), and if
+   still nothing, from GrabCut, each counted only when its four sides are clear edges with surface
+   outside (is_print_edge). A print found by both keeps the piece's quad.
+6. Last, each print's sides are polished onto the edge where it is visible (_scanfinder.polish), so
+   a thumb over a corner does not pull the corner out.
 """
 from __future__ import annotations
 
 import math
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
+
+from core.edits import _scanfinder
 
 Point = tuple[float, float]
 
@@ -53,6 +68,9 @@ MAX_SPILL = 0.25             # and no more than this share of the piece lies out
 MAX_BACKDROP_INSIDE = 0.25   # just inside the sides, at most this share looks like the backdrop
 MIN_STEP = 2.0               # the colour step across the weakest side (its lower quarter)
 SAME = 0.5                   # quads overlapping more than this are the same print
+MAX_MODES = 3                # the surfaces round the picture: at most this many (wood, and trousers at its edge)
+MIN_MODE = 0.08              # each covers at least this share of the outer ring
+STRONG_STEP = 80.0           # a colour step across a side this big (Lab) is judged against each surface on its own
 
 
 @dataclass(frozen=True)
@@ -86,7 +104,8 @@ class Picture:
         mean = cv2.GaussianBlur(lum, (0, 0), 1.5)
         var = cv2.GaussianBlur(lum * lum, (0, 0), 1.5) - mean * mean
         texture = np.log1p(np.sqrt(np.maximum(var, 0)))
-        self._learn_backdrop(np.dstack([self.smooth, 12 * texture]))
+        self.features = np.dstack([self.smooth, 12 * texture]).astype(np.float32)
+        self._learn_backdrop(self.features)
 
     def _basis(self, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
         x, y = xs / self.w - 0.5, ys / self.h - 0.5
@@ -114,6 +133,72 @@ class Picture:
         res = features - (self._basis(xx.ravel(), yy.ravel()) @ coef).reshape(h, w, -1)
         self.distance = np.sqrt(np.einsum("hwi,ij,hwj->hw", res, inv, res))
         self.threshold = max(3.0, float(np.quantile(self.distance[ring], 0.98)) * 1.15)
+        # the ring's surfaces each on its own (not_surface): each one colour and texture with its
+        # spread, in its own units (under 1 is like it); a trend learnt along a stretch of the ring
+        # only would be carried across the picture
+        f = f.astype(np.float64)
+        self.modes = _modes(f)
+        self.surface = np.full((h, w), np.inf, np.float32)
+        if len(self.modes) == 1:
+            return
+        for mode in self.modes:
+            mean = f[mode].mean(axis=0)
+            white = np.linalg.cholesky(np.linalg.inv(np.cov(f[mode].T) + np.eye(f.shape[1]))).T
+            own = np.linalg.norm((f[mode] - mean) @ white.T, axis=1)
+            z = cv2.transform(features, np.hstack([white, -(white @ mean)[:, None]]).astype(np.float32))
+            d = np.sqrt(np.einsum("hwc,hwc->hw", z, z))
+            self.surface = np.minimum(self.surface, d / (max(3.0, float(np.quantile(own, 0.98))) * 1.15))
+
+    def not_surface(self, inside: tuple[np.ndarray, np.ndarray],
+                    outside: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+        """Which points just inside a side are not the surface, though the backdrop may call them
+        so: where the colour across the side changes by STRONG_STEP or more, a point unlike each
+        surface round the picture on its own. `inside` and `outside` are the xs and ys of points at
+        offsets across the side (rows), along it (columns). Wood with grey trousers along the frame's
+        bottom spreads the one backdrop over both, and a print's off-white border looks like it
+        (CC-049); it is like neither surface, and it stands out from the wood beside it."""
+        if len(self.modes) == 1:
+            return np.zeros(inside[0].shape, bool)
+        step = np.linalg.norm(_sample(self.smooth, *inside).mean(axis=0) - _sample(self.smooth, *outside).mean(axis=0),
+                              axis=-1)
+        return (step >= STRONG_STEP)[None, :] & (_sample(self.surface, *inside) >= 1)
+
+
+def _kmeans(f: np.ndarray, k: int) -> np.ndarray:
+    """k clusters' labels, the centres learnt on every third point; deterministic: seeded by the
+    point nearest the median, then the farthest."""
+    g = f[::3]
+    seeds = [g[np.argmin(((g - np.median(g, axis=0)) ** 2).sum(axis=1))]]
+    while len(seeds) < k:
+        seeds.append(g[np.argmax(np.min([((g - c) ** 2).sum(axis=1) for c in seeds], axis=0))])
+    centres = np.array(seeds)
+    for _ in range(15):
+        labels = np.argmin((centres ** 2).sum(axis=1)[None, :] - 2 * g @ centres.T, axis=1)
+        moved = np.array([g[labels == j].mean(axis=0) if (labels == j).any() else centres[j] for j in range(k)])
+        if np.allclose(moved, centres):
+            break
+        centres = moved
+    return np.argmin((centres ** 2).sum(axis=1)[None, :] - 2 * f @ centres.T, axis=1)
+
+
+def _modes(f: np.ndarray) -> list[np.ndarray]:
+    """The surfaces round the picture, as masks over the ring's samples: up to MAX_MODES clusters
+    of their features, as many as fit best (BIC, a Gaussian each); clusters under MIN_MODE of the
+    ring (a fingertip, a cable) are left out."""
+    n, dim = f.shape
+    params = dim + dim * (dim + 1) / 2 + 1
+    best, best_cost = [np.ones(n, bool)], math.inf
+    for k in range(1, MAX_MODES + 1):
+        labels = _kmeans(f, k) if k > 1 else np.zeros(n, int)
+        masks = [labels == j for j in range(k)]
+        if min(m.sum() for m in masks) <= dim:
+            continue
+        cost = k * params * math.log(n)
+        for m in masks:
+            cost += m.sum() * (np.linalg.slogdet(np.cov(f[m].T) + np.eye(dim))[1] - 2 * math.log(m.mean()))
+        if cost < best_cost:
+            best, best_cost = masks, cost
+    return [m for m in best if m.mean() >= MIN_MODE] or [np.ones(n, bool)]
 
 
 # -- the salient-object model ----------------------------------------------------
@@ -280,11 +365,19 @@ def _evidence(pic: Picture, quad: np.ndarray, segments: int = 8) -> np.ndarray:
     out = np.zeros((4, segments, 2))
     ts = np.arange(-12, 13, dtype=np.float64)         # index 12 is the side itself
     for i in range(4):
+        p, q = quad[i], quad[(i + 1) % 4]
         n = _outward(quad, i)
         for s in range(segments):
-            col, like = _strips(pic, quad[i], quad[(i + 1) % 4], n, ts,
-                                0.05 + 0.9 * s / segments, 0.05 + 0.9 * (s + 1) / segments)
-            out[i, s] = (np.linalg.norm(col[14:18].mean(axis=0) - col[7:11].mean(axis=0)), like[0:9].mean())
+            col, _ = _strips(pic, p, q, n, ts, 0.05 + 0.9 * s / segments, 0.05 + 0.9 * (s + 1) / segments)
+            out[i, s, 0] = np.linalg.norm(col[14:18].mean(axis=0) - col[7:11].mean(axis=0))
+        along = 0.05 + 0.9 * (np.arange(8 * segments) + 0.5) / (8 * segments)   # segments of 8 points
+        base = p[None, :] + along[:, None] * (q - p)[None, :]
+
+        def at(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            return base[:, 0][None, :] + t[:, None] * n[0], base[:, 1][None, :] + t[:, None] * n[1]
+        inside, outside = at(ts[0:9]), at(ts[16:25])                 # 12..4 in, 4..12 out
+        like = (_sample(pic.distance, *inside) < pic.threshold) & ~pic.not_surface(inside, outside)
+        out[i, :, 1] = like.reshape(9, segments, 8).mean(axis=(0, 2))
     return out
 
 
@@ -345,14 +438,15 @@ def _unlike_backdrop(pic: Picture) -> np.ndarray:
     return cv2.morphologyEx(fg, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (big, big)))
 
 
-def candidates(pic: Picture, sources: tuple[str, ...] = ("backdrop", "salient")) -> list[tuple[np.ndarray, dict[str, float]]]:
+def candidates(pic: Picture, sources: tuple[str, ...] = ("backdrop", "salient"),
+               saliency: np.ndarray | None = None) -> list[tuple[np.ndarray, dict[str, float]]]:
     """Every quad tried, with its measures. Sources: "backdrop" (pieces unlike the backdrop, refined)
-    and "salient" (the model's object, as it is and refined)."""
+    and "salient" (the model's object, as it is and refined; `saliency` is its map when already made)."""
     masks = []
     if "backdrop" in sources:
         masks.append((_unlike_backdrop(pic), False))
     if "salient" in sources:
-        masks.append(((salient(pic.rgb) > 0.5).astype(np.uint8), True))
+        masks.append((((salient(pic.rgb) if saliency is None else saliency) > 0.5).astype(np.uint8), True))
     out = []
     for fg, keep_raw in masks:
         for piece in _pieces(pic, fg):
@@ -376,18 +470,58 @@ def _overlap(a: np.ndarray, b: np.ndarray) -> float:
     return float(inter / union) if union > 0 else 0.0
 
 
-def find_prints(img: Image.Image, sources: tuple[str, ...] = ("backdrop", "salient")) -> list[Print]:
+SOURCES = ("backdrop", "scanner", "grabcut", "salient")
+_ahead = ThreadPoolExecutor(1, thread_name_prefix="print-finder")
+
+
+def find_prints(img: Image.Image, sources: tuple[str, ...] = SOURCES) -> list[Print]:
     """The prints with clear edges in the picture, largest first; [] when there is none. The largest
-    covers at least MIN_AREA of the picture; more prints beside it at least MIN_AREA_MORE."""
+    covers at least MIN_AREA of the picture; more prints beside it at least MIN_AREA_MORE.
+
+    Sources, in turn: the pieces unlike the backdrop and the salient model's pieces (as before
+    CC-049), the scanner path's quads from edges (_scanfinder), and GrabCut's outline only while no
+    print is found. The model, the slowest, starts at once in its own thread, beside the backdrop
+    and the scanner path's gradients. Where two sources find the same print, the first one's quad is
+    kept; then every print's sides are polished."""
     pic = Picture(img)
-    good = [(q, m) for q, m in candidates(pic, sources) if is_print(m, MIN_AREA_MORE)]
-    good.sort(key=lambda c: -(c[1]["fill"] - c[1]["spill"]))       # the best match with its piece first
-    chosen: list[tuple[np.ndarray, dict[str, float]]] = []
-    for q, m in good:
+    ahead = _ahead.submit(salient, pic.rgb) if "salient" in sources else None
+    good: list[tuple[np.ndarray, float]] = []          # quad, area
+
+    def found_one() -> bool:
+        return any(a >= MIN_AREA for _, a in good)
+
+    def add_pieces(which: tuple[str, ...], saliency: np.ndarray | None = None) -> None:
+        found = [(q, m) for q, m in candidates(pic, which, saliency) if is_print(m, MIN_AREA_MORE)]
+        found.sort(key=lambda c: -(c[1]["fill"] - c[1]["spill"]))   # the best match with its piece first
+        good.extend((q, m["area"]) for q, m in found)
+
+    gr = _scanfinder.Gradients(pic) if "scanner" in sources or "grabcut" in sources else None
+
+    def add_quads(source: str) -> None:
+        assert gr is not None
+        found = [(q / gr.k, m) for q, m in _scanfinder.quads(gr, source) if _scanfinder.is_print_edge(m)]
+        found.sort(key=lambda c: -c[1]["strength"])
+        for q, _m in found:         # a white paper border round the picture is part of the print
+            wide = _order(_paper_border(pic, _order(q), math.sqrt(abs(cv2.contourArea(q.astype(np.float32))))))
+            if _scanfinder.shape_ok(wide, pic.w, pic.h):
+                q = wide
+            good.append((q, abs(cv2.contourArea(q.astype(np.float32))) / (pic.w * pic.h)))
+
+    pieces = tuple(x for x in ("backdrop", "salient") if x in sources)
+    if pieces:
+        add_pieces(pieces, ahead.result() if ahead is not None else None)
+    if "scanner" in sources:
+        add_quads("edges")
+    if "grabcut" in sources and not found_one():
+        add_quads("grabcut")
+    chosen: list[tuple[np.ndarray, float]] = []
+    for q, a in good:
         if all(_overlap(q, c[0]) <= SAME for c in chosen):
-            chosen.append((q, m))
-    chosen.sort(key=lambda c: -c[1]["area"])
-    if not chosen or chosen[0][1]["area"] < MIN_AREA:
+            chosen.append((q, a))
+    chosen.sort(key=lambda c: -c[1])
+    if not chosen or chosen[0][1] < MIN_AREA:
         return []
+    if gr is not None:
+        chosen = [(_scanfinder.polish(gr, q * gr.k) / gr.k, a) for q, a in chosen]
     s = pic.scale
-    return [Print([(float(x) * s, float(y) * s) for x, y in q], m["area"]) for q, m in chosen]
+    return [Print([(float(x) * s, float(y) * s) for x, y in q], a) for q, a in chosen]

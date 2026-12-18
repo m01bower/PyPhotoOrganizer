@@ -5,7 +5,8 @@
  * to Trash. The compare view opens through openStack, like the stack badge and the C key.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { call, photoImage } from "../api/client";
+import { call } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type { MergeView } from "../api/types";
 import { useNotices } from "../state/notices";
 import { openStack, reloadStacks, stackStore } from "./stacks";
@@ -75,7 +76,7 @@ export function SimilarIssue({ photoId, onChanged }: { photoId: number; onChange
               title={`Compare all ${n} side by side`}
               onClick={() => openStack(photoId)}
             >
-              <img alt={c.photo!.file_name} src={photoImage(c.photo!, "small")} />
+              <Thumb photo={c.photo!} size="small" alt={c.photo!.file_name} />
               <span className="letter">{c.letter}</span>
               {view?.suggestion === c.source && <span className="pick">Sharpest</span>}
             </button>

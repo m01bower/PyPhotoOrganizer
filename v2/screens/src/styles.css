@@ -1,5 +1,36 @@
 /* Photo Review layout and parts. Colours come from theme.css tokens only. */
 
+/*
+ * Layers: every window that sits over Photo Review takes its z-index from here, lowest first.
+ * Settings, Help and the keys window are the top layer: opened from the top bar, Ctrl+, F1 or a
+ * link in any window, they show over whatever is open, and closing them leaves it as it was.
+ * What Settings opens inside itself (pages, disk pickers, confirmations, menus) is drawn inside
+ * its window, so it is over Settings already; a window it opens of its own (People) takes
+ * --z-over-top. Equal layers: the one rendered later in PhotoReview.tsx is in front.
+ * (The Edit view, edit/edit.css, keeps the number 49 = --z-editor.)
+ */
+:root {
+  --z-popover: 40;      /* drop-downs over the grid: the theme picker, the right-click menu */
+  --z-place: 40;        /* the top bar's places: Albums, Import, Utilities (under the top bar) */
+  --z-place-pop: 44;    /* Add to album over a place */
+  --z-window: 45;       /* full windows over Photo Review: the map, Export to a photo frame */
+  --z-review: 46;       /* Needs review and Duplicates over the grid */
+  --z-stack: 47;        /* the similar stacks window */
+  --z-compare: 48;      /* compare */
+  --z-editor: 49;       /* the Edit view */
+  --z-large: 50;        /* the large photo view */
+  --z-dialog: 60;       /* dialogs over any of the above: Trash, export, check-outs, confirmations */
+  --z-top: 70;          /* Settings, Help, the keys window */
+  --z-over-top: 75;     /* a window Settings opens of its own: People */
+  --z-notice: 80;       /* messages at the bottom */
+  --z-menu: 90;         /* menus and tooltips inside a window */
+  /* Window headers (components/CloseButton): big enough for older eyes and hands. */
+  --close-size: 40px;     /* the close button's square target */
+  --head-btn-size: 40px;  /* every button in a window header row: Back, Help, ... */
+  --top-icon-size: 36px;  /* Settings and Help in the top bar (the bar is 38px) */
+  --mini-x-size: 28px;    /* small X's that take one thing off: a tag, a chip, a rule row */
+}
+
 .app {
   position: relative;
   display: grid;
@@ -53,8 +84,13 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .top-tab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .top-right { align-items: center; padding-left: 8px; border-left: 1px solid var(--line); }
 .top-right .top-tab { align-self: stretch; }
-.top-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; background: none; border: none; border-radius: 4px; color: var(--text-2); }
+.top-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--top-icon-size); height: var(--top-icon-size); background: none; border: none; border-radius: 4px; color: var(--text-2); }
 .top-icon:hover { color: var(--text); background: var(--surface-3); }
+/* Undo (the newest change, Ctrl+Z): the same height as Settings and Help, with its word while it fits. */
+.top-undo { width: auto; gap: 5px; padding: 0 8px; font-weight: 500; }
+/* The status line's place in the top bar: kept for it, so a message never covers anything. */
+.status-slot { flex: 1; min-width: 0; display: flex; justify-content: flex-end; align-items: center; height: 100%; overflow: hidden; }
+.status-in-bar { min-width: 0; max-width: 100%; display: flex; }
 /* The screens the tabs open sit under the top bar, so the tabs stay in sight and show which is open. */
 .app > .import-window, .app > .al-window, .app > .ut-window { top: 38px; }
 .menu-list { min-width: 240px; padding: 4px; }
@@ -95,7 +131,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 40;
+  z-index: var(--z-popover);
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -114,11 +150,12 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.5);
-  z-index: 60;
+  z-index: var(--z-dialog);
   display: flex;
   align-items: center;
   justify-content: center;
 }
+.modal-back.over-top { z-index: var(--z-over-top); }
 .modal {
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -233,7 +270,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 }
 .chip.negated { border-color: var(--red); }
 .chip-open { background: none; border: none; padding: 0; }
-.chip-x { background: none; border: none; color: var(--muted); padding: 0 2px; }
+.chip-x { background: none; border: none; color: var(--muted); padding: 0; display: inline-flex; align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }
 .chip-x:hover { color: var(--red); }
 .join { background: var(--accent-soft); color: var(--accent); border: 1px solid transparent; border-radius: 10px; padding: 0 8px; font-size: 12px; }
 .join:hover { border-color: var(--accent); }
@@ -288,6 +325,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .empty-actions { display: flex; gap: 8px; margin-top: 4px; }
 .empty-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .grid-error { padding: 8px 12px; color: var(--red); }
+.just-imported-banner { display: flex; flex-shrink: 0; gap: 8px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 12px; border: 1px solid var(--amber); background: var(--amber-soft); border-radius: var(--radius); color: var(--text); }
+.just-imported-banner > svg { flex-shrink: 0; margin-top: 2px; color: var(--amber); }
 .group-head {
   display: flex;
   align-items: center;
@@ -349,6 +388,16 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .badge.warn.red { background: #e5705a; }
 .badge.warn.yellow { background: #e3c45a; }
 .badge.check { padding: 2px 3px; }
+/* The shared small photo (components/Thumb.tsx): it fills its box as the bare photo did; in a strip it keeps
+   the photo's own size. Its Edited badge sits bottom right, the grid's corner. */
+.thumb { position: relative; display: block; width: 100%; height: 100%; }
+.thumb.inline { display: inline-block; width: auto; height: auto; flex-shrink: 0; }
+.thumb.inline > img { display: block; }
+.thumb > .thumb-marks { bottom: 3px; right: 3px; pointer-events: none; }
+.thumb.inline > .thumb-marks { bottom: 1px; right: 1px; }
+.thumb.inline .badge.edited { padding: 0 2px; line-height: 12px; }
+.thumb.inline .badge.edited svg { width: 9px; height: 9px; }
+.badge.edited { display: inline-flex; align-items: center; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .red-x { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.15s; }
 /* The stroke width comes from RedX (a share of the photo's shorter side), so it grows with the photo. */
@@ -457,8 +506,33 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .tag-flag { font-size: 11px; font-weight: 600; color: var(--red); }
 .answer.column { flex-direction: column; align-items: stretch; }
 .answer-line { display: flex; align-items: center; gap: 8px; }
-.enter-date { display: flex; gap: 8px; align-items: center; margin: 6px 0 2px 24px; }
-.enter-date .input { flex: 1; min-width: 0; }
+/* The date picker (components/DatePicker.tsx): exactness, a text box, and a drill-down calendar. */
+.date-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.date-picker.in-answers { margin: 0 0 4px 24px; }
+.dp-line { display: flex; gap: 6px; align-items: center; }
+.date-picker .input.dp-text { flex: 1; min-width: 0; width: auto; }
+.dp-calendar { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); padding: 6px; max-width: 300px; }
+.dp-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.date-picker .icon-btn { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--text); padding: 3px 5px; display: inline-flex; align-items: center; }
+.date-picker .icon-btn:hover { background: var(--surface-3); }
+.date-picker .icon-btn.on { color: var(--accent); }
+.dp-title { flex: 1; text-align: center; font-weight: 600; color: var(--text); }
+.dp-title .link, .dp-title.link { font-weight: 600; color: var(--accent); }
+.date-picker .input.dp-year-box { width: 60px; flex: none; padding: 2px 6px; }
+.dp-grid { display: grid; gap: 2px; }
+.dp-weekday { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0; }
+.dp-cell { background: transparent; border: 1px solid transparent; border-radius: var(--radius); color: var(--text); padding: 5px 0; font-size: 12px; text-align: center; cursor: pointer; }
+.dp-grid.year .dp-cell, .dp-grid.month .dp-cell { padding: 9px 0; font-size: 13px; }
+.dp-cell:hover { background: var(--surface-3); }
+.dp-cell.other { color: var(--text-2); }
+.dp-cell.cursor { border-color: var(--line-strong); }
+.dp-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.dp-cell.chosen { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.dp-cell.blank { cursor: default; }
+.dp-cell.blank:hover { background: transparent; }
+.dp-note { font-size: 12px; color: var(--amber); }
+.date-correct { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.date-correct .date-picker { align-self: stretch; }
 .issues-more li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--line); }
 .issues-more .grow { flex: 1; }
 .issues-box.red .issues-head { background: #e5705a; }
@@ -519,7 +593,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .large-view {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: var(--z-large);
   background: var(--photo-backdrop);
   color: var(--text);
   display: grid;
@@ -585,7 +659,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .strip-cell.on { border-color: var(--accent); }
 
 /* Messages */
-.notices { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.notices { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: var(--z-notice); display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .notice {
   display: flex;
   gap: 12px;
@@ -598,6 +672,24 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   box-shadow: var(--shadow);
   max-width: 640px;
 }
+/* The status line: one slim line, the newest replaces the one before; it fades (animation length = its time). */
+.status-line {
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 10px;
+  box-shadow: none;
+  border-width: 0 0 0 3px;
+  background: var(--surface-2, var(--surface));
+  white-space: nowrap;
+  animation: status-fade 4000ms ease-in-out forwards;
+}
+.status-line > span { overflow: hidden; text-overflow: ellipsis; }
+.status-line:hover { animation-play-state: paused; }
+.status-line.floating { border-width: 1px 1px 1px 3px; box-shadow: var(--shadow); padding: 6px 12px; }
+@keyframes status-fade { 0% { opacity: 0; } 4% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .status-line { animation: none; } }
+/* Warnings and errors: one at a time, closed with the big × (components/CloseButton). */
 .notice.done { border-left-color: var(--green); }
 .notice.warn { border-left-color: var(--amber); }
 .notice.error { border-left-color: var(--red); }
@@ -616,6 +708,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   .sidebar, .side-resizer { display: none; }
   .details { max-height: 40vh; border-left: none; border-top: 1px solid var(--line); }
   .top-tab { font-size: 0; gap: 0; padding: 0 8px; } /* narrow: the tabs keep their icons */
+  .top-undo-word { display: none; } /* narrow: Undo keeps its arrow */
   .search { width: 100%; }
   .btn, .shortcut, .pill, .menu-item, .node-label { min-height: 40px; }
 }
@@ -666,7 +759,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .btn.ghost.on { background: var(--accent); color: var(--accent-text); }
 
 /* Back to photos (components/BackToPhotos): the first thing at the top left of a window. */
-.btn.back-to-photos { font-weight: 600; color: var(--text); background: var(--surface-2); border-color: var(--line-strong); }
+.btn.back-to-photos { min-height: var(--head-btn-size); font-weight: 600; color: var(--text); background: var(--surface-2); border-color: var(--line-strong); }
 .btn.back-to-photos:hover { background: var(--accent-soft); border-color: var(--accent); }
 
 /* Photo Review board parity: a pressed button keeps its key readable; a favourite's heart is pink. */
@@ -682,5 +775,31 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .dates-check.ok svg { color: var(--green); }
 .popover.up { bottom: calc(100% + 6px); top: auto; }
 .correct-many { min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
-.correct-many .enter-date { margin: 0; }
 .selection-bar .btn.ghost { display: inline-flex; align-items: center; gap: 6px; }
+
+/* The close button of every window, dialog and panel (components/CloseButton): top right of the header. */
+.close-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--close-size);
+  height: var(--close-size);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.close-btn:hover { background: var(--surface-3); border-color: var(--line-strong); }
+.close-btn:active { background: var(--accent-soft); }
+.close-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+/* The other buttons in a window header (Help, Keyboard shortcuts, Back): the same height, 20px icons. */
+.head-btn { min-height: var(--head-btn-size); }
+.rv-tabs .close-btn.rv-close { align-self: center; margin: 0 0 3px; }
+.tab-x { display: inline-flex; align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); }
+/* The Details panel's Open original / Open archive copy links (CC-056, components/OpenFiles.tsx). */
+.file-links { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.file-links-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.file-links .link { display: inline-flex; align-items: center; gap: 4px; }

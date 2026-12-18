@@ -1,5 +1,5 @@
 /* L4 Similar photos: the compare view, the stacks window, the stack badge and the utility pane.
-   Layers: map 45 < stacks window 47 < compare 48 < large view 50 < dialogs 60. Behind photos follows
+   Layers: see styles.css (--z-stack, --z-compare). Behind photos follows
    the theme (--photo-backdrop, D-42). */
 
 .stack-badge { cursor: pointer; }
@@ -8,7 +8,7 @@
 .compare-view {
   position: fixed;
   inset: 0;
-  z-index: 48;
+  z-index: var(--z-compare);
   background: var(--bg);
   color: var(--text);
   display: grid;
@@ -68,7 +68,7 @@
 .link { background: none; border: none; color: var(--accent); padding: 0; text-align: left; }
 
 /* the stacks window */
-.modal-back.similar-back { z-index: 47; }
+.modal-back.similar-back { z-index: var(--z-stack); }
 .modal.similar-window { width: min(980px, 96vw); height: min(680px, 90vh); }
 .similar-body { flex: 1; min-height: 0; }
 .similar-split { display: grid; grid-template-columns: 260px 1fr; gap: 12px; height: 100%; min-height: 0; }
@@ -151,7 +151,7 @@
 .keep-box.all-marked { border-color: var(--red); }
 .keep-box.all-marked .keep-box-head { color: var(--red); display: flex; gap: 6px; align-items: flex-start; }
 .compare-panel .btn.danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; justify-content: center; }
-.compare-menu { z-index: 49; }
+.compare-menu { z-index: var(--z-menu); }
 .compare-finish { position: sticky; bottom: -12px; background: var(--surface); padding-bottom: 12px; }
 .compare-columns.grid.with-details .compare-col { min-height: auto; }
 .compare-columns.grid.with-details .compare-rows { overflow: visible; }
@@ -159,3 +159,26 @@
 /* The details panel's line for a stack decided before (CC-046): "Compare these 3 again". */
 .sim-again { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .sim-again .grow { flex: 1; min-width: 0; }
+
+/* The Apply button (always shown, says what it does) and the on-screen bar for leaving with marks not applied. */
+.compare-view { grid-template-rows: 52px minmax(0, 1fr); }
+.compare-top .btn.compare-apply { font-size: 15px; font-weight: 600; min-height: 38px; padding: 6px 14px; white-space: nowrap; }
+.compare-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  font-size: 16px;
+  background: var(--surface);
+  border-top: 2px solid var(--line);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);
+}
+.compare-bar.leave { border-top-color: var(--amber); }
+.compare-bar .spacer { flex: 1; }
+.compare-bar .btn.big { font-size: 16px; min-height: 44px; padding: 8px 18px; }

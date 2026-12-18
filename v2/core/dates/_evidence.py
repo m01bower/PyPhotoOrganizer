@@ -7,6 +7,11 @@ Why: raw evidence is never changed; scores are recalculated from it whenever
 the rules or weights change.
 Outcome: a list of Cand, each with the weight key it is worth on its own.
 
+Two more clues date photos whose EXIF was stripped (an Apple Photos export
+through Mylio): a timestamp file name (Apple's seconds since 2001, or Unix
+time) and the EXIF of a copy beside the original ("<name>_display.jpeg"),
+which core.imports reads into MetadataEvidence group "Sibling".
+
 File name and folder patterns carry over today's date_extraction.py patterns
 (IMG_/VID_/PXL_ camera names, WhatsApp IMG-YYYYMMDD-WA, screenshots,
 YYYY-MM-DD, YYYYMMDD, /YYYY/MM/DD/ paths), widened as Spec 3 asks: any year in
@@ -230,8 +235,37 @@ def _ymd(groups: tuple[str, ...], today: date) -> datetime | None:
     return d if FIRST_PHOTO_YEAR <= d.year <= today.year else None
 
 
+APPLE_EPOCH = datetime(2001, 1, 1)
+UNIX_EPOCH = datetime(1970, 1, 1)
+FIRST_TIMESTAMP_YEAR = 2001
+_APPLE_NAME = re.compile(r"(?<![\d.])(\d{9})\.(\d{6})(?![\d.])")
+"""An Apple Photos export name: Core Data seconds since 2001-01-01 UTC, "758995815.870493"."""
+_UNIX_NAME = re.compile(r"^(?:[A-Za-z][A-Za-z0-9]*[_-])?(\d{10})(?:\.\d{1,9})?$")
+"""A Unix time name, alone or after a prefix: "1737914903.312804", "WYZE_1737914903.312804"."""
+
+
+def timestamp_name_date(stem: str, today: date) -> tuple[datetime, str] | None:
+    """(UTC time, kind) of a phone or camera app's timestamp name, or None. Only times from 2001 to
+    tomorrow count, so a phone number or another long number is not taken for a date."""
+    found: list[tuple[datetime, str]] = []
+    m = _APPLE_NAME.search(stem)
+    if m:
+        found.append((APPLE_EPOCH + timedelta(seconds=int(m.group(1))), "Apple Photos"))
+    m = _UNIX_NAME.match(stem)
+    if m:
+        found.append((UNIX_EPOCH + timedelta(seconds=int(m.group(1))), "Unix"))
+    latest = datetime.combine(today, datetime.min.time()) + timedelta(days=2)
+    return next(((d, k) for d, k in found if FIRST_TIMESTAMP_YEAR <= d.year and d < latest), None)
+
+
 def filename_dates(name: str, today: date) -> list[Cand]:
     stem = name.rsplit(".", 1)[0]
+    stamp = timestamp_name_date(stem, today)
+    if stamp is not None:
+        d, kind = stamp
+        c = make("filename", f"Date in the file name ({kind} time, UTC)", d, "time", utc=True, key="filename_full",
+                 writer="camera", utc_offset="Z", note="the time the phone saved the photo, in UTC")
+        return [_impossible(c, d, today)]
     for rx, precision, writer, label, flag in _FILENAME:
         m = rx.search(stem)
         if not m:
@@ -488,10 +522,29 @@ def _gps(cp: Copy, today: date) -> list[Cand]:
     return [_impossible(c, p.dt, today)]
 
 
+SIBLING_GROUP = "Sibling"
+"""MetadataEvidence group of the dates read from a copy beside the original (core.imports._siblings)."""
+
+
+def _sibling(cp: Copy, today: date) -> list[Cand]:
+    """The taken date of a copy beside the original (Mylio's "<name>_display.jpeg"), whose EXIF the
+    original lost: nearly as good as the camera's own, as the copy was made from the photo."""
+    tags = {n: v for g, n, v in cp.sidecar_tags if g == SIBLING_GROUP}
+    p = parse(tags.get("DateTimeOriginal")) or parse(tags.get("CreateDate"))
+    if p is None:
+        return []
+    name = tags.get("SiblingFile") or "a copy"
+    c = make("sidecar", f"Date from a copy beside the original ({name})", p.dt, p.precision, key="sibling_exif",
+             writer="camera", embedded=True, utc_offset=tags.get("OffsetTimeOriginal") or p.offset)
+    return [_impossible(c, p.dt, today)]
+
+
 def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
-    out: list[Cand] = []
+    out: list[Cand] = _sibling(cp, today)
     modified = parse(cp.os_modified)
     for g, n, v in cp.sidecar_tags:
+        if g == SIBLING_GROUP:
+            continue
         if n == "PhotoTakenTimeTimestamp":
             try:
                 d = datetime(1970, 1, 1) + timedelta(seconds=int(float(v)))
@@ -549,6 +602,7 @@ def extract(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
 def strong_own_date(cands: list[Cand]) -> Cand | None:
     """A reliable date of the photo's own (not a name, not a file date), for folder reliability."""
     strong = [c for c in cands if c.role == "candidate" and c.key in
-              ("camera_exif", "tool_exif", "video_local_utc", "video_alone", "gps", "iptc", "xmp", "sidecar")
+              ("camera_exif", "tool_exif", "video_local_utc", "video_alone", "gps", "iptc", "xmp", "sidecar",
+               "sibling_exif")
               and c.precision in ("day", "time")]
     return strong[0] if strong else None

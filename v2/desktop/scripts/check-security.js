@@ -4,7 +4,8 @@
  *
  * What: fails (exit 1) if the wrapper's locked-down settings change: the webPreferences in
  * src/security.js, every BrowserWindow using them, the navigation and new-window guards, the
- * permission refusals, the preload exposing only the folder picker and Show log folder (each
+ * permission refusals, the preload exposing only the folder picker, Show log folder, Show folder and
+ * open photo file (each
  * handler checking its caller), and the Electron fuses in the electron-builder config.
  * Why: these settings are what keep a local web page from becoming a way into the computer;
  * loosening one must be a deliberate change to this check, never an accident.
@@ -109,6 +110,8 @@ function checkSecurity() {
     ['webRequest.onBeforeRequest', 'request filter (no remote content)'],
     ["ipcMain.handle('pyphoto:pick-folder', pickFolder)", 'folder picker handler'],
     ["ipcMain.handle('pyphoto:show-log-folder', (event) => {\n    if (security.isAllowedUrl(event.senderFrame.url, engineOrigin))", 'Show log folder checks the caller'],
+    ["ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder)", 'Show folder handler'],
+    ["ipcMain.handle('pyphoto:open-photo-file', openPhotoFile)", 'open photo file handler'],
     ['security.placeholderFile(request.url)', 'app scheme serving only the placeholder files'],
   ];
   for (const [needle, what] of mustHave) if (!main.includes(needle)) problems.push(`src/main.js lost its ${what} (${needle})`);
@@ -116,19 +119,30 @@ function checkSecurity() {
   if (!/async function pickFolder\(event, options\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\)/.test(main)) {
     problems.push('src/main.js folder picker no longer checks the caller (senderFrame.url)');
   }
+  if (!/async function showPickedFolder\(event, folder\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\) return false;\n\s*if \(typeof folder !== 'string' \|\| !pickedFolders\.has\(folder\)\) return false;/.test(main)) {
+    problems.push('src/main.js Show folder no longer checks the caller and opens only folders the picker returned');
+  }
 
-  // 4. The preload exposes the folder picker and Show log folder, and nothing else.
+  if (!/async function openPhotoFile\(event, request\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\) return \{ ok: false, reason: 'refused' \};\n\s*const ask = photoFiles\.checkRequest\(request\);/.test(main) ||
+      !main.includes('photoFiles.checkedFile(files, ask.which)')) {
+    problems.push('src/main.js open photo file no longer checks the caller, the request and the file on disk');
+  }
+
+  // 4. The preload exposes the folder picker, Show log folder, Show folder and open photo file, and nothing else.
   const preload = read('src/preload.js');
   const exposed = preload.match(/exposeInMainWorld\(/g) || [];
   if (exposed.length !== 1 || !/exposeInMainWorld\('pyphotoDesktop'/.test(preload)) {
     problems.push('src/preload.js must expose exactly one bridge, pyphotoDesktop');
   }
   const bridgeFns = (preload.match(/^\s{2}(\w+)\s*:/gm) || []).map((s) => s.trim().replace(/\s*:$/, ''));
-  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder') {
-    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder only`);
+  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile') {
+    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder,showPickedFolder,openPhotoFile only`);
   }
   if (!/showLogFolder: \(\) => ipcRenderer\.invoke\('pyphoto:show-log-folder'\)/.test(preload)) {
     problems.push('src/preload.js showLogFolder must pass nothing from the page');
+  }
+  if (!/openPhotoFile: \(request\) => ipcRenderer\.invoke\('pyphoto:open-photo-file', \{\n\s*photoId: request && request\.photoId,\n\s*which: request && request\.which,\n\s*how: request && request\.how,\n\s*\}\)/.test(preload)) {
+    problems.push('src/preload.js openPhotoFile must pass only the photo, which file and how (never a path)');
   }
   if (/ipcRenderer\.(send|sendSync)\(/.test(preload)) problems.push('src/preload.js sends raw IPC');
 

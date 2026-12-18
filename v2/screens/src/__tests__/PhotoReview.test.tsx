@@ -81,7 +81,14 @@ describe("Photo Review", () => {
     await waitFor(() => expect(cell(2).querySelector(".badge.rating")).toHaveTextContent("4"));
     key("0");
     await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toHaveLength(2));
-    expect(screen.getByRole("status")).toHaveTextContent(/Undo/);
+    // no message with an Undo button: the top bar's Undo names the newest change, and Ctrl+Z takes it back once
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await waitFor(() => expect(undo).toHaveAttribute("title", "Undo: Stars cleared: 1 photo (Ctrl+Z)"));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
+    await waitFor(() => expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(1);
+    expect(undo).toHaveAttribute("title", "Undo: 4 stars: 1 photo (Ctrl+Z)");
   });
 
   it("ctrl and shift click select several; stars wait for Apply in the selection bar", async () => {

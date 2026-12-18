@@ -284,6 +284,7 @@ def _view(kind: str, target_id: int, kept: list[int] | None, choices: dict[str, 
     filled = [{"field": x["field"], "label": LABELS[x["field"]], "source": x["source"],
                "value": ", ".join(x["value"]) if isinstance(x["value"], list) else
                ("Favourite" if x["value"] is True else x["value"])} for x in plan["fills"]]
+    filled = list({(f["field"], f["value"]): f for f in reversed(filled)}.values())[::-1]   # one line a detail (CC-053)
     blank = [LABELS[f] for f in CHOICE_FIELDS if all(m.get(f) is None for m in col_meta)] if kept else []
     other_fields = []
     if kept:

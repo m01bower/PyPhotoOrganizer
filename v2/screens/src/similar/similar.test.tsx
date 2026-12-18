@@ -113,7 +113,7 @@ describe("compare side by side", () => {
     expect(screen.getAllByText("Blank")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Choose a photo to keep" })).toBeNull(); // the board shows no finish button yet
     key("Enter", true); // Ctrl+Enter applies; nothing marked yet, so it explains
-    expect(await screen.findByText(/Nothing marked yet: D marks a photo to delete/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing to apply yet: no photo is marked/)).toBeTruthy();
     expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep only B, the sharpest" }));
     await screen.findByText("You are keeping B");
@@ -122,7 +122,9 @@ describe("compare side by side", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Keep B, move A and C to Trash" }));
     await waitFor(() => expect(done).toHaveBeenCalledWith(true));
     expect(engine.callsTo("merge/approve_merge")[0]).toMatchObject({ kind: "similar_group", target_id: 10, kept_photo_ids: [2], link_as_edit: false });
-    expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
+    // compare keeps Ctrl+Z for its own marks while it is open: the applied change is not taken back by it
+    expect(engine.callsTo("merge/undo_merge")).toHaveLength(0);
   });
 
   it("uses K, O and Ctrl+Enter, and waits for a detail to be chosen", async () => {
@@ -184,7 +186,7 @@ describe("the Issues box's Several almost the same", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep all 3" }));
     await waitFor(() => expect(engine.callsTo("merge/approve_merge")[0]).toEqual({ kind: "similar_group", target_id: 10, kept_photo_ids: [1, 2, 3], choices: {} }));
     expect(changed).toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("merge/undo_merge")[0]).toEqual({ merge_id: 9 }));
   });
 });

@@ -119,8 +119,7 @@ describe("Crop for me: the print found, on the crop tool's picture", () => {
   });
 
   it("keeps the notes that belong beside the outline", () => {
-    expect(printNotes(["No print with clear edges was found.", "This print is photographed at an angle; a perspective fix is not available yet", "3 prints were found; splitting them into separate photos is not available yet"])).toEqual([
-      "This print is photographed at an angle; a perspective fix is not available yet",
+    expect(printNotes(["No print with clear edges was found.", "3 prints were found; splitting them into separate photos is not available yet"])).toEqual([
       "3 prints were found; splitting them into separate photos is not available yet",
     ]);
   });
@@ -372,10 +371,10 @@ describe("Crop for me in the edit view", () => {
     expect(within(view).getByRole("img", { name: "The print found" })).toBeInTheDocument();
   });
 
-  it("shows the note beside the outline when the print is seen at an angle", async () => {
+  it("shows the note beside the outline when several prints were found", async () => {
     editsEngine();
     const angled: CropSuggestion = { ...BORDER, angle: 0, reason: "Finds the print and crops to it", print_corners: [[0.12, 0.3], [0.88, 0.32], [0.95, 0.9], [0.04, 0.88]] };
-    const note = "This print is photographed at an angle; a perspective fix is not available yet";
+    const note = "3 prints were found; splitting them into separate photos is not available yet";
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 0, suggestions: [angled], notes: [note] }));
     const view = await openEdit();
     key("C", { shiftKey: true });
@@ -539,8 +538,9 @@ describe("Cropping by hand in the edit view", () => {
     fireEvent.pointerMove(frame, { clientX: 20, clientY: 10 });
     expect(loupe.querySelector(".ed-loupe-crop")).not.toBeNull();
     expect(loupe.querySelectorAll(".ed-loupe-cross")).toHaveLength(2);
-    // the full-size picture is asked for once, for the loupe
-    await waitFor(() => expect(previews().some((p) => p.params.size === "full")).toBe(true));
+    // the loupe's sharp picture is asked for at a size preview_edit draws ("full" was refused with a 400)
+    await waitFor(() => expect(previews().some((p) => p.params.size === "screen")).toBe(true));
+    expect(previews().every((p) => ["screen", "large", "medium"].includes(String(p.params.size)))).toBe(true);
     fireEvent.pointerUp(frame);
     expect(view.querySelector(".ed-loupe")).toBeNull();
     expect(cropBox(view)).toEqual([20, 10, 80, 90]);

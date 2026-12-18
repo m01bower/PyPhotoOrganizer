@@ -138,6 +138,10 @@ def archive_folder(photo: fakes.FakePhoto, old_layout: bool = False) -> str:
 pillow_heif.register_heif_opener()
 
 
+# Read once per test run, so a library built just before midnight UTC and one built just after match.
+_TODAY = datetime.now(timezone.utc).date()
+
+
 class _Loader:
     def __init__(self, conn: sqlite3.Connection, root_dir: Path):
         self.c = conn
@@ -728,8 +732,7 @@ class _Loader:
 
     def audit(self) -> None:
         audit = _standin("audit")
-        today = datetime.now(timezone.utc).date()
-        recent = f"{(today - timedelta(days=3)).isoformat()}T12:00:00Z"
+        recent = f"{(_TODAY - timedelta(days=3)).isoformat()}T12:00:00Z"
         for ch in audit._changes:
             when = ch["when"] if ch["when"].startswith(("2019", "2020", "2021")) else recent
             self.ins("ChangeLog", id=ch["change_id"], changed_timestamp=when, user_id=ch["user_id"],

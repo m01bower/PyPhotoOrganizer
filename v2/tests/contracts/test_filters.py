@@ -386,3 +386,13 @@ def test_library_and_date_quality_rules(impl, ctx):
         with pytest.raises(ServiceError) as e:
             filters.list_photos(ctx, flt(group(r)))
         assert e.value.code == ErrorCode.INVALID_INPUT
+
+
+def test_list_edited_photos_names_only_edited_ones(impl, ctx):
+    # CC-053: the sample library has no edits, so nothing is named; unknown IDs are left out, never an error
+    assert filters.list_edited_photos(ctx, [1, 24, 33, 9101, 999_999]) == []
+    assert filters.list_edited_photos(ctx, []) == []
+    for bad in ("1", [True], list(range(501))):
+        with pytest.raises(ServiceError) as e:
+            filters.list_edited_photos(ctx, bad)
+        assert e.value.code == ErrorCode.INVALID_INPUT

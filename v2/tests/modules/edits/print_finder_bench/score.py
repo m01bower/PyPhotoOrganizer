@@ -24,6 +24,8 @@ from PIL import Image
 from tests.modules.edits.print_finder_bench.generate import Case, Quad, make
 
 GOOD_IOU = 0.92
+GOOD_CORNER = 1.0            # % of the diagonal: a scanner-app case is found when its corners are this near (CC-049)
+DARK_SURFACES = ("dark_wood", "black_cloth")
 Finder = Callable[[Image.Image], list[Quad]]
 
 
@@ -77,7 +79,19 @@ def run(finder: Finder, all_cases: list[Case]) -> list[Result]:
 def summary(results: list[Result]) -> dict[str, dict[str, float]]:
     by: dict[str, list[Result]] = defaultdict(list)
     for r in results:
-        key = "none" if r.case.group == "none" else ("multi" if r.case.group == "multi" else r.case.background)
+        if r.case.group in ("none", "scan_none"):
+            by["none"].append(r)
+            by["none " + ("scanner" if r.case.group == "scan_none" else "photos")].append(r)
+            continue
+        if r.case.group == "scan":
+            content, hazard = r.case.notes.split()
+            for k in (r.case.background, content, hazard):
+                by["scan " + k].append(r)
+            by["ALL scan"].append(r)
+            if r.case.background in DARK_SURFACES:
+                by["scan dark surface"].append(r)
+            continue
+        key = "multi" if r.case.group == "multi" else r.case.background
         by[key].append(r)
         if r.case.group == "single":
             by["ALL single"].append(r)
@@ -85,7 +99,7 @@ def summary(results: list[Result]) -> dict[str, dict[str, float]]:
                 by["ALL wood"].append(r)
     out = {}
     for key, rs in by.items():
-        if key == "none":
+        if key.startswith("none"):
             out[key] = {"n": len(rs), "false_pos": 100 * sum(bool(r.found) for r in rs) / len(rs),
                         "ms": 1000 * float(np.mean([r.seconds for r in rs]))}
             continue
@@ -94,6 +108,7 @@ def summary(results: list[Result]) -> dict[str, dict[str, float]]:
         out[key] = {"n": len(rs), "found": 100 * sum(bool(r.found) for r in rs) / len(rs),
                     "mean_iou": float(np.mean(ious)), "good": 100 * sum(i >= GOOD_IOU for i in ious) / len(rs),
                     "corner": float(np.median(corners)) if corners else math.nan,
+                    "near": 100 * sum(r.corner <= GOOD_CORNER for r in rs) / len(rs),
                     "ms": 1000 * float(np.mean([r.seconds for r in rs])),
                     "count": 100 * sum(len(r.found) == len(r.case.prints) for r in rs) / len(rs)}
     return out
@@ -101,19 +116,20 @@ def summary(results: list[Result]) -> dict[str, dict[str, float]]:
 
 def table(results: list[Result], title: str = "") -> str:
     s = summary(results)
-    lines = [title, f"{'background':<12} {'n':>4} {'found%':>7} {'meanIoU':>8} {'IoU>=.92%':>10} "
-                    f"{'corner%diag':>12} {'ms':>6}"]
-    order = [k for k in s if k not in ("none", "multi", "ALL single", "ALL wood")] + \
-        [k for k in ("ALL wood", "ALL single", "multi") if k in s]
+    lines = [title, f"{'category':<20} {'n':>4} {'found%':>7} {'meanIoU':>8} {'IoU>=.92%':>10} "
+                    f"{'corner%diag':>12} {'corner<=1%':>11} {'ms':>6}"]
+    special = ("multi", "ALL single", "ALL wood", "ALL scan", "scan dark surface")
+    order = [k for k in s if not k.startswith("none") and k not in special] + [k for k in special if k in s]
     for k in order:
         v = s[k]
-        lines.append(f"{k:<12} {v['n']:>4} {v['found']:>7.1f} {v['mean_iou']:>8.3f} {v['good']:>10.1f} "
-                     f"{v['corner']:>12.2f} {v['ms']:>6.0f}")
+        lines.append(f"{k:<20} {v['n']:>4} {v['found']:>7.1f} {v['mean_iou']:>8.3f} {v['good']:>10.1f} "
+                     f"{v['corner']:>12.2f} {v['near']:>11.1f} {v['ms']:>6.0f}")
     if "multi" in s:
         lines.append(f"{'multi':<12} the number of prints found is right in {s['multi']['count']:.1f}%")
-    if "none" in s:
-        v = s["none"]
-        lines.append(f"{'no print':<12} {v['n']:>4} false positives {v['false_pos']:.1f}%  {v['ms']:.0f} ms")
+    for k in ("none photos", "none scanner", "none"):
+        if k in s:
+            v = s[k]
+            lines.append(f"{k:<20} {v['n']:>4} false positives {v['false_pos']:.1f}%  {v['ms']:.0f} ms")
     return "\n".join(lines)
 
 

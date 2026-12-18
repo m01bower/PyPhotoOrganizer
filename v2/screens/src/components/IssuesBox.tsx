@@ -11,6 +11,7 @@ import { call } from "../api/client";
 import { issueSeriousness, issueWords, plainDate, sortIssues } from "../api/filters";
 import type { DateAnswer, DateFlag, DateReview, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
+import { DatePicker, type DatePrecision } from "./DatePicker";
 import { openCopies } from "../review/copies";
 import { SimilarIssue } from "../similar/SimilarIssue";
 import { openStack } from "../similar/stacks";
@@ -93,38 +94,13 @@ const FLAG_WORDS: Partial<Record<DateFlag, string>> = {
   batch_stamped_time: "Many with one time",
 };
 
-type Unit = "day" | "month" | "year";
+type Unit = DatePrecision;
 
 /** The typed value of the Enter-the-date control, as a DateAnswer (or null when not complete). */
 export function enteredAnswer(unit: Unit, value: string): DateAnswer | null {
   if (unit === "year") return /^\d{4}$/.test(value) ? { value, precision: "year" } : null;
   if (unit === "month") return /^\d{4}-\d\d$/.test(value) ? { value, precision: "month" } : null;
   return /^\d{4}-\d\d-\d\d$/.test(value) ? { value, precision: "day" } : null;
-}
-
-export function EnterDate({ unit, value, onUnit, onValue }: { unit: Unit; value: string; onUnit: (u: Unit) => void; onValue: (v: string) => void }) {
-  return (
-    <div className="enter-date">
-      <div className="seg" role="group" aria-label="Day, month or year">
-        {(["day", "month", "year"] as const).map((u) => (
-          <button key={u} className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => onUnit(u)}>
-            {u[0].toUpperCase() + u.slice(1)}
-          </button>
-        ))}
-      </div>
-      <input
-        className="input"
-        aria-label="The date"
-        type={unit === "day" ? "date" : unit === "month" ? "month" : "number"}
-        min={unit === "year" ? 1800 : undefined}
-        max={unit === "year" ? 2100 : undefined}
-        placeholder={unit === "year" ? "Year" : undefined}
-        value={value}
-        onChange={(e) => onValue(e.target.value)}
-        onKeyDown={(e) => e.stopPropagation()}
-      />
-    </div>
-  );
 }
 
 export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
@@ -136,7 +112,6 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
   const [review, setReview] = useState<DateReview | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [choice, setChoice] = useState<string>("suggested");
-  const [typed, setTyped] = useState("");
   const [unit, setUnit] = useState<Unit>("day");
   const [entered, setEntered] = useState("");
   const [fixed, setFixed] = useState<string | null>(null);
@@ -149,7 +124,6 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
     setReview(null);
     setReviewError(null);
     setChoice("suggested");
-    setTyped("");
     setEntered("");
     setFixed(null);
     if (!worst || !DATE_ISSUES.has(worst)) return;
@@ -230,7 +204,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
   const nothingSays = review?.issue === "nothing_says_when" || (isDate && review !== null && answers.length === 0);
   const pickedIndex = choice.startsWith("a") ? Number(choice.slice(1)) : -1;
   const picked = pickedIndex >= 0 ? answers[pickedIndex] : undefined;
-  const typedAnswer = choice === "enter" ? enteredAnswer(unit, entered) : parseAnswer(typed);
+  const typedAnswer = enteredAnswer(unit, entered);
   let buttonWords = "";
   if (choice === "nodate") buttonWords = "Mark as No date";
   else if (picked) buttonWords = `Use ${takenWords(picked.date)}`;
@@ -250,8 +224,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
       } else {
         if (!typedAnswer) {
           notify(
-            choice === "enter" ? "Enter the day, the month or the year first." : "Type a year, a month or a day, such as 1988, 1988-07 or 1988-07-14.",
-            "info",
+"Choose the day, the month or the year first, or type it, such as 1988, 1988-07 or 1988-07-14.", "info",
           );
           return;
         }
@@ -294,7 +267,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
                     <input type="radio" name={`ans-${id}`} checked={choice === "enter"} onChange={() => setChoice("enter")} />
                     <strong>Enter the date</strong>
                   </label>
-                  {choice === "enter" && <EnterDate unit={unit} value={entered} onUnit={(u) => { setUnit(u); setEntered(""); }} onValue={setEntered} />}
+                  {choice === "enter" && <DatePicker precision={unit} value={entered} near={detail.summary.taken?.value} onChange={(v, p) => { setEntered(v); setUnit(p); }} />}
                 </div>
               </div>
               <div className="row-gap">
@@ -329,19 +302,21 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
                   <input type="radio" name={`ans-${id}`} checked={choice === "other"} onChange={() => setChoice("other")} />
                   <span className="answer-text">
                     <strong>Another date</strong>
-                    {choice === "other" && (
-                      <input
-                        className="input"
-                        aria-label="Another date"
-                        placeholder="1988, 1988-07 or 1988-07-14"
-                        value={typed}
-                        onChange={(e) => setTyped(e.target.value)}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      />
-                    )}
                   </span>
                   {choice !== "other" && <span className="answer-hint">Day, month or year</span>}
                 </label>
+                {choice === "other" && (
+                  <DatePicker
+                    className="in-answers"
+                    precision={unit}
+                    value={entered}
+                    near={review?.suggested?.value ?? detail.summary.taken?.value}
+                    onChange={(v, p) => {
+                      setEntered(v);
+                      setUnit(p);
+                    }}
+                  />
+                )}
                 {(worst === "no_date" || worst === "partial_date") && (
                   <label className={`answer${choice === "nodate" ? " picked" : ""}`}>
                     <input type="radio" name={`ans-${id}`} checked={choice === "nodate"} onChange={() => setChoice("nodate")} />

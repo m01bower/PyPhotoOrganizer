@@ -24,10 +24,12 @@ fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-
 other area after the first import, then marking, and importing a second time. trash: Trash's two ways in (D-46).
 fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
-"module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028).
+"module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028). turn-heic: Turn left on a generated HEIC.
 backup, backup-problem, backup-refused: Settings › Backup (CC-030), made with the real engine by
 tests/visual/scene_backup.py. compare-again: a stack of six decided, then its three kept compared again (CC-046).
 empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
+fixes: the Edited badge in albums, Similar photos, compare and Trash; the sidebar's Trash counts and the selection
+bar after a delete; compare's filled-in list once (CC-053).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -134,6 +136,17 @@ SCENES: dict[str, dict] = {
              "Show each photo: each by thumbnail and file name, with only what the summary does not say (CC-048)"),
         ],
     },
+    "export-plain": {
+        "library": "boards",
+        "title": "Export is a plain copy unless the check-out is chosen (operator, 2026-12-17); three photos selected, "
+                 "right-click › Export… (made up)",
+        "shots": [  # (script in boards/export.js, board compared, what the shot shows)
+            ("ExportPlainDefault", "AlbumExport", "Opened by right-click: a plain copy, the check-out tucked under More (no board)"),
+            ("ExportPlainCheckOutChosen", "AlbumExport", "More opened and the check-out ticked: the button says Check out"),
+            ("ExportPlainDone", "AlbumExport", "After a plain export: the notice with Show folder; nothing else opens"),
+            ("ExportPlainBringBack", "AlbumExport", "After a check-out, Bring back changes opened from the notice's button"),
+        ],
+    },
     "edit-turn": {
         "library": "boards",
         "title": "The Edit view: Turn, a crop that turns with the photo, and the Straighten slider dragged",
@@ -155,15 +168,30 @@ SCENES: dict[str, dict] = {
             ("RedXKeyBurst", "PhotoReview", "D pressed five times on one photo: one message that follows the last press"),
         ],
     },
+    "turn-heic": {
+        "library": "boards",
+        "prepare": "scene_turn:heic",
+        "title": "Turn left on a generated iPhone-style HEIC (never written into the file): the edit view and the grid, before and after",
+        "shots": [  # (script in boards/turnheic.js, board compared, what the shot shows); in this order
+            ("TurnHeicGridBefore", "PhotoReview", "The HEIC selected in the grid, as imported (an iPhone photo standing up)"),
+            ("TurnHeicEditBefore", "EditView", "The HEIC in the edit view before the turn"),
+            ("TurnHeicEditAfter", "EditView", "After Turn left, the edit view closed and opened again: turned left, the file left as it was"),
+            ("TurnHeicGridAfter", "PhotoReview", "The grid after the turn: its thumbnail turned left too"),
+        ],
+    },
     "crop-for-me": {
         "library": "boards",
         "prepare": "scene_crop:paint",
-        "title": "Crop for me (CC-028, CC-044): prints found on a brown desk and a scanner lid, and an ordinary photo with one clear subject",
+        "title": "Crop for me (CC-028, CC-044, CC-049): prints found on a brown desk, dark wood and a scanner lid, and an ordinary photo with one clear subject",
         "shots": [  # (script in boards/cropforme.js, board compared, what the shot shows)
             ("CropForMeDeskLooking", "EditView", "A print on a brown wooden desk, Crop for me just pressed: Looking for the print… on the button and the picture"),
             ("CropForMeDesk", "EditCrop", "The print found on the desk: its outline with corner dots, the crop box inside it"),
             ("CropForMeDeskDone", "EditView", "The print's suggestion accepted: squared, then cropped to the print"),
-            ("CropForMeAngled", "EditCrop", "A print on the desk seen at an angle: its outline as it is, the note beside it"),
+            ("CropForMeAngled", "EditCrop", "A print on the desk seen at an angle (keystoned): its own four corners drawn, to drag one by one"),
+            ("CropForMeAngledDone", "EditView", "The keystoned print squared: a perspective crop, listed as Squared (CC-049)"),
+            ("CropForMeDark", "EditCrop", "A borderless, very dark print turned on dark wood: found, its four corners drawn (CC-049)"),
+            ("CropForMeDarkDrag", "EditCrop", "One of the dark print's corners dragged on its own: it follows the pointer freely, the loupe on the pointer"),
+            ("CropForMeDarkDone", "EditView", "The dark print squared: flat and square, listed as Squared in What you changed"),
             ("CropForMeOrdinary", "EditCrop", "An ordinary photo: No print with clear edges was found, the framing suggestions instead"),
             ("CropLoupe", "EditCrop", "A corner of the box dragged on the print on the desk: the loupe sits on the pointer, its cross on the corner, magnified"),
             ("CropLoupeEdge", "EditCrop", "A corner dragged into the stage's corner: the loupe shifts just enough to stay whole"),
@@ -180,6 +208,21 @@ SCENES: dict[str, dict] = {
             ("CropForMeCorners", "EditView", "Cropped square, then straightened by hand: the corners crop offered live"),
             ("CropForMeCornersDone", "EditView", "The corners crop shown and accepted: the crop now after the straighten, as it was shown"),
             ("StraightenAgain", "EditView", "The crooked print turned, Straighten for me, Crop for me in 4 : 3 accepted, then Straighten for me again: still drawn"),
+        ],
+    },
+    "fixes": {
+        "library": "boards",
+        "prepare": "scene_fixes:edited",
+        "title": "The Edited badge in every grid, the sidebar's Trash counts and the selection after a delete, and "
+                 "compare's filled-in list once (CC-053)",
+        "shots": [  # (script in boards/fixes.js, board compared, what the shot shows); in this order
+            ("FixEditedHandPicked", "AlbumsHandPicked", "A hand-picked album: edited photos carry the pencil badge"),
+            ("FixEditedSmart", "AlbumsPicasa", "A smart album: the same badge"),
+            ("FixEditedSimilar", "PhotoReviewSimilar", "Similar photos: the stacks' strips and the chosen stack, edited ones badged"),
+            ("FixEditedTrash", "DeleteMarked", "Trash: marked and vault photos with edits show the badge"),
+            ("FixCompareDetails", "CompareKeep", "Compare, C to Trash: A and B kept, each filled-in detail listed once; the badge in the headings"),
+            ("FixDeleteWindow", "DeleteVault", "Four selected and marked, two unticked, Delete: the window's counts after the delete"),
+            ("FixDeleteGrid", "PhotoReview", "Back in Photos: the sidebar's Trash counts match the window; 2 selected, the deleted ones gone"),
         ],
     },
     "compare-grid": {
@@ -199,6 +242,19 @@ SCENES: dict[str, dict] = {
         "shots": [  # (script in boards/compare.js, board compared, what the shot shows)
             ("CompareAgainPanel", "PhotoReviewSimilar", "After keeping three of six: the panel says You kept these 3, its button Compare these 3 again; no stale Compare 6"),
             ("CompareAgainOpen", "ComparePhotos", "Compare these 3 again: the three kept, each marked You kept this, ready for a change of mind"),
+        ],
+    },
+    "settings-on-top": {
+        "library": "boards",
+        "title": "Settings over every place: the gear pressed in Albums, Import and Utilities, Ctrl+, over the map and the Edit view, and People from Settings",
+        "shots": [  # (script in boards/layers.js, board compared, what the shot shows)
+            ("ImportGearPlace", "ImportStart", "Import open: the top bar's Utilities, gear and ? where they are in Photos"),
+            ("SettingsOverAlbums", "SettingsAppearance", "Albums open, the gear pressed: Settings in front"),
+            ("SettingsOverImport", "SettingsAppearance", "Import open, the gear pressed: Settings in front"),
+            ("SettingsOverUtilities", "SettingsAppearance", "Utilities open, the gear pressed: Settings in front"),
+            ("SettingsOverMap", "SettingsAppearance", "The map open, Ctrl+,: Settings in front"),
+            ("SettingsOverEditor", "SettingsAppearance", "The Edit view open, Ctrl+,: Settings in front"),
+            ("SettingsPeople", "SettingsAppearance", "Albums open, the gear, then People…: the People window in front"),
         ],
     },
     "sidebar": {
@@ -283,6 +339,18 @@ SCENES: dict[str, dict] = {
         "shots": [
             ("BackupRefused", "SettingsAppearance", "Backups stopped: this database is older than the backup (no board)"),
             ("BackupRefusedConfirm", "SettingsAppearance", "Start a separate line of backups: the question first (no board)"),
+        ],
+    },
+    "import-outcomes": {
+        "library": "fresh",
+        "prepare": "scene_imports:outcomes",
+        "title": "Imports that bring nothing new say so, and Stop ends an import within seconds",
+        "shots": [  # (script in boards/importoutcome.js, board compared, what the shot shows); in this order
+            ("ImportAllDuplicates", "ImportRunning", "Only Trip duplicates ticked and imported: all already in the archive, said so"),
+            ("ImportEmptyFolder", "ImportRunning", "Only Empty folder ticked and imported: no photos found, and what was looked for"),
+            ("ImportStopping", "ImportRunning", "Old drive importing, Stop pressed and confirmed: stopping"),
+            ("ImportStopped", "ImportRunning", "The stopped import, a moment later"),
+            ("JustImportedExplained", "PhotoReview", "Just imported after imports that added nothing: the explanation above the photos"),
         ],
     },
     "fresh-all": {

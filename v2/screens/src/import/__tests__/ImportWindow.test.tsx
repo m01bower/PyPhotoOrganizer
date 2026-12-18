@@ -349,7 +349,10 @@ describe("Waiting for approval", () => {
     expect(engine.callsTo("archive/reject_waiting_photos")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep only the sharpest" }));
     await waitFor(() => expect(engine.callsTo("archive/reject_waiting_photos")).toEqual([{ photo_ids: [1] }]));
-    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await screen.findByText(/1 photo rejected: red X/);
+    // Waiting for approval keeps Ctrl+Z for its own undo, which also takes it off the app's undo history
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
+    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toHaveLength(1));
   });
 
   it("Copies: shows which copy is kept and why, and keeps another", async () => {
@@ -500,7 +503,9 @@ describe("board parity (Spec 7 boards)", () => {
       expect(screen.getByLabelText(/Find similar photos/)).toBeChecked();
       fireEvent.click(await screen.findByRole("button", { name: /Import 214 photos/ }));
       await waitFor(() => expect(engine.callsTo("similar/start_find_similar")).toEqual([{ scope: "photos", photo_ids: [31] }]));
-      fireEvent.click(await screen.findByRole("button", { name: "Show the new photos" }));
+      // the notice and the finished Running view both offer it
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Show the new photos" })).toHaveLength(2));
+      fireEvent.click(screen.getAllByRole("button", { name: "Show the new photos" })[0]);
       expect(onShowPhotos).toHaveBeenCalledWith(expect.objectContaining({ root: expect.anything() }), "The new photos");
     } finally {
       afterTiming.every = 2000;

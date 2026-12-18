@@ -129,6 +129,13 @@
 .ed-outline polygon { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .ed-outline .halo { stroke: rgba(0, 0, 0, 0.55); stroke-width: 4; }
 .ed-outline .line { stroke: #3ee0ff; stroke-width: 2; }
+/* a perspective crop (CC-049): the print's own corners, each dragged freely; outside the print darkened */
+.ed-crop.ed-quad { inset: 0; border: 0; box-shadow: none; cursor: default; pointer-events: none; }
+.ed-quad-shade { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ed-quad-shade path { fill: rgba(0, 0, 0, 0.55); }
+.ed-quad-corner { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 3px solid #fff; background: rgba(62, 224, 255, 0.35); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6); cursor: move; pointer-events: auto; touch-action: none; z-index: 2; outline: none; }
+.ed-quad-corner.chosen, .ed-quad-corner:focus-visible { border-color: var(--accent); }
+.ed-frame.spacing .ed-quad-corner { cursor: grab; }
 .ed-outline-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #3ee0ff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6); pointer-events: none; }
 .ed-outline-note { position: absolute; max-width: 60%; background: rgba(20, 22, 26, 0.85); color: #ffd479; padding: 4px 8px; border-radius: 3px; font-size: 12.5px; font-weight: 600; pointer-events: none; }
 .ed-found-none, .ed-looking { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 80%; display: inline-flex; align-items: center; gap: 6px; background: rgba(20, 22, 26, 0.85); color: #f2f3f5; padding: 6px 12px; border-radius: 4px; font-size: 13px; font-weight: 600; pointer-events: none; text-align: center; }
@@ -168,3 +175,6 @@
 .ed-state.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .ed-show-label { color: var(--text-2); font-size: 13px; }
 .ed-same { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(20, 22, 26, 0.82); color: #f2f3f5; padding: 4px 10px; border-radius: 3px; font-size: 12.5px; font-weight: 600; pointer-events: none; white-space: nowrap; }
+
+/* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
+.ed-reset { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }

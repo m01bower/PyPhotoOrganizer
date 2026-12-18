@@ -3,7 +3,7 @@
 .ae-window {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: var(--z-window);
   background: var(--bg);
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr) 330px;

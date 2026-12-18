@@ -4,7 +4,7 @@ Edits never change your original file. They are kept with the photo, and you can
 
 Select a photo and press `E` (or right-click it and choose **Edit**). The side panel has:
 
-- **Quick Fix** and **Auto Enhance**, one click each.
+- **Quick Fix** and **Auto Enhance**, one click each. Each is on a photo once: pressed again, it changes nothing (its × under What you changed takes it off).
 - Crop, turn, red-eye, and straighten (with **Straighten for me**).
 - **Crop for me** (`Shift+C`), under Straighten for me.
 - Brightness, contrast and saturation sliders.
@@ -40,4 +40,6 @@ Underwater photos lose their reds with depth. Select the photos of a dive and pr
 
 ## Turns in the files
 
-Turns and straightening are kept with the photo. **Apply rotations** in the Utilities window writes them into the files, keeping each earlier file. See [Backups and Utilities](#utilities).
+Turns and straightening are kept with the photo. With **Write changes into files** on, a turn is also written into the file (a JPEG and most others), so other apps show it turned. **Apply rotations** in the Utilities window writes turns and straightening into the pixels, keeping each earlier file. See [Backups and Utilities](#utilities).
+
+A HEIC photo (most iPhone photos) is different: other apps show it by a turn stored inside the file that this app cannot change. A turn you give a HEIC photo shows in this app and in every copy you export, but another app opening the original file will not see it.

@@ -1,5 +1,5 @@
 /* Utilities window (Spec 7): a full window over Photo Review, the list on the left, the utility on the right. */
-.ut-window { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.ut-window { position: fixed; inset: 0; z-index: var(--z-place); display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
 .ut-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .ut-body { flex: 1; display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 0; }
 .ut-list { border-right: 1px solid var(--line); background: var(--surface); overflow: auto; padding: 10px 0; }

@@ -27,7 +27,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import BatchResult, Failure, JobId, PhotoId
 from core.db.connection import Database
 from core.images import _cache, _render
-from core.shared import audit_route, runtime, storage, workers
+from core.shared import audit_route, heif, runtime, storage, workers
 from core.shared.jobs import JobHandle
 
 if TYPE_CHECKING:  # service.py imports this module
@@ -36,6 +36,42 @@ if TYPE_CHECKING:  # service.py imports this module
 MAX_IDS = 10_000
 BATCH = 100
 JOB_TYPE = "rebuild_thumbnails"
+
+
+HEIF_RULE = "irot"
+"""Part of a HEIC's edit state: its images are drawn by the container's turn (core.shared.heif). A HEIC drawn
+before (by its EXIF flag) has another state, so its cached images are drawn again (stale_heif_photos)."""
+
+
+def state_of(relative_path: str, orientation: int | None, edits: list[tuple[str, dict[str, Any]]]) -> str:
+    """The edit state key cached images are drawn with: the orientation flag and the instructions."""
+    key: dict[str, Any] = {"o": orientation, "e": edits}
+    if heif.is_heif(relative_path):
+        key["r"] = HEIF_RULE
+    raw = json.dumps(key, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def stale_heif_photos(db: Database) -> list[int]:
+    """HEIC photos whose cached images on this machine were drawn with another edit state (before the
+    drawing rule of HEIF_RULE, or before a correction of their orientation)."""
+    heic = " OR ".join("lower(u.relative_path) LIKE ?" for _ in heif.HEIF_SUFFIXES)
+    suffixes = tuple(f"%{s}" for s in heif.HEIF_SUFFIXES)
+    rows = db.query(
+        "SELECT DISTINCT u.photo_id, u.relative_path, f.orientation, t.file_modified_timestamp AS drawn "
+        "FROM ThumbnailCache t JOIN UniquePhotos u ON u.file_hash = t.file_hash "
+        "JOIN PhotoIds i ON i.photo_id = u.photo_id AND i.thumbnail_version = t.thumbnail_version "
+        f"JOIN PhotoFields f ON f.photo_id = u.photo_id WHERE t.machine_id = ? AND f.media_kind = 'photo' AND ({heic})",
+        (storage.machine_id(), *suffixes))
+    if not rows:
+        return []
+    edits: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+    for r in db.query("SELECT e.photo_id, e.kind, e.params FROM PhotoEdits e WHERE e.state = 'active' AND e.photo_id "
+                      f"IN (SELECT u.photo_id FROM UniquePhotos u WHERE {heic}) ORDER BY e.photo_id, e.position",
+                      suffixes):
+        edits.setdefault(r["photo_id"], []).append((r["kind"], json.loads(r["params"] or "{}")))
+    return sorted({r["photo_id"] for r in rows
+                   if r["drawn"] != state_of(r["relative_path"], r["orientation"], edits.get(r["photo_id"], []))})
 
 
 @dataclass(frozen=True)
@@ -51,8 +87,7 @@ class Photo:
 
     @property
     def state(self) -> str:
-        raw = json.dumps({"o": self.orientation, "e": self.edits}, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha1(raw.encode()).hexdigest()[:16]
+        return state_of(self.relative_path, self.orientation, self.edits)
 
     def etag(self, size: str) -> str:
         return f"{self.file_hash[:16]}-{self.version}-{size}"

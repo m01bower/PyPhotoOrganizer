@@ -2,13 +2,16 @@
  * Smaller windows of Photo Review: the tabs row, the keyboard
  * shortcuts list (?), and the right-click menu on photos.
  */
-import { useEffect, type ReactNode } from "react";
+import { Fragment, useEffect, type ReactNode } from "react";
 import { COLOURS } from "../api/filters";
 import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
 import { BackToPhotos } from "./BackToPhotos";
 import { KEY_LIST } from "../help/keys";
 import { KeysWindow } from "../help/KeysWindow";
+import { X } from "lucide-react";
+import { CloseButton } from "./CloseButton";
+import { PhotoFileMenuItems, photoFileOpener } from "./OpenFiles";
 
 export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   tabs: ViewerTab[];
@@ -26,7 +29,7 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
             {t.title}
           </button>
           <button className="tab-x" aria-label={`Close ${t.title}`} onClick={() => onClose(t.tab_id)}>
-            ×
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
       ))}
@@ -37,8 +40,12 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
   );
 }
 
-/** A dialog. `back`: it is a window over the photo grid, so it shows Back to photos at the top left. */
-export function Modal({ title, onClose, children, foot, className, back = false }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean }) {
+/**
+ * A dialog. `back`: it is a window over the photo grid, so it shows Back to photos at the top left.
+ * `overTop`: it is opened from Settings, so it sits over Settings (styles.css, --z-over-top).
+ * `backLabel`: the back button's words when it goes back to another window, such as "Back to Settings".
+ */
+export function Modal({ title, onClose, children, foot, className, back = false, overTop = false, backLabel }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean; overTop?: boolean; backLabel?: string }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -50,15 +57,13 @@ export function Modal({ title, onClose, children, foot, className, back = false 
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
   return (
-    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`modal-back${overTop ? " over-top" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${className ? ` ${className}` : ""}`} role="dialog" aria-label={title} aria-modal="true">
         <div className="modal-head">
-          {back && <BackToPhotos onBack={onClose} escHint />}
+          {back && <BackToPhotos onBack={onClose} label={backLabel} escHint />}
           <strong>{title}</strong>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
+          <CloseButton onClose={onClose} />
         </div>
         <div className="modal-body">{children}</div>
         {foot && <div className="modal-foot">{foot}</div>}
@@ -95,9 +100,19 @@ export interface ContextActions {
   /** Set owner… and Export… for these photos. */
   setOwner?: () => void;
   exportPhotos?: () => void;
+  /** Actions the grid adds (an album's Remove from album), above Delete marked photos…. */
+  more?: MenuExtra[];
 }
 
-export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void }) {
+/** An action a grid adds to the right-click menu. */
+export interface MenuExtra {
+  label: string;
+  run: () => void;
+  keys?: string;
+}
+
+/** `photoId`: the one photo the menu acts on; with it, the desktop app adds Open original and the rest (CC-056). */
+export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void; photoId?: number | null }) {
   useEffect(() => {
     const close = () => onClose();
     const t = setTimeout(() => document.addEventListener("mousedown", close), 0);
@@ -156,6 +171,9 @@ export function PhotoMenu({ x, y, count, actions, onClose }: { x: number; y: num
         {item("Rotate", actions.rotate ?? (() => actions.notBuilt("Rotate")), "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
+        {actions.more?.length ? <li className="sep" role="separator" /> : null}
+        {actions.more?.map((m) => <Fragment key={m.label}>{item(m.label, m.run, m.keys)}</Fragment>)}
+        {count === 1 && photoId != null && photoFileOpener() && <PhotoFileMenuItems photoId={photoId} onClose={onClose} />}
         <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}
       </ul>

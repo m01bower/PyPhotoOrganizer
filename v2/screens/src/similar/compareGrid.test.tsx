@@ -174,7 +174,9 @@ describe("compare with 12 photos", () => {
     await waitFor(() => expect(done).toHaveBeenCalledWith(true));
     expect(engine.callsTo("merge/approve_merge")[0]).toMatchObject({ kind: "similar_group", target_id: 10, kept_photo_ids: [5, 8, 11] });
     expect(await screen.findByText("Kept E, H and K; 9 photos moved to the delete vault.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
+    // compare keeps Ctrl+Z for its own marks while it is open: the applied change is not taken back by it
+    expect(engine.callsTo("merge/undo_merge")).toHaveLength(0);
   });
 
   it("Ctrl+Z takes back the last mark; Enter keeps only the chosen photo", async () => {

@@ -3,7 +3,7 @@
 .import-window {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: var(--z-place);
   background: var(--bg);
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -189,3 +189,10 @@
 /* Add a source: the folder field and Choose… on one line. */
 .iw-form .row-gap { flex-wrap: nowrap; }
 .iw-form .row-gap .input { flex: 1; width: auto; min-width: 0; }
+
+/* What the import came to: never silent (no photos found, all already in the archive, the counts). */
+.iw-outcome { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin: 10px 0; padding: 9px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface-2); }
+.iw-outcome.done { border-color: var(--green); background: var(--green-soft); }
+.iw-outcome.warn { border-color: var(--amber); background: var(--amber-soft); }
+.iw-outcome.error { border-color: var(--red); background: var(--red-soft); }
+.iw-just-imported { max-width: 560px; }

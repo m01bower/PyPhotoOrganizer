@@ -520,6 +520,21 @@ def find_next_issue(ctx: RequestContext, after_photo_id: PhotoId | None = None) 
 
 
 @contract
+def list_edited_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    """Which of these photos have edits (CC-053), for the Edited badge on screens whose photos come from
+    another module (albums, similar, places, review, Trash).
+
+    Why: only filters' PhotoSummary carries is_edited (CC-040); every grid and strip must show the same badge.
+    Outcome: the IDs given that have edits as PhotoSummary.is_edited means it (an active edit instruction, or
+    a turn or flip of its own), in the order given, each once; archived, waiting or in the delete vault.
+    Unknown IDs are left out.
+    Errors: INVALID_INPUT (not a list of photo IDs, or more than 500).
+    """
+    from core.filters import _photos
+    return _photos.list_edited(ctx, photo_ids)
+
+
+@contract
 def preview_filter(ctx: RequestContext, filter: Filter) -> FilterPreview:
     """The live photo count and plain-English sentence for the filter being built.
 

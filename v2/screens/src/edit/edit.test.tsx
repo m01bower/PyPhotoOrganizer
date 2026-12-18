@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { call } from "../api/client";
 import type { Edit, EditList, NewEdit, Touchups, UnderwaterFix } from "../api/types";
 import { detail, FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { changeWords, liveLook, proposed, turnCrop } from "./engine";
@@ -233,6 +234,85 @@ describe("Edit view", () => {
     expect(eng.edits()).toEqual([]);
   });
 
+  it("puts Quick Fix on once: pressed again it adds nothing, and stacked ones show as one line that takes them all off", async () => {
+    const eng = editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    fireEvent.click(within(view).getByRole("button", { name: /Quick Fix/ }));
+    await within(view).findByRole("button", { name: "Remove Quick Fix" });
+    fireEvent.click(within(view).getByRole("button", { name: /Quick Fix.*Levels/ }));
+    expect(await screen.findByText(/Quick Fix is already on this photo/)).toBeInTheDocument();
+    key("q");
+    expect(engine.callsTo("edits/add_edit")).toHaveLength(1);
+    expect(eng.edits().filter((e) => e.kind === "quick_fix")).toHaveLength(1);
+  });
+
+  it("puts Auto Enhance on once too: pressed again it says so and adds nothing", async () => {
+    editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    fireEvent.click(within(view).getByRole("button", { name: /^Enhance/ }));
+    await within(view).findByRole("button", { name: "Remove Auto Enhance" });
+    fireEvent.click(within(view).getByRole("button", { name: /^Enhance/ }));
+    expect(await screen.findByText(/Auto Enhance is already on this photo/)).toBeInTheDocument();
+    expect(engine.callsTo("edits/add_edit")).toHaveLength(1);
+  });
+
+  it("Quick edits in the details panel: Quick Fix again says the photo has it, Undo is one step, and a turn's Undo turns it back", async () => {
+    const eng = editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    fireEvent.click(cell(2), { shiftKey: true });
+    const quick = () => document.querySelectorAll<HTMLButtonElement>(".quick-edits .quick");
+    const press = (name: string) => fireEvent.click([...quick()].find((b) => b.textContent?.endsWith(name))!);
+    await waitFor(() => expect(quick().length).toBeGreaterThan(0));
+    engine.on("edits/add_edit", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+    engine.on("edits/undo_edit", () => ({ changed: 2, failed: [] }));
+    press("Quick Fix");
+    expect(await screen.findByText("Quick Fix on 2 photos")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    // one Undo step for the whole selection: undo_edit once, not once per photo
+    await waitFor(() => expect(engine.callsTo("edits/undo_edit")).toHaveLength(1));
+    engine.on("edits/add_edit", () => ({ changed: 0, failed: [] }));
+    press("Quick Fix");
+    expect(await screen.findByText("2 already had Quick Fix")).toBeInTheDocument();
+    press("Rotate");
+    expect(await screen.findByText(/a quarter to the right/)).toBeInTheDocument();
+    const undos = screen.getAllByRole("button", { name: "Undo" });
+    fireEvent.click(undos[undos.length - 1]);
+    // the turn is taken back by three more quarter turns (the engine refuses -1)
+    await waitFor(() => expect(engine.callsTo("edits/update_orientation").map((c) => c.quarter_turns)).toEqual([1, 3]));
+    expect(eng.edits()).toEqual([]);
+  });
+
+  it("makes Quick Fixes stacked by an earlier build one when Quick Fix is pressed, and says so", async () => {
+    const eng = editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    for (let i = 0; i < 3; i++) await act(() => call("edits/add_edit", { photo_ids: [1], edit: { kind: "quick_fix", params: {} } }));
+    // reopened: one line that says how many, not three
+    key("Escape");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit view" })).toBeNull());
+    key("e");
+    const again = await screen.findByRole("dialog", { name: "Edit view" });
+    expect(await within(again).findByText("Levels, contrast and colour, applied 3 times")).toBeInTheDocument();
+    expect(within(again).getAllByRole("button", { name: "Remove Quick Fix" })).toHaveLength(1);
+    fireEvent.click(within(again).getByRole("button", { name: /Quick Fix.*Levels/ }));
+    expect(await screen.findByText(/Quick Fix was on this photo 3 times; it is on once now/)).toBeInTheDocument();
+    expect(eng.edits().filter((e) => e.kind === "quick_fix")).toHaveLength(1);
+    expect(engine.callsTo("edits/remove_edit")).toHaveLength(2);
+    expect(await within(again).findByText("Levels, contrast and colour", { selector: ".ed-change-detail" })).toBeInTheDocument();
+  });
+
   it("fits the photo, zooms in with the button and Ctrl +, and Fit or Ctrl 0 goes back", async () => {
     editsEngine();
     await start();
@@ -428,6 +508,24 @@ describe("Edit view: Turn, crop and sliders", () => {
     await waitFor(() => expect(within(view).queryByText("Right", { selector: ".ed-change-detail" })).toBeNull());
     await waitFor(() => expect(previews().length).toBe(before + 2));
     await waitFor(() => expect(shown(view).src).not.toBe(turned));
+  });
+
+  it("Turn left draws the picture again at once (a HEIC's turn was lost on screen), and again on each press", async () => {
+    turningEngine();
+    const view = await openTwo();
+    const seen = [shown(view).src];
+    for (const [n, words] of [[1, "Left"], [2, "Upside down"]] as const) {
+      const before = previews().length;
+      fireEvent.click(within(view).getByRole("button", { name: /Turn left/ }));
+      await within(view).findByText(words, { selector: ".ed-change-detail" });
+      await waitFor(() => expect(previews().length).toBe(before + 1));
+      await waitFor(() => expect(seen).not.toContain(shown(view).src));
+      seen.push(shown(view).src);
+      expect(engine.callsTo("edits/update_orientation")).toHaveLength(n);
+    }
+    expect(engine.callsTo("edits/update_orientation").every((c) => c.quarter_turns === 3)).toBe(true);
+    // the turn names the picture: each preview after a turn is a new picture, never the one before
+    expect(new Set(seen).size).toBe(3);
   });
 
   it("turns the crop being drawn with the photo, sends it turned, and Undo brings back the crop and the turn", async () => {

@@ -15,6 +15,10 @@
  * changes until Apply: one action with one Undo. All marked to delete asks once more, on screen.
  * The suggested pick is only marked, never chosen. Controls are never greyed out.
  *
+ * Red X: a photo that already has the Red X opens marked to delete, as the grid shows it; D on it
+ * again means Apply takes the X off. The Apply button in the header says what it will do. Leaving
+ * (Esc or Back) with marks not applied asks on screen: Apply, Leave without changes, or Stay.
+ *
  * CC-046: a stack already decided opens again on the photos kept ("You kept these"), and a change of
  * mind is applied the same way. Compare on a selection (photoIds) shows any photos, in a stack or
  * not; nothing is merged there, and Apply moves the ones marked to delete to the delete vault.
@@ -22,13 +26,35 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { call, photoImage } from "../api/client";
 import type { MergeKind, MergeView, PhotoSummary } from "../api/types";
-import { ChevronLeft, Columns3, Info, LayoutGrid, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, ChevronLeft, Columns3, Info, LayoutGrid, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { RedX } from "../components/PhotoCell";
+import { EditedBadge } from "../components/Thumb";
 import { useNotices } from "../state/notices";
 import { selectionView } from "./selectionView";
-import { applyMark, chooseLayout, gridShape, rememberLayout, rememberedLayout, shortLine, statusWords, tally, usualAspect, type Layout, type Mark } from "./compareModel";
+import {
+  applyMark,
+  applyWords,
+  changedSince,
+  chooseLayout,
+  filledOnce,
+  gridShape,
+  NOTHING_TO_APPLY,
+  once,
+  redXOff,
+  rememberLayout,
+  rememberedLayout,
+  shortLine,
+  startingMarks,
+  statusWords,
+  tally,
+  usualAspect,
+  type Layout,
+  type Mark,
+} from "./compareModel";
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
+import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 
@@ -68,6 +94,19 @@ export async function sendToDeleteVault(photos: PhotoSummary[]): Promise<() => P
   };
 }
 
+/** Takes the Red X off photos that all have it (the toggle rule); returns the Undo that puts it back. */
+async function takeRedXOff(ids: number[]): Promise<() => Promise<void>> {
+  if (!ids.length) return async () => undefined;
+  await call("ratings/toggle_red_x", { photo_ids: ids });
+  return async () => {
+    await call("ratings/toggle_red_x", { photo_ids: ids });
+  };
+}
+
+function xOffWords(n: number): string {
+  return n ? `; the Red X is off ${n} photo${n === 1 ? "" : "s"}` : "";
+}
+
 export function CompareWindow({ kind = "similar_group", targetId, photoIds, settled = false, subtitle, onClose, onFinished, onOpenLarge, onDeleteAll }: Props) {
   const selection = photoIds !== undefined;
   const photoKey = photoIds?.join(",") ?? "";
@@ -75,6 +114,10 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   const [base, setBase] = useState<MergeView | null>(null);
   const [preview, setPreview] = useState<MergeView | null>(null);
   const [decisions, setDecisions] = useState<Record<number, Decision>>({});
+  /** The marks compare opened with (each Red X marked to delete): what "changed" is measured against. */
+  const [start, setStart] = useState<Record<number, Decision>>({});
+  const [leaving, setLeaving] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const history = useRef<Record<number, Decision>[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [linkAsEdit, setLinkAsEdit] = useState(false);
@@ -103,6 +146,10 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       .then((v) => {
         if (!live) return;
         setBase(v);
+        const marks = startingMarks(v.columns);
+        history.current = [];
+        setStart(marks);
+        setDecisions(marks);
         const pick = v.columns.findIndex((c) => c.source === v.suggestion);
         if (pick > 0) setFocus(pick);
       })
@@ -119,6 +166,8 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   const counts = useMemo(() => tally(columns, decisions), [columns, decisions]);
   const kept = counts.keep;
   const allMarked = counts.total > 0 && !kept.length && counts.trash.length === counts.total;
+  const off = useMemo(() => redXOff(columns, decisions), [columns, decisions]);
+  const changed = useMemo(() => changedSince(columns, start, decisions), [columns, start, decisions]);
 
   // The grid's area, measured, so the photos fill it without scrolling sideways.
   useLayoutEffect(() => {
@@ -159,6 +208,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
     });
     setConfirmAll(false);
     setLinkAsEdit(false);
+    setHint(null);
   }, []);
 
   const decide = useCallback(
@@ -218,15 +268,21 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   // A selection: nothing is merged; the photos marked to delete go to the delete vault, one Undo.
   const finishSelection = useCallback(async () => {
     const gone = columns.flatMap((c) => (c.photo && outcome(c, decisions) === "trash" ? [c.photo] : []));
-    if (!gone.length) {
+    if (!gone.length && !off.length) {
       notify("Nothing is marked to delete, so nothing changes: the photos stay as they are.");
       onClose();
       return;
     }
     setBusy(true);
     try {
-      const undo = await sendToDeleteVault(gone);
-      notify(`Kept ${few(keptLetters)}; ${gone.length} photo${gone.length === 1 ? "" : "s"} moved to the delete vault.`, "done", {
+      const undoX = await takeRedXOff(off);
+      const undoVault = gone.length ? await sendToDeleteVault(gone) : null;
+      const undo = async () => {
+        if (undoVault) await undoVault();
+        await undoX();
+      };
+      const moved = gone.length ? `; ${gone.length} photo${gone.length === 1 ? "" : "s"} moved to the delete vault` : "";
+      notify(`Kept ${few(keptLetters)}${moved}${xOffWords(off.length)}.`, "done", {
         label: "Undo",
         run: () =>
           void undo()
@@ -242,7 +298,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
     } finally {
       setBusy(false);
     }
-  }, [columns, decisions, keptLetters, notify, fail, onClose, onFinished]);
+  }, [columns, decisions, off, keptLetters, notify, fail, onClose, onFinished]);
 
   const finish = useCallback(async () => {
     if (busy) {
@@ -250,7 +306,31 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       return;
     }
     if (!kept.length && !counts.trash.length) {
-      notify("Nothing marked yet: D marks a photo to delete, Enter keeps only that one, K keeps it.");
+      if (!off.length) {
+        setHint(NOTHING_TO_APPLY);
+        return;
+      }
+      // only Red X taken off: nothing kept or deleted, the stack stays as it is
+      setBusy(true);
+      try {
+        const undo = await takeRedXOff(off);
+        notify(`The Red X is off ${off.length} photo${off.length === 1 ? "" : "s"}.`, "done", {
+          label: "Undo",
+          run: () =>
+            void undo()
+              .then(() => {
+                notify("Undone: the Red X is back.", "done");
+                onFinished(false);
+              })
+              .catch((e) => fail(e, "Undo")),
+        });
+        onFinished(false);
+        onClose();
+      } catch (e) {
+        fail(e, "Taking the Red X off");
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     if (!kept.length) {
@@ -265,26 +345,35 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       await finishSelection();
       return;
     }
-    if (!preview) {
-      notify("Still working out what keeping does; try again in a moment.");
-      return;
+    // Apply straight after a mark: what keeping does is worked out now rather than asking to wait
+    let shown = preview;
+    if (!shown) {
+      try {
+        shown = await call("merge/preview_merge", { kind, target_id: targetId, kept_photo_ids: kept, choices });
+      } catch (e) {
+        fail(e, "Showing what keeping does");
+        return;
+      }
     }
-    if (!preview.can_finish) {
-      notify(`Choose ${preview.choices_needed} detail${preview.choices_needed === 1 ? "" : "s"} on the right first: the photos disagree there.`);
+    if (!shown.can_finish) {
+      notify(`Choose ${shown.choices_needed} detail${shown.choices_needed === 1 ? "" : "s"} on the right first: the photos disagree there.`);
       return;
     }
     setBusy(true);
     try {
       const r = await call("merge/approve_merge", { kind, target_id: targetId, kept_photo_ids: kept, choices, link_as_edit: linkAsEdit });
+      // a kept photo that had the Red X: the X comes off too (the marks are written exactly)
+      const undoX = await takeRedXOff(off.filter((id) => r.kept_photo_ids.includes(id)));
       const gone = r.sent_to_vault.length;
       const who = few(keptLetters);
       notify(
-        gone ? `Kept ${who}; ${gone} photo${gone === 1 ? "" : "s"} moved to the delete vault.` : `Kept all ${r.kept_photo_ids.length}; this group will not be flagged again.`,
+        (gone ? `Kept ${who}; ${gone} photo${gone === 1 ? "" : "s"} moved to the delete vault` : `Kept all ${r.kept_photo_ids.length}; this group will not be flagged again`) + `${xOffWords(off.length)}.`,
         "done",
         {
           label: "Undo",
           run: () =>
-            void call("merge/undo_merge", { merge_id: r.merge_id })
+            void undoX()
+              .then(() => call("merge/undo_merge", { merge_id: r.merge_id }))
               .then(() => {
                 notify("Undone: the photos are back as they were.", "done");
                 onFinished(false);
@@ -298,7 +387,18 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
     } finally {
       setBusy(false);
     }
-  }, [kept, counts, confirmAll, deleteAll, finishSelection, selection, preview, busy, kind, targetId, choices, linkAsEdit, keptLetters, notify, fail, onFinished]);
+  }, [kept, counts, off, confirmAll, deleteAll, finishSelection, selection, preview, busy, kind, targetId, choices, linkAsEdit, keptLetters, notify, fail, onFinished, onClose]);
+
+  /** Esc or Back: with marks not applied, ask on screen first; else leave at once. */
+  const leave = useCallback(() => {
+    if (changed) setLeaving(true);
+    else onClose();
+  }, [changed, onClose]);
+
+  const applyFromBar = useCallback(() => {
+    setLeaving(false);
+    void finish();
+  }, [finish]);
 
   const zoomStep = (dir: 1 | -1 | 0) =>
     setZoom((z) => {
@@ -328,13 +428,13 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   );
 
   // Keys: captured so Photo Review's own keys wait while compare is open.
-  const keyState = useRef({ focus, columns, perRow, layout, menu, confirmAll, decide, finish, undoMark, onClose, openLarge, pickLayout });
-  keyState.current = { focus, columns, perRow, layout, menu, confirmAll, decide, finish, undoMark, onClose, openLarge, pickLayout };
+  const keyState = useRef({ focus, columns, perRow, layout, menu, confirmAll, leaving, decide, finish, undoMark, onClose, leave, applyFromBar, openLarge, pickLayout });
+  keyState.current = { focus, columns, perRow, layout, menu, confirmAll, leaving, decide, finish, undoMark, onClose, leave, applyFromBar, openLarge, pickLayout };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
-      if (document.querySelector(".large-view")) return; // the large view opened from here has the keys
+      if (topWindowOpen() || document.querySelector(".large-view")) return; // the large view opened from here has the keys
       const st = keyState.current;
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
@@ -344,13 +444,15 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       else if (ctrl && (e.key === "-" || e.key === "_")) zoomStep(-1);
       else if (ctrl && e.key === "0") zoomStep(0);
       else if (ctrl && k === "z") st.undoMark();
-      else if (ctrl && e.key === "Enter") void st.finish();
+      else if (ctrl && e.key === "Enter") (st.leaving ? st.applyFromBar() : void st.finish());
       else if (ctrl) handled = false;
       else if (e.key === "Escape") {
         if (st.menu) setMenu(null);
+        else if (st.leaving) st.onClose(); // Esc again: leave without changes
         else if (st.confirmAll) setConfirmAll(false);
-        else st.onClose();
-      } else if (e.key === "ArrowRight") setFocus((f) => Math.min(last, f + 1));
+        else st.leave();
+      } else if (st.leaving && e.key === "Enter") st.applyFromBar();
+      else if (e.key === "ArrowRight") setFocus((f) => Math.min(last, f + 1));
       else if (e.key === "ArrowLeft") setFocus((f) => Math.max(0, f - 1));
       else if (e.key === "ArrowDown") setFocus((f) => (f + st.perRow <= last ? f + st.perRow : f));
       else if (e.key === "ArrowUp") setFocus((f) => (f - st.perRow >= 0 ? f - st.perRow : f));
@@ -383,7 +485,8 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
 
   const grid = layout === "grid";
   const timeOf = (v: string) => (photoCount > 1 && sameDay(base) ? dateTimeWords(v).split(", ")[1] ?? dateTimeWords(v) : dateTimeWords(v));
-  const status = statusWords(counts);
+  const status = statusWords(counts, off.length);
+  const applyLabel = busy ? "Applying…" : applyWords(counts, off.length);
   const shown = hover ?? focus;
   const columnsStyle = grid
     ? { gridTemplateColumns: `repeat(${shape.cols}, minmax(0, 1fr))`, gridAutoRows: details ? "max-content" : shape.cellHeight ? `${shape.cellHeight}px` : "auto" }
@@ -392,8 +495,8 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   return (
     <div className="compare-view" role="dialog" aria-label="Compare side by side">
       <header className="compare-top">
-        <button className="btn" onClick={onClose}>
-          <ChevronLeft size={14} aria-hidden="true" /> Back <span className="kbd">Esc</span>
+        <button className="btn head-btn" onClick={leave}>
+          <ChevronLeft size={20} aria-hidden="true" /> Back <span className="kbd">Esc</span>
         </button>
         <strong className="compare-title">
           {!base ? "Compare side by side" : selection ? `${columns.length} selected photos` : kind === "duplicate_group" ? `${columns.length} copies of the same photo` : settled ? `The ${columns.length} you kept` : titleWords(columns.length)}
@@ -423,6 +526,10 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetailsChoice(!details)}>
           <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
         </button>
+        <button className="btn primary compare-apply" title="Apply (Ctrl+Enter)" onClick={() => void finish()}>
+          <Check size={18} aria-hidden="true" /> {applyLabel}
+        </button>
+        <CloseButton onClose={leave} />
       </header>
       {error && <div className="compare-error">{error}</div>}
       {!base && !error && <div className="compare-empty muted">Opening the photos…</div>}
@@ -453,6 +560,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
                     <div className="compare-col-head">
                       <span className={`letter${out ? ` ${out}` : ""}`}>{col.letter}</span>
                       {isPick && <span className="pick">{kind === "similar_group" ? "Sharpest" : largestOf(columns) === i ? "Larger" : "Suggested"}</span>}
+                      <EditedBadge photo={col.photo} />
                       <span className="spacer" />
                       {out === "keep" && <span className="state keep">Keeping</span>}
                       {!out && settled && col.photo && <span className="state kept-before">You kept this</span>}
@@ -501,7 +609,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
                 );
               })}
             </div>
-            {(grid || counts.keep.length + counts.trash.length > 0) && (
+            {(grid || counts.keep.length + counts.trash.length + off.length > 0) && (
               <div className={`compare-status${allMarked ? " warn" : ""}`} role="status">
                 {allMarked && <TriangleAlert size={14} aria-hidden="true" />} {status}
               </div>
@@ -619,6 +727,30 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
           )}
         </div>
       )}
+      {hint && !leaving && (
+        <div className="compare-bar" role="status">
+          <span>{hint}</span>
+          <button className="btn big" onClick={() => setHint(null)}>
+            OK
+          </button>
+        </div>
+      )}
+      {leaving && (
+        <div className="compare-bar leave" role="alertdialog" aria-label="Marks not applied">
+          <strong>You marked photos but didn't apply.</strong>
+          <span className="muted">{applyWords(counts, off.length).replace(/^Apply: /, "Apply will ")}.</span>
+          <span className="spacer" />
+          <button className="btn primary big" onClick={applyFromBar}>
+            Apply <span className="kbd">Enter</span>
+          </button>
+          <button className="btn big" onClick={onClose}>
+            Leave without changes <span className="kbd">Esc</span>
+          </button>
+          <button className="btn big" onClick={() => setLeaving(false)}>
+            Stay
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -714,10 +846,12 @@ interface KeepProps {
 function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepInstead, showAll, onShowAll, linkAsEdit, onLinkAsEdit }: KeepProps) {
   const who = few(keptLetters);
   const o = view.other_details;
+  const filledIn = filledOnce(view.filled_in);
+  const otherFields = once(o.fields, (f) => `${f.field}\u001f${f.outcome}`);
   const otherCount = o.filled_in + o.staying + o.blank_everywhere + o.not_copied + o.kept_on_record;
   // The details shown under the photos that keeping does not change (size and folder have their own words).
-  const changed = new Set([...view.filled_in.map((f) => f.field), ...view.differences.map((d) => d.field), "size", "folder"]);
-  const stays = view.rows.filter((r) => !changed.has(r.field) && r.values.some((v) => v.value !== null && v.value !== "")).map((r) => r.label);
+  const changed = new Set([...filledIn.map((f) => f.field), ...view.differences.map((d) => d.field), "size", "folder"]);
+  const stays = [...new Set(view.rows.filter((r) => !changed.has(r.field) && r.values.some((v) => v.value !== null && v.value !== "")).map((r) => r.label))];
   return (
     <>
       <h2>You are keeping {who}</h2>
@@ -743,13 +877,15 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
           ))}
         </div>
       )}
-      {view.filled_in.length > 0 && (
+      {filledIn.length > 0 && (
         <div className="keep-box filled">
           <div className="keep-box-head">
-            {who} {keptLetters.length > 1 ? "are" : "is"} missing {view.filled_in.length === 1 ? "this" : `these ${view.filled_in.length}`}. {view.filled_in.length === 1 ? "It" : "They"} will be filled in
+            {keptLetters.length > 1
+              ? `${filledIn.length === 1 ? "1 detail" : `${filledIn.length} details`} missing in ${who} will be filled in, in each one that lacks ${filledIn.length === 1 ? "it" : "them"}`
+              : `${who} is missing ${filledIn.length === 1 ? "this" : `these ${filledIn.length}`}. ${filledIn.length === 1 ? "It" : "They"} will be filled in`}
           </div>
           <dl className="facts">
-            {view.filled_in.map((f) => (
+            {filledIn.map((f) => (
               <div key={f.field} className="fact-row">
                 <dt>{f.label}</dt>
                 <dd>
@@ -807,8 +943,8 @@ function KeepPanel({ view, keptLetters, trashLetters, choices, onChoose, onKeepI
         )}
         {showAll && (
           <ul className="plain-list">
-            {o.fields.map((f) => (
-              <li key={f.field}>
+            {otherFields.map((f) => (
+              <li key={`${f.field}:${f.outcome}`}>
                 {f.field}: {f.value ?? "Blank"} <span className="muted">({f.outcome.replace(/_/g, " ")})</span>
               </li>
             ))}

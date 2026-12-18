@@ -7,7 +7,7 @@
  * no push), and shows how many photos wait for approval.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowRightLeft, Clock, Download, HardDrive, List, LogIn, Play, Settings, Wrench, X } from "lucide-react";
+import { ArrowRightLeft, Clock, Download, HardDrive, List, LogIn, Play, Settings, Wrench } from "lucide-react";
 import { call } from "../api/client";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
@@ -21,6 +21,7 @@ import { Waiting } from "./Waiting";
 import { sizeWords } from "./words";
 import "./import.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { CloseButton } from "../components/CloseButton";
 
 export type ImportView = "start" | "running" | "waiting" | "history";
 
@@ -109,14 +110,15 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
   const started = (s: JobStatus, after: AfterImport) => {
     setJob(s);
     setView("running");
-    void afterImport(s.job_id, after, { notify, onShowPhotos: (ids) => onShowPhotos(sessionFilter(ids), "The new photos") });
+    void afterImport(s.job_id, after, { notify, onShowPhotos: (ids) => onShowPhotos(sessionFilter(ids), "The new photos"), onShowFilter: onShowPhotos });
   };
 
   const pct = Math.round(importProgress(job).share * 100);
   const runningLabel = !running ? "Last import" : job?.state === "paused" ? "Paused" : job?.state === "interrupted" ? "Interrupted" : "Importing";
   const nav: { key: ImportView; icon: ReactNode; label: string; badge?: string; amber?: boolean }[] = [
     { key: "start", icon: <Download size={15} />, label: "New import" },
-    ...(running || view === "running" ? [{ key: "running" as const, icon: <Play size={15} />, label: runningLabel, badge: running ? `${pct}%` : undefined }] : []),
+    // Last import stays reachable once it has ended, so what it came to can always be read again.
+    ...(running || view === "running" || job ? [{ key: "running" as const, icon: <Play size={15} />, label: runningLabel, badge: running ? `${pct}%` : undefined }] : []),
     { key: "waiting", icon: <Clock size={15} />, label: "Waiting for approval", badge: waiting ? waiting.toLocaleString() : undefined, amber: true },
     { key: "history", icon: <List size={15} />, label: "Import history" },
   ];
@@ -146,9 +148,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
           </span>
         )}
         <span className="spacer" />
-        <button className="btn ghost" aria-label="Close the Import window" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
+        <CloseButton onClose={onClose} label="Close the Import window" esc={false} />
       </header>
       <nav className="iw-nav" aria-label="Import views">
         {nav.map((n) => (

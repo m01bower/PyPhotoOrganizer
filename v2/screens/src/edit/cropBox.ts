@@ -144,3 +144,59 @@ export function loupePlace(at: Point, room: { w: number; h: number }, size: numb
   const centred = Math.abs(left - (at.x - size / 2)) < 1 && Math.abs(top - (at.y - size / 2)) < 1;
   return { left, top, place: centred ? "pointer" : "shifted" };
 }
+
+/**
+ * A perspective crop's corners (CC-049): the print's four corners, [x, y] fractions of the picture, top
+ * left first and clockwise. Each one is dragged on its own, freely: no shape is kept, so a print seen
+ * at an angle can be followed corner by corner.
+ */
+export type QuadHandle = "q0" | "q1" | "q2" | "q3";
+export const QUAD_HANDLES: QuadHandle[] = ["q0", "q1", "q2", "q3"];
+export const QUAD_WORDS: Record<QuadHandle, string> = {
+  q0: "The print's top left corner",
+  q1: "The print's top right corner",
+  q2: "The print's bottom right corner",
+  q3: "The print's bottom left corner",
+};
+
+export function isQuad(h: string | null | undefined): h is QuadHandle {
+  return !!h && (QUAD_HANDLES as string[]).includes(h);
+}
+
+/** Whether the corners go clockwise round a four-sided shape that does not fold over (as the engine asks). */
+export function quadOk(c: number[][]): boolean {
+  if (c.length !== 4) return false;
+  for (let i = 0; i < 4; i++) {
+    const [ax, ay] = c[i];
+    const [bx, by] = c[(i + 1) % 4];
+    const [cx, cy] = c[(i + 2) % 4];
+    if ((bx - ax) * (cy - by) - (by - ay) * (cx - bx) <= 0) return false; // a right turn at every corner
+  }
+  let area = 0;
+  for (let i = 0; i < 4; i++) area += c[i][0] * c[(i + 1) % 4][1] - c[(i + 1) % 4][0] * c[i][1];
+  return area / 2 >= 0.0004;
+}
+
+/**
+ * The corners after one of them was dragged to `to` (fractions of the picture): it goes exactly where the
+ * pointer is, kept on the picture; the other three stay put. A move that would fold the outline over
+ * (or make it a sliver) is not made: the corner stays where it last was.
+ */
+export function dragQuad(c: number[][], h: QuadHandle, to: Point): number[][] {
+  const i = QUAD_HANDLES.indexOf(h);
+  const next = c.map((p, k) => (k === i ? [clamp(to.x), clamp(to.y)] : [...p]));
+  return quadOk(next) ? next : c;
+}
+
+/** The corners after an arrow key moved one by (dx, dy), in fractions of the picture. */
+export function nudgeQuad(c: number[][], h: QuadHandle, dx: number, dy: number): number[][] {
+  const [x, y] = c[QUAD_HANDLES.indexOf(h)];
+  return dragQuad(c, h, { x: x + dx, y: y + dy });
+}
+
+/** The box round the corners: a perspective crop's edges. */
+export function quadBounds(c: number[][]): Box {
+  const xs = c.map((p) => p[0]);
+  const ys = c.map((p) => p[1]);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}

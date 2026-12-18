@@ -4,8 +4,9 @@
  */
 import { useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
-import type { ImportFile, JobState, JobStatus, Page } from "../api/types";
+import type { Filter, ImportFile, ImportSession, JobState, JobStatus, Page } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
+import { alreadyFilter, importOutcome, lookedFor } from "./result";
 
 interface DesktopBridge {
   pickFolder?: (options?: { title?: string; defaultPath?: string }) => Promise<string | null>;
@@ -80,16 +81,19 @@ export interface AfterImport {
 interface AfterHooks {
   notify: (text: string, tone?: "info" | "done" | "warn" | "error", action?: { label: string; run: () => void }) => void;
   onShowPhotos: (sessionIds: string[]) => void;
+  /** Show any photos (the archive photos an import's files were copies of). */
+  onShowFilter?: (filter: Filter, title: string) => void;
 }
 
 /**
  * Watch an import until it ends, then do the After the import choices. It runs outside any
  * screen, so it carries on when the Import window is closed: the import itself never waits for it.
+ * Every import that ends says what it came to (never silent): new photos, nothing found, or all
+ * already in the archive, with a way to show them.
  */
 export const afterTiming = { every: 2000 };
 
 export async function afterImport(jobId: number, after: AfterImport, hooks: AfterHooks, every = afterTiming.every): Promise<void> {
-  if (!after.findSimilar && !after.showPhotos) return;
   let end: JobStatus;
   try {
     end = await waitForJob(jobId, every);
@@ -100,18 +104,34 @@ export async function afterImport(jobId: number, after: AfterImport, hooks: Afte
   } catch {
     return;
   }
-  if (end.state !== "succeeded") return;
+  if (end.state === "interrupted") return; // the app asks to carry on when it opens again
   const sessionIds = ((end.result?.session_ids as string[] | undefined) ?? []).filter(Boolean);
-  if (!sessionIds.length) return;
-  if (after.findSimilar) await findSimilarAfter(sessionIds, hooks);
-  if (after.showPhotos) {
-    if (document.querySelector(".import-window")) {
-      hooks.notify("The import has finished.", "done", { label: "Show the new photos", run: () => hooks.onShowPhotos(sessionIds) });
-    } else {
-      hooks.onShowPhotos(sessionIds);
-      hooks.notify("The import has finished: its new photos are shown.", "done");
-    }
+  if (!sessionIds.length) {
+    if (end.state === "failed") hooks.notify(`The import did not finish: ${jobFailures(end)[0] ?? "it stopped with a problem"}.`, "error");
+    return;
   }
+  let sessions: ImportSession[] = [];
+  try {
+    sessions = await Promise.all(sessionIds.map((sid) => call("imports/get_import_session", { session_id: sid })));
+  } catch {
+    /* the sentence says less, but something is still said */
+  }
+  const outcome = importOutcome(sessions, end.state, await lookedFor());
+  if (end.state === "succeeded" && after.findSimilar && outcome.show === "new") await findSimilarAfter(sessionIds, hooks);
+  const inWindow = !!document.querySelector(".import-window");
+  if (outcome.show === "new") {
+    if (after.showPhotos && !inWindow && end.state === "succeeded") {
+      hooks.onShowPhotos(sessionIds);
+      hooks.notify(`${outcome.text} They are shown.`, outcome.tone);
+    } else hooks.notify(outcome.text, outcome.tone, { label: "Show the new photos", run: () => hooks.onShowPhotos(sessionIds) });
+  } else if (outcome.show === "already" && hooks.onShowFilter) {
+    const show = hooks.onShowFilter;
+    hooks.notify(outcome.text, outcome.tone, {
+      label: "Show them",
+      run: () =>
+        void alreadyFilter(sessionIds).then((f) => (f ? show(f, "Already in your archive") : hooks.notify("Those photos are no longer in the archive.", "info"))),
+    });
+  } else hooks.notify(outcome.text, outcome.tone);
 }
 
 async function findSimilarAfter(sessionIds: string[], hooks: AfterHooks): Promise<void> {

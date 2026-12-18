@@ -24,7 +24,7 @@ export function ChangesBox({ changes, onBackToOriginal }: { changes: ChangeLine[
             <span className="ed-change-label">{c.label}</span>
             <span className="ed-change-detail">{c.detail}</span>
             <button className="ed-reset" aria-label={`Remove ${c.label}`} title={`Remove ${c.label}`} onClick={c.remove}>
-              <X size={12} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         ))}

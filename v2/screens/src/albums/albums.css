@@ -4,7 +4,7 @@
 .al-window {
   position: fixed;
   inset: 0;
-  z-index: 42;
+  z-index: var(--z-place);
   background: var(--bg);
   color: var(--text);
   font-size: 13.5px;
@@ -145,7 +145,7 @@
 .al-kind .small { color: var(--text-2); }
 
 /* Saved filters window (boards FilterList, FilterSystem, FilterEdit, FilterDelete). */
-.sf-window { position: fixed; inset: 0; z-index: 42; background: var(--bg); color: var(--text); font-size: 13.5px; display: grid; grid-template-columns: 310px minmax(0, 1fr); grid-template-rows: 40px minmax(0, 1fr); }
+.sf-window { position: fixed; inset: 0; z-index: var(--z-place); background: var(--bg); color: var(--text); font-size: 13.5px; display: grid; grid-template-columns: 310px minmax(0, 1fr); grid-template-rows: 40px minmax(0, 1fr); }
 .sf-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
 .sf-tools { display: flex; gap: 6px; padding: 8px; }
 .sf-tools .al-search { min-width: 0; flex: 1; }
@@ -181,7 +181,7 @@
 .al-switch-icon { margin-right: 5px; vertical-align: -1px; }
 
 /* Add to album (board AddToAlbum): a picker dropped from the top right, over the grid. */
-.al-pop-back { position: fixed; inset: 0; z-index: 44; }
+.al-pop-back { position: fixed; inset: 0; z-index: var(--z-place-pop); }
 .al-pop { position: absolute; top: 44px; right: 70px; width: 440px; max-height: calc(100vh - 70px); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); font-size: 13.5px; }
 .al-pop-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 14px; }
 .al-pop-find { margin: 4px 12px 8px; min-width: 0; }
@@ -209,3 +209,6 @@
 .al-start-kind:hover { border-color: var(--accent); background: var(--accent-soft); }
 .al-start-kind .al-icon { margin-top: 1px; color: var(--accent); }
 .al-start-kind > span { display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+
+/* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
+.al-level-x { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }

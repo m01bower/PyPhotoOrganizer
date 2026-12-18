@@ -10,21 +10,32 @@
  *   as All photos (D-47), and says so above its photos; each rule added narrows it. New album
  *   starts a hand-picked album. Both are named in the right panel and made by Create.
  * - Esc or "All albums" goes back to the cover wall.
+ * - The photos inside an album have every control of the Photos grid (usePhotoGridControls): right-click,
+ *   the selection bar, the keys, sizes, marks, the large view and Edit; the right panel shows the chosen
+ *   photos' details. In a hand-picked album Remove from album is added, and Delete asks to take the photos
+ *   out of the album (they stay in the archive); a smart album's photos come from its rules, so it has none.
+ *   After any change the photos and the count load again: a photo that no longer matches a smart album's
+ *   rules leaves it.
  * Album changes save at once (no Write step); what reaches the photo files is still decided by
  * Settings › Features › Write into files, as everywhere else.
  */
-import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, Lock, PanelTop, Pin, Plus, Upload } from "lucide-react";
+import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
 import type { AlbumDetail, AlbumNode, Filter, GroupLevel, SortKey } from "../api/types";
+import { DetailsPanel } from "../components/DetailsPanel";
+import { Modal } from "../components/Dialogs";
 import { FilterBar } from "../components/FilterBar";
 import { FilterWindow } from "../components/FilterWindow";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { Popover } from "../components/Popover";
+import { usePhotoGridControls, type GridExtra, type PhotoActions } from "../components/usePhotoGridControls";
 import { useNotices } from "../state/notices";
-import { EMPTY_SELECTION, clickSelect, selectMany, targetIds, type Selection } from "../state/selection";
+import { EMPTY_SELECTION, targetIds, type Selection } from "../state/selection";
 import { useGridData } from "../state/useGridData";
+import { useMarks } from "../state/useMarks";
+import { useSelectionPrune } from "../state/useSelectionPrune";
 import { AlbumPanel, type NewAlbumForm } from "./AlbumPanel";
 import { CoverWall, EmptyAlbums } from "./CoverWall";
 import { AlbumThumb, useCovers } from "./covers";
@@ -32,6 +43,7 @@ import { KIND_WORDS } from "./icons";
 import { nameProblem } from "./NewAlbumDialog";
 import { SORTS, albumPhotosFilter, allPhotosFilter, hasRules, loadAlbums, photoWords, sortChoice } from "./tree";
 import "./albumsTab.css";
+import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
 
 export type AlbumsStart = { kind: "wall" } | { kind: "album"; id: number } | { kind: "new"; smart: boolean };
 
@@ -42,20 +54,31 @@ export const DRAG_PHOTOS = "application/x-pyphoto-photos";
 /** A filter that matches no photo: the cover wall, and a new hand-picked album. */
 const NOTHING: Filter = makeFilter([{ type: "rule", kind: "photo_ids", photo_ids: [] }]);
 
+/** Windows over the album's photos that keep the keyboard while open (menus, dialogs, Edit, Compare, the large view). */
+const OVER_ALBUM = ".popover, .modal-back, .large-view, .ed-view, .compare-view, .al-pop-back, .map-overlay, .ae-window";
+
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 }
 
+const NO_FOLDS = new Set<string>();
 const same = (a: Filter | null, b: Filter | null) => JSON.stringify(a?.root.items ?? []) === JSON.stringify(b?.root.items ?? []);
 /** A smart album with no rules holds every photo (D-47): its grid is All photos. */
 const ALL_PHOTOS: Filter = allPhotosFilter();
 
-export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, onOpenInPhotos, photosFilter = null, tools }: {
+export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, onOpenInPhotos, photosFilter = null, tools, actions, refreshToken = 0, onSelection }: {
   start?: AlbumsStart;
   /** Albums changed: the sidebar and grid show it. */
   onChanged: () => void;
-  onOpenLarge: (ids: number[], start: number) => void;
+  /** The large view; back (when given) runs with the photo it was on as it closes. */
+  onOpenLarge: (ids: number[], start: number, back?: (last: number) => void) => void;
+  /** Photo Review's photo screens (Edit, Compare, Add to album…), acting on the album's chosen photos. */
+  actions?: PhotoActions;
+  /** Changes after any change to photos (a red X, a date, stars): the photos and the count load again. */
+  refreshToken?: number;
+  /** The chosen photos in the album, for Photo Review's photo screens; null on the cover wall. */
+  onSelection?: (s: Selection | null) => void;
   /** Open in Photos: the album's photos in the Photos grid (a smart album's rules go into its filter bar). */
   onOpenInPhotos: (album: AlbumDetail, filter: Filter) => void;
   /** The search in Photos, offered as a start for a new smart album. */
@@ -75,6 +98,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  const [asking, setAsking] = useState<number[] | null>(null);
+  const [side, setSide] = useState<"album" | "photos">("album");
   const pressed = useRef<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -136,6 +161,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   }, [smart, draft, isNew, detail]);
   // The cover wall and a new hand-picked album show no photos: nothing to ask the engine.
   const data = useGridData(mode.kind === "wall" ? NOTHING : gridFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
+  // Photos removed from the album (or deleted) leave the selection when the grid loads again.
+  useSelectionPrune(gridFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
   const covers = useCovers(albums);
 
   const changedAll = useCallback(() => {
@@ -143,6 +170,27 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     onChanged();
   }, [reload, onChanged]);
 
+  // After any change to photos (from here or another window) the photos, the count and the list load again.
+  const seenToken = useRef(refreshToken);
+  const latestAlbum = useRef({ albumId, data, loadDetail, reload });
+  latestAlbum.current = { albumId, data, loadDetail, reload };
+  useEffect(() => {
+    if (seenToken.current === refreshToken) return;
+    seenToken.current = refreshToken;
+    const k = latestAlbum.current;
+    void k.reload();
+    if (k.albumId === null) return;
+    k.data.reload();
+    void k.loadDetail(k.albumId);
+  }, [refreshToken]);
+
+  // Photo Review's photo screens act on the album's chosen photos while its photos are shown.
+  const showingPhotos = mode.kind !== "wall";
+  useEffect(() => onSelection?.(showingPhotos ? selection : null), [onSelection, showingPhotos, selection]);
+  useEffect(() => () => onSelection?.(null), [onSelection]);
+  // The right panel shows the chosen photos' details, and the album's settings when none is chosen.
+  const anyChosen = selection.ids.size > 0;
+  useEffect(() => setSide(anyChosen ? "photos" : "album"), [anyChosen]);
   // --- going between the wall and an album -------------------------------------------------
   const toWall = useCallback(() => {
     if (changed) return notify(`The rules of ${detail?.name} are changed but not saved: Save rules or Cancel first.`);
@@ -158,32 +206,99 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     setMode({ kind: "new", smart: isSmart });
   };
 
-  // Esc goes back to the cover wall; keys typed here stay out of the Photos grid behind.
-  const keys = useRef({ toWall, mode, data, selection, smart });
-  keys.current = { toWall, mode, data, selection, smart };
+  // --- the photos' controls: those of the Photos grid (usePhotoGridControls), plus Remove from album --------
+  const ownMarks = useMarks(() => data.reload());
+  const elsewhere = (what: string) => () => notify(`${what} opens from Photo Review: open the album there.`);
+  const acts: PhotoActions = actions ?? {
+    marks: ownMarks,
+    showMarks: true,
+    addToAlbum: elsewhere("Add to album"),
+    openEdit: elsewhere("Edit"),
+    openUnderwater: elsewhere("Underwater fix"),
+    compare: elsewhere("Compare"),
+    deleteMarked: elsewhere("Delete marked photos"),
+    setOwner: elsewhere("Set owner"),
+    exportPhotos: elsewhere("Export"),
+    rotate: elsewhere("Rotate"),
+    notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
+    refresh: () => data.reload(),
+  };
+  /** A hand-picked album you can take photos out of (a smart album's rules decide what it holds). */
+  const handPicked = mode.kind === "album" && !!detail && detail.membership === "hand_picked" && !converting;
+  const removeFromAlbum = async (ids: number[]) => {
+    setAsking(null);
+    if (!detail || !handPicked) return;
+    if (!ids.length) return notify("Choose photos first: click one in the album, or Ctrl+A for all. Then Remove from album takes them out.");
+    const album = detail;
+    try {
+      const r = await call("albums/remove_from_album", { album_id: album.album_id, photo_ids: ids });
+      const failed = new Set(r.failed.map((f) => f.id));
+      const out = ids.filter((id) => !failed.has(id));
+      notify(
+        `${photoWords(r.changed)} taken out of ${album.name}. They stay in your archive.${r.failed.length ? ` ${r.failed.length} could not be taken out.` : ""}`,
+        r.failed.length ? "warn" : "done",
+        out.length
+          ? {
+              label: "Undo",
+              run: () =>
+                void call("albums/add_to_album", { album_id: album.album_id, photo_ids: out }).then(() => {
+                  data.reload();
+                  void loadDetail(album.album_id);
+                  changedAll();
+                }, (e) => fail(e, "Undo")),
+            }
+          : undefined,
+      );
+      setSelection(EMPTY_SELECTION);
+      data.reload();
+      void loadDetail(album.album_id);
+      changedAll();
+    } catch (e) {
+      fail(e, "Remove from album");
+    }
+  };
+  const extras: GridExtra[] = handPicked
+    ? [{ label: "Remove from album", run: () => void removeFromAlbum(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }]
+    : [];
+  const order = data.order;
+  const grid = usePhotoGridControls({
+    actions: acts,
+    selection,
+    setSelection,
+    order,
+    openLargeIds: (ids, startId) =>
+      onOpenLarge(ids, startId, (last) => setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last }))),
+    filter: gridFilter,
+    sort: sort.sort as SortKey[],
+    sizeKey: "pyphoto.albumGridSize",
+    defaultSize: "small",
+    extras,
+    // In a hand-picked album Delete asks to take the photos out of the album, not to delete them.
+    onDelete: handPicked
+      ? (ids) => (ids.length ? setAsking(ids) : notify("Choose photos first, then Delete asks to take them out of this album."))
+      : undefined,
+    onEscape: toWall,
+  });
+
+  // The album's photos have the Photos grid's keys; Esc with nothing chosen goes back to the cover wall.
+  // Keys typed here stay out of the Photos grid behind, and out of the album's text fields.
+  const keys = useRef({ toWall, mode, grid });
+  keys.current = { toWall, mode, grid };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || document.querySelector(".popover, .modal-back, .large-view, .st-window")) return;
+      if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(OVER_ALBUM)) return;
       const k = keys.current;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (k.mode.kind !== "wall") k.toWall();
-      } else if (e.key === " " && k.mode.kind !== "wall") {
-        e.preventDefault();
-        const ids = k.data.order();
-        const startId = k.selection.focus ?? ids[0];
-        if (startId !== undefined) onOpenLarge(ids, startId);
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A") && k.mode.kind !== "wall") {
-        e.preventDefault();
-        setSelection(selectMany(k.data.order()));
-      } else if (e.ctrlKey || e.metaKey || e.key.startsWith("F")) {
+      if (k.mode.kind !== "wall" && k.grid.handleKey(e)) {
+        e.stopPropagation();
         return;
       }
+      if (e.key === "Escape") e.preventDefault();
+      else if (e.ctrlKey || e.metaKey || e.key.startsWith("F")) return;
       e.stopPropagation();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onOpenLarge]);
+  }, []);
 
   // --- moving albums and photos by dragging -------------------------------------------------
   const byId = useMemo(() => new Map((albums ?? []).map((a) => [a.album_id, a])), [albums]);
@@ -303,8 +418,6 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   };
 
   // --- photos in the middle -----------------------------------------------------------------
-  const order = data.order;
-  const onPhotoClick = useCallback((id: number, e: MouseEvent) => setSelection((s) => clickSelect(s, id, order(), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey })), [order]);
   const photoDrag = {
     draggable: true,
     onMouseDown: (e: MouseEvent) => {
@@ -539,6 +652,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
               <ImagePlus size={13} aria-hidden="true" /> Open in Photos
             </button>
           )}
+          {grid.sizeButtons}
           <div className="shortcut-wrap">
             <button className="btn ghost small al-sort" aria-expanded={sortOpen} onClick={() => setSortOpen(!sortOpen)}>
               <span className="muted">Sort</span> {sort.words}
@@ -568,22 +682,45 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
             )}
           </div>
         </div>
-        <div className="grid-area al-grid" {...photoDrag}>
+        <div className="grid-area al-grid" {...photoDrag} {...grid.areaProps}>
           <PhotoGrid
             data={data}
-            size="small"
+            {...grid.gridProps}
             selection={selection}
-            folded={new Set()}
+            folded={NO_FOLDS}
             grouped={false}
-            onPhotoClick={onPhotoClick}
-            onOpen={(id) => onOpenLarge(order(), id)}
+            onOpen={(id) => grid.openLarge(id)}
             onFold={() => undefined}
             onSelectGroup={() => undefined}
             emptyState={<AlbumEmpty smart={smart} isNew={isNew} rules={hasRules(draft)} />}
           />
         </div>
+        {grid.selectionBar}
       </main>
 
+      <div className="al-side">
+      {anyChosen && (
+        <div className="seg al-side-switch" role="group" aria-label="Right panel">
+          <button className={side === "photos" ? "on" : ""} aria-pressed={side === "photos"} onClick={() => setSide("photos")}>
+            Photo details
+          </button>
+          <button className={side === "album" ? "on" : ""} aria-pressed={side === "album"} onClick={() => setSide("album")}>
+            Album settings
+          </button>
+        </div>
+      )}
+      {side === "photos" && anyChosen ? (
+        <DetailsPanel
+          ids={[...selection.ids]}
+          focus={selection.focus}
+          marks={acts.marks}
+          staged={grid.staged}
+          onStage={grid.setStaged}
+          onOpenLarge={(id) => grid.openLarge(id)}
+          onNextIssue={() => void grid.nextIssue()}
+          onChanged={acts.refresh}
+        />
+      ) : (
       <AlbumPanel
         albums={albums}
         detail={isNew ? null : detail}
@@ -609,6 +746,30 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           setDraft(null);
         }}
       />
+      )}
+      </div>
+      {grid.menu}
+      {asking && detail && (
+        <Modal
+          title="Remove from album"
+          onClose={() => setAsking(null)}
+          foot={
+            <>
+              <button className="btn ghost" onClick={() => setAsking(null)}>
+                Cancel
+              </button>
+              <button className="btn primary" autoFocus onClick={() => void removeFromAlbum(asking)}>
+                Remove from album
+              </button>
+            </>
+          }
+        >
+          <p>
+            Take {photoWords(asking.length)} out of <strong>{detail.name}</strong>? {asking.length === 1 ? "It stays" : "They stay"} in your archive and in your other albums; nothing is deleted.
+          </p>
+          <p className="muted small">To delete photos, mark them with a red X (D) and use Delete marked photos… (Ctrl+Delete).</p>
+        </Modal>
+      )}
       {filterWindow && (
         <FilterWindow
           initial={hasRules(draft) ? draft : null}

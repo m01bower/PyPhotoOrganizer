@@ -5,7 +5,7 @@
  * Run now, Schedule…, the run in progress (Pause, Stop) and its last run and result. At the foot
  * of the list, Schedules: the one list of every schedule, and whether the scheduler service runs.
  */
-import { AlertTriangle, Clock, HardDrive, Play, Wrench, X } from "lucide-react";
+import { AlertTriangle, Clock, HardDrive, Play, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, callAll } from "../api/client";
 import type { JobStatus, Schedule, SchedulerStatus, StorageRoot, Utility, UtilityGroup, UtilityKey } from "../api/types";
@@ -15,6 +15,8 @@ import { ScheduleDialog } from "./ScheduleDialog";
 import { ACTIVE_STATES, duration, problemParts, resultWords, scheduleWords, schedulesLine, when } from "./words";
 import "./utilities.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and places", "Export and backup"];
 const POLL_MS = 1000;
@@ -85,7 +87,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".ut-schedule-dialog")) {
+      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".ut-schedule-dialog")) {
         e.stopPropagation();
         onClose();
       }
@@ -125,9 +127,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
         </strong>
         <span className="muted">every tool that runs on the whole archive</span>
         <span className="spacer" />
-        <button className="btn ghost" aria-label="Close" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
+        <CloseButton onClose={onClose} />
       </header>
       <div className="ut-body">
         <nav className="ut-list" aria-label="Utilities list">

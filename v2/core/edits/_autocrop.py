@@ -5,6 +5,7 @@ What: for one photo, up to three kinds of suggestion, each a ready crop instruct
   empty wedges a straighten would leave; exact geometry, not image analysis;
 - border: a photo of a print lying on a desk or a scanner cropped to the print, with the straighten
   angle that squares it and the print's four corners (core/edits/_border.py, _printfinder.py, CC-044);
+  a print that is turned or seen at an angle is squared by a perspective crop instead (CC-049);
 - framing: a crop that places the faces, or the most eye-catching part, on the thirds or in the
   centre, in the photo's own shape and in 4:3, 3:2, 16:9 and square (core/edits/_framing.py).
 Why: the operator asked for an automatic crop he can accept or adjust (2026-12-17).
@@ -15,7 +16,8 @@ the photo upright (its quarter turns), drawn with every active instruction but i
 straighten angle being the request's angle (or the suggestion's own angle for a border). Only
 straighten and crop change the geometry, so the frame is the upright picture straightened.
 This matches the drawing (core.shared.edit_maths.apply) when the crop comes after the
-straighten in the photo's list, as a crop added or saved after straightening does.
+straighten in the photo's list, as a crop added or saved after straightening does. A perspective
+crop (CC-049) is on the photo upright with nothing drawn, which is what the print finder looks at.
 
 The geometry mirrors edit_maths.straighten exactly: it turns the picture about its centre and
 keeps the largest middle part of the same shape (whole pixels). The part of the frame that
@@ -28,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
-from core.contracts.errors import invalid
+from core.contracts.errors import ServiceError, invalid
 from core.contracts.shapes import PhotoId
 from core.edits import _draw, _rules, _store
 from core.shared import runtime
@@ -225,12 +227,17 @@ def find_crop_suggestions(ctx: Any, photo_id: PhotoId, kinds: Any = None, angle:
         if found is None or inner is None:
             notes.append(_border.NO_PRINT)
         else:
-            suggestions.append({"kind": "border", "crop": crop_params(inner, bframe.w, bframe.h, "free"),
-                                "angle": found.angle, "reason": found.reason,
-                                "print_corners": [[round(x / img.width, 4), round(y / img.height, 4)]
-                                                  for x, y in found.corners]})
-            if found.at_an_angle:
-                notes.append(_border.AT_AN_ANGLE)
+            corners = [[round(min(1.0, max(0.0, x / img.width)), 4),
+                        round(min(1.0, max(0.0, y / img.height)), 4)] for x, y in found.corners]
+            border: dict[str, Any] = {"kind": "border", "crop": crop_params(inner, bframe.w, bframe.h, "free"),
+                                      "angle": found.angle, "reason": found.reason, "print_corners": corners}
+            if found.angle or found.at_an_angle:      # turned or seen at an angle: squared (CC-049)
+                try:
+                    border.update(crop=_rules.check_params("crop", {"shape": "free", "corners": corners}),
+                                  angle=0.0, reason=_border.SQUARES)
+                except ServiceError:          # no quad to square (a sliver): the straight crop
+                    pass
+            suggestions.append(border)
             if found.prints > 1:
                 notes.append(f"{found.prints} prints were found; splitting them into separate photos is "
                              "not available yet")

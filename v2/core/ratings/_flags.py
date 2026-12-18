@@ -74,9 +74,13 @@ def toggle(ctx: RequestContext, photo_ids: list[Any], flag: Literal["favourite",
 
 
 # -- Delete marked photos -------------------------------------------------------------------
+# Only photos the library shows (archived, or waiting for approval), as the grid's "Marked with Red X" counts them:
+# a marked photo whose import was rejected or forgotten is in no view and cannot be deleted, so it is not listed.
 _MARKED = ("FROM TriageActions a LEFT JOIN PhotoFields f ON f.photo_id = a.photo_id "
            "WHERE a.action_type = 'delete' AND a.unmarked_timestamp IS NULL AND a.photo_id IS NOT NULL "
-           f"AND NOT {_common.IN_VAULT.format(col='a.photo_id')}")
+           f"AND NOT {_common.IN_VAULT.format(col='a.photo_id')} "
+           "AND (EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = a.photo_id) "
+           "OR EXISTS (SELECT 1 FROM ImportStaging s WHERE s.photo_id = a.photo_id AND s.status = 'Queued'))")
 
 
 def list_marked(cursor: str | None, page_size: int | None) -> dict[str, Any]:

@@ -23,6 +23,7 @@ export type ClueKind = "tag_or_album" | "gps_nearby" | "folder" | "copies" | "pr
 export type ClueType = "folder_word" | "keyword" | "xmp_event" | "album" | "picasa_event";
 export type ColourLabel = "Red" | "Yellow" | "Green" | "Blue" | "Purple";
 export type CopyNameMode = "archive" | "template";
+export type CopyPlace = "archive" | "vault" | "waiting";
 export type CropOrientation = "wide" | "tall";
 export type CropShape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
 export type CropSuggestionKind = "corners" | "border" | "framing";
@@ -540,6 +541,7 @@ export interface CropParams {
   top: number;
   right: number;
   bottom: number;
+  corners?: number[][];
 }
 
 /** One "Crop for me" suggestion (CC-028). */
@@ -1538,6 +1540,23 @@ export interface PhotoDetail {
   issues: IssueKind[];
 }
 
+/** One file of a photo on this computer, for opening it in the system viewer (CC-056). */
+export interface PhotoFile {
+  path: string | null;
+  folder: string | null;
+  exists: boolean;
+  root: string | null;
+  disk_name: string | null;
+}
+
+/** A photo's original (where it was imported from) and its copy in the archive or delete vault (CC-056). */
+export interface PhotoFiles {
+  photo_id: number;
+  original: PhotoFile;
+  copy: PhotoFile;
+  copy_place: CopyPlace;
+}
+
 /** Any of the filter settings to change; keys left out keep their value. */
 export interface PhotoFilterChanges {
   enabled?: boolean;
@@ -1876,7 +1895,7 @@ export interface ScoreProfile {
   is_standard: boolean;
 }
 
-/** Every number the scorer uses. Keys of standalone (worth on their own, 0 to 100): person_confirmed, camera_exif, tool_exif, video_local_utc, video_alone, gps, iptc, xmp, sidecar, partial_exif, filename_full, folder_day, folder_year_month, filename_year_month, typed_before_digital, folder_year, folder_year_range, sidecar_from_modified, os_copy_date, os_alone. */
+/** Every number the scorer uses. Keys of standalone (worth on their own, 0 to 100): person_confirmed, camera_exif, tool_exif, video_local_utc, video_alone, gps, iptc, xmp, sidecar, partial_exif, filename_full, folder_day, folder_year_month, filename_year_month, typed_before_digital, folder_year, folder_year_range, sidecar_from_modified, os_copy_date, os_alone, sibling_exif (CC-057: the EXIF date of a copy beside the original, 85). */
 export interface ScoreWeights {
   standalone: Record<string, number>;
   agree_max: number;
@@ -2500,6 +2519,8 @@ export interface ApiFunctions {
   "archive/approve_waiting_photos": { params: { photo_ids: number[] }; result: number };
   /** The archive file name template and the placeholders it may use. */
   "archive/get_filename_template": { params: {  }; result: FilenameTemplate };
+  /** Where a photo's original and its archive (or delete vault) copy are on this computer (CC-056). */
+  "archive/get_photo_files": { params: { photo_id: number }; result: PhotoFiles };
   /** Imports that still have photos waiting for approval, oldest first. */
   "archive/list_waiting_imports": { params: { cursor?: string | null; page_size?: number | null }; result: Page<WaitingImport> };
   /** The photos of one import still waiting for approval, in date-folder order. */
@@ -2610,7 +2631,7 @@ export interface ApiFunctions {
   "dates/start_check_archive": { params: {  }; result: number };
   /** Score photos again under the current weights and rules: every photo not yet approved, or only one import session's, or only the photos given. */
   "dates/start_rescore": { params: { session_id?: string | null; photo_ids?: number[] | null }; result: number };
-  /** Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view). */
+  /** Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view); a perspective crop goes first instead, in place of the straighten and any other crop (CC-049). */
   "edits/add_edit": { params: { photo_ids: number[]; edit: NewEdit }; result: BatchResult };
   /** Back to the original: remove every instruction and quarter turn from the photos. */
   "edits/delete_edits": { params: { photo_ids: number[] }; result: BatchResult };
@@ -2688,6 +2709,8 @@ export interface ApiFunctions {
   "filters/get_photo": { params: { photo_id: number }; result: PhotoDetail };
   /** One saved filter with its tree, grouping and sort. */
   "filters/get_saved_filter": { params: { filter_id: number }; result: SavedFilter };
+  /** Which of these photos have edits (CC-053), for the Edited badge on screens whose photos come from another module (albums, similar, places, review, Trash). */
+  "filters/list_edited_photos": { params: { photo_ids: number[] }; result: number[] };
   /** Used in: every album that takes suggestions from the saved filter (CC-020: none takes its photos from one). */
   "filters/list_filter_usage": { params: { filter_id: number; cursor?: string | null; page_size?: number | null }; result: Page<FilterUsage> };
   /** Every photo ID in the chosen groups, each once. */
@@ -3060,6 +3083,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "albums/list_pinned_albums",
   "albums/list_recent_albums",
   "archive/get_filename_template",
+  "archive/get_photo_files",
   "archive/list_waiting_imports",
   "archive/list_waiting_photos",
   "audit/get_audit_reminder",

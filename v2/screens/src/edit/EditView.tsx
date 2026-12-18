@@ -21,13 +21,15 @@ import { usePhotoSummaries } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { ChangesBox, type ChangeLine } from "./ChangesBox";
-import { CORNERS, dragBox, HANDLE_WORDS, loupePlace, nudgeBox, SIDES, type Handle } from "./cropBox";
-import { angleWords, inShape, outlineOnPicture, printNotes, RATIO_OF, ranked, saveCropAfterStraighten, useCornersOffer } from "./cropForMe";
+import { CORNERS, dragBox, dragQuad, HANDLE_WORDS, isQuad, loupePlace, nudgeBox, nudgeQuad, QUAD_HANDLES, QUAD_WORDS, quadBounds, SIDES, type Handle, type QuadHandle } from "./cropBox";
+import { angleWords, inShape, outlineOnPicture, printNotes, RATIO_OF, ranked, saveCropAfterStraighten, saveSquared, useCornersOffer } from "./cropForMe";
 import { changeWords, editWords, isNeutral, liveLook, proposed, signed, turnCrop } from "./engine";
 import { FitPicture, stageSize, useRoom, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
 import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 type Look = "edited" | "original" | "side";
 type Shape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
@@ -39,6 +41,8 @@ interface Crop {
   top: number;
   right: number;
   bottom: number;
+  /** A perspective crop (CC-049): the print's corners, [x, y] fractions of the picture, top left first, clockwise. */
+  corners?: number[][];
 }
 
 const SHAPES: { shape: Shape; label: string; ratio: number | null }[] = [
@@ -113,6 +117,11 @@ function outlineNoteAt(points: { x: number; y: number }[]): CSSProperties {
 }
 
 const round = (n: number) => Math.round(n * 10000) / 10000;
+
+/** A perspective crop with these corners: its edges are the corners' bounds, as the engine keeps them. */
+function squaredCrop(c: Crop, corners: number[][]): Crop {
+  return { ...c, shape: "free", corners, ...quadBounds(corners) };
+}
 const clamp = (n: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
 
 interface Props {
@@ -141,7 +150,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const [asking, setAsking] = useState<string | null>(null);
   const [handStraightened, setHandStraightened] = useState(false);
   /** The crop box's handle chosen last (grabbed or focused): the arrow keys move it. */
-  const [handle, setHandle] = useState<Handle | null>(null);
+  const [handle, setHandle] = useState<Handle | QuadHandle | null>(null);
   /** The loupe while a corner or side is dragged: the point (fractions of the picture), the frame's size and the stage point, in pixels. */
   const [loupe, setLoupe] = useState<{ x: number; y: number; fw: number; fh: number; sx: number; sy: number; sw: number; sh: number } | null>(null);
   /** Once a handle is grabbed, the picture is also drawn at full size for the loupe (one ask per crop picture). */
@@ -207,12 +216,15 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   // after every change, Undo, Redo and Back to the original), else the photo's own is_edited (CC-040).
   const hasChanges = list ? list.edits.length > 0 || list.quarter_turns !== 0 : !!summary?.is_edited;
 
-  // A print found is drawn straightened by its own angle (its box is on that picture).
+  // A print found is drawn straightened by its own angle (its box is on that picture). A print squared
+  // by a perspective crop (CC-049) is on the photo with no straighten: its corners are on that picture.
   const shownSuggestion = crop && suggested ? (suggested.list[suggested.at] ?? null) : null;
   const tryAngle = shownSuggestion?.angle ?? null;
+  const quad = crop?.corners?.length === 4 ? crop.corners : null;
+  const squaring = !!quad;
   const shownList = useMemo(
-    () => (list ? proposed(edits, tryAngle === null ? draft : { ...draft, straighten: { angle: tryAngle } }, crop ? ["crop"] : []) : null),
-    [list, edits, draft, crop, tryAngle],
+    () => (list ? proposed(edits, tryAngle === null ? draft : { ...draft, straighten: { angle: tryAngle } }, crop ? (squaring ? ["crop", "straighten"] : ["crop"]) : []) : null),
+    [list, edits, draft, crop, tryAngle, squaring],
   );
   // A slider moving: the engine is asked once it rests; the picture on screen shows the move meanwhile.
   // The quarter turns are not in the list, so they name the picture too (a turn must draw it again).
@@ -220,8 +232,9 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const drawAt = { revision: list?.quarter_turns ?? 0, size: stageSize(room) };
   const edited = usePreview(look === "original" ? null : photoId, shownList, { ...drawAt, delay: moving ? REST_MS : 0 });
   const original = usePreview(look === "edited" ? null : photoId, list ? [] : null, drawAt);
-  // the loupe's sharp picture: the crop tool's own picture at full size, asked for once a handle is grabbed
-  const full = usePreview(sharp && crop && look !== "original" ? photoId : null, sharp && crop ? shownList : null, { revision: drawAt.revision, size: "full" });
+  // the loupe's sharp picture: the crop tool's own picture at the largest size the engine draws a preview
+  // ("screen"; preview_edit refuses "full"), asked for once a handle is grabbed
+  const full = usePreview(sharp && crop && look !== "original" ? photoId : null, sharp && crop ? shownList : null, { revision: drawAt.revision, size: "screen" });
 
   /** Run one change, then show the photo's list as it now is. */
   const change = useCallback(
@@ -294,8 +307,29 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     return true;
   };
 
-  const quickFix = () => guard() && void change("Quick Fix", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "quick_fix", params: {} } }));
-  const autoEnhance = () => guard() && void change("Auto Enhance", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "auto_enhance", params: {} } }));
+  /** Take off these instructions one by one (one Undo step each); answers the list as it then is. */
+  const removeAll = async (ids: number[]): Promise<EditList | null> => {
+    let out: EditList | null = null;
+    for (const edit_id of ids) out = await call("edits/remove_edit", { photo_id: photoId, edit_id });
+    return out;
+  };
+  // Quick Fix is on a photo once: pressed again it changes nothing, and Quick Fixes stacked by an
+  // earlier build (each one drawn again on the last) become one.
+  const quickFix = () => {
+    if (!guard()) return;
+    const on = edits.filter((e) => e.kind === "quick_fix");
+    if (!on.length) return void change("Quick Fix", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "quick_fix", params: {} } }));
+    if (on.length === 1) return notify("Quick Fix is already on this photo. Its × under What you changed takes it off.", "info");
+    void change("Quick Fix", () => removeAll(on.slice(1).map((e) => e.edit_id))).then(() =>
+      notify(`Quick Fix was on this photo ${on.length} times; it is on once now. Undo brings the others back.`, "done"),
+    );
+  };
+  // Auto Enhance is on a photo once too (the engine adds it again to no photo that has it)
+  const autoEnhance = () => {
+    if (!guard()) return;
+    if (find("auto_enhance")) return notify("Auto Enhance is already on this photo. Its × under What you changed takes it off.", "info");
+    void change("Auto Enhance", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "auto_enhance", params: {} } }));
+  };
   const turn = (q: number) => {
     if (!guard()) return;
     // the crop being drawn turns with the photo (the engine turns a saved one)
@@ -375,7 +409,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   /** A shape chosen in the crop tool: the box takes that shape; with Crop for me, the engine is asked again in that shape. */
   const chooseShape = async (shape: Shape, orientation: Crop["orientation"]) => {
     if (!crop) return;
-    const fitted = fitShape({ ...crop, shape, orientation }, size);
+    const { corners: _squared, ...box } = crop; // a shape chosen: a straight box again, not the print's corners
+    const fitted = fitShape({ ...box, shape, orientation }, size);
     setCrop(fitted);
     if (!suggested) return;
     setSuggested({ list: [], notes: [], at: 0, moved: false });
@@ -433,9 +468,20 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     cancelCrop();
     setCrop(now ? ({ ...FULL, ...now.params } as Crop) : FULL);
   };
-  /** Crop (Enter): save the box shown, after the straighten (the angle that squares a print found first). */
+  /** Crop (Enter): save the box shown, after the straighten (the angle that squares a print found first);
+   * or the print's corners as a perspective crop, which squares it (CC-049). */
   const useCrop = () => {
     if (!crop) return;
+    if (quad) {
+      const now = find("crop");
+      const params = { shape: "free", orientation: crop.orientation, corners: quad.map(([x, y]) => [round(x), round(y)]) };
+      const label = suggested ? "Crop for me" : "Crop";
+      cancelCrop();
+      if (now && JSON.stringify(now.params.corners) === JSON.stringify(params.corners) && !find("straighten")) return;
+      setHandStraightened(false);
+      void change(label, () => saveSquared(photoId, params));
+      return;
+    }
     const { shape, orientation, left, top, right, bottom } = crop;
     const full = left <= 0.0001 && top <= 0.0001 && right >= 0.9999 && bottom >= 0.9999;
     const now = find("crop");
@@ -476,7 +522,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       return;
     }
     void change("Back to the original", () => call("edits/delete_edits", { photo_ids: [photoId] })).then(() =>
-      notify("Back to the original. Undo brings your changes back.", "done", { label: "Undo", run: () => void undo() }),
+      // The editor's own Undo (and Ctrl+Z here) brings the changes back, so this is not on the app's undo history.
+      notify("Back to the original. Undo (Ctrl+Z) brings your changes back.", "done"),
     );
   };
 
@@ -504,6 +551,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     const w = r?.width || 1000;
     const h = r?.height || 1000;
     if (suggested && !suggested.moved) setSuggested({ ...suggested, moved: true });
+    if (isQuad(handle)) {
+      if (quad) setCrop(squaredCrop(crop, nudgeQuad(quad, handle, dx / w, dy / h)));
+      return;
+    }
     setCrop(nudgeBox(crop, handle, dx / w, dy / h, fractionRatio(crop, size)));
   };
 
@@ -513,7 +564,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge, zoom, hintAtFit };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".uw-view")) return; // the underwater fix opened from here has the keys
+      if (document.querySelector(".uw-view") || topWindowOpen()) return; // the underwater fix or a top window has the keys
       e.stopImmediatePropagation();
       const t = e.target as HTMLElement | null;
       // Space is "hold to move the photo" even from a slider or a tick box just used; only typing keeps it
@@ -556,7 +607,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       if (handled) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== " " || document.querySelector(".uw-view")) return;
+      if (e.key !== " " || document.querySelector(".uw-view") || topWindowOpen()) return;
       setSpaceHeld(false);
       const t = e.target as HTMLElement | null;
       if (t && typingIn(t)) return;
@@ -576,7 +627,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   }, []);
 
   // --- crop corners -------------------------------------------------------------------------
-  const drag = useRef<{ handle: Handle; start: Crop; x: number; y: number } | null>(null);
+  const drag = useRef<{ handle: Handle | QuadHandle; start: Crop; x: number; y: number } | null>(null);
   const at = (e: { clientX: number; clientY: number }) => {
     const r = frame.current?.getBoundingClientRect();
     if (!r || !r.width || !r.height) return { x: 0, y: 0 };
@@ -591,7 +642,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     const sh = st ? Math.min(st.bottom, window.innerHeight || st.bottom) - top : room.h;
     setLoupe({ x: p.x, y: p.y, fw: f?.width || 1, fh: f?.height || 1, sx: e.clientX - (st?.left ?? 0), sy: e.clientY - top, sw: st?.width || room.w, sh: sh > 0 ? sh : room.h });
   };
-  const onCropDown = (h: Handle) => (e: ReactPointerEvent) => {
+  const onCropDown = (h: Handle | QuadHandle) => (e: ReactPointerEvent) => {
     if (!crop || spaceHeld || e.button !== 0) return; // Space held or the middle button: the drag moves the zoomed photo instead
     e.stopPropagation();
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -608,7 +659,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     if (!d || !crop) return;
     if (suggested && !suggested.moved) setSuggested({ ...suggested, moved: true });
     const p = at(e);
-    setCrop(dragBox(d.start, d.handle, { x: d.x, y: d.y }, p, fractionRatio(d.start, size)));
+    if (isQuad(d.handle)) {
+      // a corner of the print goes where the pointer is, on its own (CC-049)
+      setCrop((c) => (c?.corners ? squaredCrop(c, dragQuad(c.corners, d.handle as QuadHandle, p)) : c));
+    } else setCrop(dragBox(d.start, d.handle, { x: d.x, y: d.y }, p, fractionRatio(d.start, size)));
     if (d.handle !== "move") showLoupe(e, p);
   };
   const onCropUp = () => {
@@ -624,7 +678,11 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
 
   // --- what is shown ------------------------------------------------------------------------
   // The print Crop for me found, drawn over the picture where the box is (fractions of the crop tool's picture).
-  const outline = shownSuggestion?.print_corners?.length === 4 ? outlineOnPicture(shownSuggestion.print_corners, shownSuggestion.angle, size.w / size.h) : null;
+  const outline = quad
+    ? quad.map(([x, y]) => ({ x, y }))
+    : shownSuggestion?.print_corners?.length === 4
+      ? outlineOnPicture(shownSuggestion.print_corners, shownSuggestion.angle, size.w / size.h)
+      : null;
   const outlineNotes = outline && suggested ? printNotes(suggested.notes) : [];
   // Crop for me found nothing: its notes, said plainly on the picture as well as in the panel.
   const nothingFound = suggested?.nothing && !asking ? `${suggested.notes.join(" ")} Drag the corners to crop by hand.` : null;
@@ -663,7 +721,26 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
             <span className="ed-third h2" />
           </div>
         )}
-        {mine && crop && (
+        {mine && crop && quad && (
+          <div className="ed-crop ed-quad" aria-label="The print's corners">
+            <svg className="ed-quad-shade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path fillRule="evenodd" d={`M0,0H100V100H0Z M${quad.map(([x, y]) => `${x * 100},${y * 100}`).join(" L")}Z`} />
+            </svg>
+            {QUAD_HANDLES.map((h, i) => (
+              <span
+                key={h}
+                className={`ed-quad-corner${handle === h ? " chosen" : ""}`}
+                style={{ left: `${quad[i][0] * 100}%`, top: `${quad[i][1] * 100}%` }}
+                role="button"
+                tabIndex={0}
+                aria-label={`${QUAD_WORDS[h]}: drag it, or use the arrow keys`}
+                onFocus={() => setHandle(h)}
+                onPointerDown={onCropDown(h)}
+              />
+            ))}
+          </div>
+        )}
+        {mine && crop && !quad && (
           <div
             className="ed-crop"
             style={{ left: `${crop.left * 100}%`, top: `${crop.top * 100}%`, width: `${(crop.right - crop.left) * 100}%`, height: `${(crop.bottom - crop.top) * 100}%` }}
@@ -692,9 +769,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
               <polygon className="halo" points={outline.map((p) => `${p.x * 100},${p.y * 100}`).join(" ")} />
               <polygon className="line" points={outline.map((p) => `${p.x * 100},${p.y * 100}`).join(" ")} />
             </svg>
-            {outline.map((p, i) => (
-              <span key={i} className="ed-outline-dot" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} aria-hidden="true" />
-            ))}
+            {!quad &&
+              outline.map((p, i) => (
+                <span key={i} className="ed-outline-dot" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} aria-hidden="true" />
+              ))}
             {outlineNotes.length > 0 && (
               <span className="ed-outline-note" style={outlineNoteAt(outline)}>
                 {outlineNotes.join(" ")}
@@ -724,11 +802,17 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     );
   };
 
+  // Quick Fixes stacked by an earlier build show as one line that says how many; its × takes them all off.
+  const quickFixes = edits.filter((e) => e.kind === "quick_fix");
   const changes: ChangeLine[] = [
-    ...edits.map((e) => {
-      const w = changeWords(e);
-      return { key: `e${e.edit_id}`, ...w, remove: () => guard() && void change(`Remove ${w.label}`, () => call("edits/remove_edit", { photo_id: photoId, edit_id: e.edit_id })) };
-    }),
+    ...edits
+      .filter((e) => e.kind !== "quick_fix" || e === quickFixes[0])
+      .map((e) => {
+        const w = changeWords(e);
+        const ids = e.kind === "quick_fix" ? quickFixes.map((q) => q.edit_id) : [e.edit_id];
+        const detail = ids.length > 1 ? `${w.detail}, applied ${ids.length} times` : w.detail;
+        return { key: `e${e.edit_id}`, ...w, detail, remove: () => guard() && void change(`Remove ${w.label}`, () => removeAll(ids)) };
+      }),
     ...(list?.quarter_turns
       ? [{ key: "turn", label: "Turned", detail: TURN_WORDS[list.quarter_turns], remove: () => turn((4 - list.quarter_turns) % 4) }]
       : []),
@@ -771,6 +855,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
             </button>
           ))}
         </div>
+        <CloseButton onClose={close} />
       </header>
       <div className="ed-main">
         <div className="ed-stage" ref={stage}>
@@ -796,10 +881,12 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
               <div className="ed-loupe" data-place={pos.place} style={{ left: pos.left, top: pos.top, width: L, height: L, pointerEvents: "none" }} aria-hidden="true">
                 <div className="ed-loupe-world" style={{ width: ww, height: wh, left: L / 2 - loupe.x * ww, top: L / 2 - loupe.y * wh }}>
                   <img src={full.picture?.url ?? edited.picture.url} alt="" draggable={false} />
-                  <span
-                    className="ed-loupe-crop"
-                    style={{ left: `${crop.left * 100}%`, top: `${crop.top * 100}%`, width: `${(crop.right - crop.left) * 100}%`, height: `${(crop.bottom - crop.top) * 100}%` }}
-                  />
+                  {!quad && (
+                    <span
+                      className="ed-loupe-crop"
+                      style={{ left: `${crop.left * 100}%`, top: `${crop.top * 100}%`, width: `${(crop.right - crop.left) * 100}%`, height: `${(crop.bottom - crop.top) * 100}%` }}
+                    />
+                  )}
                   {pts && (
                     <svg className="ed-outline" viewBox="0 0 100 100" preserveAspectRatio="none">
                       <polygon className="halo" points={pts} />
@@ -862,7 +949,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                     {!asking && suggested.nothing && (
                       <p className="ed-warn ed-none">Crop for me found nothing to suggest. The box takes in the whole photo: drag its corners to crop by hand.</p>
                     )}
-                    {suggested.moved && <p className="ed-hint">You moved the box: Crop saves it as it is now.</p>}
+                    {suggested.moved && <p className="ed-hint">{quad ? "You moved a corner: Crop squares the print as it is now." : "You moved the box: Crop saves it as it is now."}</p>}
                     {suggested.notes.map((n) => (
                       <p key={n} className="ed-hint ed-note">
                         {n}
@@ -870,7 +957,11 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                     ))}
                   </div>
                 )}
-                <p className="ed-hint">Drag a corner or a side, or drag inside the box to move it. Zoom in for fine work.</p>
+                <p className="ed-hint">
+                  {quad
+                    ? "Drag any corner of the print on its own to where the print's corner is; Crop makes the print flat and square. Zoom in for fine work."
+                    : "Drag a corner or a side, or drag inside the box to move it. Zoom in for fine work."}
+                </p>
                 <div className="ed-shapes">
                   {SHAPES.map((s) => (
                     <button key={s.shape} className={`btn${crop.shape === s.shape ? " on" : ""}`} aria-pressed={crop.shape === s.shape} onClick={() => void chooseShape(s.shape, crop.orientation)}>

@@ -6,10 +6,11 @@
  * Accept, Move, Set place…, Reject and Skip; keys A or Enter accept, R rejects, N or S skips.
  * Nothing is placed without the operator.
  */
-import { MapPin, Search, X } from "lucide-react";
+import { MapPin, Search } from "lucide-react";
 import { Marker, type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { call, callAll, photoImage } from "../api/client";
+import { call, callAll } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type {
   LocationGroup,
   LocationSuggestion,
@@ -26,6 +27,8 @@ import { useNotices } from "../state/notices";
 import { MapCanvas, frameOnPhotos } from "./MapCanvas";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "../components/CloseButton";
 
 const METHOD_WORDS: Record<Method, string> = {
   camera: "Camera GPS",
@@ -276,7 +279,7 @@ export function LocationReview({ onBack, onClose }: Props) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (placing || (e.target instanceof HTMLElement && e.target.closest("input, select, textarea"))) return;
+      if (placing || topWindowOpen() || (e.target instanceof HTMLElement && e.target.closest("input, select, textarea"))) return;
       const k = e.key.toLowerCase();
       if (k === "a" || k === "enter") void accept();
       else if (k === "r") void reject();
@@ -301,9 +304,7 @@ export function LocationReview({ onBack, onClose }: Props) {
         <button className="btn" onClick={onBack}>
           Map
         </button>
-        <button className="btn ghost" aria-label="Close location review" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
+        <CloseButton onClose={onClose} label="Close location review" />
       </header>
       <div className="review-body">
         <aside className="review-groups">
@@ -409,7 +410,7 @@ export function LocationReview({ onBack, onClose }: Props) {
                   }
                   aria-label={s.photo.file_name}
                 />
-                <img src={photoImage(s.photo, "small")} alt="" />
+                <Thumb photo={s.photo} size="small" />
                 <span className="badge">{badge(s, moved.has(s.suggestion_id))}</span>
               </label>
             ))}
@@ -526,9 +527,7 @@ export function SetPlace({
         <div className="modal-head">
           <strong>Set place for {photoIds.length} photos</strong>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close" onClick={onCancel}>
-            <X size={16} aria-hidden />
-          </button>
+          <CloseButton onClose={onCancel} esc={false} />
         </div>
         <div className="modal-body">
           <div className="muted">Saved places</div>

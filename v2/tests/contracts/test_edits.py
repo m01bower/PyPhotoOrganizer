@@ -22,6 +22,21 @@ def test_add_edit_lists_it_and_counts_photos(impl, ctx):
     assert lst["can_undo"] and not lst["can_redo"]
 
 
+def test_quick_fix_and_auto_enhance_are_on_a_photo_once(impl, ctx):
+    edits.add_edit(ctx, [3], {"kind": "quick_fix", "params": {}})
+    # pressed again on a selection: only the photo without it changes, and nothing is stacked
+    assert edits.add_edit(ctx, [3, 4], {"kind": "quick_fix", "params": {}}) == {"changed": 1, "failed": []}
+    assert edits.add_edit(ctx, [3, 4], {"kind": "quick_fix", "params": {}}) == {"changed": 0, "failed": []}
+    edits.add_edit(ctx, [3], {"kind": "auto_enhance", "params": {}})
+    edits.add_edit(ctx, [3], {"kind": "auto_enhance", "params": {}})
+    assert [e["kind"] for e in edits.get_edits(ctx, 3)["edits"]] == ["quick_fix", "auto_enhance"]
+    assert [e["kind"] for e in edits.get_edits(ctx, 4)["edits"]] == ["quick_fix"]
+    # a slider kind is not limited by this: each add is its own instruction
+    edits.add_edit(ctx, [3], BRIGHT)  # type: ignore[arg-type]
+    edits.add_edit(ctx, [3], BRIGHT)  # type: ignore[arg-type]
+    assert [e["kind"] for e in edits.get_edits(ctx, 3)["edits"]].count("brightness") == 2
+
+
 def test_batch_reports_unknown_photos_and_videos(impl, ctx):
     r = edits.add_edit(ctx, [1, 48, 999_999], BRIGHT)  # type: ignore[arg-type]
     assert r["changed"] == 1
@@ -36,6 +51,10 @@ def test_batch_reports_unknown_photos_and_videos(impl, ctx):
     {"kind": "crop", "params": {"shape": "5:4", "left": 0, "top": 0, "right": 1, "bottom": 1}},
     {"kind": "crop", "params": {"shape": "square", "left": 0.6, "top": 0, "right": 0.4, "bottom": 1}},
     {"kind": "red_eye", "params": {"eyes": [{"x": 2, "y": 0.5, "radius": 0.01}]}},
+    {"kind": "crop", "params": {"shape": "free", "corners": [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9]]}},
+    {"kind": "crop", "params": {"shape": "free", "corners": [[0.1, 0.1], [0.1, 0.9], [0.9, 0.9], [0.9, 0.1]]}},
+    {"kind": "crop", "params": {"shape": "free", "corners": [[0.1, 0.1], [0.9, 0.9], [0.9, 0.1], [0.1, 0.9]]}},
+    {"kind": "crop", "params": {"shape": "free", "corners": [[-0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]}},
 ])
 def test_bad_instructions_are_refused(impl, ctx, edit):
     with pytest.raises(ServiceError) as e:
@@ -190,6 +209,55 @@ def _check_suggestion(ctx, photo_id, s):  # type: ignore[no-untyped-def]
                                                     for p in s["print_corners"])
     else:
         assert "print_corners" not in s
+    if "corners" in c:             # CC-049: a perspective crop squares the print, its corners the print's
+        assert s["kind"] == "border" and c["corners"] == s["print_corners"] and s["angle"] == 0.0
+        assert c["shape"] == "free" and (c["left"], c["top"]) == (min(p[0] for p in c["corners"]),
+                                                                   min(p[1] for p in c["corners"]))
+
+
+QUAD = [[0.1, 0.12], [0.85, 0.08], [0.9, 0.9], [0.06, 0.86]]
+SQUARED = {"kind": "crop", "params": {"shape": "free", "corners": QUAD}}
+
+
+def test_a_perspective_crop_goes_first_in_place_of_the_straighten_and_crop(impl, ctx):
+    """CC-049: squaring a print is one crop with four corners, first in the list, and one Undo step."""
+    edits.add_edit(ctx, [5], {"kind": "straighten", "params": {"angle": 4}})
+    edits.add_edit(ctx, [5], BRIGHT)  # type: ignore[arg-type]
+    edits.add_edit(ctx, [5], {"kind": "crop", "params": {"shape": "free", "left": 0.1, "top": 0.1, "right": 0.9,
+                                                         "bottom": 0.9}})
+    before = [e["kind"] for e in edits.get_edits(ctx, 5)["edits"]]
+    assert edits.add_edit(ctx, [5], SQUARED) == {"changed": 1, "failed": []}  # type: ignore[arg-type]
+    lst = edits.get_edits(ctx, 5)
+    assert [e["kind"] for e in lst["edits"]] == ["crop", "brightness"]
+    p = lst["edits"][0]
+    assert p["position"] == 1 and p["name"] == "Crop squared"
+    assert p["params"] == {"shape": "free", "orientation": "wide", "left": 0.06, "top": 0.08, "right": 0.9,
+                           "bottom": 0.9, "corners": QUAD}
+    # a straighten added after it is drawn on the squared picture, so it stays after it
+    edits.add_edit(ctx, [5], {"kind": "straighten", "params": {"angle": 2}})
+    assert [e["kind"] for e in edits.get_edits(ctx, 5)["edits"]] == ["crop", "brightness", "straighten"]
+    edits.undo_edit(ctx, 5)
+    edits.undo_edit(ctx, 5)                                  # one step brings the straighten and crop back
+    assert [e["kind"] for e in edits.get_edits(ctx, 5)["edits"]] == before
+    edits.restore_edit(ctx, 5)
+    edits.add_edit(ctx, [5], {"kind": "straighten", "params": {"angle": 2}})
+    moved = [[0.12, 0.1], [0.88, 0.1], [0.9, 0.92], [0.1, 0.88]]
+    lst = edits.update_edit(ctx, 5, p["edit_id"], {"shape": "free", "corners": moved})   # a corner dragged
+    assert [e["kind"] for e in lst["edits"]] == ["crop", "brightness"]   # level again: the straighten goes
+    assert lst["edits"][0]["params"]["corners"] == moved and lst["edits"][0]["params"]["left"] == 0.1
+    edits.delete_edits(ctx, [5])                             # Back to the original
+    assert edits.get_edits(ctx, 5)["edits"] == []
+
+
+def test_a_perspective_crop_turns_with_the_photo(impl, ctx):
+    edits.add_edit(ctx, [6], SQUARED)  # type: ignore[arg-type]
+    edits.update_orientation(ctx, [6], 1)
+    (p,) = edits.get_edits(ctx, 6)["edits"]
+    # one turn right: (x, y) -> (1 - y, x), and the corner now at the top left (the old bottom left) first
+    assert p["params"]["corners"] == [[0.14, 0.06], [0.88, 0.1], [0.92, 0.85], [0.1, 0.9]]
+    assert (p["params"]["left"], p["params"]["top"], p["params"]["right"], p["params"]["bottom"]) == (0.1, 0.06, 0.92, 0.9)
+    edits.update_orientation(ctx, [6], 3)
+    assert edits.get_edits(ctx, 6)["edits"][0]["params"]["corners"] == QUAD
 
 
 def test_crop_suggestions(impl, ctx):
@@ -223,6 +291,10 @@ def test_crop_suggestions_for_a_print(impl, ctx):
     for s in out["suggestions"]:
         _check_suggestion(ctx, scan, s)
     assert out["suggestions"] or "No print with clear edges was found." in out["notes"]
+    squared = [s for s in out["suggestions"] if "corners" in s["crop"]]
+    if squared:                    # CC-049: add_edit takes the suggestion's perspective crop as it is
+        assert edits.add_edit(ctx, [scan], {"kind": "crop", "params": squared[0]["crop"]})["changed"] == 1
+        assert edits.get_edits(ctx, scan)["edits"][0]["params"] == squared[0]["crop"]
 
 
 def test_crop_suggestions_refuse_bad_input(impl, ctx):

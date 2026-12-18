@@ -13,6 +13,7 @@ import { photoStore } from "../state/photoStore";
 import { useNotices } from "../state/notices";
 import { usePhotoSummaries } from "./engine";
 import { IMPORT_STEPS, importProgress, isActive, type ImportProgress } from "./progress";
+import { alreadyFilter, importOutcome, lookedFor, originalsNote } from "./result";
 import { clockWords, plural } from "./words";
 
 const SESSION_POLL_MS = 2000;
@@ -94,7 +95,11 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
   const { notify, fail } = useNotices();
   const [sessions, setSessions] = useState<ImportSession[]>([]);
   const [asking, setAsking] = useState(false);
+  const [endings, setEndings] = useState<string[] | null>(null);
   const active = isActive(job);
+  useEffect(() => {
+    void lookedFor().then(setEndings);
+  }, []);
 
   const loadSessions = useCallback(async () => {
     if (!job) return;
@@ -149,8 +154,13 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
   const straight = sessions.filter((s) => !s.review_before_archive && s.totals.added);
   const held = sessions.filter((s) => s.review_before_archive);
   const moving = sessions.some((s) => s.originals === "move");
-  const safe = sessions.length > 0 && sessions.every((s) => s.safe_to_delete_originals);
+  const note = originalsNote(sessions);
+  const safe = note === "safe";
   const sessionIds = sessions.map((s) => s.session_id);
+  const ended = !active && sessions.length > 0 && ["succeeded", "cancelled", "failed"].includes(job.state);
+  const outcome = ended ? importOutcome(sessions, job.state, endings) : null;
+  const showAlready = () =>
+    void alreadyFilter(sessionIds).then((f) => (f ? onShowPhotos(f, "Already in your archive") : notify("Those photos are no longer in the archive.", "info")));
 
   const pause = async () => {
     try {
@@ -164,7 +174,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
     setAsking(false);
     try {
       onJob(await call("jobs/cancel_job", { job_id: job.job_id }));
-      notify("Stopping after the files in hand. Everything already copied stays.", "info");
+      notify("Stopping: it ends within a few seconds, once the files in hand are done. Everything already copied stays.", "info");
     } catch (e) {
       fail(e, "Stop");
     }
@@ -207,7 +217,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
               <button className="btn" onClick={() => void pause()}>
                 {job.state === "paused" || job.state === "interrupted" ? "Resume" : "Pause"}
               </button>
-              <button className="btn" onClick={() => (job.state === "cancelling" ? notify("Already stopping: it ends after the files in hand.") : setAsking(true))}>
+              <button className="btn" onClick={() => (job.state === "cancelling" ? notify("Already stopping: it ends within a few seconds, once the files in hand are done. Nothing half-copied is left.") : setAsking(true))}>
                 Stop
               </button>
             </>
@@ -225,6 +235,26 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
           )}
         </div>
       </div>
+      {outcome && (
+        <div className={`iw-outcome ${outcome.tone}`} role="status" aria-label="What the import came to">
+          <span>{outcome.text}</span>
+          {outcome.show === "new" && (
+            <button className="link" onClick={() => onShowPhotos(sessionFilter(sessionIds), "The new photos")}>
+              Show the new photos
+            </button>
+          )}
+          {outcome.show === "already" && (
+            <button className="link" onClick={showAlready}>
+              Show them
+            </button>
+          )}
+        </div>
+      )}
+      {job.state === "cancelling" && (
+        <div className="iw-outcome warn" role="status">
+          <span>Stopping: the files in hand are finished first, which takes a few seconds. Nothing is left half-copied.</span>
+        </div>
+      )}
       <div className="iw-bar" role="progressbar" aria-label="Import progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
         <div style={{ width: `${pct}%` }} className={job.state === "failed" ? "bad" : ""} />
       </div>
@@ -302,7 +332,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
               <strong>Move:</strong> each original is deleted only after its copy is read back and matches, and only once the whole import has finished.
               {sessions.some((s) => s.originals_deleted) ? ` ${plural(sessions.reduce((n, s) => n + s.originals_deleted, 0), "original")} deleted so far.` : ""}
             </div>
-          ) : safe ? (
+          ) : note === "nothing" ? null : safe ? (
             <div className="iw-callout green">
               <CircleCheck size={16} aria-hidden="true" /> <span><strong>Safe to delete the originals.</strong> Every file from this import has a copy in the archive or in staging.</span>
             </div>
@@ -338,7 +368,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
             </>
           }
         >
-          <p>It stops after the files in hand. Everything already copied stays, and nothing is deleted from your originals.</p>
+          <p>It stops within a few seconds, once the files in hand are done. Everything already copied stays, nothing is left half-copied, and nothing is deleted from your originals.</p>
           <p className="muted">To carry on later instead, use Pause.</p>
         </Modal>
       )}

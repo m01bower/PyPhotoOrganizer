@@ -17,6 +17,7 @@ import { photoStore } from "../state/photoStore";
 import { EditView } from "./EditView";
 import { UnderwaterView } from "./UnderwaterView";
 import "./edit.css";
+import { CloseButton } from "../components/CloseButton";
 
 interface Options {
   /** The photos an action applies to: the selection, or the focused photo. */
@@ -41,6 +42,8 @@ export class EditFailed extends Component<{ onBack: () => void; children: ReactN
       <div className="ed-view" role="dialog" aria-label="Edit view">
         <header className="ed-top">
           <BackToPhotos onBack={this.props.onBack} esc />
+          <span className="ed-spacer" />
+          <CloseButton onClose={this.props.onBack} />
         </header>
         <div className="ed-main">
           <div className="ed-stage">

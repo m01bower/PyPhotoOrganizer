@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
-import { ALBUM_NAMES, makeFilter } from "../api/filters";
+import { ALBUM_NAMES } from "../api/filters";
 import type { Feature, FilterRule, TreeName } from "../api/types";
 import { FEATURES_CHANGED } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
@@ -279,13 +279,13 @@ const reviewLoader =
       return items;
     }
     if (parent === "review:trash") {
-      const redX = await redXCount();
+      const { marked, vault } = await trashCounts();
       return [
-        { id: "trash:red_x", label: "Marked with Red X", count: redX, hasChildren: false, icon: <X size={ICON} aria-hidden="true" />, pick: { kind: "node", ref: "flag:red_x", label: "Marked with Red X" } },
-        { id: "trash:vault", label: "Delete vault", hasChildren: false, icon: <Trash2 size={ICON} aria-hidden="true" />, run: menu("file.delete-vault"), opens: true },
+        { id: "trash:red_x", label: "Marked with Red X", count: marked, hasChildren: false, icon: <X size={ICON} aria-hidden="true" />, pick: { kind: "node", ref: "flag:red_x", label: "Marked with Red X" } },
+        { id: "trash:vault", label: "Delete vault", count: vault, hasChildren: false, icon: <Trash2 size={ICON} aria-hidden="true" />, run: menu("file.delete-vault"), opens: true },
       ];
     }
-    const [lists, redX, library] = await Promise.all([needsReviewItems().catch(() => []), redXCount(), libraryNodes()]);
+    const [lists, trash, library] = await Promise.all([needsReviewItems().catch(() => []), trashCounts(), libraryNodes()]);
     const node = (label: string) => lists.find((it) => it.engineLabel === label);
     const waiting = lists.filter((it) => DATE_LEVELS.test(it.engineLabel)).reduce((n, it) => n + (it.count ?? 0), 0);
     const dup = node("Duplicates");
@@ -308,18 +308,31 @@ const reviewLoader =
     if (on("map_places")) {
       items.push({ id: "review:location", label: "Location review", hasChildren: false, icon: <MapPin size={ICON} aria-hidden="true" />, run: menu("review.location"), opens: true });
     }
-    items.push({ id: "review:trash", label: "Trash", count: redX, hasChildren: true, foldId: "side.review.trash", icon: <Trash2 size={ICON} aria-hidden="true" /> });
+    items.push({ id: "review:trash", label: "Trash", count: trashTotal(trash), hasChildren: true, foldId: "side.review.trash", icon: <Trash2 size={ICON} aria-hidden="true" /> });
     return items;
   };
 
-/** How many photos are marked with a red X (the Trash's count); unknown when it cannot be read. */
-async function redXCount(): Promise<number | undefined> {
-  try {
-    const p = await call("filters/list_photos", { filter: makeFilter([{ type: "rule", kind: "red_x" }]), page_size: 1 });
-    return p.total ?? undefined;
-  } catch {
-    return undefined;
-  }
+export interface TrashCounts {
+  marked: number | undefined;
+  vault: number | undefined;
+}
+
+/**
+ * The Trash window's two counts, from the same engine calls the window lists: "Marked to delete"
+ * (ratings.list_red_x_photos) and "In the vault" (vault.list_deleted_photos). Each is unknown when it
+ * cannot be read. The sidebar loads them again after every change (PhotoReview's sideToken).
+ */
+export async function trashCounts(): Promise<TrashCounts> {
+  const [marked, vault] = await Promise.all([
+    call("ratings/list_red_x_photos", { page_size: 1 }).then((r) => r.count, () => undefined),
+    call("vault/list_deleted_photos", { page_size: 1 }).then((p) => p.total ?? undefined, () => undefined),
+  ]);
+  return { marked, vault };
+}
+
+/** The Trash line: everything the Trash window holds, both sections. */
+export function trashTotal(t: TrashCounts): number | undefined {
+  return t.marked === undefined && t.vault === undefined ? undefined : (t.marked ?? 0) + (t.vault ?? 0);
 }
 
 /** The whole world, for the Map line's count of photos with a place. */

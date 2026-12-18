@@ -3,13 +3,14 @@
  * left, the page on the right. Pages link to each other and end with a button into the app and
  * their See also list. It is part of the app, so it works offline.
  */
-import { ChevronDown, ChevronRight, CircleHelp, FolderOpen, Keyboard, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, FolderOpen, Keyboard, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Markdown } from "./markdown";
 import { PAGES, TOPICS, pageById, type HelpPage } from "./pages";
 import { searchHelp } from "./search";
 import "./help.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { CloseButton } from "../components/CloseButton";
 
 interface Props {
   /** null: the start page. */
@@ -68,17 +69,15 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter, onShowLo
         </strong>
         <span className="muted small">works offline · F1 opens the page for the window you are in</span>
         <span className="spacer" />
-        <button className="btn ghost hp-icon-btn" onClick={() => go("keys")}>
-          <Keyboard size={15} aria-hidden /> Keyboard shortcuts
+        <button className="btn ghost hp-icon-btn head-btn" onClick={() => go("keys")}>
+          <Keyboard size={20} aria-hidden /> Keyboard shortcuts
         </button>
         {onShowLogFolder && (
-          <button className="btn ghost hp-icon-btn" onClick={onShowLogFolder}>
-            <FolderOpen size={15} aria-hidden /> Show log folder
+          <button className="btn ghost hp-icon-btn head-btn" onClick={onShowLogFolder}>
+            <FolderOpen size={20} aria-hidden /> Show log folder
           </button>
         )}
-        <button className="btn ghost" aria-label="Close Help" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
+        <CloseButton onClose={onClose} label="Close Help" />
       </header>
       <div className="hp-body">
         <nav className="hp-nav" aria-label="Help contents">

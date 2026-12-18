@@ -25,12 +25,14 @@
 import { Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ApiCallError, call, photoImage } from "../api/client";
+import { ApiCallError, call } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
 import { RedX } from "../components/PhotoCell";
 import { PlaceChooser } from "../settings/PlaceChooser";
 import { useNotices } from "../state/notices";
 import { MAX_BATCH, chunks, dayWords, failedWords, photoWords, sizeWords } from "./words";
+import { topWindowOpen } from "../state/keyScope";
 
 /** The groups of the last look, in the board's order. */
 const GROUPS: { reason: RedXReason["reason"]; title: string; line: (r: RedXReason) => string }[] = [
@@ -95,7 +97,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
           notify(`Deleted photos now go to a new folder named “${r.folder_name ?? r.root.name}”, beside your archive folder on the same disk.`, "info", {
             label: "Change it in Settings › Archive and disks",
             run: openDisks,
-          });
+          }, { attention: true });
         else if (r.untidy && !toldUntidy) {
           toldUntidy = true;
           notify("The delete vault keeps its year folders straight in the folder chosen for it.", "info", { label: "Tidy it into its own folder…", run: openDisks });
@@ -116,7 +118,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
 
   const placeChosen = (where: string) => {
     setNoVault(null);
-    notify(`Deleted photos now go to ${where}. Change it in Settings › Archive and disks.`, "done", { label: "Open Settings › Archive and disks", run: openDisks });
+    notify(`Deleted photos now go to ${where}. Change it in Settings › Archive and disks.`, "done", { label: "Open Settings › Archive and disks", run: openDisks }, { attention: true });
     const again = waiting.current;
     waiting.current = null;
     again?.();
@@ -251,7 +253,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   latest.current = deleteTicked;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Delete" && (e.ctrlKey || e.metaKey)) {
+      if (e.key === "Delete" && (e.ctrlKey || e.metaKey) && !topWindowOpen()) {
         e.preventDefault();
         latest.current();
       }
@@ -388,7 +390,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
                       onClick={() => toggle(p.photo_id)}
                     >
                       <span className="dl-thumb">
-                        <img src={photoImage(p, "small")} alt="" loading="lazy" />
+                        <Thumb photo={p} size="small" loading="lazy" />
                         {!keep && <RedX />}
                       </span>
                       <span className="dl-name">

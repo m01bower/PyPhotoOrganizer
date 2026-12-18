@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { call } from "../api/client";
 import type { ThemeChoice } from "../theme/useTheme";
 import { applyAppearance, saveShowMarks } from "./appearance";
-import { aliases, passOn } from "./keyBindings";
+import { aliases, capture, passOn } from "./keyBindings";
 import { KEYS_CHANGED } from "./KeysPage";
 import { useHolidaysOn } from "./holidaysFeature";
 import { SettingsWindow, visiblePages, type SettingsPage } from "./SettingsWindow";
@@ -51,6 +51,62 @@ export function useSettingsScreens(
     };
   }, []);
 
-  const element = page ? <SettingsWindow page={page} onPage={setPage} theme={theme} marks={marks} onPeople={onPeople && (() => { setPage(null); onPeople(); })} onClose={() => setPage(null)} /> : null;
+  // Ctrl+, opens Settings over whatever window is open (it is on the top layer, styles.css), not only
+  // over the grid; not while typing, not while Settings is already open (Keys may be catching a key)
+  // and not under Help, which takes every key while it is open.
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key !== "," || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (pageRef.current || document.querySelector(".hp-window")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPage("appearance");
+    };
+    // capture, added at start: windows that keep every key to themselves (Needs review) come later
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // Esc while Settings is in front closes only what is in front: People over Settings, else Settings,
+  // never the place underneath. This listener is added when Photo Review starts, before any window
+  // opened later adds its own, so it comes first. Help and the keys window, over Settings, keep
+  // their own Esc; a dialog drawn in Settings, an open menu and Keys catching a key keep theirs.
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !pageRef.current) return;
+      if (document.querySelector(".hp-window, .kw-window")) return;
+      const people = document.querySelector<HTMLElement>(".modal-back.over-top");
+      if (people) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        people.querySelector<HTMLElement>('.modal-head [aria-label="Close"]')?.click();
+        return;
+      }
+      if (capture.on || document.querySelector(".st-window .modal-back, .st-window .pp-window, .st-window .popover")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setPage(null);
+    };
+    window.addEventListener("keydown", onEsc, true);
+    return () => window.removeEventListener("keydown", onEsc, true);
+  }, []);
+
+  // A link in Settings to another place (Open Utilities…) closes Settings, so the place shows; its own
+  // pages and People… keep it open.
+  useEffect(() => {
+    const onCommand = (e: Event) => {
+      const command = (e as CustomEvent<string>).detail;
+      if (command !== "file.settings" && !command.startsWith("settings.")) setPage(null);
+    };
+    window.addEventListener("pyphoto:menu", onCommand);
+    return () => window.removeEventListener("pyphoto:menu", onCommand);
+  }, []);
+
+  // People… opens over Settings (--z-over-top); closing it comes back to Settings.
+  const element = page ? <SettingsWindow page={page} onPage={setPage} theme={theme} marks={marks} onPeople={onPeople} onClose={() => setPage(null)} /> : null;
   return { open, element, pages: visiblePages(holidaysOn) };
 }

@@ -969,3 +969,155 @@ the engine-only `run_set_review_status`. Owners to build:
   summary does not already say for all of them, and its sidecars. No photo number is shown anywhere.
 - Who is affected: checkout (L5); the Export dialog.
 - Status: done
+
+### CC-053 · Which photos have edits, for every grid's Edited badge; one line a detail in compare's filled-in list; Trash counts
+- Asked by: the operator through the screens builder, 2026-12-17 (the Edited badge was missing from albums,
+  Similar photos, compare, Needs review, the places panel and Trash; the sidebar's Trash count went stale or
+  disagreed with the Trash window; compare's "will be filled in" list repeated its lines). Built by the screens
+  builder, acting for the architect.
+- Change:
+  - `filters.list_edited_photos(ctx, photo_ids: list[PhotoId]) -> list[PhotoId]` (new, published): the IDs
+    given that have edits as `PhotoSummary.is_edited` means it (CC-040: an active instruction, or a turn or flip
+    of its own), in the order given, each once, whatever their stage (archived, waiting, in the delete vault);
+    unknown IDs left out. INVALID_INPUT for anything but a list of photo IDs, or more than 500. Stand-in: the
+    made-up library's photos (and vault) with edits. types.ts regenerated.
+  - Merge (C4) `get_merge_view` / `preview_merge`: `filled_in` holds one line per detail and value. The plan
+    fills each kept photo on its own, so with two kept every line came once per photo. `_plan` (what approve
+    writes) is unchanged. Stand-in the same.
+  - Vault `list_deleted_photos`: one line per photo, its record in use (the newest open record, as Restore and
+    Erase use it); `total` counts photos. A photo with two open records (two copies deleted in 2.x that became
+    one photo) was listed and counted twice.
+  - Ratings `list_red_x_photos`: a vault record with no restored flag (NULL) counts as in the vault, as filters
+    and the vault read it; and only photos the library shows (archived, or waiting for approval) are listed, as
+    the grid's "Marked with Red X" counts them. A marked photo whose import was rejected is in no view and cannot
+    be deleted.
+  - No schema or error change.
+- Screens: `components/Thumb.tsx` (Thumb, EditedBadge, the batched edited lookup for summaries that do not carry
+  `is_edited`) is used by PhotoCell and by every other grid and strip; the sidebar's Trash lines count from the
+  Trash window's own calls (Marked with Red X, Delete vault, and Trash = both) and load again after every change
+  and mark; the selection drops photos that leave the view after every grid load (`state/useSelectionPrune.ts`).
+- Tests: contract test `test_list_edited_photos_names_only_edited_ones` (stand-in and real); module tests
+  tests/modules/filters/test_list_edited.py, tests/modules/merge/test_filled_in_once.py,
+  tests/modules/vault/test_vault_count.py, tests/modules/ratings/test_marked_count.py; Vitest
+  src/__tests__/editedBadge.test.tsx, src/__tests__/trashAndSelection.test.tsx, src/similar/compareFillIn.test.tsx;
+  screenshots: `python -m tests.visual.shoot --scene fixes`.
+- Who is affected: filters (C8), merge (C4), vault, ratings (C10); the screens.
+- Status: done
+
+### CC-049 · Crop for me squares a print: a perspective crop with the print's four corners
+- Asked by: the operator through the print-finder builder, 2026-12-17 ("Crop for me found no borders ... if the photo
+  is put on a dark surface it should find it. Like if you scan receipts."); built by the print-finder builder, acting
+  for the architect.
+- Why: a print photographed on a desk is turned and seen at an angle; a straight crop after a straighten cuts its
+  corners off or keeps some desk, and CC-044 could only say "a perspective fix is not available yet". A new edit kind
+  would need a schema change (PhotoEdits.kind has a CHECK list), so the crop takes four corners instead.
+- Change:
+  - `core/edits/service.py` (real module and stand-in): a crop instruction may have `"corners": [[x, y] x 4]`,
+    fractions 0..1 of the photo upright with nothing drawn, top left first and clockwise round a convex quad (an
+    area of at least 0.04% of the picture). That quad is drawn flat and square: the picture is as wide as the
+    quad's longer top or bottom side and as high as its longer left or right side. Its `shape` is "free" and its
+    edges are the corners' bounds (the engine sets them). `CropParams` gains `corners: NotRequired[list[list[float]]]`.
+    Named "Crop squared". INVALID_INPUT for corners that are not four [x, y] in 0..1, anticlockwise, crossed or a
+    sliver.
+  - add_edit and update_edit: saving a crop with corners puts it first in the photo's list and takes off the
+    straighten and any other crop, in the same Undo step (the squared print is level and is the crop). A straighten
+    added later is drawn on the squared picture. Undo puts the straighten and the old crop back; Back to the
+    original takes it off; quarter turns turn its corners (the corner now at the top left first).
+  - find_crop_suggestions: a border suggestion for a print that is turned or seen at an angle is that perspective
+    crop: `crop` has the print's corners (equal to `print_corners`), `angle` is 0.0, the reason "Finds the print and
+    squares it". A print lying straight keeps the straight crop ("Finds the print and crops to it"). The note "This
+    print is photographed at an angle; a perspective fix is not available yet" is gone.
+  - `core/shared/edit_maths.py`: `crop()` draws a crop with corners with the new `perspective()` (Pillow's
+    perspective transform, bicubic) and `perspective_size()`; so the preview, thumbnails, the screen image and
+    exports (CC-029, images.run_write_edited_copy) all draw it, and the archive file is never written.
+  - Not a contract change, same work: the print finder gains a document-scanner path (core/edits/_scanfinder.py:
+    multi-channel edges, outlines and straight lines, GrabCut), so a borderless print on dark wood, black cloth, a
+    grey desk, granite or a tablecloth is found; still never a guess.
+- Tests: contract tests `test_a_perspective_crop_goes_first_in_place_of_the_straighten_and_crop`,
+  `test_a_perspective_crop_turns_with_the_photo`, the bad-corner cases of `test_bad_instructions_are_refused` and the
+  perspective checks in `_check_suggestion` and `test_crop_suggestions_for_a_print` (tests/contracts/test_edits.py,
+  stand-in and real); module tests tests/modules/edits/test_perspective.py (drawn square at its measured size, the
+  preview, thumbnail, screen image and export, Undo, Back to the original, the file untouched, quarter turns, Crop for
+  me on generated dark prints), test_autocrop.py, test_scanfinder.py and the benchmark (test_print_finder_bench.py);
+  Vitest screens/src/edit/squared.test.tsx; types in `screens/src/api/types.ts`.
+- Screens (src/edit): a suggestion whose crop has corners opens the crop tool on the photo with no straighten and no
+  crop, draws the print's own four corners with its outline and the outside darkened, and each corner drags freely
+  (arrow keys move the one chosen; the loupe sits on the pointer); a move that would fold the outline over is not
+  made. Crop saves it with one call. Crop opens a squared photo on its corners; choosing a shape goes back to a box.
+  What you changed lists it as "Squared · Print found, perspective fixed".
+- Who is affected: edits (C12), images (C7) and every export through edit_maths; the Edit view's crop tool. C7's
+  reduced decode counts a perspective crop by its bounds, as a crop. The Help page on editing does not mention
+  squaring yet.
+- Status: done
+
+### CC-057 · Dates found beside a photo whose EXIF was stripped: a timestamp file name and Mylio's display copy
+- Asked by: the operator through the orchestrator, 2026-12-18 ("these photos say they have no dates; I do not
+  believe that"); built by the date-clues builder, acting for the architect.
+- Why: an iPhone's Apple Photos export through Mylio keeps the originals with no EXIF at all, so imports dated them
+  by the file date (the export day, date_source 'os'). Their names are often a timestamp (Apple's Core Data seconds
+  since 2001, "758995815.870493.jpg"; Unix time, "WYZE_1737914903.312804.jpg") and Mylio keeps a
+  "<name>_display.jpeg" beside each with the camera's EXIF.
+- Change:
+  - `core/dates/service.py` (real module and stand-in): ScoreWeights.standalone gains `sibling_exif` (85): the EXIF
+    taken date of a copy beside the original, below camera_exif (90), above filename_full (50) and os_alone (30).
+    Saved weights without it take the default.
+  - `core/imports/service.py` (real module and stand-in): `run_read_siblings(ctx, photo_ids) -> list[PhotoId]`,
+    engine-only: reads the display copy beside each photo's imported files (same folder, read only, once) into
+    MetadataEvidence (origin sidecar, group "Sibling", no Sidecars row; DateTimeOriginal, CreateDate,
+    OffsetTimeOriginal and SiblingFile, the copy's name); returns the photos that have such dates. INVALID_INPUT
+    for a bad list or more than 10,000 IDs.
+  - Not a contract change, same work: the import's read step reads the display copy the same way; the scorer gives
+    "Date in the file name (Apple Photos time, UTC)" / "(Unix time, UTC)" (filename_full, precision time, only
+    2001 to tomorrow, so phone numbers and other IDs are not dates) and "Date from a copy beside the original
+    (<name>_display.jpeg)" (family sidecar, sibling_exif). The file's own EXIF still wins (a copy that disagrees is a
+    conflict); the file date becomes a limit. A .myb beside the photo stays a sidecar and is never used for the
+    date (its timestamps are edit times). The display copy is imported as its own photo exactly as before.
+  - The rescore job also gives a photo's Pending Needs review row its new score, level, suggestion and source
+    (UnreliableDates date_score, date_level, suggested_*, date_source; audited as field date_suggestion); a
+    suggestion that is not the date the photo is filed under waits at Level 2 or worse.
+  - At engine start (core/dates/jobs.py, `_found.find`): photos waiting in Needs review dated only by 'os' or by
+    nothing, whose scoring has not seen these clues, are looked at (names, and run_read_siblings while the folder is
+    reachable); those with a clue are rescored, and the log says "Found dates for N photos from their file names
+    and Mylio copies". The archive date is never changed there; operator dates, decided reviews and camera dates
+    are never touched. Safe to run again.
+- Tests: contract tests `test_a_copy_beside_the_original_has_its_own_weight` (tests/contracts/test_dates.py) and
+  `test_read_siblings_of_photos_with_no_display_copy` (tests/contracts/test_imports.py), stand-in and real; module
+  tests tests/modules/dates/test_found_dates.py; ScoreWeights' comment in `screens/src/api/types.ts`.
+- Who is affected: dates (C3), imports (C1); review (C11) reads the refreshed Pending rows. No schema, job type or
+  error change.
+### CC-056 · Open a photo's original or archive copy in the system viewer
+- Asked by: the operator through the open-files builder, 2026-12-18 ("I want the ability to open original and open
+  file location/actual photo in vault in a linux viewer just to check things"; photos said to have no date that he
+  took with his phone). Built by the open-files builder, acting for the architect.
+- Change:
+  - `archive.get_photo_files(ctx, photo_id: PhotoId) -> PhotoFiles` (new, published, read only). `PhotoFiles` is
+    `{photo_id, original: PhotoFile, copy: PhotoFile, copy_place: CopyPlace}`; `PhotoFile` is `{path: str | None,
+    folder: str | None, exists: bool, root: str | None, disk_name: str | None}`; `CopyPlace` is "archive" | "vault" |
+    "waiting". The original is the file the photo was imported from: its import source's disk and relative path
+    when this computer knows that disk and the file is there (CC-002), else the recorded `source_path` (history). The
+    copy is the current file in the archive, the delete vault copy while the photo is there, or the staging copy while
+    it waits for approval; `root` is that disk's folder on this computer (the copy must lie inside it) and
+    `disk_name` its name; both `path` and `root` are None when this computer does not know where the disk is.
+    `exists` is true only for a regular file there now. NOT_FOUND for an unknown photo or one erased from the vault.
+    Stand-in: made-up paths under /media; copies exist, originals do not. types.ts regenerated.
+  - An exception to "absolute paths never cross a contract": these paths are for the desktop app's opener and the
+    "no longer at …" words only, and are never stored.
+  - Desktop (C18): the preload's fourth function `openPhotoFile({photoId, which: "original" | "archive", how:
+    "open" | "folder"})`. The page never passes a path: the main process checks the caller (as Show folder does) and
+    the request (`src/photofiles.js`), asks the engine for `archive/get_photo_files`, re-checks on disk that the file
+    is an existing regular file and that the archive copy's real path (symlinks followed) is inside `root`, then calls
+    `shell.openPath` or `shell.showItemInFolder`. Nothing is written, moved or locked. The smoke test's bridge list
+    and `scripts/check-security.js` name it.
+  - No schema or error change.
+- Screens: `components/OpenFiles.tsx`; the shared right-click menu (`PhotoMenu`, one photo) gains Open original, Show
+  original in folder, Open archive copy (Open copy in delete vault) and Show archive copy in folder; the Details
+  panel's File and camera section gains the same as small links, with a note when the original is not there
+  ("The original is no longer at …, or that drive isn't connected."). A click on a file that is not there says so
+  and does not call the desktop. In the browser (no desktop bridge) the items are not shown.
+- Tests: contract test `test_photo_files_say_where_the_original_and_copy_are` (stand-in and real); module tests
+  tests/modules/archive/test_photo_files.py (existing, missing, a folder in place of the file, a disk this computer
+  does not know, the original through its source disk, the delete vault and erased, waiting for approval, read only);
+  desktop test/photofiles.test.js (requests, missing files, symlink and sibling-folder escapes); Vitest
+  src/__tests__/openFiles.test.tsx.
+- Who is affected: archive (C5), the desktop wrapper (C18), the screens.
+- Status: done

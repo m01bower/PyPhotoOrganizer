@@ -4,7 +4,7 @@
  * albums are left out, because their rules decide what they hold. Adding offers Undo (the photos
  * that were not in before). + New album makes a hand-picked album inside the one chosen.
  */
-import { Lock, Plus, Search, X } from "lucide-react";
+import { Lock, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../api/client";
 import { combineFilters, makeFilter } from "../api/filters";
@@ -14,6 +14,7 @@ import { AlbumIcon } from "./icons";
 import { NewAlbumDialog } from "./NewAlbumDialog";
 import { loadAlbums, photoWords } from "./tree";
 import { reasonsWords } from "../state/failureWords";
+import { CloseButton } from "../components/CloseButton";
 
 const MAX_CHECK = 1000;
 /** Up to this many photos, every album row says how many of them it holds ("All 3 in", "1 of 3 in"). */
@@ -189,9 +190,7 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
         <div className="al-pop-head">
           <strong>Add {selectedWords} to an album</strong>
           <span className="spacer" />
-          <button className="btn ghost" aria-label="Close" onClick={onClose}>
-            <X size={14} />
-          </button>
+          <CloseButton onClose={onClose} />
         </div>
         <label className="al-search al-pop-find">
           <Search size={14} aria-hidden="true" />

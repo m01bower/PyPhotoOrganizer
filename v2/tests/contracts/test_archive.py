@@ -142,3 +142,24 @@ def test_reread_step_for_a_finished_import(impl, ctx):                  # CC-014
     from core.imports import service as imports
     sid = imports.list_import_sessions(ctx)["items"][0]["session_id"]
     assert archive.run_reread_step(ctx, sid) == {"done": 0, "remaining": 0, "failed": []}   # nothing scored waits
+
+
+def test_photo_files_say_where_the_original_and_copy_are(impl, ctx):    # CC-056
+    from core.shared import fakes
+    name = fakes.library().photos[1].file_name
+    files = archive.get_photo_files(ctx, 1)
+    assert files["photo_id"] == 1 and files["copy_place"] == "archive"
+    copy = files["copy"]
+    assert copy["exists"] is True and copy["path"].endswith("/" + name) and copy["disk_name"]
+    assert copy["root"] and copy["path"].startswith(copy["root"] + "/") and copy["path"].startswith(copy["folder"])
+    original = files["original"]
+    assert original["path"].endswith(name) and original["exists"] is False and original["root"] is None
+    assert original["folder"] and original["path"].startswith(original["folder"])
+
+    vaulted = archive.get_photo_files(ctx, 9001)
+    assert vaulted["copy_place"] == "vault" and vaulted["copy"]["exists"] is True
+    assert vaulted["copy"]["path"].endswith("IMG_3001.jpg")
+    waiting = archive.get_photo_files(ctx, 9101)
+    assert waiting["copy_place"] == "waiting" and waiting["copy"]["path"].endswith("IMG_5001.JPG")
+    assert _code(archive.get_photo_files, ctx, 9003) is ErrorCode.NOT_FOUND        # erased from the vault
+    assert _code(archive.get_photo_files, ctx, 999_999) is ErrorCode.NOT_FOUND

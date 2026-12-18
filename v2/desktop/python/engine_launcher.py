@@ -10,6 +10,8 @@ created without changing the web layer (C18, bare wrapper).
 Stopping: the engine is stopped with SIGINT (Ctrl+C), never SIGTERM: uvicorn re-raises the
 signal after its clean shutdown, and SIGTERM's default action would end the process before
 runtime.stop_engine() runs.
+One engine per library: with --create-db the library's lock (api/library_lock.py) is taken
+before the database is made; a refusal exits with the engine's EXIT_ALREADY_OPEN code.
 Frozen: v2/packaging freezes this file into the pyphoto-engine program, run the same way
 without python and the script name.
 Outcome: the same single ready line as `python -m api`; the engine stops when the wrapper goes.
@@ -37,7 +39,6 @@ def _create_if_missing(db_path: Path) -> None:
         return
     from core.db import create_database  # the one documented way to make a new database
 
-    db_path.parent.mkdir(parents=True, exist_ok=True)
     create_database(db_path).close()
     print(f"created a new database at {db_path}", file=sys.stderr, flush=True)
 
@@ -67,6 +68,16 @@ def main(argv: list[str]) -> int:
         sys.path.insert(0, os.getcwd())
     db_path = _db_argument(engine_args)
     if create and db_path is not None:
+        # The library's lock first, so a second engine never creates or opens the database at
+        # the same time; api's main takes the same lock again, which is a no-op in this process.
+        from api.library_lock import EXIT_ALREADY_OPEN, LibraryInUse, lock_library, tell_refusal
+
+        try:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            lock_library(db_path)
+        except LibraryInUse as e:
+            tell_refusal(e)
+            return EXIT_ALREADY_OPEN
         from core.contracts import ServiceError
 
         try:

@@ -9,14 +9,16 @@ import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, P
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate } from "../api/filters";
-import type { ColourLabel, PhotoAlbum, PhotoDetail } from "../api/types";
+import type { ColourLabel, PhotoAlbum, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
 import { IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from "./IssuesBox";
 import { COLOUR_HEX, LEVEL_NAMES, waitingLevel } from "./PhotoCell";
 import { Section } from "./Section";
+import { DatePicker, type DatePrecision } from "./DatePicker";
 import { SimilarAgain } from "../similar/SimilarAgain";
+import { PhotoFileLinks } from "./OpenFiles";
 import { stackStore } from "../similar/stacks";
 
 export interface Staged {
@@ -95,18 +97,29 @@ export function useQuickEdits(onChanged: (ids: number[]) => void) {
       }
       try {
         if (what === "Quick Fix") {
+          // Quick Fix is on a photo once: the engine leaves a photo that has it already as it is
           const r = await call("edits/add_edit", { photo_ids: ids, edit: { kind: "quick_fix", params: {} } });
           onChanged(ids);
-          notify(`Quick Fix on ${r.changed} photo${r.changed === 1 ? "" : "s"}${r.failed.length ? `; ${r.failed.length} could not be fixed` : ""}`, "done", {
-            label: "Undo",
-            run: () => void Promise.all(ids.map((photo_id) => call("edits/undo_edit", { photo_id }))).then(() => onChanged(ids)),
-          });
+          const failedIds = new Set(r.failed.map((f) => f.id));
+          const had = ids.length - r.failed.length - r.changed;
+          const words = [
+            r.changed ? `Quick Fix on ${r.changed} photo${r.changed === 1 ? "" : "s"}` : "",
+            had ? `${had === 1 && ids.length === 1 ? "this photo" : had} already had Quick Fix` : "",
+            r.failed.length ? `${r.failed.length} could not be fixed` : "",
+          ].filter(Boolean);
+          const said = words.join("; ").replace(/^./, (c) => c.toUpperCase());
+          // Undo is one step on every photo it changed; offered when it changed every photo it could
+          // (undoing on a photo it left alone would take back that photo's own last change)
+          const first = ids.find((id) => !failedIds.has(id));
+          if (r.changed && !had && first !== undefined)
+            notify(said, "done", { label: "Undo", run: () => void call("edits/undo_edit", { photo_id: first }).then(() => onChanged(ids)) });
+          else notify(said, r.changed ? "done" : "info");
         } else if (what === "Rotate") {
           await call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 });
           onChanged(ids);
           notify(`Turned ${ids.length === 1 ? "the photo" : `${ids.length} photos`} a quarter to the right`, "done", {
             label: "Undo",
-            run: () => void call("edits/update_orientation", { photo_ids: ids, quarter_turns: -1 }).then(() => onChanged(ids)),
+            run: () => void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 3 }).then(() => onChanged(ids)),
           });
         } else {
           runMenu("review.edit");
@@ -161,6 +174,14 @@ function ManyDates({ ids }: { ids: number[] }) {
   );
 }
 
+/** The photo's date as the date picker's starting value: as exact as the date is, a time kept to its day. */
+function startDate(t: TakenDate | null | undefined): { value: string; precision: DatePrecision } {
+  if (!t) return { value: "", precision: "day" };
+  if (t.precision === "year") return { value: t.value.slice(0, 4), precision: "year" };
+  if (t.precision === "month") return { value: t.value.slice(0, 7), precision: "month" };
+  return { value: t.value.slice(0, 10), precision: "day" };
+}
+
 export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, correctToken }: Props) {
   usePhotoStoreVersion();
   const { notify, fail } = useNotices();
@@ -172,6 +193,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   const [tagText, setTagText] = useState("");
   const [correcting, setCorrecting] = useState(false);
   const [dateText, setDateText] = useState("");
+  const [datePrecision, setDatePrecision] = useState<DatePrecision>("day");
   const [zoomed, setZoomed] = useState(false);
   const quickEdit = useQuickEdits(onChanged);
   // A stack decided, undone or changed elsewhere: the photo's issues (and its Compare N) are asked again.
@@ -205,7 +227,11 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   useEffect(() => {
     if (correctToken) {
       setCorrecting(true);
-      setDateText((t) => t || (photoStore.get(single ?? -1)?.taken?.value.slice(0, 10) ?? ""));
+      if (!dateText) {
+        const start = startDate(photoStore.get(single ?? -1)?.taken);
+        setDateText(start.value);
+        setDatePrecision(start.precision);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [correctToken]);
@@ -288,7 +314,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   const saveDate = async () => {
     const answer = parseAnswer(dateText);
     if (!answer) {
-      notify("Type a year, a month or a day, such as 2019, 2019-06 or 2019-06-16.", "info");
+      notify("Choose the day, the month or the year first, or type it, such as 2019-06-16, 2019-06 or 2019.", "info");
       return;
     }
     try {
@@ -375,19 +401,19 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
           </ul>
         )}
         {correcting ? (
-          <div className="row-gap">
-            <input
-              className="input"
+          <div className="date-correct">
+            <DatePicker
               autoFocus
-              aria-label="Correct date"
-              placeholder="2019-06-16, 2019-06 or 2019"
+              label="Correct date"
+              precision={datePrecision}
               value={dateText}
-              onChange={(e) => setDateText(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") void saveDate();
-                if (e.key === "Escape") setCorrecting(false);
+              near={summary.taken?.value}
+              onChange={(v, p) => {
+                setDateText(v);
+                setDatePrecision(p);
               }}
+              onSubmit={() => void saveDate()}
+              onCancel={() => setCorrecting(false)}
             />
             <button className="btn primary" onClick={saveDate}>
               Use this date
@@ -409,7 +435,15 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             >
               Accept date
             </button>
-            <button className="btn" onClick={() => { setDateText(summary.taken?.value.slice(0, 10) ?? ""); setCorrecting(true); }}>
+            <button
+              className="btn"
+              onClick={() => {
+                const start = startDate(summary.taken);
+                setDateText(start.value);
+                setDatePrecision(start.precision);
+                setCorrecting(true);
+              }}
+            >
               Correct date
             </button>
           </div>
@@ -530,6 +564,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             </>
           )}
         </dl>
+        <PhotoFileLinks photoId={summary.photo_id} />
       </Section>
     </aside>
   );

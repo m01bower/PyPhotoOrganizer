@@ -1,12 +1,13 @@
-"""State for the `crop-for-me` scene (CC-028, CC-044): prints to find, a photo with a clear subject, a plain wall.
+"""State for the `crop-for-me` scene (CC-028, CC-044, CC-049): prints to find, a photo with a clear subject, a plain wall.
 
-What: paint(db, folder) draws five made-up pictures over five archive photos of the scene's copy of
+What: paint(db, folder) draws six made-up pictures over six archive photos of the scene's copy of
 the boards' library: an old print lying 3 degrees crooked on a white scanner lid; a calm sea with
 one bright sailing boat off to the side (an ordinary photo: no print in it); a phone photo of a
 print lying crooked on a brown wooden desk and one of a print on the desk seen at an angle (both
-from the print finder's benchmark generator); and a plain wall, where Crop for me finds nothing.
+from the print finder's benchmark generator); a plain wall, where Crop for me finds nothing; and a
+borderless, very dark print lying turned on dark wood (the scanner benchmark's generator, CC-049).
 It names the photos in PYPHOTO_CROP_SCENE (JSON {"scan": id, "subject": id, "desk": id,
-"angled": id, "plain": id}) for the scene scripts (boards/cropforme.js).
+"angled": id, "plain": id, "dark": id}) for the scene scripts (boards/cropforme.js).
 Why: the boards' library has no photo of a print and no photo whose subject stands out; Crop for me
 needs them to show what it finds. Everything is drawn and deterministic.
 """
@@ -71,6 +72,14 @@ def desk_print(seed: int, keystone: tuple[float, float] = (0, 0), tilt: tuple[fl
     return bench.to_jpeg(a, 85)
 
 
+def dark_print() -> Image.Image:
+    """A borderless, very dark print turned about 14 degrees on dark wood, slightly keystoned, saved at
+    JPEG quality 60 (the scanner benchmark's case scan_dark_wood_dark_jpeg60_1, dev seeds)."""
+    from tests.modules.edits.print_finder_bench import generate, scanner
+    case = next(c for c in scanner.cases("dev") if c.name == "scan_dark_wood_dark_jpeg60_1")
+    return generate.make(case)[0]
+
+
 def plain_wall() -> Image.Image:
     """A softly lit plain wall: no print and no subject, so Crop for me finds nothing at all."""
     w, h = SIZE
@@ -83,7 +92,8 @@ def plain_wall() -> Image.Image:
 
 
 PAINTERS = {"scan": scanned_print, "subject": subject_photo, "desk": lambda: desk_print(11),
-            "angled": lambda: desk_print(7, keystone=(13, 15), tilt=(2, 6), share=(0.3, 0.45)), "plain": plain_wall}
+            "angled": lambda: desk_print(7, keystone=(13, 15), tilt=(2, 6), share=(0.3, 0.45)), "plain": plain_wall,
+            "dark": dark_print}
 
 
 def paint(db_path: Path, folder: Path) -> None:

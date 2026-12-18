@@ -4,11 +4,12 @@
  * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X sits over the
  * photo and fades in the grid when pointed at. Badges keep a dark backing in both themes.
  */
-import { Check, Heart, Pencil, Play, Star, TriangleAlert } from "lucide-react";
+import { Check, Heart, Play, Star, TriangleAlert } from "lucide-react";
 import { memo, type MouseEvent } from "react";
 import { photoImage } from "../api/client";
 import type { ImageSize, PhotoSummary } from "../api/types";
 import { StackBadge } from "../similar/StackBadge";
+import { EditedBadge } from "./Thumb";
 
 export const COLOUR_HEX: Record<string, string> = {
   Red: "#e5534b",
@@ -132,11 +133,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
             )}
           </div>
           <div className="corner br">
-            {photo.is_edited && (
-              <span className="badge" title="Edited">
-                <Pencil size={11} aria-hidden="true" />
-              </span>
-            )}
+            <EditedBadge photo={photo} />
             <StackBadge photoId={photoId} />
             {photo.colour_label && (
               <span className="swatch" title={photo.colour_label} style={{ background: COLOUR_HEX[photo.colour_label] }} />

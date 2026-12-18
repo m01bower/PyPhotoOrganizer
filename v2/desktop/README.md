@@ -62,6 +62,15 @@ choosing the database is later work.
   is ever signalled.
 - The engine is stopped when the app quits, the window closes, or the window's renderer
   crashes; if the engine itself stops, the app shows the reason and quits.
+- One copy at a time (`src/single.js`): Electron's single-instance lock, kept in the user-data
+  folder (so an AppImage, mounted at a new place each launch, is covered too). A second launch
+  restores and focuses the first window and quits before it starts an engine.
+- One engine per library (`v2/api/library_lock.py`): before it opens the database, the engine
+  takes an exclusive OS lock on `<database>.lock` (flock; LockFile on Windows), writes its pid,
+  host and start time there, and holds it until it ends; the OS drops it on a crash. Another
+  engine on the same library, however it was started, exits with code 3 and the plain words
+  "PyPhotoOrganizer is already open on this library. ..." which the window shows alone. A lock
+  file whose holder has gone is simply locked again; it is never deleted.
 
 ## Security (locked down, with a build check)
 
@@ -71,8 +80,14 @@ off everywhere, sandbox on, webSecurity on, no webview, no insecure content), th
 and the placeholder's own files; new windows and webviews refused; all permission requests
 refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
 `NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
-The preload exposes exactly two functions, `window.pyphotoDesktop.pickFolder({title,
-defaultPath})` and `showLogFolder()`.
+The preload exposes exactly four functions, `window.pyphotoDesktop.pickFolder({title,
+defaultPath})`, `showLogFolder()`, `showPickedFolder(folder)` (Export's Show folder; the
+main process opens only a folder the picker returned this session, and only if it is still a
+folder) and `openPhotoFile({photoId, which, how})` (Open original, Show original in folder,
+Open archive copy, Show archive copy in folder, CC-056: the page names the photo and never a
+path; the main process asks the engine (`archive/get_photo_files`) for the path, checks it is
+an existing regular file and, for the archive copy, that its real path lies inside its disk
+folder, then opens it read only with the system viewer or file manager; `src/photofiles.js`).
 
 `scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
 every `npm run dist`.

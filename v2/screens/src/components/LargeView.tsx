@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { call, photoImage } from "../api/client";
+import { Thumb } from "./Thumb";
 import { issueSeriousness, issueWords, sortIssues } from "../api/filters";
 import type { PhotoDetail } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
@@ -21,6 +22,8 @@ import type { Marks } from "../state/useMarks";
 import { Colours, DetailsPanel, Stars, runMenu, useQuickEdits } from "./DetailsPanel";
 import { takenWords } from "./IssuesBox";
 import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
+import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { CloseButton } from "./CloseButton";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const STRIP_EACH_SIDE = 8;
@@ -130,7 +133,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (topWindowOpen() || keepsOwnKeys(e) || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const one = [current];
       let handled = true;
@@ -201,8 +204,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
   return (
     <div className="large-view" role="dialog" aria-label="Large photo view" aria-modal="true">
       <div className="large-top">
-        <button className="btn" onClick={() => onClose(current)}>
-          <ChevronLeft size={14} aria-hidden="true" /> Back to photos <span className="kbd">Esc</span>
+        <button className="btn head-btn" onClick={() => onClose(current)}>
+          <ChevronLeft size={20} aria-hidden="true" /> Back to photos <span className="kbd">Esc</span>
         </button>
         <strong className="large-name" title={photo?.file_name}>
           {name}
@@ -241,6 +244,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
             <ExternalLink size={14} aria-hidden="true" />
           </a>
         )}
+        <CloseButton onClose={() => onClose(current)} />
       </div>
       <div className="large-main">
         <div
@@ -324,7 +328,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           const lvl = p ? waitingLevel(p) : null;
           return (
             <button key={id} className={`strip-cell${id === current ? " on" : ""}`} onClick={() => setCurrent(id)} aria-label={p?.file_name ?? `Photo ${id}`}>
-              {p && <img src={photoImage(p, "small")} alt="" />}
+              {p && <Thumb photo={p} size="small" />}
               {p?.red_x && <RedX />}
               {p && (lvl || p.has_issue) && <span className={`strip-dot ${lvl ? `level-${lvl}` : "issue"}`} title={lvl ? `Date level ${lvl}` : "Has an issue"} />}
             </button>

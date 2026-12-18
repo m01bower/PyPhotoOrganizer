@@ -161,8 +161,9 @@ describe("Review", () => {
 
   it("holds Needs review with its date levels, Duplicates, Similar photos, Location review and Trash, with counts", async () => {
     reviewLists();
-    // the Trash's count: three photos marked with a red X
-    engine.on("filters/list_photos", (p) => (p.page_size === 1 ? { ...page([photo(1)]), total: 3 } : page([1, 2, 3, 4, 5, 6].map((i) => photo(i)))));
+    // the Trash's count, as the Trash window counts: two photos marked with a red X and one in the delete vault
+    engine.on("ratings/list_red_x_photos", () => ({ photos: { ...page([photo(1)]), total: 2 }, count: 2, total_bytes: 2 }));
+    engine.on("vault/list_deleted_photos", () => ({ ...page([]), total: 1 }));
     await start();
     const labels = () => [...sidebar().querySelectorAll(".node-text")].map((e) => e.textContent);
     await waitFor(() => expect(labels()).toContain("Quick review"));
@@ -177,7 +178,7 @@ describe("Review", () => {
     expect(line("Needs review")).toHaveTextContent("11"); // the date levels' photos
     expect(line("Duplicates")).toHaveTextContent("8");
     expect(line("Similar photos")).toHaveTextContent("3");
-    expect(line("Trash")).toHaveTextContent("3"); // marked with a red X
+    expect(line("Trash")).toHaveTextContent("3"); // both sections of the Trash window: 2 marked, 1 in the vault
     expect(heading("Review").parentElement?.querySelector(".box-summary")).toHaveTextContent("11");
   });
 

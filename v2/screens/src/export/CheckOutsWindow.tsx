@@ -1,6 +1,8 @@
 /**
- * Checked-out photos (Spec 3, Export, check-out and check-in): every check-out, newest first, by
- * status. Tick check-outs to check them back in, or to approve or turn down what came back. The
+ * Bring back changes (Spec 3, Export, check-out and check-in; the Import tab's Checked-out photos):
+ * every check-out, newest first, by status. Tick check-outs to bring their changes back, then keep
+ * or turn down what came back. Titled with the folder when opened from the notice after a
+ * check-out ("Bring back changes from Lightroom in"); it never opens by itself. The
  * panel on the right shows the chosen check-out and what came back changed, field by field
  * ("Date: 2013-07-20 → 2014-07-20"), with conflicts flagged.
  */
@@ -15,7 +17,7 @@ import "./export.css";
 
 const PAGE = 100;
 
-export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
+export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** The folder just checked out to, from the notice. */ folder?: string }) {
   const { notify, fail } = useNotices();
   const [status, setStatus] = useState<CheckOutStatus | null>(null);
   const [items, setItems] = useState<CheckOut[]>([]);
@@ -35,7 +37,7 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
         setNext(p.next_cursor);
         if (!cursor) setTicked(new Set());
       } catch (e) {
-        fail(e, "Listing check-outs");
+        fail(e, "Listing the photos out for editing");
       }
     },
     [status, fail],
@@ -85,19 +87,20 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
     if (busy) return notify(`${busy} Wait for it to finish.`);
     const out = targets().filter((c) => c.status === "Out");
     if (!out.length) {
-      return notify(targets().length ? "Only photos that are still Out can be checked in." : "Tick the check-outs to check in first.", "warn");
+      return notify(targets().length ? "Only photos that are still out can have their changes brought back." : "Tick the photos to bring back first.", "warn");
     }
-    setBusy(`Checking in ${plural(out.length, "photo")}.`);
+    setBusy(`Bringing back ${plural(out.length, "photo")}.`);
     try {
       const end = await waitForJob(await call("checkout/start_check_in", { check_out_ids: out.map((c) => c.check_out_id) }));
       const problems = jobFailures(end);
       notify(
-        `Checked in ${plural(Number(end.result?.changed ?? 0), "photo")}.` + (problems.length ? ` Not checked in: ${problems.slice(0, 3).join("; ")}.` : ""),
+        `Brought back ${plural(Number(end.result?.changed ?? 0), "photo")}. Look at what changed, then keep or turn it down.` +
+          (problems.length ? ` Not brought back: ${problems.slice(0, 3).join("; ")}.` : ""),
         problems.length ? "warn" : "done",
       );
       await refresh();
     } catch (e) {
-      fail(e, "Checking in");
+      fail(e, "Bringing back changes");
     } finally {
       setBusy(null);
     }
@@ -107,46 +110,50 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
     if (busy) return notify(`${busy} Wait for it to finish.`);
     const waiting = targets().filter((c) => c.status === "In review");
     if (!waiting.length) {
-      return notify(targets().length ? "Only check-outs waiting In review can be approved or turned down." : "Tick the check-outs waiting In review first.", "warn");
+      return notify(targets().length ? "Only photos waiting In review can have their changes kept or turned down. Bring them back first." : "Tick the photos waiting In review first.", "warn");
     }
     try {
       const fn = approve ? "checkout/approve_check_in" : "checkout/reject_check_in";
       const r: BatchResult = await call(fn, { check_out_ids: waiting.map((c) => c.check_out_id) });
       const why = r.failed.map((f) => f.reason).slice(0, 3).join("; ");
       notify(
-        `${approve ? "Accepted the changes of" : "Turned down the changes of"} ${plural(r.changed, "photo")}.` + (why ? ` Not done: ${why}.` : ""),
+        `${approve ? "Kept the changes of" : "Turned down the changes of"} ${plural(r.changed, "photo")}.` + (why ? ` Not done: ${why}.` : ""),
         r.failed.length ? "warn" : "done",
       );
       await refresh();
     } catch (e) {
-      fail(e, approve ? "Approving" : "Turning down");
+      fail(e, approve ? "Keeping the changes" : "Turning down the changes");
     }
   };
 
   return (
     <Modal
-      title="Checked-out photos"
+      title={folder ? `Bring back changes from ${folder}` : "Bring back changes"}
       className="checkouts-window"
       onClose={onClose}
       back
       foot={
         <>
-          <span className="muted small">{busy ?? `${plural(total, "check-out")}${ticked.size ? `, ${ticked.size} ticked` : ""}`}</span>
+          <span className="muted small">{busy ?? `${plural(total, "photo")}${ticked.size ? `, ${ticked.size} ticked` : ""}`}</span>
           <span className="spacer" />
-          <button className="btn" onClick={() => void checkIn()}>
-            Check in
+          <button className="btn primary" onClick={() => void checkIn()}>
+            Bring changes back
           </button>
           <button className="btn" onClick={() => void decide(false)}>
             Turn down changes
           </button>
-          <button className="btn primary" onClick={() => void decide(true)}>
-            Approve changes
+          <button className="btn" onClick={() => void decide(true)}>
+            Keep changes
           </button>
         </>
       }
     >
       <div className="ex-columns">
         <div className="col co-list">
+          <p className="muted small co-intro">
+            Photos sent out to edit in another app. When you have finished, tick them and choose Bring changes back; then keep
+            or turn down what changed. The archive is not changed until you keep the changes.
+          </p>
           <div className="seg" role="radiogroup" aria-label="Status">
             {[null, ...STATUSES].map((s) => (
               <button key={s ?? "all"} role="radio" aria-checked={status === s} className={status === s ? "on" : ""} onClick={() => setStatus(s)}>
@@ -156,7 +163,9 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
           </div>
           {!items.length ? (
             <p className="muted">
-              {status ? `No check-outs are ${status}.` : "Nothing has been checked out. Select photos, then File > Export… with Check out ticked."}
+              {status
+                ? `No photos are ${status}.`
+                : "No photos are out for editing. To edit some in another app, right-click them › Export… and tick Edit them in another app."}
             </p>
           ) : (
             <table className="co-table">
@@ -201,9 +210,9 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <aside className="ex-preview" aria-label="The chosen check-out">
+        <aside className="ex-preview" aria-label="The chosen photo">
           {!chosen ? (
-            <p className="muted">Choose a check-out to see what came back.</p>
+            <p className="muted">Choose a photo to see what came back.</p>
           ) : (
             <>
               <img className="co-large" alt="" src={photoImage(chosen.photo, "medium")} />
@@ -220,7 +229,7 @@ export function CheckOutsWindow({ onClose }: { onClose: () => void }) {
               </p>
               {chosen.outcome && <p className="muted">{OUTCOME_WORDS[chosen.outcome]}</p>}
               {chosen.status === "Out" ? (
-                <p className="muted small">Still out. Check it in when you have finished editing it.</p>
+                <p className="muted small">Still out. Bring its changes back when you have finished editing it.</p>
               ) : !changes.length ? (
                 <p className="muted small">No dates, keywords, rating or place came back changed.</p>
               ) : (

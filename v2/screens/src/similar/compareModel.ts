@@ -8,7 +8,7 @@
  * marked nothing is decided. A change never flips another photo the operator can see: a photo whose
  * outcome would change only because of the rule is pinned to what it showed.
  */
-import type { MergeColumn, MergeView } from "../api/types";
+import type { FilledIn, MergeColumn, MergeView } from "../api/types";
 import { type Decision, outcome } from "./words";
 
 export type Mark = "keep" | "delete" | "only" | "unmark";
@@ -66,11 +66,12 @@ export function tally(columns: MergeColumn[], decisions: Record<number, Decision
 }
 
 /** The quiet status line: exactly what Apply will do. */
-export function statusWords(t: Tally): string {
-  if (!t.keep.length && !t.trash.length) return "Nothing marked yet. D marks a photo to delete; Enter keeps only that one. Right-click a photo for more.";
+export function statusWords(t: Tally, off = 0): string {
+  const x = off ? ` The Red X comes off ${off} photo${off === 1 ? "" : "s"}.` : "";
+  if (!t.keep.length && !t.trash.length) return off ? x.trim() : "Nothing marked yet. D marks a photo to delete; Enter keeps only that one. Right-click a photo for more.";
   if (!t.keep.length) return `All ${t.total} are marked to delete — nothing will be kept.`;
-  if (!t.trash.length) return t.total === 1 ? "Keeping it." : `Keeping all ${t.total}.`;
-  return `Keeping ${t.keep.length}, ${t.trash.length} marked to delete.`;
+  if (!t.trash.length) return (t.total === 1 ? "Keeping it." : `Keeping all ${t.total}.`) + x;
+  return `Keeping ${t.keep.length}, ${t.trash.length} marked to delete.${x}`;
 }
 
 /** Side by side for two to four photos, a grid for five or more, unless the operator chose one. */
@@ -191,3 +192,56 @@ export function shortLine(view: Pick<MergeView, "columns" | "rows">, index: numb
   }
   return { text, better: better.slice(0, 3), worse };
 }
+
+/** The items without repeats, the first of each kept, in order. */
+export function once<T>(items: T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((it) => {
+    const k = key(it);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * "B is missing these N. They will be filled in": one line per detail and value. With two photos kept the
+ * engine fills each on its own, and every line came twice (CC-053 fixes the engine; this keeps the screen
+ * right whatever it is sent).
+ */
+export function filledOnce(list: FilledIn[]): FilledIn[] {
+  return once(list, (f) => `${f.field}\u001f${f.value}`);
+}
+
+/**
+ * The marks compare opens with: a photo that already has the Red X in the grid starts marked to
+ * delete, so compare shows it the way the grid does (the operator's report: the X vanished in compare).
+ */
+export function startingMarks(columns: MergeColumn[]): Record<number, Decision> {
+  return Object.fromEntries(columns.flatMap((c) => (c.photo?.red_x ? [[c.photo.photo_id, "trash" as Decision]] : [])));
+}
+
+/** Photos that had the Red X when compare opened and are no longer going: Apply takes the X off. */
+export function redXOff(columns: MergeColumn[], decisions: Record<number, Decision>): number[] {
+  return columns.flatMap((c) => (c.photo?.red_x && outcome(c, decisions) !== "trash" ? [c.photo.photo_id] : []));
+}
+
+/** Whether any photo would end differently from how it was when compare opened. */
+export function changedSince(columns: MergeColumn[], start: Record<number, Decision>, now: Record<number, Decision>): boolean {
+  return columns.some((c) => c.photo && outcome(c, start) !== outcome(c, now));
+}
+
+/** The Apply button's words: exactly what it will do ("Apply: keep 1, move 3 to the delete vault"). */
+export function applyWords(t: Tally, off: number): string {
+  const parts: string[] = [];
+  if (t.trash.length && !t.keep.length) parts.push(`move all ${t.total} to the delete vault`);
+  else if (t.keep.length) {
+    parts.push(!t.trash.length && t.keep.length > 1 ? `keep all ${t.keep.length}` : `keep ${t.keep.length}`);
+    if (t.trash.length) parts.push(`move ${t.trash.length} to the delete vault`);
+  }
+  if (off) parts.push(`take the Red X off ${off} photo${off === 1 ? "" : "s"}`);
+  return parts.length ? `Apply: ${parts.join(", ")}` : "Apply";
+}
+
+/** What Apply says when nothing is marked: it never greys out, it explains. */
+export const NOTHING_TO_APPLY = "Nothing to apply yet: no photo is marked. D marks a photo to delete, K keeps it, Enter keeps only that one.";

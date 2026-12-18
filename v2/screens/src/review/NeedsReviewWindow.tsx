@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Images, Maximize2 } from "lucide-react";
 import { call, photoImage } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
 import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
 import { takenWords } from "../components/IssuesBox";
@@ -28,6 +29,8 @@ import { KeyHint, ReviewPane } from "./ReviewPane";
 import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, foundVerdict, plural, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 import "./review.css";
 import { reasonsWords } from "../state/failureWords";
+import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { DatePicker } from "../components/DatePicker";
 
 /** The other Needs review lists, by the name the engine gives them (Spec 3, System filters). */
 export type OtherList = "Places disagree" | "Notes files disagree" | "Duplicates" | "Similar photos" | "Underwater check";
@@ -359,7 +362,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   keyState.current = { goTo, index: at, accept, leaveForLater, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".large-view, .compare-view, .similar-back, .modal-back")) return;
+      if (topWindowOpen() || keepsOwnKeys(e) || document.querySelector(".large-view, .compare-view, .similar-back, .modal-back")) return;
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
       const st = keyState.current;
@@ -483,7 +486,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
               </div>
               <span className="rv-why-text">{ownDates ? "Each photo has its own clue: the date under each one comes from its own file name or file date." : whyWords(current, review, noIdea)}</span>
               {noIdea ? (
-                <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} />
+                <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} near={current.suggested?.value} onSubmit={() => void accept()} onCancel={onClose} />
               ) : (
                 <div className="answers" role="radiogroup" aria-label={current.question}>
                   {current.shift && <Answer id="shift" choice={choice} setChoice={setChoice} title={shiftShort(current.shift)} note="Each photo keeps its own time" tag="Suggested" />}
@@ -509,7 +512,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
                     </span>
                     {choice !== "other" && <span className="muted rv-tag-plain">Day, month or year</span>}
                   </label>
-                  {choice === "other" && <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} />}
+                  {choice === "other" && <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} near={current.suggested?.value} onSubmit={() => void accept()} onCancel={onClose} />}
                 </div>
               )}
               {(!noIdea || typedDate) && (
@@ -545,7 +548,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
               <ChevronRight size={14} className="rv-chev" aria-hidden="true" />
               <span className="rv-strip">
                 {(strips[g.group_id] ?? []).map((p) => (
-                  <img key={p.photo_id} alt="" src={photoImage(p, "small")} />
+                  <Thumb key={p.photo_id} photo={p} size="small" inline />
                 ))}
               </span>
               <span className="rv-group-words">
@@ -679,37 +682,21 @@ function Found({ review }: { review: DateReview }) {
   );
 }
 
-/** Enter the date: Day, Month or Year, then the date at that exactness. */
-function DateEntry({ exact, setExact, value, setValue }: { exact: Exactness; setExact: (e: Exactness) => void; value: string; setValue: (v: string) => void }) {
+/** Enter the date: Day, Month or Year, then the date at that exactness (the shared date picker). */
+function DateEntry({ exact, setExact, value, setValue, near, onSubmit, onCancel }: { exact: Exactness; setExact: (e: Exactness) => void; value: string; setValue: (v: string) => void; near?: string | null; onSubmit: () => void; onCancel: () => void }) {
   return (
     <div className="rv-date-entry">
-      <div className="dr-line">
-        <strong>Enter the date</strong>
-        <div className="seg" role="group" aria-label="How exact">
-          {(["day", "month", "year"] as const).map((k) => (
-            <button
-              key={k}
-              className={exact === k ? "on" : ""}
-              aria-pressed={exact === k}
-              onClick={() => {
-                setExact(k);
-                setValue(k === "year" ? value.slice(0, 4) : k === "month" ? value.slice(0, 7) : "");
-              }}
-            >
-              {k[0].toUpperCase() + k.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
-      <input
-        className="input"
-        aria-label="The date"
-        type={exact === "day" ? "date" : exact === "month" ? "month" : "number"}
-        min={exact === "year" ? 1800 : undefined}
-        max={exact === "year" ? 2100 : undefined}
-        placeholder={exact === "year" ? "Year, such as 1988" : undefined}
+      <strong>Enter the date</strong>
+      <DatePicker
+        precision={exact}
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        near={near}
+        onChange={(v, p) => {
+          setValue(v);
+          setExact(p);
+        }}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
       />
     </div>
   );
@@ -743,7 +730,7 @@ function ReviewThumb({ item, move, ticked, focused, onTick, onFocus, onOpen }: {
   return (
     <div className={`rv-thumb${ticked ? "" : " off"}${focused ? " focused" : ""}`}>
       <span className="rv-thumb-pic">
-        <img alt={item.photo.file_name} src={photoImage(item.photo, "small")} onClick={onFocus} onDoubleClick={onOpen} />
+        <Thumb photo={item.photo} size="small" alt={item.photo.file_name} onClick={onFocus} onDoubleClick={onOpen} />
         <input type="checkbox" aria-label={`Include ${item.photo.file_name}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} />
       </span>
       {changes ? (
@@ -787,7 +774,7 @@ function SidecarList({ onCompare, refreshToken }: { onCompare: (id: number) => v
       {items.map((p) => (
         <div key={p.photo_id} className="dp-card">
           <span className="dp-photo">
-            <img alt={p.file_name} src={photoImage(p, "small")} />
+            <Thumb photo={p} size="small" alt={p.file_name} />
           </span>
           <span className="words">
             <strong>{p.file_name}</strong>

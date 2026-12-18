@@ -816,6 +816,16 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
             "issues": _issues(p)}
 
 
+def list_edited_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> list[PhotoId]:
+    if not isinstance(photo_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise ServiceError(ErrorCode.INVALID_INPUT, "a list of photo IDs is needed", {"field": "photo_ids"})
+    if len(photo_ids) > 500:
+        raise ServiceError(ErrorCode.INVALID_INPUT, "at most 500 photos at a time", {"field": "photo_ids"})
+    lib = fakes.library()
+    known = {**lib.photos, **lib.vault}
+    return [i for i in dict.fromkeys(photo_ids) if i in known and known[i].edits]
+
+
 def find_next_issue(ctx: RequestContext, after_photo_id: PhotoId | None = None) -> PhotoSummary | None:
     after = after_photo_id if isinstance(after_photo_id, int) else 0
     photos = sorted([*fakes.library().photos.values(), *_waiting_photos(ctx)], key=lambda p: p.photo_id)
