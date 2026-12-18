@@ -73,10 +73,16 @@ def test_lone_exif_date():                             # H2
     assert (r.score, r.level) == (50, 3) and "lone_date" in r.issues
 
 
-def test_unset_clock_ignored_folder_year_wins():       # B1
-    r = run(exif("2000:01:01 00:03:00"), folder="/src/2006")
+def test_unset_clock_ignored_folder_year_wins():       # B1, with nothing else from the camera (CC-063)
+    r = run({"ExifIFD:DateTimeOriginal": "2000:01:01 00:03:00", "ExifIFD:CreateDate": "2000:01:01 00:03:00"},
+            folder="/src/2006")
     assert (r.score, r.level, r.precision, r.suggested["value"]) == (35, 3, "year", "2006")
     assert "unset_clock" in r.issues
+
+
+def test_1_january_with_camera_details_is_kept():      # CC-063: the user's rule, 2026-12-18
+    r = run(exif("2000:01:01 00:03:00"), folder="/src/2006")
+    assert r.suggested["value"] == "2000-01-01T00:03:00" and "unset_clock" not in r.issues
 
 
 def test_future_date_leaves_only_a_limit():            # G5

@@ -184,13 +184,54 @@ def offset_delta(off: str | None) -> timedelta | None:
     return sign * timedelta(hours=int(off[1:3]), minutes=int(off[4:6]))
 
 
-def _impossible(c: Cand, d: datetime, today: date) -> Cand:
-    """Hard facts: a date in the future, a clock never set or a GPS clock at zero is ignored and flagged."""
+PLACEHOLDER_YEARS = range(1999, 2013)
+"""1 January of these years, just after midnight, is the date a camera with its clock never set
+gives, and the date older software (and people) used for "date unknown"."""
+
+CAMERA_DETAIL_TAGS = frozenset({
+    "Make", "Model", "Software",
+    "ExposureTime", "FNumber", "ISO", "ISOSpeedRatings", "PhotographicSensitivity", "FocalLength",
+    "GPSLatitude", "GPSLongitude", "GPSAltitude",
+    "LensModel", "LensMake", "LensInfo", "Lens", "LensID", "LensType", "LensSerialNumber"})
+"""Details only a camera or a photo program writes. A date alone, or a date with orientation,
+resolution or colour space, says nothing about where the photo came from."""
+
+_NOT_THE_FILES_OWN = ("System", "File", "Composite", "ExifTool")
+
+
+def has_camera_details(tags: dict[tuple[str, str], str]) -> bool:
+    """True when the file's own metadata holds a camera or program detail besides its dates (user's rule,
+    2026-12-18): a Make or Model, a Software tag, exposure fields, a GPS position or a lens."""
+    return any(n in CAMERA_DETAIL_TAGS and g not in _NOT_THE_FILES_OWN and str(v or "").strip()
+               for (g, n), v in tags.items())
+
+
+def is_placeholder(d: datetime) -> bool:
+    """1 January 1999 to 2012 in the first hour of the day (00:00:00 included): a suspect date."""
+    return d.month == 1 and d.day == 1 and d.hour == 0 and d.year in PLACEHOLDER_YEARS
+
+
+def says_a_day(p: Parsed) -> bool:
+    """A year or a month alone ("2005") is not a 1 January date, so never a placeholder."""
+    return p.precision in ("day", "time")
+
+
+def placeholder_note(d: datetime) -> str:
+    return f"1 January {d.year} with nothing else from the camera: treated as an unknown date"
+
+
+def _impossible(c: Cand, d: datetime, today: date, details: bool = False) -> Cand:
+    """Hard facts: a date in the future, a placeholder date or a GPS clock at zero is ignored and flagged.
+
+    details: the copy's own metadata holds camera or program details (has_camera_details). Then a
+    1 January date from 1999 to 2012 is kept as the taken date; without them it is an unknown date:
+    kept as evidence, never the taken date.
+    """
     if d.date() > today or d.year < FIRST_PHOTO_YEAR:
         c.role, c.note = "ignored", f"impossible date {c.value} ignored"
         c.flags.add("impossible_date")
-    elif c.precision == "time" and d.month == 1 and d.day == 1 and d.hour == 0 and 1999 <= d.year <= 2012:
-        c.role, c.note = "ignored", f"camera clock not set ({c.value[:10]})"
+    elif is_placeholder(d) and not details:
+        c.role, c.note = "ignored", placeholder_note(d)
         c.flags.add("unset_clock")
     elif c.family == "gps" and d.date() == date(1970, 1, 1):
         c.role, c.note = "ignored", "GPS clock at zero (1970-01-01)"
@@ -397,11 +438,12 @@ def _exif(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
     pt = parse(tag(t, EXIF_GROUPS, "DateTimeOriginal"))
     pd = parse(tag(t, EXIF_GROUPS, "CreateDate"))
     offset = tag(t, EXIF_GROUPS, "OffsetTimeOriginal")
+    details = has_camera_details(t)
     out: list[Cand] = []
 
     def cand(p: Parsed, label: str, **kw) -> Cand:  # type: ignore[no-untyped-def]
         c = make("camera", label, p.dt, p.precision, embedded=True, utc_offset=offset, **kw)
-        return _impossible(c, p.dt, today)
+        return _impossible(c, p.dt, today, details or not says_a_day(p))
 
     if is_scan:
         for p, which in ((pt, "Taken"), (pd, "Digitized")):
@@ -446,7 +488,7 @@ def _exif(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
             prec = _typed_precision(pt) if pt.dt.day == 1 else pt.precision
             c = make("camera", "EXIF (complete, set by tool)", pt.dt, prec, key="tool_exif", writer="tool",
                      embedded=True, utc_offset=offset, note=f"edited by {software}" if software else None)
-            c = _impossible(c, pt.dt, today)
+            c = _impossible(c, pt.dt, today, details)
         out.append(finish(c, pt))
         return out
     for p, which, other in ((pt, "Taken", pd), (pd, "Digitized", pt)):
@@ -467,7 +509,7 @@ def _exif(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
 
 
 def _typed(family: str, label: str, key: str, raw: str | None, time_raw: str | None, era: int, today: date,
-           **kw) -> Cand | None:  # type: ignore[no-untyped-def]
+           details: bool = False, **kw) -> Cand | None:  # type: ignore[no-untyped-def]
     p = parse(raw)
     if p is None:
         return None
@@ -478,7 +520,7 @@ def _typed(family: str, label: str, key: str, raw: str | None, time_raw: str | N
     if p.dt.year < era:
         key, label = "typed_before_digital", f"{label} (typed, before {era})"
     c = make(family, label, p.dt, prec, key=key, writer="typed", embedded=True, utc_offset=p.offset, **kw)
-    return _impossible(c, p.dt, today)
+    return _impossible(c, p.dt, today, details or not says_a_day(p))
 
 
 def _video(cp: Copy, today: date) -> list[Cand]:
@@ -494,19 +536,20 @@ def _video(cp: Copy, today: date) -> list[Cand]:
         elif n in VIDEO_UTC_TAGS and utc is None and g in ("QuickTime", "Track1", "Track2", "Track3"):
             utc = p
     out: list[Cand] = []
+    details = has_camera_details(cp.tags)
     if local and utc:
         off = offset_delta(local.offset)
         gap = abs((local.dt - (off or timedelta(0))) - utc.dt) if off is not None else abs(local.dt - utc.dt)
         if gap <= (timedelta(minutes=2) if off is not None else UTC_SLACK):
             c = make("video", "Video date (local and UTC agree)", local.dt, "time", key="video_local_utc",
                      writer="camera", embedded=True, utc_offset=local.offset)
-            return [_impossible(c, local.dt, today)]
+            return [_impossible(c, local.dt, today, details)]
     if local:
         out.append(_impossible(make("video", "Video date (local)", local.dt, "time", key="video_alone",
-                                    writer="camera", embedded=True, utc_offset=local.offset), local.dt, today))
+                                    writer="camera", embedded=True, utc_offset=local.offset), local.dt, today, details))
     if utc:
         out.append(_impossible(make("video", "Video date (UTC)", utc.dt, "time", utc=True, key="video_alone",
-                                    writer="camera", utc_offset="Z"), utc.dt, today))
+                                    writer="camera", utc_offset="Z"), utc.dt, today, details))
     return out
 
 
@@ -519,7 +562,7 @@ def _gps(cp: Copy, today: date) -> list[Cand]:
     if p is None:
         return []
     c = make("gps", "GPS date (UTC)", p.dt, p.precision, utc=p.precision == "time", key="gps", utc_offset="Z")
-    return [_impossible(c, p.dt, today)]
+    return [_impossible(c, p.dt, today, has_camera_details(cp.tags))]
 
 
 SIBLING_GROUP = "Sibling"
@@ -536,12 +579,13 @@ def _sibling(cp: Copy, today: date) -> list[Cand]:
     name = tags.get("SiblingFile") or "a copy"
     c = make("sidecar", f"Date from a copy beside the original ({name})", p.dt, p.precision, key="sibling_exif",
              writer="camera", embedded=True, utc_offset=tags.get("OffsetTimeOriginal") or p.offset)
-    return [_impossible(c, p.dt, today)]
+    return [_impossible(c, p.dt, today, has_camera_details(cp.tags))]
 
 
 def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
     out: list[Cand] = _sibling(cp, today)
     modified = parse(cp.os_modified)
+    details = has_camera_details(cp.tags)
     for g, n, v in cp.sidecar_tags:
         if g == SIBLING_GROUP:
             continue
@@ -552,9 +596,9 @@ def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
                 continue
             c = make("sidecar", "Google Takeout date (UTC)", d, "time", utc=True, key="sidecar", writer="tool",
                      embedded=True, utc_offset="Z")
-            out.append(_impossible(c, d, today))
+            out.append(_impossible(c, d, today, details))
         elif n in XMP_DATE_TAGS:
-            typed = _typed("sidecar", f"Sidecar {n}", "sidecar", v, None, era, today)
+            typed = _typed("sidecar", f"Sidecar {n}", "sidecar", v, None, era, today, details)
             if typed is None:
                 continue
             p = parse(v)
@@ -580,12 +624,13 @@ def extract(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
     """Every date found for one copy, each tagged with the copy it came from."""
     out = _exif(cp, folder, era, today)
     is_scan = any(c.label.startswith("Scanner") or c.label == "Typed date in EXIF" for c in out)
+    details = has_camera_details(cp.tags)
     iptc = _typed("iptc", "IPTC Date Created", "iptc", tag(cp.tags, {"IPTC"}, "DateCreated"),
-                  tag(cp.tags, {"IPTC"}, "TimeCreated"), era, today)
+                  tag(cp.tags, {"IPTC"}, "TimeCreated"), era, today, details)
     out += [iptc] if iptc else []
     for (g, n), v in cp.tags.items():
         if g.startswith("XMP") and n in XMP_DATE_TAGS:
-            c = _typed("xmp", f"XMP {n}", "xmp", v, None, era, today)
+            c = _typed("xmp", f"XMP {n}", "xmp", v, None, era, today, details)
             out += [c] if c else []
     out += _video(cp, today) + _gps(cp, today) + _sidecars(cp, era, today)
     out += filename_dates(cp.filename, today)

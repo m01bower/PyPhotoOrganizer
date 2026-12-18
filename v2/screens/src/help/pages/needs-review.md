@@ -19,3 +19,12 @@ Keys: `↑` and `↓` or `N` change group, `Enter` accepts, `Space` shows the ph
 - Under **Dates** in the details panel, **Accept date** takes the suggested date, and **Correct date** lets you type your own, then **Use this date**.
 
 Photos still waiting for approval have their own **Correct date** (`C`). See [Waiting for approval](#import-waiting).
+
+## 1 January dates from 1999 to 2012
+
+A camera whose clock was never set says 1 January (often 1999 or 2000) just after midnight, and older photo programs used 1 January 1999 to mean "date unknown". So a photo dated 1 January of any year from 1999 to 2012, between midnight and 1 a.m., is checked:
+
+- **Nothing else from the camera** (no camera make or model, no program name, no exposure, lens or GPS details; orientation, resolution and colour space don't count): the date is treated as unknown. The photo is undated, like a photo with no date at all, and waits in **Needs review**. Under **Dates** the 1 January date is still listed, with "1 January 1999 with nothing else from the camera: treated as an unknown date", but it is never used as the taken date.
+- **Other camera details too**: the 1 January date is kept as the taken date.
+
+Another real date always wins over a 1 January date: a date in the file name, a notes file, a copy beside the photo or the folder's name. Any other day, such as 2 January 1999, and any year from 2013 on, is an ordinary date.
