@@ -22,7 +22,7 @@ import type { Marks } from "../state/useMarks";
 import { Colours, DetailsPanel, Stars, runMenu, useQuickEdits } from "./DetailsPanel";
 import { takenWords } from "./IssuesBox";
 import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
-import { topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const STRIP_EACH_SIDE = 8;
@@ -132,7 +132,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (topWindowOpen() || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
+      if (topWindowOpen() || keepsOwnKeys(e) || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const one = [current];
       let handled = true;

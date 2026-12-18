@@ -496,8 +496,33 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .tag-flag { font-size: 11px; font-weight: 600; color: var(--red); }
 .answer.column { flex-direction: column; align-items: stretch; }
 .answer-line { display: flex; align-items: center; gap: 8px; }
-.enter-date { display: flex; gap: 8px; align-items: center; margin: 6px 0 2px 24px; }
-.enter-date .input { flex: 1; min-width: 0; }
+/* The date picker (components/DatePicker.tsx): exactness, a text box, and a drill-down calendar. */
+.date-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.date-picker.in-answers { margin: 0 0 4px 24px; }
+.dp-line { display: flex; gap: 6px; align-items: center; }
+.date-picker .input.dp-text { flex: 1; min-width: 0; width: auto; }
+.dp-calendar { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); padding: 6px; max-width: 300px; }
+.dp-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.date-picker .icon-btn { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--text); padding: 3px 5px; display: inline-flex; align-items: center; }
+.date-picker .icon-btn:hover { background: var(--surface-3); }
+.date-picker .icon-btn.on { color: var(--accent); }
+.dp-title { flex: 1; text-align: center; font-weight: 600; color: var(--text); }
+.dp-title .link, .dp-title.link { font-weight: 600; color: var(--accent); }
+.date-picker .input.dp-year-box { width: 60px; flex: none; padding: 2px 6px; }
+.dp-grid { display: grid; gap: 2px; }
+.dp-weekday { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0; }
+.dp-cell { background: transparent; border: 1px solid transparent; border-radius: var(--radius); color: var(--text); padding: 5px 0; font-size: 12px; text-align: center; cursor: pointer; }
+.dp-grid.year .dp-cell, .dp-grid.month .dp-cell { padding: 9px 0; font-size: 13px; }
+.dp-cell:hover { background: var(--surface-3); }
+.dp-cell.other { color: var(--text-2); }
+.dp-cell.cursor { border-color: var(--line-strong); }
+.dp-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.dp-cell.chosen { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.dp-cell.blank { cursor: default; }
+.dp-cell.blank:hover { background: transparent; }
+.dp-note { font-size: 12px; color: var(--amber); }
+.date-correct { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.date-correct .date-picker { align-self: stretch; }
 .issues-more li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid var(--line); }
 .issues-more .grow { flex: 1; }
 .issues-box.red .issues-head { background: #e5705a; }
@@ -721,5 +746,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .dates-check.ok svg { color: var(--green); }
 .popover.up { bottom: calc(100% + 6px); top: auto; }
 .correct-many { min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
-.correct-many .enter-date { margin: 0; }
 .selection-bar .btn.ghost { display: inline-flex; align-items: center; gap: 6px; }
