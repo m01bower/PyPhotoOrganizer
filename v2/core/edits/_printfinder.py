@@ -27,12 +27,15 @@ How, on a copy shrunk to WORK_SIDE:
    segment for the exact angle; corners are where the sides meet. A white paper border round the
    picture, which the side may stop inside, is then taken in.
 4. A quad counts only when it is a real print (is_print): big enough, a plausible shape, filling the
-   piece it came from, with a clear colour step all round and no backdrop inside (across a strong
-   step, a point counts as backdrop only when it is like one of the ring's surfaces). Of quads for
-   the same print, the one that best matches its piece wins.
+   piece it came from, with a clear colour step all round and no backdrop inside (beside a side
+   that lies on one of the ring's surfaces, a point counts as backdrop only when it is like one of
+   them). A piece's quad whose own picture along a side looks like the desk still counts when its
+   four sides pass the scanner path's edge test. Of quads for the same print, the one that best
+   matches its piece wins.
 5. Then the scanner path (_scanfinder): quads from the edges (outlines and straight lines), and if
    still nothing, from GrabCut, each counted only when its four sides are clear edges with surface
-   outside (is_print_edge). A print found by both keeps the piece's quad.
+   outside (is_print_edge; here a point inside is cleared of the backdrop only across a strong
+   colour step). A print found by both keeps the piece's quad.
 6. Last, each print's sides are polished onto the edge where it is visible (_scanfinder.polish), so
    a thumb over a corner does not pull the corner out.
 """
@@ -71,6 +74,7 @@ SAME = 0.5                   # quads overlapping more than this are the same pri
 MAX_MODES = 3                # the surfaces round the picture: at most this many (wood, and trousers at its edge)
 MIN_MODE = 0.08              # each covers at least this share of the outer ring
 STRONG_STEP = 80.0           # a colour step across a side this big (Lab) is judged against each surface on its own
+SURFACE_OUTSIDE = 0.7        # or, for a piece's quad, this share of the band outside it is one of those surfaces
 
 
 @dataclass(frozen=True)
@@ -149,19 +153,23 @@ class Picture:
             d = np.sqrt(np.einsum("hwc,hwc->hw", z, z))
             self.surface = np.minimum(self.surface, d / (max(3.0, float(np.quantile(own, 0.98))) * 1.15))
 
-    def not_surface(self, inside: tuple[np.ndarray, np.ndarray],
-                    outside: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
-        """Which points just inside a side are not the surface, though the backdrop may call them
-        so: where the colour across the side changes by STRONG_STEP or more, a point unlike each
-        surface round the picture on its own. `inside` and `outside` are the xs and ys of points at
-        offsets across the side (rows), along it (columns). Wood with grey trousers along the frame's
-        bottom spreads the one backdrop over both, and a print's off-white border looks like it
-        (CC-049); it is like neither surface, and it stands out from the wood beside it."""
+    def not_surface(self, inside: tuple[np.ndarray, np.ndarray], outside: tuple[np.ndarray, np.ndarray],
+                    piece: bool = True) -> np.ndarray:
+        """Which points just inside a side are not the surface, though the one backdrop may call them
+        so: points unlike each surface round the picture on its own, where the print lies on one of
+        them: at least SURFACE_OUTSIDE of the band just outside (`piece`, a quad a piece of the
+        picture backs), or the colour across the side changes by STRONG_STEP or more (any quad).
+        `inside` and `outside` are the xs and ys of points at offsets across the side (rows), along
+        it (columns). Wood with glare, the table's front edge and grey trousers spread the one
+        backdrop over all of them, and a print's paper border or pale picture looks like it (CC-049)."""
         if len(self.modes) == 1:
             return np.zeros(inside[0].shape, bool)
-        step = np.linalg.norm(_sample(self.smooth, *inside).mean(axis=0) - _sample(self.smooth, *outside).mean(axis=0),
-                              axis=-1)
-        return (step >= STRONG_STEP)[None, :] & (_sample(self.surface, *inside) >= 1)
+        if piece:
+            lies = (_sample(self.surface, *outside) < 1).mean(axis=0) >= SURFACE_OUTSIDE
+        else:
+            lies = np.linalg.norm(_sample(self.smooth, *inside).mean(axis=0)
+                                  - _sample(self.smooth, *outside).mean(axis=0), axis=-1) >= STRONG_STEP
+        return lies[None, :] & (_sample(self.surface, *inside) >= 1)
 
 
 def _kmeans(f: np.ndarray, k: int) -> np.ndarray:
@@ -490,12 +498,21 @@ def find_prints(img: Image.Image, sources: tuple[str, ...] = SOURCES) -> list[Pr
     def found_one() -> bool:
         return any(a >= MIN_AREA for _, a in good)
 
+    gr = _scanfinder.Gradients(pic) if "scanner" in sources or "grabcut" in sources else None
+
     def add_pieces(which: tuple[str, ...], saliency: np.ndarray | None = None) -> None:
-        found = [(q, m) for q, m in candidates(pic, which, saliency) if is_print(m, MIN_AREA_MORE)]
+        found = []
+        for q, m in candidates(pic, which, saliency):
+            if is_print(m, MIN_AREA_MORE):
+                found.append((q, m))
+            elif gr is not None and is_print(dict(m, backdrop_inside=0.0), MIN_AREA_MORE) \
+                    and _scanfinder.shape_ok(q * gr.k, gr.w, gr.h) \
+                    and _scanfinder.is_print_edge(_scanfinder.measure(gr, _order(q) * gr.k, piece=True)):
+                # the print's own picture along a side looks like the desk (a brown sofa on brown
+                # wood); its four sides are still clear edges with the surface outside
+                found.append((q, m))
         found.sort(key=lambda c: -(c[1]["fill"] - c[1]["spill"]))   # the best match with its piece first
         good.extend((q, m["area"]) for q, m in found)
-
-    gr = _scanfinder.Gradients(pic) if "scanner" in sources or "grabcut" in sources else None
 
     def add_quads(source: str) -> None:
         assert gr is not None
