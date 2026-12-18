@@ -147,6 +147,42 @@ def _write_rescored(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) ->
             ("photo", s.photo_id, "date_score", up["date_score"], r.score),
             ("photo", s.photo_id, "date_level", up["date_level"], r.level),
             ("photo", s.photo_id, "date_precision", up["date_precision"], r.precision)])
+    _write_review(ctx, conn, s)
+
+
+def _filed_elsewhere(value: str | None, is_limit: bool, filed: str | None) -> bool:
+    """The suggestion (to the day) is not the date the archive copy is filed under."""
+    if not value or is_limit:
+        return False
+    n = min(10, len(value))
+    return not filed or value[:n] != filed[:n]
+
+
+def _write_review(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) -> None:
+    """The photo's waiting Needs review row takes the new score and suggestion (CC-057), so the queue shows
+    what the evidence says now. A suggestion that is not the date the photo is filed under waits at Quick
+    review or worse, never at Level 1, which no queue shows."""
+    ud = conn.execute("SELECT * FROM UnreliableDates WHERE photo_id = ? ORDER BY id DESC LIMIT 1",
+                      (s.photo_id,)).fetchone()
+    if ud is None or ud["review_status"] != "Pending":
+        return
+    r = s.result
+    sug = r.suggested
+    value, limit = (sug["value"], bool(sug.get("is_limit"))) if sug else (None, False)
+    filed = conn.execute("SELECT create_datetime FROM UniquePhotos WHERE photo_id = ? ORDER BY rowid DESC LIMIT 1",
+                         (s.photo_id,)).fetchone()
+    level = r.level
+    if _filed_elsewhere(value, limit, filed[0] if filed else None):
+        level = max(level, 2)
+    source = (sug or {}).get("source") if sug else None
+    new = (r.score, level, value, r.precision if value else None, int(limit), source or ud["date_source"])
+    cols = ("date_score", "date_level", "suggested_date", "suggested_precision", "suggested_is_limit", "date_source")
+    old = tuple(ud[c] for c in cols)
+    if old == new:
+        return
+    conn.execute(f"UPDATE UnreliableDates SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?", (*new, ud["id"]))
+    audit_route.record_change(ctx, conn, "photo", s.photo_id, "date_suggestion", dict(zip(cols, old)),
+                              dict(zip(cols, new)))
 
 
 def _rescore_handler(handle: JobHandle) -> dict[str, Any]:

@@ -91,7 +91,7 @@ class ScoreWeights(TypedDict):
     person_confirmed, camera_exif, tool_exif, video_local_utc, video_alone, gps, iptc, xmp,
     sidecar, partial_exif, filename_full, folder_day, folder_year_month, filename_year_month,
     typed_before_digital, folder_year, folder_year_range, sidecar_from_modified, os_copy_date,
-    os_alone."""
+    os_alone, sibling_exif (CC-057: the EXIF date of a copy beside the original, 85)."""
     standalone: dict[str, int]
     agree_max: int                  # a second independent source on the same day adds up to this (15)
     disagree_max: int               # a strong disagreeing source takes away up to this (15)
@@ -253,7 +253,9 @@ def start_rescore(ctx: RequestContext, session_id: SessionId | None = None,
 
     Why: after a rules or weights change, or when new evidence arrives (a copy, a holiday).
     Outcome: a rescore job (type "rescore"). Approved and operator-dated photos are skipped and
-    counted in the result as skipped; unknown photos are in its failed list.
+    counted in the result as skipped; unknown photos are in its failed list. A photo waiting in
+    Needs review takes the new score, level and suggestion on its review row, at Level 2 or worse
+    while the suggestion is not the date it is filed under (CC-057).
     Errors: INVALID_INPUT (both session_id and photo_ids, an empty list), NOT_FOUND (session).
     """
     from core.dates import _run

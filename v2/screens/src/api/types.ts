@@ -1773,7 +1773,7 @@ export interface ScoreProfile {
   is_standard: boolean;
 }
 
-/** Every number the scorer uses. Keys of standalone (worth on their own, 0 to 100): person_confirmed, camera_exif, tool_exif, video_local_utc, video_alone, gps, iptc, xmp, sidecar, partial_exif, filename_full, folder_day, folder_year_month, filename_year_month, typed_before_digital, folder_year, folder_year_range, sidecar_from_modified, os_copy_date, os_alone. */
+/** Every number the scorer uses. Keys of standalone (worth on their own, 0 to 100): person_confirmed, camera_exif, tool_exif, video_local_utc, video_alone, gps, iptc, xmp, sidecar, partial_exif, filename_full, folder_day, folder_year_month, filename_year_month, typed_before_digital, folder_year, folder_year_range, sidecar_from_modified, os_copy_date, os_alone, sibling_exif (CC-057: the EXIF date of a copy beside the original, 85). */
 export interface ScoreWeights {
   standalone: Record<string, number>;
   agree_max: number;
