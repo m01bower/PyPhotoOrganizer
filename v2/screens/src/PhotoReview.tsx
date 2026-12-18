@@ -3,16 +3,16 @@
  * middle; the details panel on the right (what you have chosen goes on the right).
  * Each tab keeps its sidebar node, filter bar, grouping, order and selection (filters viewer tabs).
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "./api/client";
 import { combineFilters, makeFilter } from "./api/filters";
 import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
-import { SelectionBar } from "./components/SelectionBar";
 import { useIssueNav } from "./state/useIssueNav";
-import type { ColourLabel, Filter, GroupLevel, ViewerTab } from "./api/types";
-import { DetailsPanel, type Staged } from "./components/DetailsPanel";
-import { KeysHelp, PhotoMenu, TabsBar } from "./components/Dialogs";
+import type { Filter, GroupLevel, ViewerTab } from "./api/types";
+import { DetailsPanel } from "./components/DetailsPanel";
+import { KeysHelp, TabsBar } from "./components/Dialogs";
+import { ALL_ISSUES, usePhotoGridControls, type PhotoActions } from "./components/usePhotoGridControls";
 import { FilterBar } from "./components/FilterBar";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
@@ -21,14 +21,14 @@ import { InterruptedImport } from "./import/InterruptedImport";
 import { TopBar, type Place } from "./components/TopBar";
 import { Popover } from "./components/Popover";
 import { GridEmpty } from "./components/GridEmpty";
-import { GRID_SIZES, PhotoGrid, type GridSize } from "./components/PhotoGrid";
+import { PhotoGrid } from "./components/PhotoGrid";
 import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
 import { useSidebarLayout } from "./components/useSidebarLayout";
 import { NoticeArea, useNotices } from "./state/notices";
 import { photoStore } from "./state/photoStore";
 import { useSelectionPrune } from "./state/useSelectionPrune";
 import { editedStore } from "./components/Thumb";
-import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "./state/selection";
+import { EMPTY_SELECTION, selectMany, targetIds, type Selection } from "./state/selection";
 import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
 import { useTheme } from "./theme/useTheme";
@@ -72,23 +72,10 @@ const START_VIEW: View = {
   activeKey: "library:all",
 };
 
-const SIZE_KEY = "pyphoto.gridSize";
-
-function readSize(): GridSize {
-  const v = typeof localStorage !== "undefined" ? localStorage.getItem(SIZE_KEY) : null;
-  return v === "small" || v === "large" ? v : "medium";
-}
-
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 }
-
-const ALL_ISSUES = [
-  "no_date", "partial_date", "dates_disagree", "sidecar_conflict", "likely_duplicate", "similar_stack", "before_1900",
-  "places_disagree", "midnight", "lone_date", "batch_stamped_time", "stale_sidecar", "sidecar_date_from_modified",
-  "unset_clock", "impossible_date", "outlier", "metadata_conflict",
-] as const;
 
 /**
  * The commands other windows send as pyphoto:menu events (Help pages' "Open …" buttons, the
@@ -174,14 +161,13 @@ export function PhotoReview() {
   const [tabs, setTabs] = useState<ViewerTab[]>([]);
   const [activeTab, setActiveTab] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
-  const [size, setSize] = useState<GridSize>(readSize);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [large, setLarge] = useState<{ ids: number[]; start: number; back?: (last: number) => void } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dialog, setDialog] = useState<null | "keys">(null);
   const [importView, setImportView] = useState<ImportView | null>(null);
-  const [staged, setStaged] = useState<Staged>({});
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** The selection of the album open in the Albums tab: the photo screens act on it while it is in front. */
+  const [albumSel, setAlbumSel] = useState<Selection | null>(null);
   const [mapScreen, setMapScreen] = useState<MapScreen | null>(null);
   const [exportOpen, setExportOpen] = useState(false); // L1 Album export
   const [sideToken, setSideToken] = useState(0);
@@ -191,7 +177,6 @@ export function PhotoReview() {
   const [groupPicker, setGroupPicker] = useState(false);
   const [themePicker, setThemePicker] = useState(false);
   const [showMarks, setShowMarks] = useState(readShowMarks);
-  const cols = useRef(4);
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
   const data = useGridData(filter, view.groupBy, view.newestFirst);
@@ -224,9 +209,10 @@ export function PhotoReview() {
   const marked = useCallback(() => setSideToken((t) => t + 1), []);
   const marks = useMarks(changed, marked);
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
-  const similar = useSimilar({ focusId: selection.focus, selectedIds: targetIds(selection), gridVersion: data.version, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
+  const act = albumSel ?? selection;
+  const similar = useSimilar({ focusId: act.focus, selectedIds: targetIds(act), gridVersion: data.version, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
   // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
-  const editScreens = useEditScreens({ ids: targetIds(selection), focus: selection.focus, onChanged: changed });
+  const editScreens = useEditScreens({ ids: targetIds(act), focus: act.focus, onChanged: changed });
 
   // --- tabs -------------------------------------------------------------------------------
   const viewFromTab = useCallback(async (t: ViewerTab): Promise<View> => {
@@ -313,7 +299,7 @@ export function PhotoReview() {
         setActiveTab(id);
         setView(await viewFromTab(t));
         setSelection(t.selection.length ? { ...selectMany(t.selection), focus: t.scroll_anchor ?? t.selection[t.selection.length - 1] } : EMPTY_SELECTION);
-        setStaged({});
+        grid.setStaged({});
       } catch (e) {
         fail(e, "Switching tab");
       }
@@ -384,7 +370,7 @@ export function PhotoReview() {
       else {
         setView(next);
         setSelection(EMPTY_SELECTION);
-        setStaged({});
+        grid.setStaged({});
       }
     },
     [view, newTab, fail],
@@ -392,28 +378,6 @@ export function PhotoReview() {
 
   // --- selection --------------------------------------------------------------------------
   const order = data.order;
-  const onPhotoClick = useCallback(
-    (id: number, e: MouseEvent) => {
-      setSelection((s) => clickSelect(s, id, order(), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }));
-      setStaged({});
-    },
-    [order],
-  );
-
-  const openLarge = useCallback(
-    (id?: number) => {
-      const start = id ?? selection.focus ?? [...selection.ids][0];
-      if (start === undefined || start === null) {
-        notify("Choose a photo first: click one in the grid, then press Space.");
-        return;
-      }
-      const all = order();
-      const ids = selection.ids.size > 1 && selection.ids.has(start) ? all.filter((x) => selection.ids.has(x)) : all;
-      setLarge({ ids: ids.length ? ids : [start], start });
-    },
-    [selection, order, notify],
-  );
-
   const onSelectGroup = useCallback(
     async (g: GridGroup, on: boolean) => {
       try {
@@ -437,45 +401,6 @@ export function PhotoReview() {
     [filter, view.groupBy, fail],
   );
 
-  const nextIssue = useCallback(async () => {
-    try {
-      const withIssue = combineFilters(filter, makeFilter([{ type: "rule", kind: "issue", issues: [...ALL_ISSUES] }]));
-      const page = await call("filters/list_photos", { filter: withIssue, sort: sortFor(view.newestFirst), page_size: 1000 });
-      if (!page.items.length) {
-        notify("No photo here has an issue.", "done");
-        return;
-      }
-      photoStore.put(page.items);
-      const all = order();
-      const at = selection.focus === null ? -1 : all.indexOf(selection.focus);
-      const later = page.items.find((p) => all.indexOf(p.photo_id) > at && p.photo_id !== selection.focus);
-      const next = (later ?? page.items[0]).photo_id;
-      setSelection({ ids: new Set([next]), anchor: next, focus: next });
-    } catch (e) {
-      fail(e, "Next photo with an issue");
-    }
-  }, [filter, view.newestFirst, order, selection.focus, notify, fail]);
-
-  const applyStaged = useCallback(async () => {
-    const ids = [...selection.ids];
-    if (staged.rating !== undefined) await marks.setRating(ids, staged.rating);
-    if (staged.colour !== undefined) await marks.setColour(ids, staged.colour);
-    setStaged({});
-  }, [selection.ids, staged, marks]);
-
-  /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
-  const changeSize = useCallback((dir: 1 | -1 | 0 | GridSize) => {
-    setSize((s) => {
-      const next = typeof dir === "string" ? dir : dir === 0 ? "medium" : GRID_SIZES[Math.max(0, Math.min(2, GRID_SIZES.indexOf(s) + dir))];
-      try {
-        localStorage.setItem(SIZE_KEY, next);
-      } catch {
-        /* not kept */
-      }
-      return next;
-    });
-  }, []);
-
   const notBuilt = useCallback((what: string) => notify(`${what} is not built in the screens yet.`), [notify]);
 
   const search = useCallback(
@@ -494,60 +419,6 @@ export function PhotoReview() {
     },
     [notify, fail],
   );
-
-  // --- keys -------------------------------------------------------------------------------
-  const keyState = useRef({ selection, large, filterWindow, dialog, staged, importView });
-  keyState.current = { selection, large, filterWindow, dialog, staged, importView };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .map-overlay, .ae-window")) return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      const ids = targetIds(st.selection);
-      const many = st.selection.ids.size > 1;
-      if (e.key === "Delete") { e.preventDefault(); deleteScreens.openDeleteMarked(ctrl ? [] : ids); return; } // Delete and Ctrl+Delete: never without the window
-      let handled = true;
-      if (ctrl) {
-        if (e.key === "f" || e.key === "F") setFilterWindow(true);
-        else if (e.key === "k" || e.key === "K") document.getElementById("search-box")?.focus();
-        else if (e.key === "+" || e.key === "=") changeSize(1);
-        else if (e.key === "-" || e.key === "_") changeSize(-1);
-        else if (e.key === "0") changeSize(0);
-        else if (e.key === "z" || e.key === "Z") void marks.undo();
-        else if (e.key === "a" || e.key === "A") setSelection(selectMany(order()));
-        else if (e.key === "i" || e.key === "I") setImportView("start");
-        else handled = false;
-      } else if (e.key === "ArrowRight") setSelection((s) => moveFocus(s, order(), 1, e.shiftKey));
-      else if (e.key === "ArrowLeft") setSelection((s) => moveFocus(s, order(), -1, e.shiftKey));
-      else if (e.key === "ArrowDown") setSelection((s) => moveFocus(s, order(), cols.current, e.shiftKey));
-      else if (e.key === "ArrowUp") setSelection((s) => moveFocus(s, order(), -cols.current, e.shiftKey));
-      else if (e.key === "Escape") {
-        setSelection(EMPTY_SELECTION);
-        setStaged({});
-      } else if (e.key === " ") openLarge();
-      else if (/^[0-5]$/.test(e.key)) {
-        if (many) setStaged({ ...st.staged, rating: Number(e.key) });
-        else void marks.setRating(ids, Number(e.key));
-      } else if (e.key === "f" || e.key === "F") void marks.toggleFavourite(ids);
-      else if (e.key === "d" || e.key === "D") void marks.toggleRedX(ids);
-      else if (e.key === "n" || e.key === "N") void nextIssue();
-      else if (e.key === "?") setDialog("keys");
-      else if (e.key === "e" || e.key === "E") editScreens.openEdit();
-      else if (e.key === "u" || e.key === "U") editScreens.openUnderwater();
-      else if (e.key === "r" || e.key === "R") {
-        if (!ids.length) notify("Select a photo first, then press R to turn it.", "info");
-        else void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 }).then(() => refreshPhotos(ids), (err) => fail(err, "Rotate"));
-      }
-      else if (e.key === "c" || e.key === "C") similar.compare();
-      else if (e.key === "a" || e.key === "A") albumScreens.addToAlbum();
-      else if (e.key === "m" || e.key === "M") setMapScreen("map");
-      else if (e.key === "Enter" && many && (st.staged.rating !== undefined || st.staged.colour !== undefined)) void applyStaged();
-      else handled = false;
-      if (handled) e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [order, openLarge, changeSize, marks, nextIssue, notBuilt, applyStaged, similar.compare]);
 
   // Other windows (Help pages, the sidebar, Settings) send commands as pyphoto:menu events; each opens its place.
   const commandsRef = useRef<Record<string, () => void>>({});
@@ -573,22 +444,41 @@ export function PhotoReview() {
 
   // --- the places and their screens -----------------------------------------------------
   // L5 export and check-out: right-click › Export…, and the Import tab's Checked-out photos (src/export).
-  const exportScreens = useExportScreens(targetIds(selection));
+  const exportScreens = useExportScreens(targetIds(act));
   // L2 Utilities window: the Utilities tab, and the scheduler notice at start (src/utilities).
   const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"), (id) => setLarge({ ids: [id], start: id }));
   // L9 Migration: the Import tab's "Move over from PyPhotoOrganizer 2.x…" (src/migration).
   const migrationScreen = useMigrationScreen();
   // CC-004 People: the Settings gear's People… and right-click › Set owner… (src/people).
-  const peopleScreens = usePeopleScreens(targetIds(selection), changed);
+  const peopleScreens = usePeopleScreens(targetIds(act), changed);
   // The Settings window: the gear, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks }, peopleScreens.openPeople);
   // C9 Albums (D-44): the Albums tab, Add to album… (A) and the filter bar's Save as smart album (src/albums).
+  // The photo screens for the grid in front: the Photos grid, or an album's photos in the Albums tab.
+  const photoActions: PhotoActions = {
+    marks,
+    showMarks,
+    addToAlbum: () => albumScreens.addToAlbum(),
+    openEdit: editScreens.openEdit,
+    openUnderwater: editScreens.openUnderwater,
+    compare: similar.compare,
+    deleteMarked: (ids) => deleteScreens.openDeleteMarked(ids),
+    setOwner: peopleScreens.setOwner,
+    exportPhotos: exportScreens.exportPhotos,
+    rotate: (ids) => rotate(ids),
+    notBuilt,
+    refresh: (ids) => void refreshPhotos(ids),
+    selectionButton: editScreens.selectionButton,
+  };
   const albumScreens = useAlbumScreens({
-    selectedIds: targetIds(selection),
+    selectedIds: targetIds(act),
+    actions: photoActions,
+    refreshToken: sideToken,
+    onSelection: setAlbumSel,
     filter,
     title: view.title,
     onChanged: changed,
-    onOpenLarge: (ids, start) => setLarge({ ids, start }),
+    onOpenLarge: (ids, start, back) => setLarge({ ids, start, back }),
     onShowInPhotos: (f, title) => {
       setView((v) => ({ ...v, title, nodeRef: null, nodeFilter: null, barFilter: f, activeKey: null }));
       setSelection(EMPTY_SELECTION);
@@ -604,6 +494,41 @@ export function PhotoReview() {
   const reviewScreens = useReviewScreens({ onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
   // Help: the ? at the top right, F1 in any window (src/help).
   const help = useHelp();
+
+  // The grid's controls (right-click, the selection bar, sizes, keys), shared with an album's photos.
+  const grid = usePhotoGridControls({
+    actions: photoActions,
+    selection,
+    setSelection,
+    order,
+    openLargeIds: (ids, start) => setLarge({ ids, start }),
+    filter,
+    sort: sortFor(view.newestFirst),
+  });
+  const { size, staged, setStaged, openLarge, nextIssue } = grid;
+
+  // --- keys -------------------------------------------------------------------------------
+  const keyState = useRef({ large, filterWindow, dialog, importView, albumTab: albumScreens.tabOpen });
+  keyState.current = { large, filterWindow, dialog, importView, albumTab: albumScreens.tabOpen };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = keyState.current;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .map-overlay, .ae-window")) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      let handled = true;
+      if (ctrl && (e.key === "f" || e.key === "F")) setFilterWindow(true);
+      else if (ctrl && (e.key === "k" || e.key === "K")) document.getElementById("search-box")?.focus();
+      else if (ctrl && (e.key === "i" || e.key === "I")) setImportView("start");
+      else if (st.albumTab) return; // the Albums tab's grid has its own keys: none reach the Photos grid behind it
+      else if (!ctrl && e.key === "?") setDialog("keys");
+      else if (!ctrl && (e.key === "m" || e.key === "M")) setMapScreen("map");
+      else handled = grid.handleKey(e);
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [grid.handleKey]);
+
 
   const rotate = (ids: number[]) => {
     if (!ids.length) notify("Select a photo first, then press R to turn it.", "info");
@@ -655,7 +580,6 @@ export function PhotoReview() {
   // --- render -----------------------------------------------------------------------------
   const selectedIds = [...selection.ids];
   const shown = data.total;
-  const ctxIds = targetIds(selection);
 
   return (
     <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`} style={side.style}>
@@ -703,13 +627,7 @@ export function PhotoReview() {
               onShowMarks={setShowMarks}
               onSay={(t) => notify(t)}
             />
-            <div className="seg sizes" role="group" aria-label="Thumbnail size">
-              {GRID_SIZES.map((s) => (
-                <button key={s} className={size === s ? "on" : ""} aria-pressed={size === s} aria-label={`${s} thumbnails`} title={`${s} thumbnails`} onClick={() => changeSize(s)}>
-                  <span className={`size-icon s-${s}`} />
-                </button>
-              ))}
-            </div>
+            {grid.sizeButtons}
             <button className={`btn ghost${showSidebar ? " on" : ""}`} aria-label="Show or hide the sidebar" title="Show or hide the sidebar (Ctrl+B)" aria-pressed={showSidebar} onClick={() => setShowSidebar((s) => !s)}>
               <PanelLeft size={15} aria-hidden="true" />
             </button>
@@ -752,30 +670,15 @@ export function PhotoReview() {
           </div>
         </div>
         {view.nodeRef === "library:recent" && (data.total ?? 0) > 0 && <JustImportedBanner />}
-        <div
-          className="grid-area"
-          onContextMenu={(e) => {
-            if ((e.target as HTMLElement).closest(".cell")) return;
-            e.preventDefault();
-            changeSize(size === "large" ? -1 : 1);
-            notify(`Thumbnails: ${size === "large" ? "medium" : size === "small" ? "medium" : "large"} (Ctrl + and Ctrl − change the size)`);
-          }}
-        >
+        <div className="grid-area" {...grid.areaProps}>
           {data.error instanceof ApiCallError && <div className="grid-error">{data.error.plain}</div>}
           <PhotoGrid
             data={data}
-            size={size}
             selection={selection}
-            showMarks={showMarks}
             folded={folded}
             grouped={view.groupBy.length > 0}
-            onPhotoClick={onPhotoClick}
+            {...grid.gridProps}
             onOpen={(id) => openLarge(id)}
-            onContextMenu={(id, e) => {
-              e.preventDefault();
-              if (!selection.ids.has(id)) setSelection(clickSelect(selection, id, order()));
-              setMenu({ x: e.clientX, y: e.clientY });
-            }}
             onFold={(k) =>
               setFolded((f) => {
                 const n = new Set(f);
@@ -785,7 +688,6 @@ export function PhotoReview() {
               })
             }
             onSelectGroup={(g, on) => void onSelectGroup(g, on)}
-            onColumns={(c) => (cols.current = c)}
             emptyState={
               <GridEmpty
                 filtered={!!view.barFilter}
@@ -801,24 +703,7 @@ export function PhotoReview() {
             }
           />
         </div>
-        {selection.ids.size >= 2 && (
-          <SelectionBar
-            ids={selectedIds}
-            staged={staged}
-            extra={editScreens.selectionButton}
-            onFavourite={() => void marks.toggleFavourite(selectedIds)}
-            onRedX={() => void marks.toggleRedX(selectedIds)}
-            onAddToAlbum={albumScreens.addToAlbum}
-            onEdit={editScreens.openEdit}
-            onCompare={similar.compare}
-            onDeleteMarked={() => deleteScreens.openDeleteMarked(selectedIds)}
-            onMore={(x, y) => setMenu({ x, y })}
-            onDeselect={() => setSelection(EMPTY_SELECTION)}
-            onCancelStaged={() => setStaged({})}
-            onApply={() => void applyStaged()}
-            onChanged={(ids) => void refreshPhotos(ids)}
-          />
-        )}
+        {grid.selectionBar}
       </main>
       {showDetails && (
         <DetailsPanel
@@ -884,30 +769,7 @@ export function PhotoReview() {
           onOpenCheckOuts={exportScreens.openCheckOuts}
         />
       )}
-      {menu && (
-        <PhotoMenu
-          x={menu.x}
-          y={menu.y}
-          count={ctxIds.length}
-          onClose={() => setMenu(null)}
-          actions={{
-            setRating: (n) => void marks.setRating(ctxIds, n),
-            setColour: (c: ColourLabel | null) => void marks.setColour(ctxIds, c),
-            favourite: () => void marks.toggleFavourite(ctxIds),
-            redX: () => void marks.toggleRedX(ctxIds),
-            openLarge: () => openLarge(ctxIds[0]),
-            addToAlbum: albumScreens.addToAlbum,
-            deleteMarked: () => deleteScreens.openDeleteMarked(ctxIds),
-            notBuilt,
-            edit: editScreens.openEdit,
-            underwater: editScreens.openUnderwater,
-            compare: similar.compare,
-            rotate: () => rotate(ctxIds),
-            setOwner: peopleScreens.setOwner,
-            exportPhotos: exportScreens.exportPhotos,
-          }}
-        />
-      )}
+      {grid.menu}
       {mapScreen && (
         <Suspense fallback={<div className="map-overlay" />}>
           <MapWindow
