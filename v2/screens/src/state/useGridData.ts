@@ -27,6 +27,9 @@ export interface GroupPhotos {
   cursor: string | null;
   done: boolean;
   loading: boolean;
+  /** While the grid loads again (reload): how many of `ids` are loaded anew. The rest are the photos
+   * shown before, kept in place so the grid neither empties nor jumps to the top meanwhile. */
+  fresh?: number;
 }
 
 export interface GridData {
@@ -92,9 +95,17 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
       });
       if (gen !== generation.current) return;
       photoStore.put(page.items);
-      entry.ids = entry.ids.concat(page.items.map((p) => p.photo_id));
+      const got = page.items.map((p) => p.photo_id);
       entry.cursor = page.next_cursor || null;
       entry.done = !page.next_cursor;
+      if (entry.fresh === undefined) entry.ids = entry.ids.concat(got);
+      else {
+        // Loading again: the new photos replace the ones shown before, place by place.
+        const now = entry.ids.slice(0, entry.fresh).concat(got);
+        const seen = new Set(now);
+        entry.ids = entry.done ? now : now.concat(entry.ids.slice(now.length).filter((id) => !seen.has(id)));
+        entry.fresh = entry.done ? undefined : now.length;
+      }
       if (!q.groupBy.length && page.total != null) {
         setTotal(page.total);
         setGroups([{ key: "", keys: [], label: "", level: 0, count: page.total, leaf: true }]);
@@ -113,13 +124,24 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
     }
   }, []);
 
+  const loadedKey = useRef<string | null>(null);
   useEffect(() => {
     const gen = ++generation.current;
-    photos.current = new Map();
+    // The same view loading again (after an edit, a mark, a turn): the headings and photos shown stay
+    // until the new ones come, so the grid keeps its place instead of emptying and going back to the top.
+    const again = loadedKey.current === queryKey && !query.current.none;
+    loadedKey.current = queryKey;
+    if (again) {
+      const before = photos.current;
+      photos.current = new Map();
+      for (const [k, e] of before) photos.current.set(k, { ids: e.ids, cursor: null, done: false, loading: false, fresh: 0 });
+    } else {
+      photos.current = new Map();
+      setGroups([]);
+      setTotal(null);
+    }
     setLoading(true);
     setError(null);
-    setGroups([]);
-    setTotal(null);
     const { filter: f, groupBy: g, newestFirst: n } = query.current;
     (async () => {
       try {
@@ -162,7 +184,7 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
   const ensure = useCallback(
     (key: string, upTo: number) => {
       const entry = photos.current.get(key);
-      if (entry && (entry.done || entry.loading || entry.ids.length >= upTo)) return;
+      if (entry && (entry.done || entry.loading || (entry.fresh ?? entry.ids.length) >= upTo)) return;
       const group = groups.find((g) => g.key === key);
       const keys = group ? group.keys : [];
       void fetchPage(key, keys, generation.current);

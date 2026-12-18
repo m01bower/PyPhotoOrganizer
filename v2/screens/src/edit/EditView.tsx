@@ -127,7 +127,8 @@ const clamp = (n: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
 interface Props {
   ids: number[];
   startId: number;
-  onClose: (changed: number[]) => void;
+  /** The photos changed, and the photo last shown (the grid goes back to it). */
+  onClose: (changed: number[], last: number) => void;
   onUnderwater: (photoId: number) => void;
 }
 
@@ -535,7 +536,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     }
     setIndex(next);
   };
-  const close = () => onClose([...changed.current]);
+  const close = () => onClose([...changed.current], photoId);
   const toUnderwater = () => {
     if (isVideo) {
       notify("Videos cannot have the underwater fix.", "info");

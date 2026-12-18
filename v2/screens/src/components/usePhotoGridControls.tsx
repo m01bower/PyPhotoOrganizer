@@ -35,8 +35,9 @@ export interface PhotoActions {
   /** View › Marks: on the photos or hidden. */
   showMarks: boolean;
   addToAlbum: () => void;
-  openEdit: () => void;
-  openUnderwater: () => void;
+  /** `back`: the grid's way back to the photo last shown when the screen closes (an album's grid). */
+  openEdit: (back?: (last: number) => void) => void;
+  openUnderwater: (back?: (last: number) => void) => void;
   compare: () => void;
   /** Delete marked photos…: the red-X photos, offering to mark these. */
   deleteMarked: (offerIds: number[]) => void;

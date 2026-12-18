@@ -61,7 +61,8 @@ function failedWords(r: BatchResult): string | null {
 interface Props {
   ids: number[];
   startId: number;
-  onClose: (changed: number[]) => void;
+  /** The photos changed, and the photo last shown (the grid goes back to it). */
+  onClose: (changed: number[], last: number) => void;
   onEditTools: (photoId: number, changed: number[]) => void;
 }
 
@@ -427,7 +428,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
     setPhotoId(dive[i]);
   };
 
-  const close = () => onClose([...changed.current]);
+  const close = () => onClose([...changed.current], photoId);
   const onZoom = (dir: 1 | -1 | 0) => setZoom((z) => zoomStep(z, dir));
   const keys = useRef({ close, go, undo, toggleDepthMap, mode, onZoom });
   keys.current = { close, go, undo, toggleDepthMap, mode, onZoom };

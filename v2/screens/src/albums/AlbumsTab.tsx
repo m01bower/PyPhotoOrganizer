@@ -209,20 +209,28 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   // --- the photos' controls: those of the Photos grid (usePhotoGridControls), plus Remove from album --------
   const ownMarks = useMarks(() => data.reload());
   const elsewhere = (what: string) => () => notify(`${what} opens from Photo Review: open the album there.`);
-  const acts: PhotoActions = actions ?? {
-    marks: ownMarks,
-    showMarks: true,
-    addToAlbum: elsewhere("Add to album"),
-    openEdit: elsewhere("Edit"),
-    openUnderwater: elsewhere("Underwater fix"),
-    compare: elsewhere("Compare"),
-    deleteMarked: elsewhere("Delete marked photos"),
-    setOwner: elsewhere("Set owner"),
-    exportPhotos: elsewhere("Export"),
-    rotate: elsewhere("Rotate"),
-    notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
-    refresh: () => data.reload(),
-  };
+  /** Back from the large view or the editor: the photo last shown is focused (and chosen, unless several
+   * were), and the album's grid keeps it in view. */
+  const backToPhoto = useCallback(
+    (last: number) => setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last })),
+    [],
+  );
+  const acts: PhotoActions = actions
+    ? { ...actions, openEdit: () => actions.openEdit(backToPhoto), openUnderwater: () => actions.openUnderwater(backToPhoto) }
+    : {
+      marks: ownMarks,
+      showMarks: true,
+      addToAlbum: elsewhere("Add to album"),
+      openEdit: elsewhere("Edit"),
+      openUnderwater: elsewhere("Underwater fix"),
+      compare: elsewhere("Compare"),
+      deleteMarked: elsewhere("Delete marked photos"),
+      setOwner: elsewhere("Set owner"),
+      exportPhotos: elsewhere("Export"),
+      rotate: elsewhere("Rotate"),
+      notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
+      refresh: () => data.reload(),
+    };
   /** A hand-picked album you can take photos out of (a smart album's rules decide what it holds). */
   const handPicked = mode.kind === "album" && !!detail && detail.membership === "hand_picked" && !converting;
   const removeFromAlbum = async (ids: number[]) => {
@@ -266,8 +274,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     selection,
     setSelection,
     order,
-    openLargeIds: (ids, startId) =>
-      onOpenLarge(ids, startId, (last) => setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last }))),
+    openLargeIds: (ids, startId) => onOpenLarge(ids, startId, backToPhoto),
     filter: gridFilter,
     sort: sort.sort as SortKey[],
     sizeKey: "pyphoto.albumGridSize",

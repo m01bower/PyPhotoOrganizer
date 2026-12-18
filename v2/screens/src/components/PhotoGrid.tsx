@@ -124,21 +124,30 @@ export function PhotoGrid(props: Props) {
     }
   }, [items, rows, cols, data]);
 
-  // Keep the focused photo in view (arrow keys).
+  // Keep the focused photo in view (arrow keys, and the photo last seen in the large view or the editor
+  // when it closes). The grid scrolls only when that photo is off the screen. A photo whose row is not
+  // loaded yet is looked for again as the photos come, once, so the grid never fights the person's scrolling.
+  const sought = useRef<number | null>(null);
   useEffect(() => {
-    if (selection.focus === null) return;
+    const focus = selection.focus;
+    if (focus === null) {
+      sought.current = null;
+      return;
+    }
+    if (sought.current === focus) return;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       if (row.kind !== "photos") continue;
       const ids = data.photosOf(row.group.key)?.ids ?? [];
-      const at = ids.indexOf(selection.focus);
+      const at = ids.indexOf(focus);
       if (at >= row.index * cols && at < (row.index + 1) * cols) {
+        sought.current = focus;
         virtualizer.scrollToIndex(i, { align: "auto" });
         return;
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection.focus]);
+  }, [selection.focus, rows, data.version]);
 
   const none = !data.groups.length || data.total === 0 || data.groups.every((g) => g.count === 0);
   const empty =

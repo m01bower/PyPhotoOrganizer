@@ -5,6 +5,8 @@
  * - element: the open window, rendered once at the end of Photo Review;
  * - selectionButton: "Underwater fix U" for the selection bar (board UnderwaterStart).
  * The callbacks never change, so Photo Review's key handler can hold them.
+ * On closing, the grid goes back to the photo last shown (onReturn, or the way back the opener gave:
+ * an album's grid), focused and in view, wherever it was in the grid.
  * An edit screen that fails to draw never leaves a dead window: it says so, with the way back
  * (saved changes are in the engine already), and the error goes to the app's log.
  */
@@ -25,7 +27,12 @@ interface Options {
   focus: number | null;
   /** Reload the grid after photos were changed. */
   onChanged: () => void;
+  /** The grid's way back to the photo last shown in the editor (focus it, keep it in view). */
+  onReturn?: (last: number) => void;
 }
+
+/** Where an edit screen goes back to: the photo last shown, in the grid it was opened from. */
+export type BackTo = (last: number) => void;
 
 /** An edit screen that failed to draw: plain words and the way back, instead of an empty window. */
 export class EditFailed extends Component<{ onBack: () => void; children: ReactNode }, { failed: boolean }> {
@@ -60,13 +67,13 @@ export class EditFailed extends Component<{ onBack: () => void; children: ReactN
   }
 }
 
-type Open = { kind: "edit" | "underwater"; ids: number[]; start: number; key: number };
+type Open = { kind: "edit" | "underwater"; ids: number[]; start: number; key: number; back?: BackTo };
 
-export function useEditScreens({ ids, focus, onChanged }: Options) {
+export function useEditScreens({ ids, focus, onChanged, onReturn }: Options) {
   const { notify } = useNotices();
   const [open, setOpen] = useState<Open | null>(null);
-  const now = useRef({ ids, focus, onChanged });
-  now.current = { ids, focus, onChanged };
+  const now = useRef({ ids, focus, onChanged, onReturn });
+  now.current = { ids, focus, onChanged, onReturn };
   const opened = useRef(0);
 
   const target = (what: string, key: string): { ids: number[]; start: number } | null => {
@@ -79,20 +86,23 @@ export function useEditScreens({ ids, focus, onChanged }: Options) {
     return { ids: sel, start };
   };
 
-  const openEdit = useCallback(() => {
+  // `back`: the grid the screen was opened from (an album's); anything else (a click event) is ignored.
+  const openEdit = useCallback((back?: unknown) => {
     const t = target("Edit", "E");
-    if (t) setOpen({ kind: "edit", ...t, key: ++opened.current });
+    if (t) setOpen({ kind: "edit", ...t, key: ++opened.current, back: typeof back === "function" ? (back as BackTo) : undefined });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const openUnderwater = useCallback(() => {
+  const openUnderwater = useCallback((back?: unknown) => {
     const t = target("Underwater fix", "U");
-    if (t) setOpen({ kind: "underwater", ...t, key: ++opened.current });
+    if (t) setOpen({ kind: "underwater", ...t, key: ++opened.current, back: typeof back === "function" ? (back as BackTo) : undefined });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /** Bring the changed photos' summaries (new thumbnails) and the grid up to date. */
-  const finished = useCallback((changed: number[]) => {
+  const finished = useCallback((changed: number[], last: number | undefined, back: BackTo | undefined) => {
     setOpen(null);
+    // Back to the photo last shown: the grid focuses it and keeps it in view (it never goes to the top).
+    if (last !== undefined) (back ?? now.current.onReturn)?.(last);
     if (!changed.length) return;
     void Promise.all(changed.map((id) => call("filters/get_photo", { photo_id: id }).then((d) => d.summary).catch(() => null))).then((found) =>
       photoStore.put(found.filter((p): p is NonNullable<typeof p> => p !== null)),
@@ -101,24 +111,24 @@ export function useEditScreens({ ids, focus, onChanged }: Options) {
   }, []);
 
   const element = open && (
-    <EditFailed key={open.key} onBack={() => finished(open.ids)}>
+    <EditFailed key={open.key} onBack={() => finished(open.ids, open.start, open.back)}>
       {open.kind === "edit" ? (
         <EditView
           key={open.key}
           ids={open.ids}
           startId={open.start}
-          onClose={finished}
-          onUnderwater={(id) => setOpen({ kind: "underwater", ids: [id], start: id, key: ++opened.current })}
+          onClose={(changed, last) => finished(changed, last, open.back)}
+          onUnderwater={(id) => setOpen({ kind: "underwater", ids: [id], start: id, key: ++opened.current, back: open.back })}
         />
       ) : (
         <UnderwaterView
           key={open.key}
           ids={open.ids}
           startId={open.start}
-          onClose={finished}
+          onClose={(changed, last) => finished(changed, last, open.back)}
           onEditTools={(id, changed) => {
             if (changed.length) now.current.onChanged();
-            setOpen({ kind: "edit", ids: open.ids.includes(id) ? open.ids : [id], start: id, key: ++opened.current });
+            setOpen({ kind: "edit", ids: open.ids.includes(id) ? open.ids : [id], start: id, key: ++opened.current, back: open.back });
           }}
         />
       )}
