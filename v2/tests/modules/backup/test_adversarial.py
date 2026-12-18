@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from core.db import SCHEMA_VERSION
+
 from core.backup import _check, _layout, _prune, _restore, _run
 from core.backup._fs import FS
 from core.backup._journal import Journal
@@ -489,7 +491,7 @@ def test_an_interrupted_schema_5_upgrade_changes_nothing(tmp_path, dies_at):
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     conn.close()
     db = open_database(path)                             # the next start upgrades it whole
-    assert db.query_one("PRAGMA user_version")[0] == 5
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
     assert db.query_one("SELECT library_generation, backup_lineage FROM DatabaseMetadata")[:] == (0, "[]")
     db.close()
 
@@ -498,10 +500,10 @@ def test_a_schema_3_database_goes_to_5_in_one_start(tmp_path):
     path = tmp_path / "v3.db"
     _as_schema_3(path)
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == 5
-    assert db.query_one("SELECT schema_version, library_generation FROM DatabaseMetadata")[:] == (5, 0)
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
+    assert db.query_one("SELECT schema_version, library_generation FROM DatabaseMetadata")[:] == (SCHEMA_VERSION, 0)
     db.close()
-    assert _at(path) == (5, 5, NEW)                      # the schema 4 indexes too
+    assert _at(path) == (SCHEMA_VERSION, SCHEMA_VERSION, NEW)                      # the schema 4 indexes too
 
 
 # -- a real loopback mount (FUSE) --------------------------------------------------------------------------

@@ -24,7 +24,8 @@ function source(root_id: number, name: string, extra: Partial<ImportSource> = {}
 function totals(extra: Partial<ImportTotals> = {}): ImportTotals {
   return {
     found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
-    filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, ...extra,
+    filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0,
+  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0, ...extra,
   };
 }
 
@@ -287,5 +288,19 @@ describe("Just imported after a stopped import", () => {
     expect(justImportedWords([session({}, { found: 5, already_in_archive: 3, filtered: 2 })], ENDINGS)).toBe(
       "Your last import added no new photos: of the 5 photos it found in Trip duplicates, 3 already in your archive, 2 skipped (too small to be photos).",
     );
+  });
+});
+
+describe("iPhone edits in the outcome (CC-058)", () => {
+  it("says which photos' iPhone edits were updated and counts the edited copies, not as photos", () => {
+    const out = importOutcome([session({}, { found: 4, already_in_archive: 4, iphone_edits_updated: 3, iphone_edited_copies: 2 })], "succeeded", ENDINGS);
+    expect(out.text).toContain("all 4 are already in your archive");
+    expect(out.text).toContain("Updated iPhone edits on 3 photos already in your archive.");
+    expect(out.text).toContain("2 iPhone edited copies, used for the edits.");
+  });
+
+  it("points to Needs review when the iPhone and the operator changed the same thing", () => {
+    const out = importOutcome([session({}, { found: 1, already_in_archive: 1, iphone_edits_to_check: 1 })], "succeeded", ENDINGS);
+    expect(out.text).toContain("1 photo edited both on the iPhone and here: it waits for your choice in Needs review.");
   });
 });

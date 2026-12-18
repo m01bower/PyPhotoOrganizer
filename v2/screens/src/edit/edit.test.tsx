@@ -55,13 +55,13 @@ function editsEngine() {
   let turns = 0;
   const past: { edits: Edit[]; turns: number }[] = [];
   let next = 1;
-  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false, iphone: null });
   const keep = () => past.push({ edits: [...edits], turns });
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {
     keep();
     const e = p.edit as { kind: Edit["kind"]; params: Record<string, unknown> };
-    edits = [...edits, { edit_id: next++, kind: e.kind, name: e.kind === "brightness" ? `Brightness +${e.params.amount}` : "Quick Fix", position: edits.length + 1, params: e.params }];
+    edits = [...edits, { edit_id: next++, from_iphone: false, kind: e.kind, name: e.kind === "brightness" ? `Brightness +${e.params.amount}` : "Quick Fix", position: edits.length + 1, params: e.params }];
     return { changed: 1, failed: [] };
   });
   engine.on("edits/update_edit", (p) => {
@@ -98,7 +98,7 @@ function editsEngine() {
 
 describe("the preview list", () => {
   it("swaps in the setting being moved, adds a new one, and leaves zero out", () => {
-    const e: Edit[] = [{ edit_id: 1, kind: "brightness", name: "Brightness +20", position: 1, params: { amount: 20 } }];
+    const e: Edit[] = [{ edit_id: 1, from_iphone: false, kind: "brightness", name: "Brightness +20", position: 1, params: { amount: 20 } }];
     expect(proposed(e, { brightness: { amount: 35 } })).toEqual([{ kind: "brightness", params: { amount: 35 } }]);
     expect(proposed(e, { contrast: { amount: 10 } })).toEqual([
       { kind: "brightness", params: { amount: 20 } },
@@ -109,7 +109,7 @@ describe("the preview list", () => {
   });
 
   it("skips a setting that stopped moving (an empty slot) instead of failing", () => {
-    const e: Edit[] = [{ edit_id: 1, kind: "straighten", name: "Straighten", position: 1, params: { angle: 0.53 } }];
+    const e: Edit[] = [{ edit_id: 1, from_iphone: false, kind: "straighten", name: "Straighten", position: 1, params: { angle: 0.53 } }];
     expect(proposed(e, { straighten: undefined })).toEqual([{ kind: "straighten", params: { angle: 0.53 } }]);
     expect(proposed([], { straighten: undefined, brightness: undefined })).toEqual([]);
   });
@@ -137,7 +137,7 @@ describe("an edit screen that fails to draw", () => {
 
 describe("board helpers", () => {
   it("words each change with its setting, as What you changed lists it", () => {
-    const e = (kind: Edit["kind"], params: Record<string, unknown>): Edit => ({ edit_id: 1, kind, name: "x", position: 1, params });
+    const e = (kind: Edit["kind"], params: Record<string, unknown>): Edit => ({ edit_id: 1, from_iphone: false, kind, name: "x", position: 1, params });
     expect(changeWords(e("straighten", { angle: -3 }))).toEqual({ label: "Straightened", detail: "−3°" });
     expect(changeWords(e("saturation", { amount: 12 }))).toEqual({ label: "Saturation", detail: "+12" });
     expect(changeWords(e("quick_fix", {}))).toEqual({ label: "Quick Fix", detail: "Levels, contrast and colour" });
@@ -447,13 +447,13 @@ describe("Edit view: Turn, crop and sliders", () => {
     let turns = 0;
     let version = 1;
     const past: { edits: Edit[]; turns: number }[] = [];
-    const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false });
+    const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false, iphone: null });
     engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
     engine.on("filters/get_photo", (p) => detail(photo(p.photo_id as number, { thumbnail_version: version })));
     engine.on("edits/add_edit", (p) => {
       past.push({ edits, turns });
       const e = p.edit as { kind: Edit["kind"]; params: Record<string, unknown> };
-      edits = [...edits, { edit_id: edits.length + 1, kind: e.kind, name: e.kind, position: edits.length + 1, params: e.params }];
+      edits = [...edits, { edit_id: edits.length + 1, from_iphone: false, kind: e.kind, name: e.kind, position: edits.length + 1, params: e.params }];
       version++;
       return { changed: 1, failed: [] };
     });
@@ -651,7 +651,7 @@ describe("Underwater fix", () => {
     engine.on("underwater/set_underwater_touchups_for_dive", () => ({ changed: 2, failed: [], kept_own: 1 }));
     engine.on("edits/get_edits", (p) => ({
       photo_id: p.photo_id,
-      edits: on.has(p.photo_id as number) ? [{ edit_id: 5, kind: "underwater", name: "Underwater fix", position: 1, params: touch.get(p.photo_id as number) ?? measured }] : [],
+      edits: on.has(p.photo_id as number) ? [{ edit_id: 5, from_iphone: false, kind: "underwater", name: "Underwater fix", position: 1, params: touch.get(p.photo_id as number) ?? measured }] : [],
       quarter_turns: 0,
       can_undo: true,
       can_redo: false,

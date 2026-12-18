@@ -28,6 +28,7 @@ function job(extra: Partial<JobStatus> = {}): JobStatus {
 const TOTALS = {
   found: 20, added: 12, waiting: 3, already_in_archive: 4, copies_in_import: 1, similar_shots: 2, looks_like_archived: 1,
   filtered: 1, skipped: 1, unpaired: 0, failed: 2, rejected: 0, favourites_found: 0, dates_to_check: 3,
+  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0,
 };
 
 function session(extra: Partial<ImportSession> = {}): ImportSession {

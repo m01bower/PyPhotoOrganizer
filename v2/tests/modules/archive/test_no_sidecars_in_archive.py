@@ -1,5 +1,6 @@
-"""CC-006: a sidecar over the inline limit is filed beside its photo, checked like a photo, and moves
-with it; a small one stays in the database."""
+"""CC-058 (reversing CC-006's archive copies): no sidecar is ever written into the archive. Filing,
+waiting for approval, refiling, moving and renaming photos leave only the photos there, and the
+sidecar rows keep pointing where they were found."""
 from __future__ import annotations
 
 import hashlib
@@ -43,84 +44,58 @@ def _sidecars(lib, sid, staging_id, photo):
     return hashlib.sha256(big.read_bytes()).hexdigest(), small.read_bytes()
 
 
-def _big_row(lib, staging_id):
-    return lib.db.query_one("SELECT * FROM Sidecars WHERE staging_id = ? AND kind = 'myb'", (staging_id,))
+def _archive_files(lib):
+    return sorted(p.suffix.lower() for p in (lib.tmp / "disk_a").rglob("*") if p.is_file())
 
 
-def _photo_rel(lib, pid):
-    return lib.db.query_one("SELECT relative_path FROM UniquePhotos WHERE photo_id = ? ORDER BY rowid DESC",
-                            (pid,))[0]
+def _unmoved(lib, staging_id):
+    row = lib.db.query_one("SELECT * FROM Sidecars WHERE staging_id = ? AND kind = 'myb'", (staging_id,))
+    assert row["root_id"] == lib.roots["card"] and row["relative_path"].endswith("IMG_1.myb")
 
 
-def _beside(lib, staging_id, pid, expect_hash):
-    row = _big_row(lib, staging_id)
-    photo = _photo_rel(lib, pid)
-    assert row["content"] is None and row["root_id"] == lib.roots["disk_a"]
-    assert row["relative_path"] == photo.rsplit(".", 1)[0] + ".myb"
-    assert hashlib.sha256(lib.path("disk_a", row["relative_path"]).read_bytes()).hexdigest() == expect_hash
-    return row["relative_path"]
-
-
-def _no_big_content(lib):
-    assert lib.db.query_one("SELECT COUNT(*) FROM Sidecars WHERE length(content) > ?", (INLINE_LIMIT,))[0] == 0
-
-
-def test_large_sidecar_filed_beside_photo_and_moves_with_it(lib, ctx):
+def test_filing_and_moving_a_photo_never_writes_its_sidecars(lib, ctx):
     sid = lib.session("2024-07-01_090000")
     photo = lib.photo("Trip/IMG_1.JPG", taken="2019-06-14 10:00:00")
     s1, p1 = lib.stage(sid, photo)
-    big_hash, small = _sidecars(lib, sid, s1, photo)
+    _sidecars(lib, sid, s1, photo)
     while archive.run_file_step(ctx, sid)["remaining"]:
         pass
     assert lib.staging(s1)["status"] == "Archived"
-    first = _beside(lib, s1, p1, big_hash)
-    assert first == "2019/06/14/2019-06-14-100000.myb"
+    assert _archive_files(lib) == [".jpg"]
     assert (lib.tmp / "card" / "Trip" / "IMG_1.myb").is_file()                  # the source is only read
-    xmp = lib.db.query_one("SELECT content, root_id FROM Sidecars WHERE staging_id = ? AND kind = 'xmp'", (s1,))
-    assert bytes(xmp["content"]) == small and xmp["root_id"] is None             # small: in the database
-    _no_big_content(lib)
-
+    _unmoved(lib, s1)
     lib.db.write(lambda c: c.execute("UPDATE UniquePhotos SET create_datetime = '2019-06-20T08:30:00' "
                                      "WHERE photo_id = ?", (p1,)))
-    assert archive.run_refile_photos(ctx, [p1])["changed"] == 1                  # refile after a date fix
-    second = _beside(lib, s1, p1, big_hash)
-    assert second == "2019/06/20/2019-06-20-083000.myb" and not lib.path("disk_a", first).exists()
-
+    assert archive.run_refile_photos(ctx, [p1])["changed"] == 1
     assert archive.run_move_archive_files(ctx, [{"photo_id": p1, "folder": "Old/June"}])["changed"] == 1
-    third = _beside(lib, s1, p1, big_hash)
-    assert third.startswith("Old/June/") and not lib.path("disk_a", second).exists()
-
     archive.set_filename_template(ctx, "{day}_{original_name}")
     job = archive.start_rename_archive_files(ctx)
     assert runtime.jobs().wait(job) == "succeeded" and jobs.get_job(ctx, job)["result"]["changed"] == 1
-    assert _beside(lib, s1, p1, big_hash) == "Old/June/20_IMG_1.myb"
+    assert _archive_files(lib) == [".jpg"]
+    _unmoved(lib, s1)
+    assert lib.db.query_one("SELECT COUNT(*) FROM Sidecars WHERE length(content) > ?", (INLINE_LIMIT,))[0] == 0
 
 
-def test_large_sidecar_waits_in_staging_then_moves_on_approval(lib, ctx):
+def test_a_waiting_photo_has_no_sidecar_beside_it(lib, ctx):
     sid = lib.session("2024-07-01_090000", review=True)
     photo = lib.photo("IMG_1.JPG", seed="d")
     s1, p1 = lib.stage(sid, photo)
-    big_hash, _ = _sidecars(lib, sid, s1, photo)
+    _sidecars(lib, sid, s1, photo)
     while archive.run_file_step(ctx, sid)["remaining"]:
         pass
-    staged = lib.staging(s1)["staging_relative_path"]
-    row = _big_row(lib, s1)
-    assert row["relative_path"] == staged.rsplit(".", 1)[0] + ".myb" and row["content"] is None
-    assert hashlib.sha256(lib.path("disk_a", row["relative_path"]).read_bytes()).hexdigest() == big_hash
+    assert lib.staging(s1)["status"] == "Queued" and _archive_files(lib) == [".jpg"]
     job = archive.approve_waiting_photos(ctx, [p1])
     assert runtime.jobs().wait(job) == "succeeded" and jobs.get_job(ctx, job)["result"]["changed"] == 1
-    assert _beside(lib, s1, p1, big_hash) == "2019/06/14/2019-06-14-100000.myb"
-    assert not lib.path("disk_a", row["relative_path"]).exists()
-    _no_big_content(lib)
+    assert _archive_files(lib) == [".jpg"]
+    _unmoved(lib, s1)
 
 
-def test_a_bad_sidecar_copy_leaves_nothing_behind(lib, ctx):
+def test_a_changed_sidecar_does_not_stop_filing(lib, ctx):
     sid = lib.session("2024-07-01_090000")
     photo = lib.photo("IMG_1.JPG", seed="d")
     s1, _ = lib.stage(sid, photo)
     _sidecars(lib, sid, s1, photo)
     lib.db.write(lambda c: c.execute("UPDATE Sidecars SET sha256 = 'bad' WHERE kind = 'myb'"))
     progress = archive.run_file_step(ctx, sid)
-    assert [f["code"] for f in progress["failed"]] == ["EXTERNAL_FAILED"]
-    assert lib.staging(s1)["step"] == "failed"
-    assert [p for p in (lib.tmp / "disk_a").rglob("*") if p.is_file()] == []    # neither photo nor sidecar
+    assert progress["failed"] == [] and lib.staging(s1)["status"] == "Archived"
+    assert _archive_files(lib) == [".jpg"]

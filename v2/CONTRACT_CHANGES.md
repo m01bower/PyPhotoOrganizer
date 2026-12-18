@@ -238,6 +238,8 @@ the engine-only `run_set_review_status`. Owners to build:
 - Left for later: the delete vault does not move a photo's large sidecars with it (they stay in
   the archive folder); copies that were not kept keep pointing at their source.
 - Status: done
+- Reversed in part by CC-058 (2026-12-18): no sidecar is written into the archive any more; the
+  archive copies, the moves with the photo and the export copy from a file are gone. Schema 6.
 
 ### CC-007 · A revision reason for metadata upgrades
 - Asked by: merge (C4), 2026-12-16, building `start_metadata_upgrades`; approved by the architect
@@ -1048,6 +1050,73 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: edits (C12), images (C7) and every export through edit_maths; the Edit view's crop tool. C7's
   reduced decode counts a perspective crop by its bounds, as a crop. The Help page on editing does not mention
   squaring yet.
+- Status: done
+
+### CC-058 · No sidecar in the archive: sidecars absorbed, iPhone edits become "From iPhone" edits (reverses CC-006's archive copies)
+- Asked by: the operator through the orchestrator, 2026-12-18 ("build it this way regarding sidecars"); built by the
+  sidecars builder, acting for the architect.
+- Why: the archive must hold images only. CC-006 copied every large sidecar (Mylio's .myb: the photo again, the
+  iPhone's edited copy and a Live Photo's video, 1-73 MB each) beside its photo, doubling the archive, and the
+  iPhone's edits inside them were never used.
+- Change:
+  - Schema 6 (`core/db/upgrade_v6.py`, one transaction, behind the checked safety copy): `Sidecars.kind` gains
+    'iphone_render' (Apple's edited copy, IMG_E1234.*, paired with IMG_1234); new column `Sidecars.dropped` (what was
+    not kept, "3 pictures, 1 video, 8.8 MB, not kept"); the CHECK is content, dropped, or a place. `PhotoIssues.issue`
+    gains 'iphone_edits'. New table `IPhoneEdits` (photo_id, record_sha256, quarter_turns, notes, how, waiting,
+    session_id, updated_timestamp): the iPhone's own turn, the record last applied and a question waiting.
+  - `core/shared/sidecars.py`: `measure`, `path_of` and `read_bytes` are gone; `absorb(path, kind) -> Absorbed(content,
+    sha256, size, dropped)`, streamed, never reading a large file whole. A sidecar up to `INLINE_LIMIT` (64 KB) is kept
+    byte for byte (an edited copy never: it is a picture). Of a larger zip (.myb) only its metadata parts (.aae,
+    Adjustments.plist, .xmp, each up to 1 MB) are kept, in a stored zip, with a note of the rest. A large text sidecar
+    (.xmp up to 8 MB) is kept with its embedded pictures (base64) emptied. Anything else keeps only its read fields.
+    `kept_parts`, `read_part`, `file_sha256`, `amount`.
+  - Archive (C5): filing, approval, refiling, renames, moves, Undo and discards no longer touch sidecars
+    (`core/archive/_sidecars.py` removed). Original rows keep their source place only when something was not kept.
+  - Imports (C1): IMG_E1234.* beside IMG_1234 (and IMG_O1234.AAE) are sidecars, not photos; the scan pairs them
+    locked. The read step reads Apple's record (.aae, or Adjustments.plist in a .myb) into MetadataEvidence (group
+    "iPhoneEdit": AdjustmentTimestamp, AdjustmentFormat, AdjustmentEditor; the time stamp is an edit time and never a
+    date candidate) and the EXIF dates of the edited copy (FullSizeRender in a .myb, or IMG_E1234) as a sibling's
+    dates (CC-057's "a .myb is never used for the date" now has this exception: the edited copy's own camera dates,
+    never the record's). A new stage "iphone" ("Reading iPhone edits") calls edits.run_apply_iphone_edits for the
+    session's photos with iPhone sidecars, copies already in the archive included (a byte-identical re-import re-reads
+    them). `ImportTotals` gains `iphone_edited_copies`, `iphone_edits_updated`, `iphone_edits_to_check`;
+    `SidecarInfo.not_kept`; `SidecarKind` 'iphone_render'.
+  - Imports, at engine start (`core/imports/_absorb.py`, logged, safe to run again, never stops the engine): every
+    Sidecars row recorded by place is read once (its archive copy, else the original source_path when that disk is
+    there; only the same SHA-256 counts), absorbed, its photos' iPhone edits made; each archive copy is moved to the
+    delete vault under "Sidecars no longer kept/" (checked across disks, never deleted) and the row's place cleared.
+    A file gone everywhere keeps its read fields and the note "the file, X, not kept (it was no longer there)".
+  - Edits (C12): `run_apply_iphone_edits(ctx, photo_ids, session_id=None) -> IPhoneOutcome{changed, asked, same}`
+    (engine-only) and `set_iphone_edits_choice(ctx, photo_ids, use: "iphone" | "mine") -> BatchResult`. Apple's
+    record is decoded (raw deflate, zlib or plain JSON): metadata.orientation gives quarter turns from the photo's own
+    flag; the Crop adjustment's straightenAngle (radians) becomes a straighten (degrees, clockwise) and its box
+    (stored pixels, origin bottom left) a free crop of the straightened picture; perspective (pitch, yaw) and looks
+    (Vivid, Light, Colour and others) are only noted. Without a readable record the edited copy is compared with
+    the original at a reduced size (four turns, several scales) for the turn and the crop. The instructions carry
+    `"source": "iphone"`; `Edit.from_iphone`; the list names them "... · From iPhone"; `EditList.iphone:
+    IPhoneEdits{notes, how, question} | None`. A newer record replaces only the From iPhone edits and turn; when the
+    operator changed the same kind here (crop, straighten or turn; a squared crop counts as crop and straighten),
+    nothing changes and the photo gets PhotoIssues 'iphone_edits' with a plain question until answered. Unchanged
+    records change nothing. The original file is never changed.
+  - Filters (C9): IssueKind 'iphone_edits' ("iPhone edits to check"); the system filter "iPhone edits" (seeded in
+    existing libraries too). Vault: forgetting a photo removes its IPhoneEdits row.
+  - Checkout (L5): export writes a sidecar only from what the database keeps. A .myb and an edited copy are never
+    written, nor a sidecar that kept nothing; a large .xmp goes out without its embedded pictures. The iPhone edits
+    leave as the photo's edits, drawn into an edited export. Exported and checked-in sidecars are absorbed the same
+    way (no place recorded).
+- Tests: tests/modules/edits/test_iphone_decode.py (crop, straighten, orientation, looks, other apps' records, the
+  compared fallback over four turns and two sizes, drawing the decoded edit); tests/modules/imports/test_iphone_edits.py
+  (real engine: From iPhone edits at import, IMG_E not a photo, nothing in the archive, originals unchanged, evidence
+  without the edit time as a date, a re-import updating only the iPhone edits, the Needs review question and both
+  answers, the start-up step with the file in the archive, only at the source and gone everywhere, run twice, the
+  database small); tests/modules/archive/test_no_sidecars_in_archive.py; tests/modules/checkout/test_absorbed_sidecars.py;
+  Vitest screens/src/components/iphoneEdits.test.tsx and the outcome words in src/import/__tests__/outcome.test.tsx.
+  All made-up files.
+- Screens: the Issues box's "Edited on the iPhone and here" asks the engine's question with "Use the iPhone's" and
+  "Keep mine"; the Details panel says "From iPhone: crop" and "Edited on iPhone: Vivid"; the import outcome adds
+  "Updated iPhone edits on N photos already in your archive" and "N iPhone edited copies, used for the edits". Help:
+  Importing (Companion files, Photos edited on an iPhone), Export and Where photos are kept.
+- Who is affected: imports, archive, edits, checkout, filters, vault; screens (types regenerated).
 - Status: done
 
 ### CC-057 · Dates found beside a photo whose EXIF was stripped: a timestamp file name and Mylio's display copy

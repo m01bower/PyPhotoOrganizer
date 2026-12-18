@@ -4,7 +4,10 @@ What: ExifTool reads each batch of files and their paired sidecars; every tag
 with a value is kept verbatim with its group and origin (file, sidecar,
 filename, folder, os) in MetadataEvidence; binary values (thumbnails,
 previews) as length and SHA-256 only. Picasa's .picasa.ini is read from its
-stored bytes. Event clues (folder words, keywords, XMP events, Picasa albums
+stored bytes. An iPhone edit (CC-058) gives evidence too: the edited copy's EXIF
+dates (IMG_E1234.*, or FullSizeRender inside a Mylio .myb) as a copy beside the
+original (group "Sibling", which dates scores), and the edit record's own times
+(group "iPhoneEdit": AdjustmentTimestamp is an edit time, never a taken date). Event clues (folder words, keywords, XMP events, Picasa albums
 and events) go to EventClues. A sidecar that disagrees with its photo on many
 fields is marked stale.
 Why: duplicates are often the same picture with different metadata, so
@@ -18,7 +21,9 @@ from __future__ import annotations
 import base64
 import configparser
 import hashlib
+import io
 import json
+import plistlib
 import re
 import sqlite3
 import subprocess
@@ -27,9 +32,12 @@ from pathlib import Path
 from typing import Any
 
 from core.db.connection import utc_now
-from core.shared import exiftool
+from core.shared import exiftool, sidecars as sidecar_rules
 
 SKIP_GROUPS = frozenset({"ExifTool", "System"})
+NOT_EXIFTOOL = frozenset({"picasa_ini", "myb", "iphone_render", "aae"})
+"""Sidecars ExifTool does not read: Picasa's and Apple's records are parsed here, a .myb is a zip of
+pictures, and an edited copy is read only for its dates (as a copy beside the original)."""
 SIDECAR_SKIP_GROUPS = SKIP_GROUPS | {"File"}
 BINARY = re.compile(r"^\(Binary data (\d+) bytes")
 STALE_FIELDS = frozenset({"DateTimeOriginal", "CreateDate", "Rating", "Title", "Description", "Subject", "Make",
@@ -66,7 +74,7 @@ class FileToRead:
     os_created: str | None
     os_modified: str | None
     size: int | None
-    sidecars: list[tuple[int, str, Path, bytes | None]]    # (sidecar_id, kind, path, content: picasa only)
+    sidecars: list[tuple[int, str, Path, bytes | None]]    # (sidecar_id, kind, path, content: picasa, myb, aae)
 
 
 @dataclass
@@ -232,6 +240,64 @@ def is_stale(file_lines: list[Evidence], sidecar_lines: list[Evidence]) -> bool:
     return sum(1 for k in mine.keys() & theirs.keys() if mine[k] != theirs[k]) >= STALE_MIN_DIFFERENCES
 
 
+# -- iPhone edits (CC-058) ------------------------------------------------------------
+
+IPHONE_GROUP = "iPhoneEdit"
+"""MetadataEvidence group of an iPhone edit record's own fields (none of them is a taken date)."""
+RECORD_FIELDS = {"adjustmentTimestamp": "AdjustmentTimestamp", "adjustmentFormatIdentifier": "AdjustmentFormat",
+                 "adjustmentEditorBundleID": "AdjustmentEditor"}
+RENDER_LIMIT = 64 * 1024 * 1024
+"""Largest edited copy inside a bundle read for its EXIF dates."""
+
+
+def record_evidence(record: bytes, sidecar_id: int, path: Path) -> list[Evidence]:
+    """An Apple edit record's own fields (its time, format and editor); empty when it is not one."""
+    try:
+        d = plistlib.loads(record)
+    except (plistlib.InvalidFileException, ValueError, TypeError, OverflowError):
+        return []
+    if not isinstance(d, dict):
+        return []
+    out = []
+    for key, name in RECORD_FIELDS.items():
+        value = d.get(key)
+        if value not in (None, ""):
+            text = value.isoformat() if hasattr(value, "isoformat") else str(value)
+            out.append(Evidence("sidecar", IPHONE_GROUP, name, text, sidecar_id=sidecar_id, sidecar_path=str(path)))
+    return out
+
+
+def _exif_dates(data: bytes) -> dict[str, str]:
+    """DateTimeOriginal, CreateDate and OffsetTimeOriginal of a picture's EXIF (as ExifTool names them)."""
+    from PIL import Image
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:  # pragma: no cover - installed with the app
+        pass
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            exif = img.getexif().get_ifd(0x8769)
+    except Exception:  # noqa: BLE001 - a picture PIL cannot read has no dates to give
+        return {}
+    names = {36867: "DateTimeOriginal", 36868: "CreateDate", 36881: "OffsetTimeOriginal"}
+    return {"ExifIFD:" + n: str(exif[t]).strip("\x00 ") for t, n in names.items() if exif.get(t)}
+
+
+def bundle_evidence(path: Path, content: bytes | None, sidecar_id: int) -> tuple[list[Evidence], dict[str, str]]:
+    """A Mylio .myb's evidence: its edit record's fields (from the kept parts), and the EXIF dates of the
+    iPhone's edited copy inside it (streamed from the bundle at its source, then thrown away)."""
+    lines: list[Evidence] = []
+    for name, data in sidecar_rules.kept_parts(content).items():
+        if name.lower().endswith(("adjustments.plist", ".aae")):
+            lines += record_evidence(data, sidecar_id, path)
+    try:
+        render = sidecar_rules.read_part(path, "FullSizeRender", RENDER_LIMIT)
+    except OSError:
+        render = None
+    return lines, (_exif_dates(render) if render else {})
+
+
 # -- one batch --------------------------------------------------------------------
 
 
@@ -242,10 +308,14 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
     present = [f for f in files if f.path.is_file()]
     present_ids = {f.staging_id for f in present}
     paths: list[Path] = [f.path for f in present]
-    for f in present:
-        paths += [p for _, kind, p, _ in f.sidecars if kind != "picasa_ini" and p.is_file()]
+    for f in present:   # a bundle is opened here, not by ExifTool; an edited copy is read for its dates
+        paths += [p for _, kind, p, _ in f.sidecars if kind not in NOT_EXIFTOOL and p.is_file()]
     folders = _siblings.Folders()
     beside = {f.staging_id: s for f in present if (s := _siblings.sibling_of(f.path, folders)) is not None}
+    for f in present:
+        render = next((p for _, kind, p, _ in f.sidecars if kind == "iphone_render" and p.is_file()), None)
+        if render is not None and f.staging_id not in beside:
+            beside[f.staging_id] = render
     paths += [s for s in beside.values() if s not in paths]
     tags = {str(p): t for p, t in zip(paths, exiftool.read_tags(paths))}
     hashes = binary_hashes(tags)
@@ -268,7 +338,18 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
                         ("FileSize", None if f.size is None else str(f.size))) if value]
         r.clues += [("folder_word", w, "folder") for w in folder_clues(f.folder_words)]
         r.clues += tag_clues(file_lines)
+        render_dates: dict[str, str] = {}
         for sidecar_id, kind, path, content in f.sidecars:
+            if kind == "iphone_render":
+                continue                                     # read above as the copy beside the original
+            if kind == "myb":
+                lines, dates = bundle_evidence(path, content, sidecar_id)
+                r.evidence += lines
+                render_dates = render_dates or dates
+                continue
+            if kind == "aae" and content is not None:
+                r.evidence += record_evidence(content, sidecar_id, path)
+                continue
             if kind == "picasa_ini":
                 lines, clues = _picasa(content or b"", f.path.name)
                 r.evidence += [Evidence("sidecar", g, n, v, sidecar_id=sidecar_id, sidecar_path=str(path))
@@ -283,6 +364,8 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
             r.stale[sidecar_id] = is_stale(file_lines, side_lines)
         if f.staging_id in beside:
             r.evidence += _siblings.evidence(tags.get(str(beside[f.staging_id]), {}), beside[f.staging_id])
+        elif render_dates:
+            r.evidence += _siblings.evidence(render_dates, Path(f"FullSizeRender in {f.path.stem}.myb"))
         r.clues = list(dict.fromkeys((t, v, o) for t, v, o in r.clues if v))
     return results
 

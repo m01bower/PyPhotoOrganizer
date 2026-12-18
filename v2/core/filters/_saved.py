@@ -14,7 +14,7 @@ from core.contracts.shapes import FilterId, Page
 from core.db.connection import utc_now
 from core.filters import _query as q
 from core.filters._check import KINDS, check_filter, check_levels, check_sort, small_page
-from core.filters._system import SYSTEM_FILTERS
+from core.filters._system import ADDED_LATER, SYSTEM_FILTERS
 from core.filters.service import (DEFAULT_SHORTCUTS, AlbumEffect, Filter, FilterBarShortcuts, FilterDefaults,
                                   FilterDefaultsChange, FilterUsage, SavedFilter, SavedFilterInfo, SavedFilterSaved,
                                   SortKey)
@@ -33,14 +33,17 @@ def _db() -> Any:
 
 
 def ensure_system_filters(ctx: RequestContext) -> None:
-    """A database without system filters gets the shipped ones (a migrated database brings its own)."""
-    if _db().query_one("SELECT 1 FROM SavedQueries WHERE is_system = 1 LIMIT 1"):
+    """A database without system filters gets the shipped ones (a migrated database brings its own); one
+    that has them gets those shipped later (ADDED_LATER) that it lacks."""
+    later = [n for n in ADDED_LATER if not _db().query_one("SELECT 1 FROM SavedQueries WHERE name = ?", (n,))]
+    if _db().query_one("SELECT 1 FROM SavedQueries WHERE is_system = 1 LIMIT 1") and not later:
         return
 
     def seed(conn: sqlite3.Connection) -> None:
-        if conn.execute("SELECT 1 FROM SavedQueries WHERE is_system = 1 LIMIT 1").fetchone():
-            return
+        has = conn.execute("SELECT 1 FROM SavedQueries WHERE is_system = 1 LIMIT 1").fetchone()
         for name, description, f in SYSTEM_FILTERS:
+            if has and name not in ADDED_LATER:
+                continue
             if conn.execute("SELECT 1 FROM SavedQueries WHERE name = ?", (name,)).fetchone():
                 continue
             cur = conn.execute("INSERT INTO SavedQueries (name, description, query_json, is_system, created_date, "

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from core.db import SCHEMA_VERSION
+
 from core.backup import _api, _identity, _journal, _layout, _prune, _run
 from core.backup import jobs as backup_jobs
 from core.backup import service as backup
@@ -207,8 +209,8 @@ def test_schema_3_database_gains_the_backup_columns(tmp_path):
     db = open_database(path)
     me = _identity.identity(db)
     assert (me.library_id, me.generation, me.lineage) == (None, 0, [])
-    assert db.query_one("PRAGMA user_version")[0] == 5
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 5
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == SCHEMA_VERSION
     db.close()
 
 

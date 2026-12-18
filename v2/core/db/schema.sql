@@ -264,7 +264,8 @@ CREATE TABLE PhotoIssues (
         'no_date', 'partial_date', 'dates_disagree', 'sidecar_conflict', 'likely_duplicate',
         'similar_stack', 'before_1900', 'places_disagree', 'midnight', 'lone_date',
         'batch_stamped_time', 'stale_sidecar', 'sidecar_date_from_modified', 'unset_clock',
-        'impossible_date', 'outlier', 'metadata_conflict', 'underwater_check')),
+        'impossible_date', 'outlier', 'metadata_conflict', 'underwater_check',
+        'iphone_edits')),                  -- iphone_edits: a question about edits made on an iPhone [CC-058]
     detail TEXT,
     created_timestamp TEXT NOT NULL,
     PRIMARY KEY (photo_id, issue)
@@ -286,6 +287,24 @@ CREATE TABLE PhotoEdits (
     created_timestamp TEXT NOT NULL,
     UNIQUE (photo_id, position)
 );
+
+-- IPhoneEdits: [CC-058, schema 6] what a photo's edits made on an iPhone (Apple's .AAE, or the
+-- Adjustments.plist in Mylio's .myb) became, owned by core.edits. The crop and straighten are
+-- PhotoEdits rows whose params have "source": "iphone"; the turn is part of the orientation
+-- flag, so it is kept here. A record that changed while the operator edited the same kind waits
+-- (waiting) with a PhotoIssues 'iphone_edits' question until the operator answers.
+CREATE TABLE IPhoneEdits (
+    photo_id INTEGER PRIMARY KEY REFERENCES PhotoIds(photo_id),
+    record_sha256 TEXT NOT NULL,           -- the edit record (or edited copy) the edits come from
+    quarter_turns INTEGER NOT NULL DEFAULT 0 CHECK (quarter_turns BETWEEN 0 AND 3),  -- the iPhone's turn
+    notes TEXT NOT NULL DEFAULT '[]',      -- JSON: looks only noted, ["Vivid", "Light"]
+    how TEXT NOT NULL CHECK (how IN ('record', 'compared', 'none')),  -- decoded, worked out from the
+                                           -- edited copy, or nothing could be read
+    waiting TEXT,                          -- JSON: the iPhone's newer edits held back by a question
+    session_id TEXT REFERENCES ImportSession(session_id),  -- the import that last changed them
+    updated_timestamp TEXT NOT NULL
+);
+CREATE INDEX idx_iphone_edits_session ON IPhoneEdits(session_id);
 
 -- UnderwaterState: new [D-07]. Per-photo state of the underwater fix. Depth
 -- maps are cache files on each machine, not in the database.
@@ -408,12 +427,15 @@ CREATE INDEX idx_staging_photo ON ImportStaging(photo_id);
 CREATE INDEX idx_staging_queued ON ImportStaging(status) WHERE status = 'Queued';
 CREATE INDEX idx_staging_folder ON ImportStaging(replace(source_path, '\', '/'));  -- a folder's files (C3) [schema 4]
 
--- Sidecars: new [D-17]. Every sidecar stored byte for byte with its pairing
--- strength, including each version written on export or read on check-in.
--- [CC-006] Up to core.shared.sidecars.INLINE_LIMIT bytes the bytes are in content; a larger
--- sidecar is a file (content NULL) at root_id + relative_path: at its source until it is
--- filed, then beside its photo in the archive (or the import staging area), and it moves
--- with the photo. sha256 and size describe the bytes either way.
+-- Sidecars: new [D-17]. Every sidecar absorbed with its pairing strength, including each
+-- version written on export or read on check-in. Sidecars are never written into the archive.
+-- [CC-058, reversing CC-006's archive copies] Up to core.shared.sidecars.INLINE_LIMIT bytes the
+-- whole sidecar is in content and dropped is NULL. A larger one keeps only its metadata parts
+-- in content (an .AAE, Adjustments.plist or .xmp, byte for byte; for a zip such as Mylio's .myb,
+-- a zip of just those parts), or NULL when it has none, and dropped says what was not kept
+-- ("3 pictures, 8.8 MB, not kept"): images in a sidecar are never stored. sha256 and size
+-- describe the sidecar as found. root_id + relative_path: where an original sidecar was found
+-- (its source), never the archive; NULL once nothing is left to read there.
 CREATE TABLE Sidecars (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT REFERENCES ImportSession(session_id),
@@ -421,17 +443,19 @@ CREATE TABLE Sidecars (
     photo_id INTEGER REFERENCES PhotoIds(photo_id),
     source_path TEXT NOT NULL,             -- history only
     kind TEXT NOT NULL CHECK (kind IN ('xmp', 'aae', 'dop', 'cos', 'on1', 'pp3', 'takeout_json',
-                                        'picasa_ini', 'myb', 'other')),
+                                        'picasa_ini', 'myb', 'iphone_render', 'other')),  -- iphone_render: Apple's
+                                                                    -- IMG_E1234.* beside IMG_1234.* [CC-058]
     link_strength TEXT NOT NULL CHECK (link_strength IN ('locked', 'probable', 'weak', 'none')),
     is_stale INTEGER NOT NULL DEFAULT 0 CHECK (is_stale IN (0, 1)),
     version_kind TEXT NOT NULL DEFAULT 'original' CHECK (version_kind IN ('original', 'exported', 'checked_in')),
-    content BLOB,                          -- NULL when the sidecar is kept as a file [CC-006]
+    content BLOB,                          -- the sidecar, or what was kept of it (see dropped) [CC-058]
     sha256 TEXT NOT NULL,
     size INTEGER NOT NULL,
     read_timestamp TEXT NOT NULL,
-    root_id INTEGER REFERENCES StorageRoots(id),   -- where a sidecar kept as a file is [CC-006]
+    root_id INTEGER REFERENCES StorageRoots(id),   -- where it was found, never the archive [CC-058]
     relative_path TEXT,
-    CHECK (content IS NOT NULL OR (root_id IS NOT NULL AND relative_path IS NOT NULL))
+    dropped TEXT,                          -- what was not kept of a large sidecar [CC-058, schema 6]
+    CHECK (content IS NOT NULL OR dropped IS NOT NULL OR (root_id IS NOT NULL AND relative_path IS NOT NULL))
 );
 CREATE INDEX idx_sidecars_photo ON Sidecars(photo_id);
 CREATE INDEX idx_sidecars_staging ON Sidecars(staging_id);

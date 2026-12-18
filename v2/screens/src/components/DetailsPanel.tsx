@@ -9,7 +9,7 @@ import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, P
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate } from "../api/filters";
-import type { ColourLabel, PhotoAlbum, PhotoDetail, TakenDate } from "../api/types";
+import type { ColourLabel, EditList, PhotoAlbum, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
@@ -466,6 +466,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
       </Section>
       )}
       {!inLarge && <QuickEdits count={1} onClick={(w) => void quickEdit(w, ids1)} />}
+      <IPhoneEditsLine photoId={ids1[0]} detail={detail} />
       <Section id="d.location" title="Location" summary={place ? placeLabel(place.method) : undefined}>
         <div className="row-split">
           <span>{placeWords || <span className="muted">No location</span>}</span>
@@ -584,6 +585,43 @@ function DatesSummary({ level, score }: { level: number | null; score: number | 
     );
   }
   return score != null ? <>Score {score}</> : null;
+}
+
+/** The words for a photo's iPhone edits (CC-058): "From iPhone: crop, straighten" and "Edited on iPhone: Vivid". */
+export function iphoneLines(list: EditList | null): string[] {
+  if (!list?.iphone) return [];
+  const lines: string[] = [];
+  const made = list.edits.filter((e) => e.from_iphone).map((e) => e.kind.replace(/_/g, " "));
+  const turned = list.iphone.how !== "none" && made.length === 0 && list.quarter_turns !== 0;
+  if (made.length) lines.push(`From iPhone: ${made.join(", ")}`);
+  else if (turned) lines.push("From iPhone: turned");
+  if (list.iphone.notes.length) lines.push(`Edited on iPhone: ${list.iphone.notes.join(", ")}`);
+  return lines;
+}
+
+/** One photo's iPhone edits under its quick edits: what became this app's edits, and the looks only noted. */
+function IPhoneEditsLine({ photoId, detail }: { photoId: number | undefined; detail: PhotoDetail }) {
+  const [list, setList] = useState<EditList | null>(null);
+  useEffect(() => {
+    let live = true;
+    setList(null);
+    if (photoId === undefined) return;
+    call("edits/get_edits", { photo_id: photoId })
+      .then((l) => live && setList(l))
+      .catch(() => live && setList(null));
+    return () => {
+      live = false;
+    };
+  }, [photoId, detail]);
+  const lines = iphoneLines(list);
+  if (!lines.length) return null;
+  return (
+    <div className="iphone-edits muted small" title="Edits made on the iPhone. The original file is never changed.">
+      {lines.map((l) => (
+        <div key={l}>{l}</div>
+      ))}
+    </div>
+  );
 }
 
 function QuickEdits({ count, onClick }: { count: number; onClick: (what: string) => void }) {

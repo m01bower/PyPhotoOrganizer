@@ -34,5 +34,8 @@ SYSTEM_FILTERS: list[tuple[str, str, Filter]] = [
     ("Duplicates", "Likely duplicates", _issues("likely_duplicate")),
     ("Similar photos", "Similar-photo stacks", _issues("similar_stack")),
     ("Underwater check", "Underwater photos to check", _issues("underwater_check")),
+    ("iPhone edits", "Edited on the iPhone and here: which to keep", _issues("iphone_edits")),
 ]
+ADDED_LATER = ("iPhone edits",)
+"""System filters a library made before them gets at its next start (CC-058)."""
 """The Needs review lists, shipped as locked saved filters (Spec 3, System filters)."""

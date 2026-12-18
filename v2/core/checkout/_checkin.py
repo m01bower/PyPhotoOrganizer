@@ -89,10 +89,10 @@ def _check_in(ctx: RequestContext, db: Database, cid: int) -> None:
         sides = []
         for s in _sidecars_out(out, image):
             path = image.parent / s["name"]
-            sides.append((s, path, sidecars.measure(path) if path.is_file() else None))
+            sides.append((s, path, sidecars.absorb(path, s["kind"]) if path.is_file() else None))
     except OSError as e:
         raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, f"the copy cannot be read: {e.strerror or e}") from e
-    same_sidecars = all(m is not None and m[1] == s["sha256"] for s, _, m in sides)
+    same_sidecars = all(m is not None and m.sha256 == s["sha256"] for s, _, m in sides)
     if returned_sha == co["checksum_out"] and same_sidecars:
         _finish(ctx, db, co, "Returned unchanged", {"outcome": "unchanged", "changes": []}, [])
         return
@@ -126,7 +126,7 @@ def _check_in(ctx: RequestContext, db: Database, cid: int) -> None:
             status = "Accepted"
         except c.ItemFailed:
             status = "In review"          # what could not go in waits for the operator
-    returned = [(s, m) for s, _, m in sides if m is not None and m[1] != s.get("sha256")]
+    returned = [(s, m) for s, _, m in sides if m is not None and m.sha256 != s.get("sha256")]
     _finish(ctx, db, co, status, {"outcome": outcome, "changes": changes, "pixels_changed": pixels_changed,
                                   "returned_checksum": returned_sha}, returned)
 
@@ -194,19 +194,16 @@ def _ok(fn: Any, *args: Any, **kwargs: Any) -> None:
 
 
 def _finish(ctx: RequestContext, db: Database, co: sqlite3.Row, status: str, result: dict[str, Any],
-            returned: list[tuple[dict[str, Any], tuple[bytes | None, str, int]]]) -> None:
+            returned: list[tuple[dict[str, Any], sidecars.Absorbed]]) -> None:
     now = utc_now()
 
     def write(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE CheckOuts SET status = ?, checked_in_timestamp = ? WHERE id = ?", (status, now, co["id"]))
-        folder = co["relative_path"].rpartition("/")[0]
-        for s, (data, sha, size) in returned:     # a large one is recorded where it came back (CC-006)
-            place = (None, None) if data is not None else (co["root_id"], storage.join_relative(folder, s["name"])
-                                                           if folder else s["name"])
+        for s, a in returned:                     # absorbed like any sidecar (CC-058)
             conn.execute("INSERT INTO Sidecars (photo_id, source_path, kind, link_strength, version_kind, content, "
-                         "sha256, size, read_timestamp, root_id, relative_path) "
-                         "VALUES (?, ?, ?, 'locked', 'checked_in', ?, ?, ?, ?, ?, ?)",
-                         (co["photo_id"], s["name"], s["kind"], data, sha, size, now, *place))
+                         "sha256, size, read_timestamp, dropped) "
+                         "VALUES (?, ?, ?, 'locked', 'checked_in', ?, ?, ?, ?, ?)",
+                         (co["photo_id"], s["name"], s["kind"], a.content, a.sha256, a.size, now, a.dropped))
         audit_route.record_change(ctx, conn, "photo", co["photo_id"], "check_in", None,
                                   {"check_out_id": co["id"], "status": status, **result})
 

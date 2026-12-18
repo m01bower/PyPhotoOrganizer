@@ -23,7 +23,7 @@ import uuid
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
-from core.archive import _naming, _sidecars, _store
+from core.archive import _naming, _store
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import BatchResult, Failure, JobId, PhotoId
@@ -175,17 +175,9 @@ def _rename_folder(ctx: RequestContext, root_id: int, folder: str,
             failed.append(_failure(row["photo_id"], exc))
             continue
         try:
-            moved = _sidecars.follow(db, row["photo_id"], root_id, row["relative_path"], new_rel)
-        except (ServiceError, OSError) as exc:
-            os.rename(target, storage.resolve(db, root_id, row["relative_path"]))
-            failed.append(_failure(row["photo_id"], exc))
-            continue
-        try:
-            db.write(lambda c, row=row, new_rel=new_rel, moved=moved: (_record_rename(ctx, c, row, new_rel),
-                                                                      _sidecars.record(c, moved)))
+            db.write(lambda c, row=row, new_rel=new_rel: _record_rename(ctx, c, row, new_rel))
             renamed += 1
         except BaseException:
-            _sidecars.undo(db, moved)
             os.rename(target, storage.resolve(db, root_id, row["relative_path"]))
             raise
     return renamed, failed
@@ -254,15 +246,8 @@ def refile(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
             if new_rel == row["relative_path"]:
                 continue
             try:
-                moved = _sidecars.follow(db, pid, row["root_id"], row["relative_path"], new_rel)
+                db.write(lambda c, row=row, new_rel=new_rel: _record_rename(ctx, c, row, new_rel))
             except BaseException:
-                _store.undo_move(db, row["root_id"], new_rel, row["relative_path"])
-                raise
-            try:
-                db.write(lambda c, row=row, new_rel=new_rel, moved=moved: (_record_rename(ctx, c, row, new_rel),
-                                                                          _sidecars.record(c, moved)))
-            except BaseException:
-                _sidecars.undo(db, moved)
                 _store.undo_move(db, row["root_id"], new_rel, row["relative_path"])
                 raise
             changed += 1

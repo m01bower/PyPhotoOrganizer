@@ -68,7 +68,7 @@ def _at(path) -> tuple[int, int, set[str]]:
 
 
 def test_schema_4_names_the_new_indexes():
-    assert SCHEMA_VERSION == 5
+    assert SCHEMA_VERSION >= 4
     assert {s.split()[5] for s in upgrade_v4.indexes(_schema_sql())} == NEW
 
 
@@ -76,7 +76,7 @@ def test_a_schema_3_database_gets_the_indexes(tmp_path):
     path = tmp_path / "v3.db"
     _as_schema_3(path)
     open_database(path).close()
-    assert _at(path) == (5, 5, NEW)
+    assert _at(path) == (SCHEMA_VERSION, SCHEMA_VERSION, NEW)
 
 
 def test_a_failed_upgrade_leaves_schema_3(tmp_path, monkeypatch):
@@ -113,7 +113,7 @@ def test_a_killed_upgrade_resumes_cleanly(tmp_path):
     db = open_database(path)                                   # the next start
     assert db.query("PRAGMA integrity_check")[0][0] == "ok"
     db.close()
-    assert _at(path) == (5, 5, NEW)
+    assert _at(path) == (SCHEMA_VERSION, SCHEMA_VERSION, NEW)
 
 
 @pytest.mark.parametrize("sql, index", [

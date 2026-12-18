@@ -37,18 +37,18 @@ columns it creates and says so in its code.
 
 | Owner | Writes |
 |---|---|
-| imports (C1) | ImportSession, ImportStaging (creating rows; columns up to step 'read'; `problem`), Sidecars (rows of version_kind original), MetadataEvidence, EventClues, SourceDirectories (owner_id too, CC-004), SourceDirectorySubAlbums, ProcessedFiles, ImportRuns |
+| imports (C1) | ImportSession, ImportStaging (creating rows; columns up to step 'read'; `problem`), Sidecars (rows of version_kind original; at engine start the absorbed bytes, `dropped` and cleared places of any row recorded as a file, CC-058), MetadataEvidence, EventClues, SourceDirectories (owner_id too, CC-004), SourceDirectorySubAlbums, ProcessedFiles, ImportRuns |
 | copies (C2) | MetadataEvidence.file_hash (CC-002); ImportStaging hash, group and photo_id columns, step filtered/hashed/grouped, status Filtered; PhotoIds (allocating new IDs); DuplicateMapping; SimilarGroups and SimilarGroupMembers rows of kind similar from an import |
 | dates (C3) | DateEvidence, FolderReliability; ImportStaging date columns, step scored; UniquePhotos date_score, date_level and date_precision, and UnreliableDates date_score and date_level, on rescore (CC-002) |
 | merge (C4) | ImportStaging is_kept, keep_reason, status NotKept, sidecar_conflict, steps chosen/merged; MetadataResolutions, MetadataUpgradeHistory |
-| archive (C5) | UniquePhotos (new rows, file location, revisions through run_add_revision), PhotoFields (but title and caption), PhotoFolders, PhotoLinks; Sidecars.root_id and relative_path of original rows (large sidecars filed beside their photo, CC-006); PhotoIds.owner_id (at filing and set_photo_owner, CC-004); PhotoIds.thumbnail_version (raised on a revision, CC-004); UnreliableDates (new rows); ImportStaging staging and Move columns, statuses Queued/Approved/Archived/Rejected, step filed; FileRenameHistory |
+| archive (C5) | UniquePhotos (new rows, file location, revisions through run_add_revision), PhotoFields (but title and caption), PhotoFolders, PhotoLinks; PhotoIds.owner_id (at filing and set_photo_owner, CC-004); PhotoIds.thumbnail_version (raised on a revision, CC-004); UnreliableDates (new rows); ImportStaging staging and Move columns, statuses Queued/Approved/Archived/Rejected, step filed; FileRenameHistory |
 | filewriter (C6) | PendingFileWrites, MarkWriteJobs; PhotoTags/PhotoMarks.written_to_file; UniquePhotos tag_write revision rows (CC-002) |
 | images (C7) | ThumbnailCache, PhotoIds.thumbnail_version |
 | filters (C8) | SavedQueries, Holidays, HolidayDates, ViewerTabs |
 | albums (C9) | Albums, AlbumMembers, AlbumPhotos, AlbumHistory, AlbumDrafts, AlbumCandidates, AlbumCandidateMembers; PhotoTags rows with origin album |
 | ratings (C10) | PhotoMarks, TriageActions (by photo_id; file_hash NULL while waiting, CC-004), PhotoTags rows with origin operator or imported; PhotoFields.title and caption (set_photo_text, CC-004) |
 | review (C11) | UnreliableDates (review columns, and new rows for photos that have none, CC-004); UniquePhotos taken date and date columns after a decision |
-| edits (C12) | PhotoEdits (the underwater rows too, through run_set_underwater, CC-004); PhotoFields.orientation |
+| edits (C12) | PhotoEdits (the underwater rows too, through run_set_underwater, CC-004); PhotoFields.orientation; IPhoneEdits and PhotoIssues of kind iphone_edits (CC-058) |
 | audit (C13) | AuditQueue, AuditRetentionSettings (ChangeLog is written only through core.shared.audit_route) |
 | underwater (C16) | UnderwaterState (its fix goes into PhotoEdits through edits.run_set_underwater) |
 | vault | DeletedFiles |

@@ -14,6 +14,7 @@ import { useNotices } from "../state/notices";
 import { DatePicker, type DatePrecision } from "./DatePicker";
 import { openCopies } from "../review/copies";
 import { SimilarIssue } from "../similar/SimilarIssue";
+import { IPhoneIssue } from "./IPhoneIssue";
 import { openStack } from "../similar/stacks";
 
 const DATE_ISSUES = new Set([
@@ -76,6 +77,7 @@ const ISSUE_TITLES: Record<string, string> = {
   metadata_conflict: "The photo's details disagree",
   places_disagree: "The places disagree",
   underwater_check: "The underwater colours need a check",
+  iphone_edits: "Edited on the iPhone and here",
 };
 
 const ISSUE_WHY: Record<string, string> = {
@@ -85,6 +87,7 @@ const ISSUE_WHY: Record<string, string> = {
   metadata_conflict: "The details in the file and the ones saved for it do not match.",
   places_disagree: "The positions found for this photo are far apart.",
   underwater_check: "This photo was taken under water; its colours may need the underwater fix.",
+  iphone_edits: "Its iPhone edits changed since it was imported, and you changed the same thing here. Nothing was changed yet.",
 };
 
 const FLAG_WORDS: Partial<Record<DateFlag, string>> = {
@@ -335,6 +338,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
         </>
       ) : worst === "similar_stack" ? (
         <SimilarIssue photoId={id} onChanged={() => onChanged([id])} />
+      ) : worst === "iphone_edits" ? (
+        <IPhoneIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : (
         <button
           className="btn primary wide"

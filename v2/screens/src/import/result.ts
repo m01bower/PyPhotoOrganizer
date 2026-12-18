@@ -20,6 +20,7 @@ export interface ImportOutcome {
 const ZERO: ImportTotals = {
   found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
   filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0,
+  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0,
 };
 
 function sum(sessions: ImportSession[]): ImportTotals {
@@ -70,8 +71,30 @@ export function originalsNote(sessions: ImportSession[]): "safe" | "not_yet" | "
 
 const ENDED: ImportSession["state"][] = ["finished", "waiting_for_approval", "cancelled", "failed"];
 
+/**
+ * What the import did with edits made on an iPhone (CC-058): "Updated iPhone edits on 3 photos already in your
+ * archive. 2 iPhone edited copies, used for the edits." Empty when there were none.
+ */
+export function iphoneWords(t: ImportTotals): string {
+  const parts: string[] = [];
+  if (t.iphone_edits_updated) parts.push(`Updated iPhone edits on ${plural(t.iphone_edits_updated, "photo")} already in your archive.`);
+  if (t.iphone_edits_to_check) {
+    parts.push(`${plural(t.iphone_edits_to_check, "photo")} edited both on the iPhone and here: ${t.iphone_edits_to_check === 1 ? "it waits" : "they wait"} for your choice in Needs review.`);
+  }
+  if (t.iphone_edited_copies) {
+    parts.push(`${t.iphone_edited_copies.toLocaleString()} iPhone edited ${t.iphone_edited_copies === 1 ? "copy" : "copies"}, used for the edits.`);
+  }
+  return parts.join(" ");
+}
+
 /** The sentence for an import that ended (state succeeded, cancelled or failed). */
 export function importOutcome(sessions: ImportSession[], state: JobState, endings: string[] | null): ImportOutcome {
+  const out = outcomeOf(sessions, state, endings);
+  const iphone = iphoneWords(sum(sessions));
+  return iphone ? { ...out, text: `${out.text} ${iphone}` } : out;
+}
+
+function outcomeOf(sessions: ImportSession[], state: JobState, endings: string[] | null): ImportOutcome {
   const t = sum(sessions);
   const from = names(sessions);
   const media = t.found - t.skipped - t.unpaired;

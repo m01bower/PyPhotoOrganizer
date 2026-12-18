@@ -1,6 +1,6 @@
 ## The archive
 
-Your photos are on the disks listed in **Settings › Archive and disks**, in year, month and day folders. Large companion files sit beside their photo.
+Your photos are on the disks listed in **Settings › Archive and disks**, in year, month and day folders. Companion files are never copied there: what the app needs of them is kept in its database.
 
 ## The database
 

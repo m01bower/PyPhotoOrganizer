@@ -20,7 +20,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, ImageSize, JobId, Page, PhotoId
 from core.edits.service import (CropOrientation, CropShape, CropSuggestionKind, CropSuggestions, EditList,
-                                EyePosition, NewEdit, PreviewImage, RotationKind, RotationPreview, StraightenAngle)
+                                EyePosition, IPhoneOutcome, NewEdit, PreviewImage, RotationKind, RotationPreview, StraightenAngle)
 from core.edits import _rules
 from core.shared import fakes, runtime
 
@@ -150,8 +150,9 @@ def _batch(photo_ids: list[PhotoId], change, allow_video: bool = False) -> Batch
 
 def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
     p = _photo(photo_id)
-    return {"photo_id": photo_id, "edits": copy.deepcopy(p.edits), "quarter_turns": _turns.get(photo_id, 0),
-            "can_undo": bool(_undo.get(photo_id)), "can_redo": bool(_redo.get(photo_id))}
+    edits = [{**e, "from_iphone": e["params"].get("source") == "iphone"} for e in copy.deepcopy(p.edits)]
+    return {"photo_id": photo_id, "edits": edits, "quarter_turns": _turns.get(photo_id, 0),
+            "iphone": None, "can_undo": bool(_undo.get(photo_id)), "can_redo": bool(_redo.get(photo_id))}
 
 
 def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> BatchResult:
@@ -434,3 +435,21 @@ def run_set_underwater(ctx: RequestContext, photo_ids: list[PhotoId], params: di
         current["params"] = dict(wanted)
         return True
     return _batch(photo_ids, change)
+
+
+def run_apply_iphone_edits(ctx: RequestContext, photo_ids: list[PhotoId], session_id: str | None = None
+                           ) -> IPhoneOutcome:
+    """The sample library has no iPhone sidecars: nothing changes."""
+    if not isinstance(photo_ids, list) or len(photo_ids) > 10_000 or any(
+            not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of at most 10,000 photo IDs")
+    return {"changed": [], "asked": [], "same": []}
+
+
+def set_iphone_edits_choice(ctx: RequestContext, photo_ids: list[PhotoId], use: str) -> BatchResult:
+    _check_ids(photo_ids)
+    if use not in ("iphone", "mine"):
+        raise invalid("use", "must be iphone or mine")
+    return {"changed": 0, "failed": [{"id": pid, "code": "NOT_FOUND",
+                                      "reason": "this photo has no question about iPhone edits"}
+                                     for pid in dict.fromkeys(photo_ids)]}

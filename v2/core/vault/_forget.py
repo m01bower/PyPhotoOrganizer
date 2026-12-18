@@ -114,7 +114,7 @@ def _remove_rows(conn: Any, pid: int) -> list[str]:
     conn.execute("UPDATE PhotoGPS SET based_on_photo_id = NULL WHERE based_on_photo_id = ?", (pid,))
     for table in ("AlbumMembers", "AlbumCandidateMembers", "SimilarGroupMembers", "PhotoGPS", "PhotoMarks",
                   "PhotoTags", "PhotoEdits", "PhotoFields", "PhotoFolders", "PhotoIssues", "UnderwaterState",
-                  "PendingFileWrites"):
+                  "IPhoneEdits", "PendingFileWrites"):
         delete(table, by_photo)
     delete("PhotoLinks", by_photo, ("linked_photo_id = ?", [pid]))
     for table in ("AlbumPhotos", "TriageActions", "UnreliableDates"):

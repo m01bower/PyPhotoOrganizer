@@ -4,9 +4,12 @@ What: one walk of a source folder sorts every file into media (photo or
 video), sidecar or skipped, and pairs each sidecar with its photo, in order:
 same base name; full name plus ending; Google Takeout's shortened names by
 prefix; .picasa.ini to every photo in its folder; Capture One's settings
-subfolder to the photos above it. Then the scan writes one ImportStaging row
-per file found, and one Sidecars row per pairing: its bytes up to the inline limit,
-else its place in the source root (CC-006).
+subfolder to the photos above it. Apple's edited copy IMG_E1234.* beside IMG_1234.* is
+not a photo of its own: it pairs with the original as an 'iphone_render' sidecar, used only
+to work out the iPhone's edits (CC-058). Then the scan writes one ImportStaging row per
+file found, and one Sidecars row per pairing, absorbed (core.shared.sidecars.absorb): the
+whole sidecar up to the inline limit, else only its metadata parts, with its place in the
+source root (never copied into the archive).
 Why: sidecars must be matched in place, before anything moves, and every file
 found must be listed in Import history whatever became of it.
 Outcome: walk() is pure (a plan, no database); write_plan() stores it and is
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -29,6 +33,10 @@ from core.shared import runtime, sidecars, storage
 PICASA_NAMES = ("picasa.ini", ".picasa.ini")
 CAPTURE_ONE_FOLDER = "captureone"
 TAKEOUT_SUFFIX = ".supplemental-metadata"
+IPHONE_RENDER = re.compile(r"^([A-Za-z]+)_E(\d+)$")
+"""Apple's edited copy: IMG_E1234.JPG is IMG_1234's edit, as the iPhone saves it beside the original."""
+IPHONE_ORIGINAL_AAE = re.compile(r"^([A-Za-z]+)_O(\d+)$")
+"""IMG_O1234.AAE: the edit record Apple names after the original when it also exports the edited copy."""
 KINDS = {".xmp": "xmp", ".aae": "aae", ".dop": "dop", ".cos": "cos", ".on1": "on1", ".pp3": "pp3",
          ".json": "takeout_json", ".picasa.ini": "picasa_ini", ".myb": "myb"}
 
@@ -158,6 +166,9 @@ def pair(sidecar: Path, ending: str, folder_media: dict[Path, list[Path]]) -> li
         return [Pairing(m, kind, "locked" if m.name.lower() in sections else "probable") for m in media]
     stem = sidecar.name[:-len(ending)]
     found = _pair_by_name(stem, media)
+    original = IPHONE_ORIGINAL_AAE.match(stem) if kind == "aae" else None
+    if found is None and original:                   # IMG_O1234.AAE: the iPhone's record for IMG_1234
+        found = _pair_by_name(f"{original.group(1)}_{original.group(2)}", media)
     if found is None and kind == "takeout_json":
         found = _pair_takeout(stem, media)
     if found is None:
@@ -165,6 +176,20 @@ def pair(sidecar: Path, ending: str, folder_media: dict[Path, list[Path]]) -> li
         if above is not None:
             found = _pair_by_name(stem, folder_media.get(above, []))
     return [Pairing(p.path, kind, p.strength) for p in (found or [])]
+
+
+def iphone_renders(media: list[Path], media_kind: dict[Path, str | None]) -> dict[Path, Path]:
+    """Apple's edited copies in one folder: IMG_E1234.* -> its original IMG_1234.* (a photo, not the
+    Live Photo's video). A copy whose original is not in the folder stays a photo of its own."""
+    photos = {m.stem.lower(): m for m in media if media_kind.get(m) == "photo"}
+    out: dict[Path, Path] = {}
+    for m in media:
+        hit = IPHONE_RENDER.match(m.stem)
+        if hit and media_kind.get(m) == "photo":
+            original = photos.get(f"{hit.group(1)}_{hit.group(2)}".lower())
+            if original is not None and original != m:
+                out[m] = original
+    return out
 
 
 def walk(root: Path, opts: WalkOptions, stop: Callable[[], bool] | None = None) -> Iterator[Found]:
@@ -195,6 +220,11 @@ def walk(root: Path, opts: WalkOptions, stop: Callable[[], bool] | None = None) 
                 media.append(path)
             else:
                 found[path] = Found(path, "Skipped", what[1])
+        renders = iphone_renders(media, {m: found[m].media_kind for m in media})
+        for render, original in renders.items():
+            del found[render]
+            found[original].sidecars.append(Pairing(render, "iphone_render", "locked"))
+        media = [m for m in media if m not in renders]
         folder_media[here] = media
         for path, ending in sidecars:
             pairings = pair(path, ending, folder_media)
@@ -241,20 +271,21 @@ def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: st
 
 def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, path: Path, kind: str,
                     strength: str, now: str, place: tuple[int, str],
-                    cache: dict[Path, tuple[bytes | None, str, int]]) -> None:
-    """One Sidecars row. A sidecar over sidecars.INLINE_LIMIT is hashed in chunks and recorded by its
-    place in the source root, never read into memory (CC-006)."""
+                    cache: dict[Path, sidecars.Absorbed]) -> None:
+    """One Sidecars row, absorbed (CC-058): a sidecar up to sidecars.INLINE_LIMIT whole; a larger one keeps
+    only its metadata parts (a large file is never read whole into memory), what was not kept, and its
+    place in the source root, where the iPhone edits step may read its parts again during the import."""
     if path not in cache:
         try:
-            cache[path] = sidecars.measure(path)
+            cache[path] = sidecars.absorb(path, kind)
         except OSError:
             return
-    content, sha, size = cache[path]
+    a = cache[path]
     conn.execute(
         "INSERT INTO Sidecars (session_id, staging_id, source_path, kind, link_strength, content, sha256, size, "
-        "read_timestamp, root_id, relative_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (session_id, staging_id, str(path), kind, strength, content, sha, size, now,
-         *((None, None) if content is not None else place)))
+        "read_timestamp, root_id, relative_path, dropped) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (session_id, staging_id, str(path), kind, strength, a.content, a.sha256, a.size, now,
+         *((None, None) if a.dropped is None else place), a.dropped))
 
 
 def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]) -> int:
@@ -267,7 +298,7 @@ def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]
     def write(conn: sqlite3.Connection, batch: list[Found]) -> None:
         now = utc_now()
         with_place = has_source_columns(conn)
-        cache: dict[Path, tuple[bytes | None, str, int]] = {}     # one batch only (a .picasa.ini pairs many)
+        cache: dict[Path, sidecars.Absorbed] = {}     # one batch only (a .picasa.ini pairs many)
 
         def where(path: Path) -> tuple[int, str]:
             return root_id, storage.check_relative_path(path.relative_to(root).as_posix())
