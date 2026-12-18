@@ -965,3 +965,142 @@ def test_a_destination_that_cannot_be_written_is_not_called_a_damaged_backup(set
     finally:
         (dest / "database").chmod(0o755)
     assert "damaged" not in str(caught.value)
+
+
+# -- review 5: acceptance by the database's own lineage, the restore split, foreign folders --------------
+
+def test_a_lagging_share_stopped_runs_and_a_target_switch_still_keep_the_laptops_own_backup(setup, tmp_path):
+    lib, server, inv = setup
+    other = tmp_path / "other-server"
+    other.mkdir()
+    assert run_at(lib, server)["outcome"] == "checked"
+    lib.import_photo()
+    assert run_at(lib, server, fs=_StaleAfterPublish(server))["outcome"] == "stopped"
+    names = _layout.snapshot_names(FS(), server / _layout.FOLDER_NAME, "main")
+    late = max(names, key=lambda n: _layout.parse_id(n)[1])
+    for _ in range(3):
+        _cancelled_after_settle(lib, server, _Hides(server, {late}))
+    lib.import_photo()
+    assert run_at(lib, other)["outcome"] == "checked"     # a while on another backup folder
+    assert run_at(lib, server, fs=_Hides(server, {late}))["outcome"] == "checked"   # back, still lagging
+    lib.import_photo()
+    result = run_at(lib, server)                          # the share shows everything
+    assert result["outcome"] == "checked", result.get("refusal")
+    inv.check()
+
+
+def test_a_database_restored_beside_the_newer_journal_is_refused(setup, tmp_path):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    first = run_at(lib, server)["snapshot_id"]
+    lib.import_photo()
+    assert run_at(lib, server, fs=_StaleAfterPublish(server))["outcome"] == "stopped"   # renamed, journal pending
+    out = _restore.restore(FS(), root, first, tmp_path / "r", storage.machine_id(), *NOTHING)
+    swap_database(lib, Path(out["database"]))           # the old database, the newer journal still beside it
+    result = run_at(lib, server)
+    assert result["outcome"] == "refused" and result["refusal"]["kind"] == "older_database"
+
+
+class _SourceFails(FS):
+    """The backup's library.db cannot be read: open fails, or the read fails partway."""
+
+    def __init__(self, code: int, at_open: bool):
+        super().__init__()
+        self.code, self.at_open = code, at_open
+
+    def open_read(self, path: Path):  # type: ignore[no-untyped-def]
+        if Path(path).name == "library.db" and self.at_open:
+            raise OSError(self.code, os.strerror(self.code), str(path))
+        return super().open_read(path)
+
+    def read_chunks(self, f, path: Path):  # type: ignore[no-untyped-def]
+        for chunk in super().read_chunks(f, path):
+            if Path(path).name == "library.db" and not self.at_open:
+                raise OSError(self.code, os.strerror(self.code), str(path))   # opened, then the read fails
+            yield chunk
+
+
+def _two_backups(lib: Lib, server: Path) -> str:
+    run_at(lib, server)
+    lib.import_photo()
+    return run_at(lib, server)["snapshot_id"]
+
+
+@pytest.mark.xfail(strict=True, reason="REVIEW 5: a backup disk or share that drops away during a restore "
+                   "(ENOTCONN, ENODEV, ESTALE) is reported as the backup's database being damaged, and the user is "
+                   "told to choose the previous backup")
+@pytest.mark.parametrize("code", [errno.ENOTCONN, errno.ENODEV, errno.ESTALE])
+def test_a_backup_that_drops_away_is_not_called_damaged(setup, tmp_path, code):
+    lib, server, inv = setup
+    newest = _two_backups(lib, server)
+    with pytest.raises(Exception) as caught:
+        _restore.restore(_SourceFails(code, at_open=True), server / _layout.FOLDER_NAME, newest, tmp_path / "r",
+                         storage.machine_id(), *NOTHING)
+    assert caught.value.details.get("reason") != "database_damaged", caught.value.message
+
+
+def test_eio_reading_the_backup_partway_names_the_previous_backup(setup, tmp_path):
+    lib, server, inv = setup
+    newest = _two_backups(lib, server)
+    with pytest.raises(Exception) as caught:
+        _restore.restore(_SourceFails(errno.EIO, at_open=False), server / _layout.FOLDER_NAME, newest,
+                         tmp_path / "r", storage.machine_id(), *NOTHING)
+    assert caught.value.details.get("reason") == "database_damaged"
+    assert caught.value.details["previous"]["snapshot_id"] != newest
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EIO, errno.EROFS])
+def test_a_destination_failing_partway_says_the_backup_is_fine(setup, tmp_path, monkeypatch, code):
+    lib, server, inv = setup
+    newest = _two_backups(lib, server)
+    real = _restore.os.fsync
+
+    def failing(fd: int) -> None:
+        raise OSError(code, os.strerror(code))
+    monkeypatch.setattr(_restore.os, "fsync", failing)
+    try:
+        with pytest.raises(Exception) as caught:
+            _restore.restore(FS(), server / _layout.FOLDER_NAME, newest, tmp_path / "r", storage.machine_id(),
+                             *NOTHING)
+    finally:
+        monkeypatch.setattr(_restore.os, "fsync", real)
+    assert caught.value.details.get("reason") == "destination_failed", caught.value.message
+    assert not list((tmp_path / "r" / "database").glob(".*.part"))
+
+
+def test_a_backup_database_that_vanished_is_called_damaged(setup, tmp_path):
+    lib, server, inv = setup
+    newest = _two_backups(lib, server)
+    (server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / newest / "library.db").unlink()
+    with pytest.raises(Exception) as caught:
+        _restore.restore(FS(), server / _layout.FOLDER_NAME, newest, tmp_path / "r", storage.machine_id(), *NOTHING)
+    assert caught.value.details.get("reason") == "database_damaged"
+
+
+@pytest.mark.parametrize("foreign", ["library", "line"])
+def test_reseal_never_seals_a_folder_from_another_library_or_line(setup, tmp_path, foreign):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    for _ in range(2):
+        lib.import_photo()
+        run_at(lib, server)
+    if foreign == "library":                             # another library's snapshot, copied into this line
+        stranger = Lib(tmp_path / "stranger")
+        populate(stranger, 3)
+        other = tmp_path / "stranger-server"
+        other.mkdir()
+        sid = run_at(stranger, other)["snapshot_id"]
+        stranger.close()
+        src = other / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / sid
+        dest = root / "lines" / "main" / "snapshots" / sid
+    else:                                                # this library's main-line snapshot, copied into "side"
+        sid = inv.latest().snapshot_id
+        src = root / "lines" / "main" / "snapshots" / sid
+        dest = root / "lines" / "side" / "snapshots" / sid
+    shutil.copytree(src, dest)
+    flip_byte(dest / "CHECKED.json")
+    lib.import_photo()
+    result = run_at(lib, server)
+    assert result["outcome"] == "checked", result.get("refusal")
+    assert sid not in (result.get("resealed") or [])
+    assert _layout.read_checked(FS(), dest) is None
