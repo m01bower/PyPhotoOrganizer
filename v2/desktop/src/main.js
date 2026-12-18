@@ -165,8 +165,9 @@ async function start() {
   const found = engineLauncher.resolveEngine(argv, process.env,
     { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath });
   const { screensDir } = found;
-  const dbPath = engineLauncher.resolveDbPath(argv, process.env, app.getPath('userData'));
-  const firstRun = !fs.existsSync(dbPath);
+  const db = engineLauncher.resolveDb(argv, process.env, app.getPath('userData'));
+  const dbPath = db.path;
+  const firstRun = !db.pending && !fs.existsSync(dbPath);
   const standins = engineLauncher.argValue(argv, '--standins') || process.env.PYPHOTO_DESKTOP_STANDINS;
   const exiftool = engineLauncher.checkExiftool(found.exiftoolDir);
   if (exiftool.message) console.warn(exiftool.message);
@@ -200,7 +201,7 @@ async function start() {
 
   engine = await engineLauncher.startEngine({
     python: found.python, exe: found.kind === 'frozen' ? found.exe : undefined, engineDir: found.engineDir,
-    dbPath, createDb: true, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
+    dbPath, dbSource: db.source, createDb: true, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
     onLog: (line) => {
       log.write('engine', line);
       if (isDev) printLine(`[engine] ${line}`);
@@ -210,6 +211,14 @@ async function start() {
   log.write('info', `engine ready at ${engineOrigin} (pid ${engine.child.pid})`);
   engine.exited.then(({ code, signal }) => {
     log.write(quitting && code === 0 ? 'info' : 'error', `engine exited: code ${code}, signal ${signal}`);
+    if (!quitting && code === engineLauncher.EXIT_RESTART) {
+      // The operator moved the database (CC-059): start again; the engine finishes the move first.
+      log.write('info', 'restarting to move the database');
+      quitting = true;
+      app.relaunch();
+      app.exit(0);
+      return;
+    }
     if (!quitting) fatal('The engine stopped unexpectedly', new Error(`exit ${code === null ? signal : code}`));
   });
 
@@ -231,15 +240,11 @@ async function start() {
     if (smokeTest) return;
     mainWindow.show();
     const notices = [];
-    if (firstRun) {
-      notices.push(`A new, empty archive database was created at:\n${dbPath}\n\n` +
-        'To open a different database, start PyPhotoOrganizer with --db /path/to/file.db ' +
-        '(or set PYPHOTO_DB). A screen for choosing it is coming.');
-    }
+    // A first run goes straight to the Setup screen, which also says where the database goes (CC-059).
     if (exiftool.message) notices.push(exiftool.message);
     if (notices.length) {
       dialog.showMessageBox(mainWindow, { type: exiftool.message && !exiftool.use ? 'warning' : 'info',
-        title: 'PyPhotoOrganizer', message: firstRun ? 'Welcome to PyPhotoOrganizer' : 'ExifTool',
+        title: 'PyPhotoOrganizer', message: 'ExifTool',
         detail: notices.join('\n\n'), buttons: ['OK'] });
     }
   });

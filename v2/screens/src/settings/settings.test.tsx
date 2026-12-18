@@ -190,7 +190,7 @@ describe("the Import window offers the page", () => {
     expect(onOpenSettings).toHaveBeenCalledWith("disks");
   });
 
-  it("in the app, the link opens the Settings window at that page", async () => {
+  it("in the app, the Import window offers the Setup screen (CC-059)", async () => {
     roots = [];   // no archive disk at all: the Import window says so before asking the engine
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
@@ -198,10 +198,9 @@ describe("the Import window offers the page", () => {
       window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "file.import" }));
     });
     fireEvent.click(await screen.findByRole("button", { name: /Import 10 photos/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open Settings › Archive and disks" }));
-    const win = await screen.findByRole("dialog", { name: "Settings" });
-    expect(within(win).getByRole("button", { name: "Archive and disks" })).toHaveAttribute("aria-current", "page");
-    expect(await within(win).findByText(/No archive disk yet/)).toBeInTheDocument();
+    const offers = await screen.findAllByRole("button", { name: "Set up my folders…" });   // in the window and in the message
+    fireEvent.click(offers[offers.length - 1]);
+    expect(await screen.findByRole("main", { name: "Set up your folders" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
   });
 

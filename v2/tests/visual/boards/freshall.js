@@ -18,6 +18,14 @@ const util = async (ui, name) => {
   await ui.click({ within: 'Utilities list', selector: '.ut-item', name });
 };
 
+/** The first start shows Setup before anything else (CC-059): these shots look around first. */
+async function notNow(ui) {
+  if (await ui.has({ selector: '.setup-card' })) {
+    await ui.click({ selector: '.setup-later' });
+    await ui.waitFor({ selector: '.top-tab' }, 8000);
+  }
+}
+
 const settings = (label) => async (ui) => { await ui.menu('Settings', label); };
 
 /** The second card added as a source and imported; waits until the import is done. */
@@ -38,13 +46,13 @@ async function importAgain(ui) {
 
 module.exports = {
   // -- the very first start ---------------------------------------------------------------------
-  async FreshStart() {},
-  async FreshStartImport(ui) { await ui.menu('Import', 'Import…'); },
-  async FreshStartDisks(ui) { await ui.menu('Settings', 'Archive and disks'); },
-  async FreshStartHolidays(ui) { await ui.menu('Settings', 'Holidays'); await ui.settle(400); },
-  async FreshStartReview(ui) { await ui.menu('Review', 'Needs review'); },
-  async FreshStartMap(ui) { await ui.menu('Review', 'Map'); },
-  async FreshStartUtilities(ui) { await ui.menu('Import', 'Utilities…'); },
+  async FreshStart(ui) { await notNow(ui); },
+  async FreshStartImport(ui) { await notNow(ui); await ui.menu('Import', 'Import…'); },
+  async FreshStartDisks(ui) { await notNow(ui); await ui.menu('Settings', 'Archive and disks'); },
+  async FreshStartHolidays(ui) { await notNow(ui); await ui.menu('Settings', 'Holidays'); await ui.settle(400); },
+  async FreshStartReview(ui) { await notNow(ui); await ui.menu('Review', 'Needs review'); },
+  async FreshStartMap(ui) { await notNow(ui); await ui.menu('Review', 'Map'); },
+  async FreshStartUtilities(ui) { await notNow(ui); await ui.menu('Import', 'Utilities…'); },
 
   // -- after the first import ---------------------------------------------------------------------
   async FreshReview(ui) { await ui.photo(0); },

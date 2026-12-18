@@ -90,6 +90,20 @@ SCENES: dict[str, dict] = {
             ("SaveSmartAlbum", "SaveSmartAlbum", "Photos: Save as smart album under the filter bar (frame 8)"),
         ],
     },
+    "setup": {
+        "library": "empty",
+        "title": "The first-start Setup screen (CC-059): a base folder and the four folders under it",
+        "prepare": "scene_setup.prepare",
+        "pick_folder": "Family",
+        "db_source": "default",           # the database may move: its pointer file goes in the scene's own folder
+        "shots": [  # (script in boards/setup.js, board compared, what the shot shows)
+            ("Setup", "SettingsAppearance", "Setup before anything else: the suggested base folder and the four folders"),
+            ("SetupChange", "SettingsAppearance", "Change names or places: each folder renamed or put elsewhere"),
+            ("SetupAsk", "SettingsAppearance", "A base folder whose PhotoVault already holds files: asked first"),
+            ("SetupProblem", "SettingsAppearance", "A folder that cannot be written to: said why, nothing made"),
+            ("SetupDone", "SettingsAppearance", "Set up and start: the folders are made, the app opens again to move the database"),
+        ],
+    },
     "fresh-start": {
         "library": "empty",
         "title": "The very first start: a new database, no archive disk chosen, no photos",
@@ -444,9 +458,12 @@ def shoot_scenes(work: Path, out: Path, shots: list[dict[str, str]], timeout: in
             import importlib
             module, _, fn = prepare.rpartition(":" if ":" in prepare else ".")
             getattr(importlib.import_module(f"tests.visual.{module or 'scene_vault'}"), fn)(db, folder)
+        if SCENES.get(scene, {}).get("db_source"):     # for the driver's engine only: its own settings folder
+            env = {**env, "XDG_CONFIG_HOME": str(folder / "config"), "APPDATA": str(folder / "config")}
         cfg = {"v2": str(V2), "python": sys.executable, "db": str(db), "screens": str(build_screens()),
+               "db_source": SCENES.get(scene, {}).get("db_source"),
                "out": str(out), "boards": group, "pick_folder": str(folder / SCENES.get(scene, {}).get("pick_folder", "card2")),
-               "ready": ".top-tab" if lib == "empty" else "[role=gridcell]"}
+               "ready": ".top-tab, .setup-card" if lib == "empty" else "[role=gridcell]"}
         cfg_path = work / "config.json"
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
         code = run_driver(cfg_path, env, timeout) or code

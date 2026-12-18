@@ -16,6 +16,7 @@ import { useNotices } from "../state/notices";
 import { desktopFolderPicker, type AfterImport } from "./engine";
 import { dayWords, plural, sizeWords } from "./words";
 import { topWindowOpen } from "../state/keyScope";
+import { useSetupScreen } from "../setup/SetupGate";
 
 const KIND_WORDS: Record<SourceKind, string> = { card: "Camera card", folder: "Folder", phone: "Phone" };
 const KIND_ICON: Record<SourceKind, ReactNode> = {
@@ -51,6 +52,7 @@ interface Props {
 }
 
 export function StartImport({ archive, noArchive = false, running, onStarted, onShowRunning, onOpenDisks }: Props) {
+  const setup = useSetupScreen();
   const { notify, fail } = useNotices();
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
@@ -153,7 +155,8 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     if (!request) return;
     if (noArchive) {
       const words = "There is no archive disk yet, so the photos have nowhere to go. Choose where the archive goes first.";
-      if (onOpenDisks) notify(words, "warn", { label: "Open Settings › Archive and disks", run: onOpenDisks });
+      if (setup) notify("Your folders are not set up yet, so the photos have nowhere to go. Set them up first: it takes one click.", "warn", { label: "Set up my folders…", run: setup.openSetup });
+      else if (onOpenDisks) notify(words, "warn", { label: "Open Settings › Archive and disks", run: onOpenDisks });
       else notify(`${words} It is in Settings › Archive and disks.`, "warn");
       return;
     }
@@ -171,7 +174,12 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       const jobId = await call("imports/start_import", { request });
       onStarted(await call("jobs/get_job", { job_id: jobId }), after);
     } catch (e) {
-      if (onOpenDisks && e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" && /archive disk/i.test(e.message)) {
+      const needs = e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" ? e.details.needs : undefined;
+      if (needs === "setup" && setup) {
+        notify("The import did not start: your folders are not set up yet. Set them up first: it takes one click.", "error", { label: "Set up my folders…", run: setup.openSetup });
+      } else if (needs === "archive_folder" && e instanceof ApiCallError) {
+        notify(`The import did not start. ${e.plain}.`, "error", onOpenDisks ? { label: "Open Settings › Archive and disks", run: onOpenDisks } : undefined);
+      } else if (onOpenDisks && e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" && /archive disk/i.test(e.message)) {
         notify(`The import did not start: ${e.plain}. Add an archive disk, or say where it is on this computer.`, "error", {
           label: "Open Settings › Archive and disks",
           run: onOpenDisks,
@@ -180,7 +188,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     } finally {
       setStarting(false);
     }
-  }, [request, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks]);
+  }, [request, noArchive, running, starting, after, notify, fail, onStarted, onShowRunning, onOpenDisks, setup]);
 
   const scheduleOvernight = async (time: string) => {
     if (!request) return;
@@ -579,11 +587,17 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
             <div className="iw-callout iw-callout-block" role="status">
               <HardDrive size={16} aria-hidden="true" />
               <div className="col">
-                <strong>No archive disk yet</strong>
-                <span className="small">Imported photos are copied to the archive disk. Choose where the archive goes before the first import.</span>
-                <button className="btn primary" onClick={() => (onOpenDisks ? onOpenDisks() : notify("Archive disks are in Settings › Archive and disks."))}>
-                  + Add an archive disk…
-                </button>
+                <strong>{setup ? "Your folders are not set up yet" : "No archive disk yet"}</strong>
+                <span className="small">Imported photos are copied to the archive. Choose where the archive goes before the first import.</span>
+                {setup ? (
+                  <button className="btn primary" onClick={setup.openSetup}>
+                    Set up my folders…
+                  </button>
+                ) : (
+                  <button className="btn primary" onClick={() => (onOpenDisks ? onOpenDisks() : notify("Archive disks are in Settings › Archive and disks."))}>
+                    + Add an archive disk…
+                  </button>
+                )}
               </div>
             </div>
           )}

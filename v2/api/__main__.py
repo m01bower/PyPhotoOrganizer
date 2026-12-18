@@ -12,6 +12,9 @@ X-PyPhoto-Key header; a plain browser opens launch_url once to get it as a cooki
 One engine per library: before the database is opened, the engine takes an exclusive lock on
 `<database>.lock` (api/library_lock.py) and holds it until it ends. When another engine holds
 it, this one prints the plain reason and exits with EXIT_ALREADY_OPEN (3), touching nothing.
+A database move chosen by the operator (CC-059, storage.set_database_place) is finished before
+that: the checked copy is made while nothing has the database open. The move asks for a restart:
+the engine stops and exits with EXIT_RESTART (75), and the desktop app starts again.
 """
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ import json
 import signal
 import socket
 import sys
+import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -69,6 +74,12 @@ def _open_database(path: Path):  # type: ignore[no-untyped-def]
     return importlib.import_module("core.db").open_database(path)
 
 
+def _db_place():  # type: ignore[no-untyped-def]
+    # The database's place (CC-059): finishing a move at start, and the restart a move asks for.
+    # Imported by name, like core.db above: request handling never uses it.
+    return importlib.import_module("core.storage._dbplace")
+
+
 def _lock_library(db_path: Path) -> None:
     """Take the library's lock before anything opens the database (its safety copy and schema
     upgrade included), so a second engine on the same library is refused before it writes. A
@@ -90,6 +101,12 @@ def main(argv: list[str] | None = None) -> int:
         print("server mode needs at least one --allow-host NAME (the name browsers use to reach it)",
               file=sys.stderr)
         return 2
+    place = _db_place()
+    try:
+        args.db = place.finish_move(args.db)
+    except place.MoveFailed as e:
+        print(str(e), file=sys.stderr, flush=True)
+        return 1
     try:
         _lock_library(args.db)
     except LibraryInUse:
@@ -128,10 +145,17 @@ def main(argv: list[str] | None = None) -> int:
         # uvicorn shuts down on SIGTERM, then raises the signal again; exit through finally, so
         # the scheduler and the job runner stop cleanly.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        place.restart_requested.clear()
+
+        def restart_when_asked() -> None:           # a database move: stop once the answer has gone out
+            place.restart_requested.wait()
+            time.sleep(0.5)
+            server.should_exit = True
+        threading.Thread(target=restart_when_asked, name="restart-watch", daemon=True).start()
         server.run(sockets=[sock])
     finally:
         runtime.stop_engine()
-    return 0
+    return place.EXIT_RESTART if place.restart_requested.is_set() else 0
 
 
 if __name__ == "__main__":

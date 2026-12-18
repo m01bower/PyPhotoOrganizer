@@ -67,6 +67,16 @@ def main(argv: list[str]) -> int:
         # (v2/packaging) carries its own and must not pick up stray modules from the cwd.
         sys.path.insert(0, os.getcwd())
     db_path = _db_argument(engine_args)
+    if db_path is not None:
+        # A database move the operator chose (CC-059) is finished before anything makes or opens it:
+        # with --create-db, a new empty database must never be made where the moved one is going.
+        from core.storage import _dbplace
+
+        try:
+            _dbplace.finish_move(db_path)
+        except _dbplace.MoveFailed as e:
+            print(str(e), file=sys.stderr, flush=True)
+            return 1
     if create and db_path is not None:
         # The library's lock first, so a second engine never creates or opens the database at
         # the same time; api's main takes the same lock again, which is a no-op in this process.

@@ -59,12 +59,22 @@ def choose_root(db: Database, kind: str, year: str, size: int) -> int:
             return int(row[0])
     roots = db.query("SELECT id, fill_limit_pct FROM StorageRoots WHERE kind = ? AND status = 'active' "
                      "ORDER BY position IS NULL, position, id", (kind,))
+    gone: tuple[int, Path] | None = None
     for r in roots:
         try:
-            if _has_room(storage.root_location(db, r["id"]), size, r["fill_limit_pct"]):
+            top = storage.root_location(db, r["id"])
+            if not top.is_dir():
+                gone = gone or (int(r["id"]), top)
+                continue
+            if _has_room(top, size, r["fill_limit_pct"]):
                 return int(r["id"])
         except (ServiceError, OSError):
             continue
+    if gone is not None:                    # say which folder is missing, never just "no room" (CC-059)
+        name = db.query_one("SELECT name FROM StorageRoots WHERE id = ?", (gone[0],))
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED,
+                           f"the {name[0] if name else kind} folder {gone[1]} isn't there. Connect the disk or "
+                           "choose its place in Settings, Archive and disks", {"kind": kind, "root_id": gone[0]})
     raise ServiceError(ErrorCode.PRECONDITION_FAILED, f"no {kind} disk is reachable with room left",
                        {"kind": kind})
 
@@ -105,6 +115,12 @@ def copy_to_part(db: Database, source: Path, root_id: int, folder: str, expected
     """The first half of copy_verified, safe to run for many files at once: copy the source into
     root/folder under a hidden temporary name and check the copy read back. Returns the temporary file."""
     target_dir = storage.resolve(db, root_id, folder)
+    top = storage.root_location(db, root_id)
+    if not top.is_dir():                    # never make the disk's own folder again: it is missing (CC-059)
+        name = db.query_one("SELECT name FROM StorageRoots WHERE id = ?", (root_id,))
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED,
+                           f"the {name[0] if name else 'archive'} folder {top} isn't there. Connect the disk or "
+                           "choose its place in Settings, Archive and disks", {"root_id": root_id})
     tmp = target_dir / f".{uuid.uuid4().hex}.part"
     try:
         target_dir.mkdir(parents=True, exist_ok=True)

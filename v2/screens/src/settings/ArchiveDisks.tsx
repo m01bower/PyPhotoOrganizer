@@ -17,6 +17,8 @@ import type { RootKind, SpecialKind, StorageRoot, StorageRootChanges, TidyPrevie
 import { desktopFolderPicker } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { PlaceChooser } from "./PlaceChooser";
+import { useSetupScreen } from "../setup/SetupGate";
+import { YourFolders } from "../setup/YourFolders";
 import { ADDABLE, KIND_WORDS, folderName, isFilled, isSpecial, spaceWords, statusWords, whereWords, yearsWords } from "./words";
 
 const plain = (e: unknown): string => (e instanceof ApiCallError ? e.plain : e instanceof Error ? e.message : String(e));
@@ -46,6 +48,7 @@ export function ArchiveDisks() {
     void load();
   }, [load]);
 
+  const setup = useSetupScreen();
   const replace = (r: StorageRoot) => setRoots((list) => (list ?? []).map((x) => (x.root_id === r.root_id ? r : x)));
   const hasArchive = (roots ?? []).some((r) => r.kind === "archive");
   const disk = chosen?.kind === "disk" ? (roots ?? []).find((r) => r.root_id === chosen.rootId) ?? null : null;
@@ -65,11 +68,17 @@ export function ArchiveDisks() {
             ＋ Add a disk…
           </button>
         </div>
+        {roots !== null && <YourFolders key={roots.map((r) => `${r.root_id}:${r.status}:${r.located_here}`).join(",")} />}
         {roots === null && <p className="muted">Looking for your disks…</p>}
         {roots !== null && !hasArchive && (
           <div className="st-empty" role="note">
             <strong>No archive disk yet. Add one so imports have somewhere to go.</strong>
-            <button className="btn primary" onClick={() => setChosen({ kind: "add" })}>
+            {setup && (
+              <button className="btn primary" onClick={setup.openSetup}>
+                Set up my folders…
+              </button>
+            )}
+            <button className={`btn${setup ? "" : " primary"}`} onClick={() => setChosen({ kind: "add" })}>
               ＋ Add an archive disk…
             </button>
           </div>

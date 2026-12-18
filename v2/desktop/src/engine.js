@@ -31,6 +31,12 @@ const STOP_TIMEOUT_MS = 10_000;
 // The engine's exit code when another engine already has the library open (api/library_lock.py
 // EXIT_ALREADY_OPEN); its first line of standard error is then the plain reason for the user.
 const EXIT_ALREADY_OPEN = 3;
+// The engine's exit code asking the app to start again: the operator moved the database
+// (core/storage/_dbplace.py EXIT_RESTART); the move is finished at the next start.
+const EXIT_RESTART = 75;
+// The pointer file in the app's settings folder naming the database chosen on the Setup screen
+// (CC-059; written by the engine, core/storage/_dbplace.py). The one place that choice is kept.
+const POINTER_NAME = 'database-location.json';
 
 /** Parse one line of engine output; returns the ready event, or null for any other line. */
 function parseReadyLine(line) {
@@ -93,12 +99,32 @@ function resolvePython(engineDir, argv = [], env = process.env) {
   return process.platform === 'win32' ? 'python' : 'python3';
 }
 
-/** The database file: --db, PYPHOTO_DB, else a default file in the app's user-data folder. */
-function resolveDbPath(argv = [], env = process.env, userDataDir) {
+/** The pointer file's content ({ database, move_from }), or null when there is none or it cannot be read. */
+function readPointer(userDataDir) {
+  if (!userDataDir) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(userDataDir, POINTER_NAME), 'utf8'));
+    return data && typeof data.database === 'string' && path.isAbsolute(data.database) ? data : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Where the database is and how it was found: --db or PYPHOTO_DB ("given"), the pointer file the
+ * Setup screen wrote ("pointer", CC-059), else a default file in the app's user-data folder ("default").
+ * pending: a move the engine finishes at this start (the file is not there yet, which is not a first run). */
+function resolveDb(argv = [], env = process.env, userDataDir) {
   const given = argValue(argv, '--db') || env.PYPHOTO_DB;
-  if (given) return path.resolve(given);
+  if (given) return { path: path.resolve(given), source: 'given', pending: false };
   if (!userDataDir) throw new Error('no database given and no user-data folder to put one in');
-  return path.join(userDataDir, DEFAULT_DB_NAME);
+  const pointer = readPointer(userDataDir);
+  if (pointer) return { path: path.resolve(pointer.database), source: 'pointer', pending: !!pointer.move_from };
+  return { path: path.join(userDataDir, DEFAULT_DB_NAME), source: 'default', pending: false };
+}
+
+/** The database file: --db, PYPHOTO_DB, the pointer file, else a default file in the app's user-data folder. */
+function resolveDbPath(argv = [], env = process.env, userDataDir) {
+  return resolveDb(argv, env, userDataDir).path;
 }
 
 /** The built screens folder (v2/screens/dist), or null when the screens are not built yet. */
@@ -186,7 +212,7 @@ function whichOnPath(name, env = process.env) {
  * Resolves to { ready, child, stop(), exited } where exited is a promise of { code, signal }.
  */
 function startEngine(opts) {
-  const { python, exe, engineDir, dbPath, createDb = false, standins, screensDir, exiftoolDir = null,
+  const { python, exe, engineDir, dbPath, dbSource = null, createDb = false, standins, screensDir, exiftoolDir = null,
           port = 0, timeoutMs = READY_TIMEOUT_MS, onLog = () => {} } = opts;
   const engineArgs = ['--db', dbPath, '--port', String(port)];
   if (standins) engineArgs.push('--standins', standins);
@@ -198,6 +224,9 @@ function startEngine(opts) {
 
   const env = { ...process.env, PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1' };
   delete env.PYPHOTO_STANDINS; // only the --standins argument decides
+  // How the database was found (CC-059): only one the app found itself may be moved by the engine.
+  if (dbSource) env.PYPHOTO_DB_SOURCE = dbSource;
+  else delete env.PYPHOTO_DB_SOURCE;
   if (exe) {
     // The frozen engine must not pick up a Python installation's settings.
     for (const k of ['PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONUSERBASE']) delete env[k];
@@ -310,6 +339,6 @@ function errorDetail(error) {
   return `${error.message}\n\n${error.engineOutput.slice(-2000)}`;
 }
 
-module.exports = { startupError, errorDetail, EXIT_ALREADY_OPEN, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath,
+module.exports = { startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };

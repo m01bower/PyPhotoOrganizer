@@ -123,3 +123,49 @@ test('progress lines keep the start-up wait open; a quiet engine still times out
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the pointer file the Setup screen writes names the database at every start (CC-059)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-pointer-'));
+  try {
+    assert.deepStrictEqual(engine.resolveDb([], {}, dir), { path: path.join(dir, engine.DEFAULT_DB_NAME), source: 'default', pending: false });
+    fs.writeFileSync(path.join(dir, engine.POINTER_NAME), JSON.stringify({ database: '/photos/Database/PyPhotoOrganizer.pyphoto.db' }));
+    assert.deepStrictEqual(engine.resolveDb([], {}, dir), { path: path.resolve('/photos/Database/PyPhotoOrganizer.pyphoto.db'), source: 'pointer', pending: false });
+    fs.writeFileSync(path.join(dir, engine.POINTER_NAME), JSON.stringify({ database: '/photos/Database/x.db', move_from: '/old/x.db' }));
+    assert.strictEqual(engine.resolveDb([], {}, dir).pending, true);
+    assert.strictEqual(engine.resolveDb(['--db', '/given.db'], {}, dir).source, 'given');        // a name given wins
+    fs.writeFileSync(path.join(dir, engine.POINTER_NAME), '{not json');
+    assert.strictEqual(engine.resolveDb([], {}, dir).source, 'default');                      // unreadable: the default
+    fs.writeFileSync(path.join(dir, engine.POINTER_NAME), JSON.stringify({ database: 'relative.db' }));
+    assert.strictEqual(engine.resolveDb([], {}, dir).source, 'default');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a database move is finished at the next start, before anything opens it (CC-059)', { timeout: 120_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-move-'));
+  const config = path.join(dir, 'config');
+  const settings = path.join(config, 'PyPhotoOrganizer');
+  const oldDb = path.join(dir, 'old', 'PyPhotoOrganizer.pyphoto.db');
+  const newDb = path.join(dir, 'Base', 'Database', 'PyPhotoOrganizer.pyphoto.db');
+  const saved = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = config;
+  try {
+    const a = await engine.startEngine({ python, engineDir, dbPath: oldDb, createDb: true, standins: 'all' });
+    await a.stop();
+    fs.mkdirSync(settings, { recursive: true });
+    fs.writeFileSync(path.join(settings, engine.POINTER_NAME), JSON.stringify({ database: newDb, move_from: oldDb }));
+    const found = engine.resolveDb([], {}, settings);
+    assert.deepStrictEqual(found, { path: newDb, source: 'pointer', pending: true });
+    const b = await engine.startEngine({ python, engineDir, dbPath: found.path, dbSource: found.source, createDb: true, standins: 'all' });
+    await b.stop();
+    assert.ok(fs.existsSync(newDb), 'the database is in its new place');
+    assert.ok(!fs.existsSync(oldDb) && fs.existsSync(oldDb + '.moved'), 'the old file is kept, renamed');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(settings, engine.POINTER_NAME), 'utf8')), { database: newDb });
+    assert.ok(fs.existsSync(newDb + '.lock'), 'the lock follows the database');
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

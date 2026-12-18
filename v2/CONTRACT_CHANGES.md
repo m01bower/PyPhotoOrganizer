@@ -1190,3 +1190,63 @@ the engine-only `run_set_review_status`. Owners to build:
   src/__tests__/openFiles.test.tsx.
 - Who is affected: archive (C5), the desktop wrapper (C18), the screens.
 - Status: done
+
+### CC-059 · First-start Setup: one base folder, PhotoVault, VideoVault, PhotoRevisions and DeletedVault
+- Asked by: the operator through the orchestrator, 2026-12-18 ("This startup needs to be easy, fast and work"); built by
+  the setup builder, acting for the architect.
+- Why: on a fresh library the operator chose a folder for the archive in Settings › Add a disk; the desktop folder
+  picker answered with the folder above it (the base folder holding the PhotoVault, VideoVault and PriorRevisions
+  folders they had made), the screen never showed the path back, the archive was filed straight into that base folder,
+  and "<folder> - Delete vault" and "<folder> - Prior revisions" were made beside it unasked.
+- Change:
+  - `storage.get_setup(base=None) -> SetupState{needed, archived_files, base, folders: [SetupFolderCheck]}`: needed when
+    no active archive folder is found on this computer and nothing is archived yet. Then folders are the four defaults
+    under base (given, or "PyPhotoOrganizer" in the home Pictures folder, or on another writable local disk with clearly
+    more free room; another system's disk and network shares left out). Otherwise the four in use with their places.
+  - `storage.preview_setup(folders: [SetupFolder{kind, name, path}]) -> [SetupFolderCheck]`: exists, files, folders,
+    counted_all (stops at 100,000), free_bytes, problem in plain words (not a full path, a file, a network share by
+    UNC path or mount type, cannot be written to, a bad name, the same folder as another, inside another).
+  - `storage.set_up_folders(folders, use_anyway: [SetupKind]) -> [StorageRoot]`: makes each missing folder (and those
+    above it), checks each by writing a file, then in one transaction retires earlier roots of the four kinds and
+    records the four roots (named as given) with this computer's locations, and turns videos_on_own_disks on, all
+    through the audit route. A folder that holds anything needs its kind in use_anyway (PRECONDITION_FAILED, details
+    {"needs": "confirm", kind, files, folders}); INVALID_INPUT names the folder with a problem; CONFLICT once the
+    library is set up and its archive holds files; EXTERNAL_FAILED when making, writing or recording fails, after
+    removing every folder the call made: nothing is recorded and nothing falls back to another place.
+  - Setup shows full paths to the operator who chose them: an exception to D-30 the operator asked for (as CC-026's
+    tidy preview).
+  - A delete vault folder named as its root (DeletedVault) counts as its own folder (CC-026's untidy is false).
+  - Imports: start_import's refusal names why (details needs "setup": no archive yet; needs "archive_folder" with
+    root_id: "The PhotoVault folder /… isn't there. Connect the disk or choose its place in Settings, Archive and
+    disks").
+  - Archive filing: choosing a disk names a missing archive folder instead of "no room", and copying never makes a
+    disk's own folder again (`dst.mkdir(parents=True)` used to recreate a missing archive folder silently); each file
+    fails with the reason.
+  - The database's place (asked by the operator the same day): `SetupState.database: DatabasePlace{path, folder,
+    suggested, can_move, why_not}`; `storage.preview_database_place(folder, photo_folders=None) -> DatabaseCheck{folder,
+    path, exists, free_bytes, problem, same}` and `storage.set_database_place(folder) -> DatabaseMove{path, restarting}`.
+    Default: a visible "Database" folder in the base folder (never ~/.config). Refused in plain words: inside a photo
+    folder (the four in use or chosen), a network share, a disk that can be unplugged (mounted under /media or
+    /run/media, a removable device, a Windows removable drive), a sync app's folder (Dropbox, OneDrive, Google Drive,
+    Mylio and others), not writable, another database already there. The choice is kept in one place, the pointer
+    file `database-location.json` in this computer's settings folder (the Electron userData folder): the desktop app
+    (desktop/src/engine.js resolveDb) opens --db, PYPHOTO_DB, the pointer's file, else the default, and tells the
+    engine how in PYPHOTO_DB_SOURCE; only a database the app found itself may move. A move writes
+    {"database": new, "move_from": old} and the engine exits with 75 (EXIT_RESTART); the desktop app relaunches; at
+    that start, before the lock, the safety copy or --create-db, core/storage/_dbplace.finish_move (from
+    desktop/python/engine_launcher.py and api/__main__.py) copies with SQLite's backup, runs integrity_check and
+    compares every table's row count, renames into place, moves "<file>.backup/" (the backup journal) with it and
+    keeps the old file as "<name>.moved". The lock and safety copies are named from the database path, so they follow
+    it. A failed copy removes the part file, points back at the old file and stops with the reason.
+  - Screens: the Setup screen before anything else while needed (src/setup), with the database as a fifth row;
+    "Set up my folders…" on the Getting started card, the Import window and Settings › Archive and disks, which also
+    lists the four ("Your folders") and the database, with "Move the database…".
+- Tests: tests/modules/storage/test_setup.py (real engine: fresh setup, renamed and moved folders, an existing empty
+  folder, a non-empty one needing the yes, unwritable, nested, duplicate, relative, network and bad-name folders
+  refused, failures part way recording nothing and removing what was made, a gone archive replaced but not one that
+  holds photos, import refused and filing failing loudly into a missing archive folder),
+  tests/modules/storage/test_dbplace.py (the default place, refusals inside a vault folder, on a network share, an
+  unpluggable disk and a sync folder, the pointer and restart, the move finished at start, a failed copy),
+  tests/contracts/test_storage.py (stand-in and real); desktop test/engine.test.js (the pointer read at start, a move
+  finished by the real engine); Vitest src/setup/setup.test.tsx.
+- Status: done (this commit).

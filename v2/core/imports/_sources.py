@@ -227,6 +227,29 @@ def _archive_has_room() -> bool:
     return False
 
 
+def _no_archive() -> ServiceError:
+    """Why no archive disk can take the import, in the operator's words (CC-059): no folders set up yet
+    (details needs "setup"), or the archive folder is not there (needs "archive_folder", with its root)."""
+    db = runtime.db()
+    rows = db.query("SELECT r.id, r.name, l.path FROM StorageRoots r LEFT JOIN RootLocations l ON l.root_id = r.id "
+                    "AND l.machine_id = ? WHERE r.kind = 'archive' AND r.status = 'active' "
+                    "ORDER BY r.position IS NULL, r.position, r.id", (storage.machine_id(),))
+    if not rows:
+        return ServiceError(ErrorCode.PRECONDITION_FAILED, "there is no archive folder yet: set up your folders first",
+                            {"needs": "setup"})
+    for r in rows:
+        if r["path"] and not Path(r["path"]).is_dir():
+            return ServiceError(ErrorCode.PRECONDITION_FAILED,
+                                f"The {r['name']} folder {r['path']} isn't there. Connect the disk or choose its place "
+                                "in Settings, Archive and disks", {"needs": "archive_folder", "root_id": r["id"]})
+    first = rows[0]
+    if not first["path"]:
+        return ServiceError(ErrorCode.PRECONDITION_FAILED, f"this computer does not know where the {first['name']} "
+                            "folder is: choose its place in Settings, Archive and disks",
+                            {"needs": "archive_folder", "root_id": first["id"]})
+    return ServiceError(ErrorCode.PRECONDITION_FAILED, "no archive disk with room is connected to this machine")
+
+
 def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
     """Validate a request (the errors of start_import, except CONFLICT)."""
     if not isinstance(request, dict):
@@ -273,7 +296,7 @@ def check_request(ctx: RequestContext, request: ImportRequest) -> Choices:
     if not exiftool.available():
         raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
     if not _archive_has_room():
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no archive disk with room is connected to this machine")
+        raise _no_archive()
     return Choices(out, originals, bool(request.get("skip_videos", False)),
                    bool(request.get("include_subfolders", True)), names, size, speed)
 

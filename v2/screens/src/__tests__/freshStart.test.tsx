@@ -23,12 +23,14 @@ const disk = { root_id: 1, kind: "archive", name: "Photos A", position: 1, fill_
 describe("the very first start", () => {
   it("the empty grid gives the first steps, and each button opens its window", async () => {
     engine.on("storage/list_storage_roots", () => page([]));
+    let asked = 0;   // "Not now" was chosen at start; the card offers Setup again
+    engine.on("storage/get_setup", () => ({ needed: asked++ > 0, archived_files: 0, base: "/home/you/Pictures/PyPhotoOrganizer", folders: [] }));
     render(<App />);
     const card = await screen.findByRole("region", { name: "Getting started" });
     expect(within(card).getByRole("heading", { name: "No photos yet" })).toBeInTheDocument();
     expect(within(card).getByText(/choose the disk the archive goes on/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: /Choose the archive disk/ }));
-    expect(await screen.findByRole("heading", { name: "Archive and disks" })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: /Set up my folders/ }));     // CC-059: the Setup screen
+    expect(await screen.findByRole("heading", { name: "Welcome to PyPhotoOrganizer" })).toBeInTheDocument();
   });
 
   it("with an archive disk, step 1 is ticked and Import… opens the Import window", async () => {

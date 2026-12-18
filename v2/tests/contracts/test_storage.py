@@ -157,3 +157,40 @@ def test_a_vault_is_tidied_into_its_own_folder_once(impl, ctx):
     prior = storage.get_root_in_use(ctx, "prior_revision")["root"]["root_id"]
     assert _code(storage.preview_vault_own_folder, ctx, prior) is ErrorCode.INVALID_INPUT
     assert _code(storage.preview_vault_own_folder, ctx, 999_999) is ErrorCode.NOT_FOUND
+
+
+def test_setup_on_a_library_already_set_up(impl, ctx, tmp_path):
+    """CC-059: the sample library is set up, so Setup shows the four in use and changes nothing."""
+    s = storage.get_setup(ctx)
+    assert s["needed"] is False and s["archived_files"] > 0
+    assert [f["kind"] for f in s["folders"]] == ["archive", "video", "prior_revision", "delete_vault"]
+    assert all(f["in_use"] for f in s["folders"])
+    assert _code(storage.get_setup, ctx, "relative/place") is ErrorCode.INVALID_INPUT
+    folders = [{"kind": k, "name": n, "path": str(tmp_path / n)} for k, n in
+               [("archive", "PhotoVault"), ("video", "VideoVault"), ("prior_revision", "PhotoRevisions"),
+                ("delete_vault", "DeletedVault")]]
+    checks = storage.preview_setup(ctx, folders)
+    assert [c["problem"] for c in checks] == [None] * 4 and not any(c["exists"] for c in checks)
+    folders[1]["path"] = folders[0]["path"]
+    assert "same folder" in storage.preview_setup(ctx, folders)[1]["problem"]
+    assert _code(storage.preview_setup, ctx, folders[:2]) is ErrorCode.INVALID_INPUT
+    folders[1]["path"] = str(tmp_path / "VideoVault")
+    assert _code(storage.set_up_folders, ctx, folders, []) is ErrorCode.CONFLICT
+    assert not (tmp_path / "PhotoVault").exists()
+
+
+def test_the_database_place(impl, ctx, tmp_path, monkeypatch):
+    """CC-059: where the database is; never inside a photo folder; a database opened by name stays put."""
+    monkeypatch.delenv("PYPHOTO_DB_SOURCE", raising=False)
+    s = storage.get_setup(ctx)
+    assert s["database"]["path"].endswith(".db") and s["database"]["can_move"] is False and s["database"]["why_not"]
+    archive = next(f for f in s["folders"] if f["kind"] == "archive")["path"]
+    inside = storage.preview_database_place(ctx, archive + "/Database")
+    assert "inside a photo folder" in inside["problem"]
+    chosen = storage.preview_database_place(ctx, str(tmp_path / "Database"), [str(tmp_path / "PhotoVault")])
+    assert chosen["problem"] is None and chosen["path"].endswith("PyPhotoOrganizer.pyphoto.db")
+    assert "photo folder" in storage.preview_database_place(ctx, str(tmp_path / "PhotoVault" / "db"),
+                                                           [str(tmp_path / "PhotoVault")])["problem"]
+    assert "network share" in storage.preview_database_place(ctx, "//server/share/db")["problem"]
+    assert _code(storage.preview_database_place, ctx, "relative") is ErrorCode.INVALID_INPUT
+    assert _code(storage.set_database_place, ctx, str(tmp_path / "Database")) is ErrorCode.PRECONDITION_FAILED

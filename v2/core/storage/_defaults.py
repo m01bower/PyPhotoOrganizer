@@ -53,9 +53,11 @@ def _usable(path: Path) -> bool:
     return path.is_dir() and os.access(path, os.W_OK | os.X_OK)
 
 
-def _tidy_name(path: Path, kind: str) -> bool:
-    """The folder is the kind's own: named for it, alone or after the archive folder's name."""
-    return path.name.casefold().endswith(NAMES[kind].casefold())
+def _tidy_name(path: Path, kind: str, root_name: str | None = None) -> bool:
+    """The folder is the kind's own: named for it, alone or after the archive folder's name, or named
+    as its root (the first-start setup's DeletedVault, CC-059)."""
+    own = path.name.casefold()
+    return own.endswith(NAMES[kind].casefold()) or (bool(root_name) and own == str(root_name).casefold())
 
 
 def _needs(kind: str, message: str, needs: str, root_id: int | None = None) -> ServiceError:
@@ -79,8 +81,9 @@ def _in_use(kind: str) -> tuple[int, Path] | None:
 
 
 def _result(kind: str, rid: int, created: bool, folder_name: str | None, path: Path) -> EnsuredRoot:
-    return {"root": _roots.get_root(rid), "created": created, "folder_name": folder_name,
-            "untidy": kind == "delete_vault" and not _tidy_name(path, kind)}
+    root = _roots.get_root(rid)
+    return {"root": root, "created": created, "folder_name": folder_name,
+            "untidy": kind == "delete_vault" and not _tidy_name(path, kind, root["name"])}
 
 
 def _store(ctx: RequestContext, kind: str, path: Path, retire: list[int]) -> int:
@@ -238,7 +241,7 @@ def _tidy_plan(root_id: Any) -> tuple[TidyPreview, list[tuple[Any, Path, Path]]]
     if row["kind"] != "delete_vault":
         raise invalid("root_id", "only a delete vault can be tidied into its own folder")
     place = storage.root_location(runtime.db(), root_id)         # PRECONDITION_FAILED: not located here
-    needed = not _tidy_name(place, "delete_vault")
+    needed = not _tidy_name(place, "delete_vault", row["name"])
     folder = place / NAMES["delete_vault"] if needed else place
     moves, missing = [], 0
     for r in _vault_rows(root_id) if needed else []:
