@@ -113,7 +113,7 @@ describe("compare side by side", () => {
     expect(screen.getAllByText("Blank")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Choose a photo to keep" })).toBeNull(); // the board shows no finish button yet
     key("Enter", true); // Ctrl+Enter applies; nothing marked yet, so it explains
-    expect(await screen.findByText(/Nothing marked yet: D marks a photo to delete/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing to apply yet: no photo is marked/)).toBeTruthy();
     expect(engine.callsTo("merge/approve_merge")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep only B, the sharpest" }));
     await screen.findByText("You are keeping B");
