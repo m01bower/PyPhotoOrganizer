@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from core.backup import _check, _identity, _journal, _layout, _restore, _run, _scan
-from core.backup._fs import FS
+from core.backup._fs import FS, WINDOWS_READ_ONLY, WINDOWS_READ_ONLY_FIX, windows_read_only
 from core.backup._safe import TargetError, Unsafe
 from core.backup._target import Refused, Target
 from core.contracts.context import RequestContext
@@ -130,6 +130,9 @@ def set_folder(ctx: RequestContext, location: str) -> dict[str, Any]:
     except Unsafe as u:
         raise ServiceError(ErrorCode.PRECONDITION_FAILED, u.words, {"reason": "folder_unsafe"}) from u
     except TargetError as e:
+        if e.kind == "read_only" and windows_read_only(path):
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"{WINDOWS_READ_ONLY} {WINDOWS_READ_ONLY_FIX}",
+                               {"reason": e.kind, "field": "location"}) from e
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, e.words, {"reason": e.kind}) from e
     j = journal()
     settings = dict(j.get("settings", {}))

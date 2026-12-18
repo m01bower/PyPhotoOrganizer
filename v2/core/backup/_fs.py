@@ -16,7 +16,7 @@ import os
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 CHUNK = 1 << 20
 
@@ -162,9 +162,9 @@ WRITE_BACK_FUSE = {"fuse.rclone", "fuse.s3fs", "fuse.goofys", "fuse.gcsfuse", "f
                    "fuse.juicefs", "fuse.geesefs", "fuse.cloudfuse"}
 
 
-def mount_of(path: Path, mountinfo: str | None = None) -> tuple[str, set[str]] | None:
-    """(file system type, mount and super options) of the mount holding path, from /proc/self/mountinfo;
-    None where that cannot be read (not Linux)."""
+def _mount(path: Path, mountinfo: str | None) -> tuple[str, str, str, set[str]] | None:
+    """(mount point, file system type, source, mount and super options) of the mount holding path, from
+    /proc/self/mountinfo; None where that cannot be read (not Linux)."""
     if mountinfo is None:
         try:
             with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as f:
@@ -175,19 +175,91 @@ def mount_of(path: Path, mountinfo: str | None = None) -> tuple[str, set[str]] |
         target = os.path.realpath(path)
     except OSError:
         target = str(path)
-    best: tuple[int, str, set[str]] | None = None
+
+    def unescape(text: str) -> str:
+        return text.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
+    best: tuple[str, str, str, set[str]] | None = None
     for line in mountinfo.splitlines():
         left, sep, right = line.partition(" - ")
         fields, tail = left.split(), right.split()
         if not sep or len(fields) < 6 or len(tail) < 3:
             continue
-        point = fields[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+        point = unescape(fields[4])
         if target != point and not target.startswith(point.rstrip("/") + "/"):
             continue
         options = set(fields[5].split(",")) | set(tail[2].split(","))
-        if best is None or len(point) >= best[0]:
-            best = (len(point), tail[0], options)
-    return (best[1], best[2]) if best else None
+        if best is None or len(point) >= len(best[0]):
+            best = (point, tail[0], unescape(tail[1]), options)
+    return best
+
+
+def mount_entry(path: Path, mountinfo: str | None = None) -> tuple[str, str, set[str]] | None:
+    """(file system type, source, mount and super options) of the mount holding path; None where unknown."""
+    found = _mount(path, mountinfo)
+    return (found[1], found[2], found[3]) if found else None
+
+
+NTFS_TYPES = ("ntfs", "ntfs3", "fuseblk")         # fuseblk: ntfs-3g (and the rare exfat-fuse)
+
+WINDOWS_READ_ONLY = "Windows was not fully shut down (hibernated or Fast Startup)."
+WINDOWS_READ_ONLY_FIX = "Shut Windows down fully or turn off Fast Startup, then reconnect."
+
+
+def windows_read_only(path: Path, mountinfo: str | None = None) -> bool:
+    """The folder is on a Windows (NTFS) disk mounted read-only: almost always because Windows hibernated or
+    used Fast Startup, which leaves the disk marked in use; Linux then mounts it read-only."""
+    found = _mount(path, mountinfo)
+    return found is not None and found[1] in NTFS_TYPES and "ro" in found[3]
+
+
+def windows_system_partition(path: Path, mountinfo: str | None = None) -> bool:
+    """The folder is on a partition that holds Windows itself (its root has Windows/System32, or
+    pagefile.sys or hiberfil.sys): a partition of this very computer."""
+    found = _mount(path, mountinfo)
+    if found is None or found[1] not in NTFS_TYPES + ("vfat", "exfat"):
+        return False
+    root = Path(found[0])
+    try:
+        names = {n.lower(): n for n in os.listdir(root)}
+    except OSError:
+        return False
+    if "pagefile.sys" in names or "hiberfil.sys" in names:
+        return True
+    windows = names.get("windows")
+    if windows is None:
+        return False
+    try:
+        return any(n.lower() == "system32" for n in os.listdir(root / windows))
+    except OSError:
+        return False
+
+
+def mount_of(path: Path, mountinfo: str | None = None) -> tuple[str, set[str]] | None:
+    """(file system type, mount and super options) of the mount holding path; None where unknown."""
+    found = mount_entry(path, mountinfo)
+    return (found[0], found[2]) if found else None
+
+
+def ctime_is_real(fstype: str | None) -> bool:
+    """Whether the file system's change times are the disk's own, which no copy can keep. Network and
+    user-space file systems (fuse.rclone, fuse.sshfs and the like) often give the modified time instead, so a
+    folder copied with its times kept looks unchanged there. ntfs-3g (fuseblk) keeps real change times."""
+    return not (fstype or "").startswith("fuse.")
+
+
+def disk_identity(path: Path, mountinfo: str | None = None) -> list[Any] | None:
+    """What tells one disk behind a folder from another where change times cannot: the mount's type and
+    source (the server and path, or the device) and the file system's size. A folder copied to another disk
+    (a bigger one, another path) has another; a remount of the same disk has the same. None where unknown."""
+    found = mount_entry(path, mountinfo)
+    if found is None:
+        return None
+    try:
+        sv = os.statvfs(path)
+        size = sv.f_blocks * sv.f_frsize
+    except OSError:
+        size = -1
+    return [found[0], found[1], size]
 
 
 def write_back_cache(path: Path, mountinfo: str | None = None) -> str | None:

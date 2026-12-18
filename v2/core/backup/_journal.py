@@ -140,6 +140,11 @@ class Journal:
                       "CONFLICT (target, sha256) DO UPDATE SET size = excluded.size, checked = excluded.checked, "
                       "ctime_ns = excluded.ctime_ns", (target, sha, size, utc_now(), ctime_ns))
 
+    def forget_checked(self, target: str) -> None:
+        """Every backup file of target must be read back again before it counts as checked."""
+        with self.tx() as c:
+            c.execute("DELETE FROM objects WHERE target = ?", (target,))
+
     def object_gone(self, target: str, sha: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM objects WHERE target = ? AND sha256 = ?", (target, sha))

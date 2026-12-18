@@ -212,17 +212,26 @@ def test_schema_3_database_gains_the_backup_columns(tmp_path):
     db.close()
 
 
-def test_lineage_keeps_the_newest_ids_only(lib):
+def test_lineage_never_trims_published_ids_and_drop_takes_out_unpublished(lib):
     for _ in range(3):
         _identity.bump(lib.db, lambda g: f"id-{g}")
     assert _identity.identity(lib.db).lineage == ["id-1", "id-2", "id-3"]
-    old = _identity.LINEAGE_KEEP
-    try:
-        _identity.LINEAGE_KEEP = 2
+    for _ in range(200):
         _identity.bump(lib.db, lambda g: f"id-{g}")
-    finally:
-        _identity.LINEAGE_KEEP = old
-    assert _identity.identity(lib.db).lineage == ["id-3", "id-4"] and _identity.identity(lib.db).generation == 4
+    me = _identity.identity(lib.db)
+    assert len(me.lineage) == 203 and me.lineage[0] == "id-1" and me.generation == 203
+    _identity.drop(lib.db, {"id-203", "id-202"})
+    me = _identity.identity(lib.db)
+    assert me.lineage[-1] == "id-201" and len(me.lineage) == 201 and me.generation == 203   # never lowered
+
+
+def test_judge_passes_over_unpublished_ids():
+    """A database restored from an older copy whose last run failed: its newest ID was never published, so the
+    wording must still say "older", from its newest published ID."""
+    me = _identity.Identity("lib", 6, ["a", "b", "phantom"], "x")
+    assert _identity.judge(me, "z", 9, ["a", "b", "z"]) == "different_database"
+    assert _identity.judge(me, "z", 9, ["a", "b", "z"], {"phantom"}) == "older_database"
+    assert _identity.judge(me, "z", 9, ["a", "z"], {"phantom"}) == "different_database"
 
 
 # -- through the service, with the engine --------------------------------------------------------

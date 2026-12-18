@@ -924,6 +924,11 @@ the engine-only `run_set_review_status`. Owners to build:
   `get_backup_status` words say "checked on this computer; the share sends it to the server later" instead of
   "everything checked" on a share that keeps writes in a cache (with a note in `warnings`). Refusal kinds are
   unchanged; "different_database" is now also given where a copy changed elsewhere had a lower generation.
+- Review 2 (2026-12-18): again inside core.backup, no change of shapes. New `warnings` texts when the folder is
+  on this laptop's own Windows partition; the `folder_read_only` problem says "Windows was not fully shut down
+  (hibernated or Fast Startup)." with "Shut Windows down fully or turn off Fast Startup, then reconnect." on a
+  read-only NTFS mount (`set_backup_folder` gives the same words); a new problem key `snapshot:<line>:<id>:seal`
+  (kind damaged_in_backup) for an older snapshot whose CHECKED.json is damaged.
 
 ### CC-048 · The export preview counts each outcome once, and says the Lightroom note only when it applies
 - Asked by: the operator through the export builder, 2026-12-17 ("4 photos, 4 files in all ... Photo 970: Copied, with

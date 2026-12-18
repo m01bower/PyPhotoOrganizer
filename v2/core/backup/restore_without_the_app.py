@@ -93,9 +93,38 @@ def canonical_sealed(body):
     return canonical(dict(body, self=hashlib.sha256(canonical(body)).hexdigest()))
 
 
+RESERVED = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
+
+
 def safe(part):
+    """A name Windows file systems (NTFS, FAT, exFAT) accept, as the app restores it: characters they refuse
+    become _, trailing dots and spaces go, and the names Windows keeps for devices (CON, NUL, COM1, with any
+    extension) get a _ in front."""
     part = re.sub(r'[<>:"|?*\x00-\x1f]', "_", part).rstrip(" .")
-    return part or "_"
+    if not part or part.split(".")[0].rstrip(" ").upper() in RESERVED:
+        part = "_" + part
+    return part
+
+
+def place(src, out):
+    """Copy src to out, or to "name (2).ext" and so on when out is taken; returns where it went."""
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    stem, ext = os.path.splitext(out)
+    n = 1
+    while True:
+        try:
+            with open(out, "xb") as f, open(src, "rb") as g:
+                shutil.copyfileobj(g, f, 1 << 20)
+            return out
+        except FileExistsError:
+            n += 1
+            out = "%s (%d)%s" % (stem, n, ext)
+        except OSError:
+            try:
+                os.unlink(out)
+            except OSError:
+                pass
+            raise
 
 
 def main(argv):
@@ -144,19 +173,23 @@ def main(argv):
         roots[int(k)] = "%s %s" % (k, safe((v.get("name") if isinstance(v, dict) else None) or "disk"))
     done = 0
     for root_id, rel, digest, size, flag in manifest["files"]:
-        parts = [roots.get(int(root_id), "%s disk" % root_id)] + [safe(p) for p in rel.split("/")]
-        out = os.path.join(dest, "files", *parts)
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        if os.path.exists(out):
-            stem, ext = os.path.splitext(out)
-            n = 2
-            while os.path.exists("%s (%d)%s" % (stem, n, ext)):
-                n += 1
-            out = "%s (%d)%s" % (stem, n, ext)
-        try:
-            shutil.copyfile(os.path.join(root, "objects", digest[:2], digest), out)
-        except OSError as exc:
-            print("Missing in the backup: %s (%s)" % (rel, exc.strerror or exc))
+        src = os.path.join(root, "objects", digest[:2], digest)
+        if not os.path.isfile(src):
+            print("Missing in the backup: %s" % rel)
+            bad += 1
+            continue
+        top = roots.get(int(root_id), "%s disk" % root_id)
+        out, error = None, None
+        # The name as it was; a disk that refuses it (NTFS, FAT and exFAT refuse CON, a:b, a trailing dot)
+        # gets the safe name, as the app restores it.
+        for parts in ([top] + rel.split("/"), [top] + [safe(p) for p in rel.split("/")]):
+            try:
+                out = place(src, os.path.join(dest, "files", *parts))
+                break
+            except OSError as exc:
+                out, error = None, exc
+        if out is None:
+            print("Could not be written to the folder restored into: %s (%s)" % (rel, error.strerror or error))
             bad += 1
             continue
         if sha256(out) != digest:

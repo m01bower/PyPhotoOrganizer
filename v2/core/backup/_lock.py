@@ -28,6 +28,22 @@ from core.backup._safe import TargetError, nonce, target_error
 from core.db.connection import utc_now
 from core.shared.jobs import process_start
 
+def awake_clock() -> float:
+    """Seconds on a clock that keeps counting while the computer sleeps or hibernates (CLOCK_BOOTTIME on
+    Linux; CLOCK_MONOTONIC on macOS and the BSDs, which counts sleep there; time.monotonic elsewhere). The
+    heartbeat's age is measured on it: Linux's monotonic clock stops while the laptop is suspended, so a run
+    woken after an hour would think its heartbeat went out a moment ago, while another computer has
+    rightly taken the lock as stale."""
+    for name in ("CLOCK_BOOTTIME", "CLOCK_MONOTONIC"):
+        clock = getattr(time, name, None)
+        if clock is not None:
+            try:
+                return time.clock_gettime(clock)
+            except OSError:
+                continue
+    return time.monotonic()
+
+
 HEARTBEAT = 15.0
 WAIT = 40.0
 STALE = 600.0
@@ -58,7 +74,7 @@ class Lock:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lost = False
-        self._last_beat = time.monotonic()
+        self._last_beat = awake_clock()
         self._io = threading.Lock()
 
     def _content(self) -> bytes:
@@ -157,7 +173,7 @@ class Lock:
         if not self._is_mine():          # a share whose "create only if new" is not reliable
             return False
         _LIVE.add(self.nonce)
-        self._last_beat = time.monotonic()
+        self._last_beat = awake_clock()
         self._thread = threading.Thread(target=self._beat, name="backup-lock", daemon=True)
         self._thread.start()
         return True
@@ -206,7 +222,7 @@ class Lock:
                         self.fs.write(f, self._content())
                         self.fs.fsync(f)
                     self.fs.replace(tmp, self.path)
-                    self._last_beat = time.monotonic()
+                    self._last_beat = awake_clock()
                 except OSError:
                     pass                  # the folder went away: the run finds out at its next step
 
@@ -221,7 +237,7 @@ class Lock:
             raise LockLost("another run took over the backup folder")
         # A heartbeat that has not got through for half the stale time: another computer may already count
         # this lock as stale, so nothing more is made visible.
-        if self.stale > 0 and time.monotonic() - self._last_beat > max(self.stale / 2, self.heartbeat * 2):
+        if self.stale > 0 and awake_clock() - self._last_beat > max(self.stale / 2, self.heartbeat * 2):
             raise LockLost("the lock's heartbeat could not be written for too long")
 
     def release(self) -> None:

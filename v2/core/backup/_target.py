@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core.backup import _layout
-from core.backup._fs import FS, write_back_cache
+from core.backup._fs import FS, ctime_is_real, disk_identity, mount_entry, windows_system_partition, write_back_cache
 from core.backup._journal import Journal
 from core.backup._safe import Copied, RateLimit, TargetError, Unsafe, is_temp, put_bytes, put_file, target_error
 from core.db.connection import utc_now
@@ -54,6 +54,16 @@ class Candidate:
     root_id: int
     rel: str
     recorded: bool
+
+
+WINDOWS_SYSTEM_NOTES = (
+    "This folder is on this laptop's own Windows partition. It is inside this laptop, so it does not protect "
+    "against theft, fire or the laptop dying: keep a backup on another disk or the home server too.",
+    "Turn off Windows Fast Startup (Control Panel › Power Options › Choose what the power buttons do). With it "
+    "on, Windows leaves this partition half-closed, and this computer can then only read it.",
+    "Windows tools such as “Reset this PC” or reinstalling Windows may wipe this partition, and the backup "
+    "with it.")
+"""Warnings only (Settings › Backup): backing up there is allowed."""
 
 
 @dataclass
@@ -112,6 +122,19 @@ class Target:
                           details={"library_name": name})
         self.target_id = str(info["target_id"])
 
+    def refresh_script(self) -> None:
+        """The folder's restore_without_the_app.py as this version of the app has it (fixes reach old backups)."""
+        script = Path(__file__).with_name("restore_without_the_app.py").read_bytes()
+        try:
+            same = self.fs.read_bytes(self.root / "restore_without_the_app.py") == script
+        except OSError:
+            same = False
+        if not same:
+            try:
+                put_bytes(self.fs, self.root / "restore_without_the_app.py", script, replace=True)
+            except (OSError, TargetError, Unsafe):
+                pass                                       # the run finds out at its next write
+
     def read_info(self) -> dict[str, Any] | None:
         raw: bytes | None
         try:
@@ -166,6 +189,9 @@ class Target:
                        "once the cache has sent them. Mount it without a write cache, or use SMB or NFS with "
                        "default options, to have every file checked on the server.")
         self.write_back = reason
+        if windows_system_partition(self.root):
+            for words in WINDOWS_SYSTEM_NOTES:
+                self._warn(words)
         return reason
 
     def _warn(self, words: str) -> None:
@@ -177,6 +203,7 @@ class Target:
         """objects/ as it is now (and remove temporary files a crashed run left: we hold the lock)."""
         present: dict[str, int] = {}
         ctimes: dict[str, int] = {}
+        same_times = 0
         for e in self._scandir(_layout.objects(self.root) / ".incoming"):
             try:
                 self.fs.unlink(Path(e.path))
@@ -199,12 +226,24 @@ class Target:
                         continue
                     present[e.name] = st.st_size
                     ctimes[e.name] = st.st_ctime_ns
+                    same_times += st.st_ctime_ns == st.st_mtime_ns
         self.present = present
         self.ctimes = ctimes
         # Known good only while the file is the very one read back: same size and same ctime. A copy of the
         # folder (by hand, rsync, another disk) has new ctimes, which no copy can keep, so its files are read
         # back again before they count; a remount keeps them (the server's own change times).
         known = self.journal.checked_objects(self.target_id)
+        fstype = (mount_entry(self.root) or ("", "", set()))[0]
+        if not ctime_is_real(fstype) or (len(present) >= 3 and same_times == len(present)):
+            # Change times here are only the modified times (rclone, sshfs and other user-space file systems),
+            # which a copy keeps. Checked files then count only on the disk they were read back on: another
+            # disk (a copy by hand, another server path, another size) has every file read back again.
+            disk = disk_identity(self.root) or ["unknown"]
+            key = f"disk:{self.target_id}"
+            if self.journal.get(key) != disk:
+                self.journal.forget_checked(self.target_id)
+                self.journal.put(key, disk)
+                known = {}
         self.checked = {h: s for h, (s, c) in known.items() if present.get(h) == s and ctimes.get(h) == c}
 
     # -- one file present and checked ---------------------------------------------

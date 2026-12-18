@@ -31,12 +31,12 @@ import stat as stat_mod
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from core.backup import _identity, _layout, _prune, _scan, _snapshot
-from core.backup._fs import FS, point
+from core.backup._fs import FS, WINDOWS_READ_ONLY, WINDOWS_READ_ONLY_FIX, point, windows_read_only
 from core.backup._journal import Journal
 from core.backup._lock import Lock, LockBusy, LockLost
 from core.backup._safe import RateLimit, TargetError, Unsafe, hash_local, put_bytes, put_file, target_error
@@ -417,6 +417,9 @@ def guarded(env: Env, kind: str, body: Callable[[Env, dict[str, Any]], str]) -> 
         else:
             pkind = {"full": "folder_full", "read_only": "folder_read_only", "unsafe": "folder_unsafe"}.get(
                 e.kind, "write_failed")
+            words = e.words
+            if pkind == "folder_read_only" and windows_read_only(Path(str(env.settings.get("folder") or "."))):
+                words = WINDOWS_READ_ONLY                  # not a permissions matter: Windows is hibernated
             what = {"folder_full": "Free space on the server or disk, or choose a larger folder. Everything "
                                    "already checked is kept.",
                     "folder_read_only": "Check that this computer may write to the share (its permissions), "
@@ -424,9 +427,11 @@ def guarded(env: Env, kind: str, body: Callable[[Env, dict[str, Any]], str]) -> 
                     "folder_unsafe": "Use another share or disk, or mount the share with other options (for "
                                      "example SMB without caching). Nothing checked was lost."}.get(
                 pkind, "Nothing to do: the backup tries again later. Everything already checked is kept.")
-            env.journal.set_problem(f"folder:{pkind}", pkind, e.words, what, "folder")
+            if words == WINDOWS_READ_ONLY:
+                what = WINDOWS_READ_ONLY_FIX
+            env.journal.set_problem(f"folder:{pkind}", pkind, words, what, "folder")
             result["outcome"] = "stopped"
-            result["error"] = e.words
+            result["error"] = words
     except _snapshot.SnapshotFailed as e:
         env.journal.set_problem("folder:test_restore", "test_restore_failed", f"The test restore failed: {e}.",
                                 "The latest checked backup stays as it was. Back up again; if it fails again, "
@@ -469,9 +474,12 @@ def _run(env: Env, result: dict[str, Any]) -> str:
         if speed:
             env.journal.put("probe_speed", speed)
         tgt.check_cache()
+        tgt.refresh_script()
         env.journal.put("warnings", tgt.warnings)
         env.journal.put("write_back_cache", tgt.write_back)
         line = (env.journal.get("lines") or {}).get(tgt.target_id, _layout.MAIN_LINE)
+        settle_unpublished(env, tgt)
+        me = _identity.identity(env.db)
         # Judged by the newest snapshot-named folder, sealed or not: a damaged seal must not let an older
         # database add to (and move the pointer of) a line that went further.
         sealed = {s.snapshot_id: s for s in _layout.list_snapshots(env.fs, tgt.root, line)}
@@ -480,7 +488,8 @@ def _run(env: Env, result: dict[str, Any]) -> str:
             gen_top, id_top = max(named)
             ref = sealed.get(id_top)
             tail = ref.checked.get("lineage_tail") if ref is not None else None
-            verdict = _identity.judge(me, id_top, gen_top, tail if isinstance(tail, list) else None)
+            verdict = _identity.judge(me, id_top, gen_top, tail if isinstance(tail, list) else None,
+                                      set(env.journal.get("unpublished") or {}))
             if verdict:
                 made = ref.checked.get("made") if ref is not None else _layout.made_from_id(id_top)
                 raise _refusal(verdict, str(made or ""))
@@ -508,13 +517,22 @@ def _run(env: Env, result: dict[str, Any]) -> str:
             outcome = "nothing_new"
             result["snapshot_id"] = pub["snapshot_id"]
         else:
-            result["snapshot_id"] = _new_snapshot(env, tgt, lock, s, prev, line, me, library_id, plan, digest)
+            try:
+                result["snapshot_id"] = _new_snapshot(env, tgt, lock, s, prev, line, me, library_id, plan, digest)
+            except Exception:                              # a crash (kill, power cut) is settled by the next run
+                try:
+                    settle_unpublished(env, tgt)           # a snapshot this run never published leaves the lineage
+                except (OSError, TargetError):
+                    pass                                   # the folder went away: the next run settles it
+                raise
             outcome = "checked"
         final_plan = plan
         result["files_checked"] = spot_check(env, tgt, final_plan)
+        reported = {str(p["key"]) for p in env.journal.problems()}       # before this run's
+        final_plan.problems += [_prune.seal_problem(ln, sid) for ln, sid in _prune.unsealed(env, tgt)]
         _record_problems(env, final_plan)
         env.journal.clear_problems("folder")
-        _prune.prune(env, tgt, lock, line)
+        _prune.prune(env, tgt, lock, line, reported)
         point("pruned")
         _prune.collect(env, tgt, lock)
         point("collected")
@@ -526,11 +544,56 @@ def _run(env: Env, result: dict[str, Any]) -> str:
         lock.release()
 
 
+def settle_unpublished(env: Env, tgt: Target) -> None:
+    """Snapshot IDs given by runs that did not finish (journal "unpublished", by backup folder): one this
+    folder holds was published after all and stays in the lineage; any other is dropped from it, so failed
+    runs never fill the lineage, and its newest ID is always a published snapshot."""
+    pending: dict[str, str] = dict(env.journal.get("unpublished") or {})
+    mine = {sid for sid, target in pending.items() if target == tgt.target_id}
+    if not mine:
+        return
+    try:
+        held = {n for ln in _layout.list_lines(env.fs, tgt.root) for n in _layout.snapshot_names(env.fs, tgt.root, ln)}
+    except OSError as exc:
+        raise target_error(exc, "listing snapshots") from exc
+    _identity.drop(env.db, mine - held)
+    for sid in mine:
+        pending.pop(sid, None)
+    env.journal.put("unpublished", pending)
+
+
+PARTS_READ_EVERY = timedelta(days=1)
+
+
 def _parts_whole(env: Env, ref: _layout.SnapshotRef, plan: Plan) -> bool:
-    """Read the newest snapshot's parts back and compare them with its CHECKED.json, every run. A part that
-    differs is reported, and the run makes a new snapshot instead of trusting it."""
+    """Make sure the newest snapshot's parts are whole, every run, at a cost that does not grow with the
+    library: the small parts (the files list, snapshot.json) are read back and compared with CHECKED.json
+    every run; the database copy (the big part: hundreds of MB over a network for a large library) has its
+    size compared every run (a missing or cut-short copy shows at once), and is read back whole once a day
+    (PARTS_READ_EVERY, by this computer's clock; again at once when the clock went back). A flipped byte
+    inside it is therefore found within a day, and by every whole-backup check. A part that differs is
+    reported, and the run makes a new snapshot instead of trusting it."""
     bad = []
+    now = env.now()
+    seen = env.journal.get("parts_read") or {}
+    last = seen.get("at") if seen.get("snapshot_id") == ref.snapshot_id else None
+    try:
+        last_t = datetime.strptime(str(last), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) if last else None
+    except ValueError:
+        last_t = None
+    read_db = last_t is None or now < last_t or now - last_t >= PARTS_READ_EVERY
+    db_size = ((_layout.read_sealed(env.fs, ref.folder / "snapshot.json") or {}).get("database") or {}).get("size")
+    if not isinstance(db_size, int):
+        read_db = True                                     # its size unknown: read it whole
     for part, want in sorted((ref.checked.get("sha256") or {}).items()):
+        if part == "library.db" and not read_db:
+            try:
+                size = env.fs.stat(ref.folder / part).st_size
+            except OSError:
+                size = None
+            if size != db_size:
+                bad.append(part)
+            continue
         try:
             got, _ = env.fs.hash_file(ref.folder / part, fresh=True)
         except OSError:
@@ -538,12 +601,15 @@ def _parts_whole(env: Env, ref: _layout.SnapshotRef, plan: Plan) -> bool:
         if got != want:
             bad.append(part)
     if bad:
+        env.journal.put("parts_read", None)
         plan.problems.append({"key": f"snapshot:{ref.line}:{ref.snapshot_id}:parts", "kind": "damaged_in_backup",
                               "words": f"Part of the newest backup ({ref.snapshot_id}) was damaged or missing "
                                        f"({', '.join(bad)}). A new backup was made in its place.",
                               "what_to_do": "Nothing to do; if it happens again, check the server's disk.",
                               "root_id": None, "rel": None, "can_restore": False})
         return False
+    if read_db:
+        env.journal.put("parts_read", {"snapshot_id": ref.snapshot_id, "at": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
     return True
 
 
@@ -584,7 +650,13 @@ def _record_problems(env: Env, plan: Plan) -> None:
 def _new_snapshot(env: Env, tgt: Target, lock: Lock, s: _scan.Scan, prev: dict[tuple[int, str], list[Any]],
                   line: str, me: _identity.Identity, library_id: str, plan_live: Plan, live_digest: str) -> str:
     made = env.now()
-    gen, sid = _identity.bump(env.db, snapshot_name(made))
+    name = snapshot_name(made)
+
+    def noted(generation: int) -> str:
+        sid = name(generation)                     # noted before the lineage holds it, so a crash cannot hide it
+        env.journal.put("unpublished", {**(env.journal.get("unpublished") or {}), sid: tgt.target_id})
+        return sid
+    gen, sid = _identity.bump(env.db, noted)
     lineage_tail = _identity.identity(env.db).lineage[-_identity.LINEAGE_TAIL:]
     point("db_bumped")
     local = env.work / f"{sid}.db"
@@ -659,6 +731,10 @@ def _new_snapshot(env: Env, tgt: Target, lock: Lock, s: _scan.Scan, prev: dict[t
     if _layout.read_checked(env.fs, final) is None or env.fs.exists(incoming):
         raise Unsafe("The finished snapshot's folder did not move as it should: this folder does not keep renames "
                      "safely.")
+    pending = dict(env.journal.get("unpublished") or {})
+    pending.pop(sid, None)
+    env.journal.put("unpublished", pending)
+    env.journal.put("parts_read", {"snapshot_id": sid, "at": meta["made"]})     # just read back whole
     point("snapshot_published")
     lock.held()
     lineage = set(_identity.identity(env.db).lineage)

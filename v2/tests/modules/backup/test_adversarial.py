@@ -386,8 +386,8 @@ def test_a_restore_while_a_backup_prunes_its_snapshot(setup, tmp_path):
     def progress(done: int, total: int, words: str) -> None:
         if done == 3 and not pruned:
             lib.import_photo()
-            pruned["r"] = run_at(lib, server, day + timedelta(days=400), keep_all_days=0, keep_daily_days=0,
-                                 keep_monthly_months=0)
+            pruned["r"] = run_at(lib, server, day + timedelta(days=_prune.KEEP_NEWEST + 1), keep_all_days=0,
+                                 keep_daily_days=0, keep_monthly_months=0)
     out = _restore.restore(FS(), root, old, tmp_path / "r", storage.machine_id(), progress, lambda: False)
     assert pruned["r"]["outcome"] == "checked"
     assert old not in {s.snapshot_id for s in inv.snapshots()}      # it really was pruned meanwhile
@@ -614,9 +614,6 @@ def test_a_safe_name_never_overwrites_another_restored_file(tmp_path, monkeypatc
 
 # -- second review (after the fixes of 741b43f) -------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 2: a clock set one year ahead (a wrong year) is under MAX_GAP (400 "
-                   "days), and CLOCK_SLACK compares 'now' with the snapshot this run just made, so history is "
-                   "aged from the wrong year and pruned, ten per run")
 def test_a_clock_one_year_ahead_never_prunes_the_history(setup):
     lib, server, inv = setup
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
@@ -652,9 +649,6 @@ def test_a_monthly_backup_keeps_bounded_history_and_ends_the_grace(setup):
     inv.check(lost_ok=True)
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 2: every run that fails after _identity.bump (disk full, folder gone, "
-                   "paused) adds an unpublished ID; after LINEAGE_KEEP of them (5000: 52 days of 15-minute retries "
-                   "on a full disk) the laptop's own newest snapshot leaves its lineage and it is refused")
 def test_failed_runs_never_make_the_laptop_a_stranger_to_its_own_backup(setup, monkeypatch):
     from core.backup import _identity
     lib, server, inv = setup
@@ -670,8 +664,6 @@ def test_failed_runs_never_make_the_laptop_a_stranger_to_its_own_backup(setup, m
     assert result["outcome"] == "checked", result.get("refusal")
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 2: one older snapshot whose CHECKED.json is damaged turns removal of "
-                   "unneeded files off for good (collect returns 0), and backup runs never say so")
 def test_a_damaged_old_seal_does_not_silently_stop_removing_old_files(setup):
     lib, server, inv = setup
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
@@ -688,8 +680,6 @@ def test_a_damaged_old_seal_does_not_silently_stop_removing_old_files(setup):
 
 @pytest.mark.skipif(not shutil.which("rclone") or not os.path.exists("/dev/fuse") or not shutil.which("fusermount"),
                     reason="needs rclone and FUSE for a real loopback mount")
-@pytest.mark.xfail(strict=True, reason="REVIEW 2: rclone FUSE mounts (seen here; sshfs and others may too) report ctime = mtime, so a folder "
-                   "copied by hand with its times kept (cp -a, rsync -a) keeps every journal 'checked' entry")
 def test_a_hand_copied_folder_behind_a_fuse_mount_is_read_again(tmp_path):
     lib = Lib(tmp_path / "laptop")
     populate(lib, 120, sidecars=0)
@@ -783,9 +773,6 @@ def test_a_real_ntfs_3g_target(tmp_path):
 
 
 @pytest.mark.skipif(not NTFS_DIR, reason="set PYPHOTO_TEST_NTFS_DIR to a folder on a scratch ntfs-3g mount")
-@pytest.mark.xfail(strict=True, reason="REVIEW 2: restore_without_the_app.py's safe() does not rename Windows "
-                   "reserved names (CON, NUL, COM1...), so restoring onto NTFS skips them, and it calls them "
-                   "'Missing in the backup' although the backup holds them")
 def test_the_standalone_restore_onto_ntfs_restores_reserved_names(tmp_path):
     base = Path(str(NTFS_DIR)) / f"review-{os.getpid()}"
     base.mkdir()

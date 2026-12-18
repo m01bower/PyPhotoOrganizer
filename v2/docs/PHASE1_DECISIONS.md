@@ -430,6 +430,22 @@ took the safe one.
   only if the bytes moved are the stale ones; a run whose heartbeat has not got through for half the
   stale time stops. The standalone restore follows lines/main/latest.json as the app does and goes on
   past a missing file; the in-app restore never writes over a file.
+- **After the second review**: a gap of more than 45 days between two snapshots ages the older ones by
+  45 days only, and after a jump of more than 7 days ages count from the snapshot before the jump until
+  the backups since it span 7 days, so a clock set a year ahead prunes nothing (backups a month apart
+  still age normally). The lineage keeps every published snapshot ID (never trimmed); an ID given by a
+  run that did not publish its snapshot is taken out again (by the run when it fails, by the next run
+  after a crash), so failed runs never make the laptop a stranger to its own backup. Where change
+  times are only modified times (fuse.* mounts such as rclone and sshfs, not ntfs-3g; or every file's
+  ctime equal to its mtime), checked files count only on the same disk (the mount's type, source and
+  size): a copy on another disk is read again. A snapshot whose CHECKED.json is damaged is reported on
+  every run, the files its files.json.gz lists stay needed (so removal of unneeded files carries on),
+  and once older than the newest 10 it is removed. The heartbeat's age is measured on CLOCK_BOOTTIME
+  (it counts suspend). The newest snapshot's small parts are read back every run, its database copy's
+  size every run and its bytes once a day. Windows disks: a read-only NTFS mount says Windows was not
+  fully shut down; a folder on this laptop's own Windows partition gets three warnings (not off-site,
+  Fast Startup, "Reset this PC") and is allowed; both restores fall back to safe names (CON, a:b) where
+  the disk refuses a name, and a backup's restore_without_the_app.py is refreshed by each run.
 - **Known limits**: a share that only pretends to flush can lose the newest work if the server loses
   power; until the next run repairs it from the laptop (missing files are found by the listing every run
   makes), the newest snapshot may then be incomplete — older snapshots are not affected. The read-back after a write may be served by a
