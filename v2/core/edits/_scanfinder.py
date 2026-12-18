@@ -352,12 +352,12 @@ def refine(gr: Gradients, quad: np.ndarray, reach: float, segments: int = 6) -> 
     return quad if any(m is None for m in out) else order(np.array(out))
 
 
-def measure(gr: Gradients, quad: np.ndarray) -> dict[str, float]:
+def measure(gr: Gradients, quad: np.ndarray, piece: bool = False) -> dict[str, float]:
     """Per side: `edge`, the share of its length where the change across it stands out; `ridge`, the
     change across it against the change 4 to 9 pixels off it, both sides; `change`, the colour and
     texture step between strips 2 to 6 pixels inside and outside, in noise units (lower quartile of 8
     segments, so it must hold all along). The weakest side's value of each is given; with `contrast`,
-    `inside` and `outside` (region_contrast, surface_share) and the shape."""
+    `inside` and `outside` (region_contrast, surface_share; `piece`: the quad is a piece's) and the shape."""
     edge, ridge, change = [], [], []
     on_t = np.array([-1.5, -0.75, 0, 0.75, 1.5])
     off_t = np.array([-9, -8, -7, -6, -5, -4, 4, 5, 6, 7, 8, 9], np.float64)
@@ -379,7 +379,7 @@ def measure(gr: Gradients, quad: np.ndarray) -> dict[str, float]:
         step = (f[:5].mean(axis=(0, 2)) - f[5:].mean(axis=(0, 2))) / gr.noise           # 8 segments by 4 features
         change.append(float(np.quantile(np.linalg.norm(step, axis=1), 0.25)))
     w, h = squared_size(quad)
-    inside, outside = surface_share(gr, quad)
+    inside, outside = surface_share(gr, quad, piece)
     return {"area": abs(cv2.contourArea(quad.astype(np.float32))) / (gr.w * gr.h),
             "corner": max(abs(x - 90) for x in corner_angles(quad)),
             "ratio": max(w, h) / max(min(w, h), 1e-9),
@@ -388,10 +388,11 @@ def measure(gr: Gradients, quad: np.ndarray) -> dict[str, float]:
             "strength": float(np.mean(edge) + 0.1 * min(np.mean(ridge), 6) + 0.05 * min(np.mean(change), 10))}
 
 
-def surface_share(gr: Gradients, quad: np.ndarray) -> tuple[float, float]:
+def surface_share(gr: Gradients, quad: np.ndarray, piece: bool = False) -> tuple[float, float]:
     """How much of a thin band just inside, and of one just outside, each side looks like the surface
     learnt from the picture's outer ring (the print finder's backdrop model; inside, not what
-    Picture.not_surface clears): the most of any side inside, the least of any side outside. A quad
+    Picture.not_surface clears, by its rule for a piece's quad when `piece`): the most of any side
+    inside, the least of any side outside. A quad
     cut short inside the print has a side with picture outside it; one reaching past the print has a
     side with surface inside it."""
     a = np.linspace(0.05, 0.95, 40)
@@ -403,7 +404,7 @@ def surface_share(gr: Gradients, quad: np.ndarray) -> tuple[float, float]:
         base = p[None, :] + a[:, None] * (q - p)[None, :]
         xs, ys = base[:, 0][None, :] + t[:, None] * n[0], base[:, 1][None, :] + t[:, None] * n[1]
         like = _sample(gr.distance, xs, ys) < gr.pic.threshold
-        like[:3] &= ~gr.pic.not_surface((xs[:3] / gr.k, ys[:3] / gr.k), (xs[3:] / gr.k, ys[3:] / gr.k))
+        like[:3] &= ~gr.pic.not_surface((xs[:3] / gr.k, ys[:3] / gr.k), (xs[3:] / gr.k, ys[3:] / gr.k), piece)
         inside.append(float(like[:3].mean()))
         outside.append(float(like[3:].mean()))
     return max(inside), min(outside)

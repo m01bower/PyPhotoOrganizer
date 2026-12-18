@@ -149,3 +149,85 @@ def test_a_print_on_wood_with_grey_along_the_frames_edge(seed):
     img, truth = _print_on_wood_over_grey(seed)
     found = _printfinder.find_prints(img)
     assert found and error(img, found[0].corners, truth) < score.GOOD_CORNER
+
+
+def _fabric(rng: np.random.Generator, h: int, w: int, level: float) -> np.ndarray:
+    """Grey cloth or leather of grey level `level`: a fine weave and soft unevenness."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    weave = 1 + 0.03 * np.sin(xx * 1.9) * np.sin(yy * 1.9) + 0.06 * generate.smooth_noise(rng, h, w, 5)
+    return (level * weave)[..., None] * np.ones(3, np.float32)
+
+
+def _lay(canvas: np.ndarray, sheet: np.ndarray, truth: np.ndarray, cut: np.ndarray | None = None) -> np.ndarray:
+    """The sheet laid on the canvas with its corners at truth (`cut`: its own 0..1 outline)."""
+    h, w = canvas.shape[:2]
+    sh, sw = sheet.shape[:2]
+    m = cv2.getPerspectiveTransform(np.array([[0, 0], [sw, 0], [sw, sh], [0, sh]], np.float32), truth)
+    alpha = cv2.warpPerspective(np.ones((sh, sw), np.float32) if cut is None else cut, m, (w, h))[..., None]
+    return canvas * (1 - alpha) + cv2.warpPerspective(sheet, m, (w, h)) * alpha
+
+
+def _done(canvas: np.ndarray, rng: np.random.Generator, truth: np.ndarray):  # type: ignore[no-untyped-def]
+    from PIL import Image
+    canvas = canvas + rng.normal(0, 2.5, canvas.shape).astype(np.float32)
+    return Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8)), [tuple(map(float, p)) for p in truth]
+
+
+def _faded_print_above_trousers(seed: int):  # type: ignore[no-untyped-def]
+    """A faded borderless print on brown wood lit by a window (glare at the top), close to the
+    table's dark front edge; below it, the bottom 40% of the frame, folded grey trousers."""
+    rng = np.random.default_rng(seed)
+    h, w = 1280, 720
+    canvas = generate.wood(rng, h, w, "wood_mid") * 0.8
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    glare = 0.8 * np.exp(-((xx - 0.3 * w) / (0.3 * w)) ** 2 - (yy / (0.25 * h)) ** 2)
+    canvas = canvas + (230 - canvas) * glare[..., None]
+    canvas[(yy > 0.55 * h) & (yy <= 0.59 * h)] *= 0.25
+    cloth = _fabric(rng, h, w, 130) * np.clip(1 + 0.5 * generate.smooth_noise(rng, h, w, 4), 0.15, 2)[..., None]
+    canvas[yy > 0.59 * h] = cloth[yy > 0.59 * h]
+    truth = np.array([[120, 230], [580, 236], [586, 690], [118, 684]], np.float32)
+    return _done(_lay(canvas, generate.scene(rng, 400, 400, "faded"), truth), rng, truth)
+
+
+def _album_page_on_a_seat(seed: int):  # type: ignore[no-untyped-def]
+    """A cream album page holding six small black-and-white photos, its right side a torn binder
+    strip with holes, on a light grey leather seat with seams; an arm along the frame's right."""
+    rng = np.random.default_rng(seed)
+    h, w = 1280, 960
+    canvas = _fabric(rng, h, w, 190) * np.array([1.0, 0.99, 0.96], np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    for at in (0.33, 0.66):
+        canvas[np.abs(xx - at * w + 0.1 * yy) < 2] *= 0.8
+    canvas[xx > 0.9 * w] = np.array([200, 160, 135], np.float32)
+    ph, pw = 760, 600
+    page = np.ones((ph, pw, 3), np.float32) * np.array([238, 233, 218], np.float32)
+    for r in range(3):
+        for c in range(2):
+            grey = generate.scene(rng, 200, 220, "colour").mean(axis=2, keepdims=True)
+            page[40 + r * 240:240 + r * 240, 40 + c * 260:260 + c * 260] = 0.6 * grey + 30
+    for y in range(20, ph - 10, 30):
+        cv2.circle(page, (pw - 22, y), 7, tuple(float(v) for v in canvas[300, 300]), -1)
+    torn = (pw - 4 - 5 * np.abs(np.sin(np.arange(ph) * 0.7)) * rng.uniform(0.5, 1, ph)).astype(int)
+    cut = (np.arange(pw)[None, :] < torn[:, None]).astype(np.float32)
+    truth = np.array([[180, 250], [780, 262], [772, 1022], [172, 1010]], np.float32)
+    return _done(_lay(canvas, page, truth, cut), rng, truth)
+
+
+@pytest.mark.parametrize("seed", [0, 2, 4])
+def test_a_faded_print_beside_a_large_fabric_region(seed):
+    """Wood with glare, the table's edge and trousers over 40% of the frame: the one backdrop spans
+    them all and a faded print looks like it, and the step at its sides is far below a paper
+    border's. It lies on the wood (the band just outside each side is one of the ring's surfaces)
+    and is unlike each surface on its own, so it is found."""
+    img, truth = _faded_print_above_trousers(seed)
+    found = _printfinder.find_prints(img)
+    assert found and error(img, found[0].corners, truth) < score.GOOD_CORNER
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_an_album_page_with_a_torn_edge_on_a_light_seat(seed):
+    """A page of several small photos is one print: the whole page, its torn binder strip
+    included, though the seat is nearly as light as the paper."""
+    img, truth = _album_page_on_a_seat(seed)
+    found = _printfinder.find_prints(img)
+    assert found and error(img, found[0].corners, truth) < score.GOOD_CORNER
