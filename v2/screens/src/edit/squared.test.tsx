@@ -10,6 +10,7 @@ import type { CropSuggestion, Edit, EditList } from "../api/types";
 import { fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { dragQuad, nudgeQuad, quadBounds, quadOk } from "./cropBox";
 import { changeWords, turnCrop } from "./engine";
+import { outlineOnPicture, pictureToPhoto } from "./cropForMe";
 
 let engine: FakeEngine;
 let pictures: { fn: string; params: Record<string, unknown> }[];
@@ -41,10 +42,10 @@ function key(k: string, extra: Partial<KeyboardEventInit> = {}) {
 }
 
 /** An engine keeping one photo's instructions; a crop with corners goes first and the straighten goes, as the real one does. */
-function editsEngine(start: Omit<Edit, "position">[] = []) {
+function editsEngine(start: Omit<Edit, "position">[] = [], quarterTurns = 0) {
   let edits: Edit[] = start.map((e, i) => ({ ...e, position: i + 1 }));
   let next = 100;
-  const listOf = (id: number): EditList => ({ photo_id: id, edits: edits.map((e, i) => ({ ...e, position: i + 1 })), quarter_turns: 0, can_undo: true, can_redo: false });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits: edits.map((e, i) => ({ ...e, position: i + 1 })), quarter_turns: quarterTurns, can_undo: true, can_redo: false });
   const squaredFirst = (e: Edit) => [e, ...edits.filter((x) => x.kind !== "crop" && x.kind !== "straighten")];
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {
@@ -125,16 +126,13 @@ describe("A print's corners, dragged one by one", () => {
 });
 
 describe("Finds the print and squares it, in the edit view", () => {
-  it("draws the real corners on the photo with no straighten, drags one freely with the loupe on the pointer, and saves one perspective crop", async () => {
-    const eng = editsEngine([
-      { edit_id: 1, kind: "straighten", name: "Straighten", params: { angle: 3 } },
-      { edit_id: 2, kind: "brightness", name: "Brightness", params: { amount: 10 } },
-    ]);
+  it("draws the real corners on the photo, drags one freely with the loupe on the pointer, and saves one perspective crop", async () => {
+    const eng = editsEngine([{ edit_id: 2, kind: "brightness", name: "Brightness", params: { amount: 10 } }]);
     engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: 3, suggestions: [SQUARES], notes: [] }));
     const view = await openEdit();
     key("C", { shiftKey: true });
     expect(await within(view).findByRole("button", { name: "Finds the print and squares it" })).toHaveAttribute("aria-pressed", "true");
-    // the picture under the corners: the photo with no straighten and no crop (the corners are on it)
+    // the picture under the corners: the photo with every change but its crop
     await waitFor(() => expect(previews().at(-1)!.params.edits).toEqual([{ kind: "brightness", params: { amount: 10 } }]));
     // the real quad, not a box: four corner handles where the print's corners are, and its outline
     expect(dots(view)).toEqual([[20, 15], [85, 10], [90, 85], [10, 80]]);
@@ -198,5 +196,92 @@ describe("Finds the print and squares it, in the edit view", () => {
     fireEvent.click(within(view).getByRole("button", { name: "Square" }));
     await waitFor(() => expect(view.querySelector(".ed-quad")).toBeNull());
     expect(view.querySelector(".ed-crop")).not.toBeNull();
+  });
+});
+
+describe("A straightened photo stays straight in the crop tool", () => {
+  const ANGLE = 3;
+  const RATIO = 4 / 3; // the crop tool picture's shape until it has loaded (EditView's first size)
+  const seen = (c: number[][]) => outlineOnPicture(c, ANGLE, RATIO).map((p) => [Math.round(p.x * 100), Math.round(p.y * 100)]);
+
+  it("the print's corners map onto the straightened picture and back, exactly", () => {
+    const shown = outlineOnPicture(CORNERS, ANGLE, RATIO);
+    const back = shown.map((p) => pictureToPhoto(p, ANGLE, RATIO));
+    back.forEach((p, i) => {
+      expect(p.x).toBeCloseTo(CORNERS[i][0], 9);
+      expect(p.y).toBeCloseTo(CORNERS[i][1], 9);
+    });
+    expect(pictureToPhoto({ x: 0.3, y: 0.4 }, null, RATIO)).toEqual({ x: 0.3, y: 0.4 });
+  });
+
+  it("Crop for me on a turned, straightened photo shows it straightened with its other changes, the corners on that picture; Crop saves the same corners as before", async () => {
+    const eng = editsEngine(
+      [
+        { edit_id: 1, kind: "straighten", name: "Straighten", params: { angle: ANGLE } },
+        { edit_id: 2, kind: "quick_fix", name: "Quick Fix", params: {} },
+        { edit_id: 3, kind: "brightness", name: "Brightness", params: { amount: 10 } },
+      ],
+      1,
+    );
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: ANGLE, suggestions: [SQUARES], notes: [] }));
+    const view = await openEdit();
+    key("C", { shiftKey: true });
+    await waitFor(() => expect(dots(view)).toHaveLength(4));
+    // the turn is the engine's (quarter turns, drawn upright); the straighten and every other change are asked for
+    await waitFor(() =>
+      expect(previews().at(-1)!.params.edits).toEqual([
+        { kind: "straighten", params: { angle: ANGLE } },
+        { kind: "quick_fix", params: {} },
+        { kind: "brightness", params: { amount: 10 } },
+      ]),
+    );
+    // never the un-straightened photo while the crop tool is open, not even for a moment
+    const straightens = previews().map((p) => (p.params.edits as { kind: string; params: { angle?: number } }[]).find((e) => e.kind === "straighten")?.params.angle);
+    expect(straightens.every((a) => a === ANGLE)).toBe(true);
+    // the corners are drawn where the print is on the straightened picture
+    expect(dots(view)).toEqual(seen(CORNERS));
+    expect(outlinePoints(view)).toEqual(seen(CORNERS));
+    // Crop untouched: the very corners the engine found, on the photo upright (the result is unchanged)
+    key("Enter");
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    expect(changes()[0]).toEqual({ fn: "edits/add_edit", params: { photo_ids: [1], edit: { kind: "crop", params: { shape: "free", orientation: "wide", corners: CORNERS } } } });
+    await waitFor(() => expect(eng.edits().map((e) => e.kind)).toEqual(["crop", "quick_fix", "brightness"]));
+  });
+
+  it("a corner dragged on the straightened picture is saved where it is on the photo upright", async () => {
+    editsEngine([{ edit_id: 1, kind: "straighten", name: "Straighten", params: { angle: ANGLE } }]);
+    engine.on("edits/find_crop_suggestions", () => ({ photo_id: 1, angle: ANGLE, suggestions: [SQUARES], notes: [] }));
+    const view = await openEdit();
+    key("C", { shiftKey: true });
+    await waitFor(() => expect(dots(view)).toHaveLength(4));
+    const frame = sized(view);
+    fireEvent.pointerDown(within(view).getByRole("button", { name: /^The print's bottom right corner/ }), { clientX: 90, clientY: 85 });
+    fireEvent.pointerMove(frame, { clientX: 95, clientY: 70 });
+    fireEvent.pointerUp(frame);
+    expect(dots(view)[2]).toEqual([95, 70]);
+    key("Enter");
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    const saved = (changes()[0].params as { edit: { params: { corners: number[][] } } }).edit.params.corners;
+    const want = pictureToPhoto({ x: 0.95, y: 0.7 }, ANGLE, RATIO);
+    expect(saved[2][0]).toBeCloseTo(want.x, 3);
+    expect(saved[2][1]).toBeCloseTo(want.y, 3);
+    expect(saved.filter((_, i) => i !== 2)).toEqual(CORNERS.filter((_, i) => i !== 2));
+  });
+
+  it("the crop tool opened by hand on a straightened photo shows the straighten and the other changes", async () => {
+    editsEngine([
+      { edit_id: 1, kind: "straighten", name: "Straighten", params: { angle: ANGLE } },
+      { edit_id: 2, kind: "quick_fix", name: "Quick Fix", params: {} },
+      { edit_id: 3, kind: "crop", name: "Crop", params: { shape: "free", orientation: "wide", left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 } },
+    ]);
+    const view = await openEdit();
+    key("c");
+    await waitFor(() => expect(view.querySelector(".ed-crop")).not.toBeNull());
+    await waitFor(() =>
+      expect(previews().at(-1)!.params.edits).toEqual([
+        { kind: "straighten", params: { angle: ANGLE } },
+        { kind: "quick_fix", params: {} },
+      ]),
+    );
   });
 });
