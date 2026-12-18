@@ -282,7 +282,18 @@ describe("Needs review window", () => {
     expect(await screen.findByText("Do you know the date?")).toBeTruthy();
     expect(screen.getByText(/taken before 2 March 2016, when the files were saved/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Year" }));
-    fireEvent.change(screen.getByLabelText("The date"), { target: { value: "1994" } });
+    // the calendar opens near the photo's date (2016); two decades back, then keys: Enter picks the
+    // year and never uses the date or moves to another group
+    fireEvent.click(screen.getByRole("button", { name: "Earlier years" }));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier years" }));
+    const y1996 = within(screen.getByRole("grid", { name: "Years" })).getByRole("gridcell", { name: "1996" });
+    y1996.focus();
+    fireEvent.keyDown(y1996, { key: "ArrowLeft" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(screen.getByLabelText("The date")).toHaveValue("1994");
+    expect(engine.callsTo("review/set_taken_date")).toHaveLength(0);
+    expect(screen.getByText("Do you know the date?")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Use 1994 for 1 photo" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [3], date: { value: "1994", precision: "year" } }));
   });

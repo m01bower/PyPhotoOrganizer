@@ -33,7 +33,7 @@ import { KIND_WORDS } from "./icons";
 import { nameProblem } from "./NewAlbumDialog";
 import { SORTS, albumPhotosFilter, allPhotosFilter, hasRules, loadAlbums, photoWords, sortChoice } from "./tree";
 import "./albumsTab.css";
-import { topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
 
 export type AlbumsStart = { kind: "wall" } | { kind: "album"; id: number } | { kind: "new"; smart: boolean };
 
@@ -167,7 +167,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   keys.current = { toWall, mode, data, selection, smart };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .modal-back, .large-view")) return;
+      if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(".popover, .modal-back, .large-view")) return;
       const k = keys.current;
       if (e.key === "Escape") {
         e.preventDefault();

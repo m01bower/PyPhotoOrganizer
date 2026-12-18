@@ -11,7 +11,8 @@ import { call } from "../api/client";
 import { plainDate } from "../api/filters";
 import type { ColourLabel } from "../api/types";
 import { useNotices } from "../state/notices";
-import { EnterDate, enteredAnswer } from "./IssuesBox";
+import { enteredAnswer } from "./IssuesBox";
+import { DatePicker } from "./DatePicker";
 import { Popover } from "./Popover";
 
 interface Props {
@@ -113,7 +114,7 @@ export function SelectionBar({ ids, staged, extra, onFavourite, onRedX, onAddToA
             {dating && (
               <Popover onClose={() => setDating(false)} className="up correct-many" label="Correct date">
                 <div className="muted small">The date for all {n} photos</div>
-                <EnterDate unit={unit} value={value} onUnit={(u) => { setUnit(u); setValue(""); }} onValue={setValue} />
+                <DatePicker precision={unit} value={value} onChange={(v, p) => { setValue(v); setUnit(p); }} onSubmit={() => void useDate()} onCancel={() => setDating(false)} />
                 <button className="btn primary wide" onClick={() => void useDate()}>
                   {enteredAnswer(unit, value) ? `Use ${plainDate(value)} for ${n} photos` : `Use this date for ${n} photos`}
                 </button>
