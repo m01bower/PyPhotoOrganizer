@@ -78,9 +78,13 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       setSources(list);
       setReview((old) => new Map(list.map((s) => [s.root_id, old.get(s.root_id) ?? s.review_first])));
       setTicked((old) => {
-        if (tickRoot !== undefined) return new Set([...old, tickRoot]);
+        // A folder just picked is imported on its own: saved sources are looked in only when ticked.
+        if (tickRoot !== undefined) return new Set([tickRoot]);
         if (old.size) return new Set([...old].filter((id) => list.some((s) => s.root_id === id)));
-        return new Set(list.filter((s) => s.is_reachable && (s.new_photo_count ?? 0) > 0).map((s) => s.root_id));
+        // Opening the window ticks a connected camera card with new photos (the board's banner), or the
+        // one source there is. Of several saved folders none is ticked: looking in them is a choice.
+        const ready = (s: ImportSource) => s.is_reachable && (s.new_photo_count ?? 0) > 0;
+        return new Set(list.filter((s) => ready(s) && (s.kind === "card" || list.length === 1)).map((s) => s.root_id));
       });
     } catch (e) {
       setSources([]);
@@ -278,12 +282,23 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   };
 
   const addSource = async (folder: string, name: string | null, kind: SourceKind): Promise<boolean> => {
+    const others = (sources ?? []).length;
+    const alone = others ? " Only it is ticked: tick a saved source as well to look for new photos there too." : "";
     try {
       const s = await call("imports/add_import_source", { folder, name, kind });
-      notify(`${s.name} added. It is ticked, ready to import.`, "done");
+      notify(`${s.name} added and ticked, ready to import.${alone}`, "done");
       await loadSources(s.root_id);
       return true;
     } catch (e) {
+      // The folder is a saved source already: pick it, on its own, instead of failing.
+      const saved = e instanceof ApiCallError && e.code === "CONFLICT" && /already a source/i.test(e.message)
+        ? sources?.find((x) => x.root_id === Number(e.details.root_id))
+        : undefined;
+      if (saved) {
+        setTicked(new Set([saved.root_id]));
+        notify(`${saved.name} is already on the list. It is ticked on its own, ready to import.`, "info");
+        return true;
+      }
       fail(e, "Adding the source");
       return false;
     }
@@ -466,6 +481,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
             </tbody>
           </table>
           <p className="iw-note">
+            Only ticked sources are imported. A folder you add is ticked on its own; tick a saved source as well to look for new photos in it too.
             Ticked sources are checked for new photos only: anything already in the archive is skipped, and its details are added to the photo already there.{" "}
             <strong>Review first</strong> holds that source's photos in staging until you approve them, with copies and similar shots grouped so you can pick the
             best. It starts as set on the Features page.

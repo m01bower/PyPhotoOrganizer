@@ -315,6 +315,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .empty-actions { display: flex; gap: 8px; margin-top: 4px; }
 .empty-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .grid-error { padding: 8px 12px; color: var(--red); }
+.just-imported-banner { display: flex; flex-shrink: 0; gap: 8px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 12px; border: 1px solid var(--amber); background: var(--amber-soft); border-radius: var(--radius); color: var(--text); }
+.just-imported-banner > svg { flex-shrink: 0; margin-top: 2px; color: var(--amber); }
 .group-head {
   display: flex;
   align-items: center;

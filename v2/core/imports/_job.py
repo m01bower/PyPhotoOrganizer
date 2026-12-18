@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from concurrent.futures import ThreadPoolExecutor
+import time
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +55,41 @@ STAGE_LABELS = {"scan": "Looking for files", "read": "Reading metadata", "filter
                 "hash": "Finding copies", "group": "Grouping copies", "score": "Judging dates",
                 "choose": "Choosing copies", "merge": "Merging metadata", "file": "Filing", "finish": "Finishing"}
 ACTIVE_JOB_STATES = ("queued", "running", "paused", "cancelling", "interrupted")
+
+
+STOP_CHECK_SECONDS = 0.2
+"""How often a running stage asks whether it should stop (Stop and Pause take effect within about 2 s)."""
+CALL_SECONDS = 0.75
+"""What one exiftool chunk or one step call aims to take: the batch size follows how fast files go, so
+a stop never waits long for the files in hand."""
+
+
+class StopCheck:
+    """job.should_stop(), asked at most every STOP_CHECK_SECONDS (each ask is a database read)."""
+
+    def __init__(self, ask: Callable[[], bool]):
+        self.ask, self.last, self.stopped = ask, 0.0, False
+
+    def __call__(self, now: bool = False) -> bool:
+        """now: ask at once, whenever the last ask was (at the end of a batch)."""
+        if not self.stopped and (now or time.monotonic() - self.last >= STOP_CHECK_SECONDS):
+            self.last = time.monotonic()
+            self.stopped = bool(self.ask())
+        return self.stopped
+
+
+class Pace:
+    """A batch size that follows how long the last batch took, aiming at CALL_SECONDS."""
+
+    def __init__(self, start: int, most: int):
+        self.most = max(1, most)
+        self.size = max(1, min(start, self.most))
+
+    def took(self, seconds: float, files: int) -> None:
+        if files <= 0:
+            return
+        per_file = max(seconds, 1e-3) / files
+        self.size = max(1, min(self.most, int(CALL_SECONDS / per_file)))
 
 
 class StepStalled(RuntimeError):
@@ -163,8 +201,15 @@ class _Run:
         self.job.progress(0, None, f"{_query.session_name(session_id)}: {STAGE_LABELS['scan']}")
         opts = _scan.WalkOptions.make(params["skip_videos"], params["include_subfolders"],
                                       params["skip_folder_names"])
-        _scan.write_plan(session_id, _query.session_root(session_id), root, _scan.walk(root, opts))
-        return True
+        stop = StopCheck(self.job.should_stop)
+        try:
+            found = _scan.walk(root, opts, stop=stop)
+        except _scan.Stopped:
+            return False
+        # Written in batches; a stop between batches leaves a part plan that a resumed scan completes
+        # (write_plan skips the files the session already has).
+        _scan.write_plan(session_id, _query.session_root(session_id), root, _until(found, stop))
+        return not stop(now=True)
 
     @staticmethod
     def workers(session_id: str, params: dict[str, Any]) -> int:
@@ -173,33 +218,50 @@ class _Run:
         return _workers.worker_count(params.get("speed", "normal"), root)
 
     def read(self, session_id: str, params: dict[str, Any]) -> bool:
+        """Step 2 on a pool of threads, in small chunks whose size follows the pace, so that Stop and
+        Pause wait only for the chunks in hand (well under 2 s). Unread files keep step 'found'."""
         root = _sources.location(_query.session_root(session_id)) or Path("/")
         workers = self.workers(session_id, params)
         label = f"{_query.session_name(session_id)}: {STAGE_LABELS['read']}"
         db = runtime.db()
         total = db.query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged' "
                              "AND step != 'failed'", (session_id,))[0]
+        stop = StopCheck(self.job.should_stop)
+        pace = Pace(8, BATCH_SIZE)
         pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="import-read")
+
+        def write(results: list[_read.ReadResult]) -> None:
+            db.write(lambda c: _read.write_results(c, session_id, results))
+            self.failed += [Failure(id=r.staging_id, code=str(ErrorCode.EXTERNAL_FAILED), reason=r.problem)
+                            for r in results if r.problem]
         try:
             while True:
                 files = _files_to_read(session_id, root, BATCH_SIZE * workers)
                 if not files:
                     return True
-                chunks = [files[i:i + BATCH_SIZE] for i in range(0, len(files), BATCH_SIZE)]
-                for chunk, future in [(c, pool.submit(_read.read_batch, c)) for c in chunks]:
-                    try:
-                        results = future.result()
-                    except Exception as exc:  # ExifTool itself failed: these files fail, the import goes on
-                        results = [_read.ReadResult(f.staging_id, f.path, problem=f"could not be read: {exc}")
-                                   for f in chunk]
-                    db.write(lambda c, r=results: _read.write_results(c, session_id, r))
-                    self.failed += [Failure(id=r.staging_id, code=str(ErrorCode.EXTERNAL_FAILED), reason=r.problem)
-                                    for r in results if r.problem]
+                waiting = deque(files)
+                running: dict[Future[tuple[list[_read.ReadResult], float]], list[_read.FileToRead]] = {}
+                while waiting or running:
+                    while waiting and len(running) < workers and not stop():
+                        chunk = [waiting.popleft() for _ in range(min(pace.size, len(waiting)))]
+                        running[pool.submit(_timed_read, chunk)] = chunk
+                    if not running:
+                        break                                   # asked to stop: the rest stay 'found'
+                    done, _ = wait(running, timeout=STOP_CHECK_SECONDS, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        chunk = running.pop(future)
+                        try:
+                            results, seconds = future.result()
+                            pace.took(seconds, len(chunk))
+                        except Exception as exc:  # ExifTool itself failed: these files fail, the import goes on
+                            results = [_read.ReadResult(f.staging_id, f.path, problem=f"could not be read: {exc}")
+                                       for f in chunk]
+                        write(results)
                 left = db.query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND status = 'Staged' "
                                     "AND step = 'found'", (session_id,))[0]
                 self.job.progress(total - left, total, label)
                 self.checkpoint(stage="read")
-                if self.job.should_stop():
+                if stop(now=True):
                     return False
         finally:
             _close_exiftool(pool, workers)
@@ -209,10 +271,14 @@ class _Run:
         _, module, name = next(s for s in STEPS if s[0] == stage)
         label = f"{_query.session_name(session_id)}: {STAGE_LABELS[stage]}"
         done_so_far = _files_past(session_id, stage)     # files this stage finished before a pause or restart
+        # Each call takes a batch sized to last about CALL_SECONDS, so Stop waits only for that batch.
+        pace = Pace(step_pool.size(), BATCH_SIZE)       # one file per worker to start; it grows with the pace
         while True:
             fn = getattr(module, name)
+            began = time.monotonic()
             progress: StepProgress = (fn(self.job.ctx, session_id) if stage == "finish"
-                                      else fn(self.job.ctx, session_id, BATCH_SIZE))
+                                      else fn(self.job.ctx, session_id, pace.size))
+            pace.took(time.monotonic() - began, progress["done"] + len(progress["failed"]))
             self.failed += list(progress["failed"])
             done_so_far += progress["done"] + len(progress["failed"])
             self.job.progress(done_so_far, done_so_far + progress["remaining"], label)
@@ -228,6 +294,20 @@ class _Run:
         totals = {sid: _query.totals(sid) for sid in session_ids}
         changed = sum(t["added"] + t["waiting"] for t in totals.values())
         return {"changed": changed, "failed": self.failed, "session_ids": session_ids, "totals": totals}
+
+
+def _timed_read(files: list[_read.FileToRead]) -> tuple[list[_read.ReadResult], float]:
+    began = time.monotonic()
+    results = _read.read_batch(files)
+    return results, time.monotonic() - began
+
+
+def _until(files: Iterable[_scan.Found], stop: Callable[[], bool]) -> Iterator[_scan.Found]:
+    """The files found, until asked to stop."""
+    for f in files:
+        if stop():
+            return
+        yield f
 
 
 def _files_past(session_id: str, stage: str) -> int:
