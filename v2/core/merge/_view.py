@@ -193,6 +193,9 @@ def view(conn: sqlite3.Connection, t: Target, kept: list[int] | None, choices: d
                "source": x["source"], "value": _fields.show(x["field"], x["value"] if x["field"] != "albums" else
                                                             _details.album_names(conn, x["value"]))}
               for x in p["fills"]]
+    # The plan fills each kept photo on its own; the operator reads one line per detail and value, not one per
+    # kept photo ("B and D are missing these 2", not the same two lines twice).
+    filled = list({(f["field"], f["value"]): f for f in reversed(filled)}.values())[::-1]
     still_blank = [_fields.LABELS[f] for f in _fields.CHOICE_FIELDS
                    if all(_fields.show(f, d.get(f)) is None for d in col_det)] if kept else []
     other = _other_details(det, col_det, kept, p) if kept else []

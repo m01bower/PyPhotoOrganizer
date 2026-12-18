@@ -166,7 +166,11 @@ def list_deleted(ctx: RequestContext, purged: bool | None, cursor: str | None,
     pos = decode_cursor(cursor)
     if pos is not None and not {"t", "i"} <= pos.keys():
         raise invalid("cursor", "the page cursor is not valid")
-    where = ["COALESCE(d.is_restored, 0) = 0", "d.photo_id IS NOT NULL"]
+    # One line a photo: its record in use (active_record), so a photo with an older record still open (two copies
+    # deleted in 2.x became one photo) is listed and counted once, as Restore and Erase treat it.
+    where = ["COALESCE(d.is_restored, 0) = 0", "d.photo_id IS NOT NULL",
+             "d.id = (SELECT MAX(x.id) FROM DeletedFiles x WHERE x.photo_id = d.photo_id "
+             "AND COALESCE(x.is_restored, 0) = 0)"]
     args: list[Any] = []
     if purged is not None:
         where.append("d.purged_timestamp IS NOT NULL" if purged else "d.purged_timestamp IS NULL")

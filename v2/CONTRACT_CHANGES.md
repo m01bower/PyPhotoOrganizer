@@ -914,3 +914,37 @@ the engine-only `run_set_review_status`. Owners to build:
   summary does not already say for all of them, and its sidecars. No photo number is shown anywhere.
 - Who is affected: checkout (L5); the Export dialog.
 - Status: done
+
+### CC-053 · Which photos have edits, for every grid's Edited badge; one line a detail in compare's filled-in list; Trash counts
+- Asked by: the operator through the screens builder, 2026-12-17 (the Edited badge was missing from albums,
+  Similar photos, compare, Needs review, the places panel and Trash; the sidebar's Trash count went stale or
+  disagreed with the Trash window; compare's "will be filled in" list repeated its lines). Built by the screens
+  builder, acting for the architect.
+- Change:
+  - `filters.list_edited_photos(ctx, photo_ids: list[PhotoId]) -> list[PhotoId]` (new, published): the IDs
+    given that have edits as `PhotoSummary.is_edited` means it (CC-040: an active instruction, or a turn or flip
+    of its own), in the order given, each once, whatever their stage (archived, waiting, in the delete vault);
+    unknown IDs left out. INVALID_INPUT for anything but a list of photo IDs, or more than 500. Stand-in: the
+    made-up library's photos (and vault) with edits. types.ts regenerated.
+  - Merge (C4) `get_merge_view` / `preview_merge`: `filled_in` holds one line per detail and value. The plan
+    fills each kept photo on its own, so with two kept every line came once per photo. `_plan` (what approve
+    writes) is unchanged. Stand-in the same.
+  - Vault `list_deleted_photos`: one line per photo, its record in use (the newest open record, as Restore and
+    Erase use it); `total` counts photos. A photo with two open records (two copies deleted in 2.x that became
+    one photo) was listed and counted twice.
+  - Ratings `list_red_x_photos`: a vault record with no restored flag (NULL) counts as in the vault, as filters
+    and the vault read it; and only photos the library shows (archived, or waiting for approval) are listed, as
+    the grid's "Marked with Red X" counts them. A marked photo whose import was rejected is in no view and cannot
+    be deleted.
+  - No schema or error change.
+- Screens: `components/Thumb.tsx` (Thumb, EditedBadge, the batched edited lookup for summaries that do not carry
+  `is_edited`) is used by PhotoCell and by every other grid and strip; the sidebar's Trash lines count from the
+  Trash window's own calls (Marked with Red X, Delete vault, and Trash = both) and load again after every change
+  and mark; the selection drops photos that leave the view after every grid load (`state/useSelectionPrune.ts`).
+- Tests: contract test `test_list_edited_photos_names_only_edited_ones` (stand-in and real); module tests
+  tests/modules/filters/test_list_edited.py, tests/modules/merge/test_filled_in_once.py,
+  tests/modules/vault/test_vault_count.py, tests/modules/ratings/test_marked_count.py; Vitest
+  src/__tests__/editedBadge.test.tsx, src/__tests__/trashAndSelection.test.tsx, src/similar/compareFillIn.test.tsx;
+  screenshots: `python -m tests.visual.shoot --scene fixes`.
+- Who is affected: filters (C8), merge (C4), vault, ratings (C10); the screens.
+- Status: done

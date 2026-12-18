@@ -27,7 +27,8 @@ export interface Marks {
   undo: () => Promise<void>;
 }
 
-export function useMarks(onUndone?: () => void): Marks {
+/** `onMarked` runs after every mark that went through (the sidebar's counts load again: Trash, ratings). */
+export function useMarks(onUndone?: () => void, onMarked?: () => void): Marks {
   const { notify, fail } = useNotices();
 
   const undo = useCallback(async () => {
@@ -64,11 +65,12 @@ export function useMarks(onUndone?: () => void): Marks {
         photoStore.patch(okIds(ids, r), (p: PhotoSummary) => ({ ...p, [field]: on }));
         const name = field === "favourite" ? "Favourite" : "Red X";
         report(`${name} ${on ? "on" : "off"}`, ids, r);
+        onMarked?.();
       } catch (e) {
         fail(e, field === "favourite" ? "Favourite" : "Red X");
       }
     },
-    [fail, report, noneChosen],
+    [fail, report, noneChosen, onMarked],
   );
 
   const toggleFavourite = useCallback((ids: number[]) => toggle("ratings/toggle_favourite", "favourite", ids), [toggle]);
@@ -81,11 +83,12 @@ export function useMarks(onUndone?: () => void): Marks {
         const r = await call("ratings/set_rating", { photo_ids: ids, rating });
         photoStore.patch(okIds(ids, r), (p) => ({ ...p, rating }));
         report(rating ? `${rating} star${rating === 1 ? "" : "s"}` : "Stars cleared", ids, r);
+        onMarked?.();
       } catch (e) {
         fail(e, "Stars");
       }
     },
-    [fail, report, noneChosen],
+    [fail, report, noneChosen, onMarked],
   );
 
   const setColour = useCallback(
@@ -95,11 +98,12 @@ export function useMarks(onUndone?: () => void): Marks {
         const r = await call("ratings/set_colour_label", { photo_ids: ids, label });
         photoStore.patch(okIds(ids, r), (p) => ({ ...p, colour_label: label }));
         report(label ? `Colour label ${label}` : "Colour label cleared", ids, r);
+        onMarked?.();
       } catch (e) {
         fail(e, "Colour label");
       }
     },
-    [fail, report, noneChosen],
+    [fail, report, noneChosen, onMarked],
   );
 
   return { toggleFavourite, toggleRedX, setRating, setColour, undo };

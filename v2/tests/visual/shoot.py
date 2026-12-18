@@ -27,6 +27,8 @@ Delete always has a delete vault (CC-026); a scene's "prepare" (a function of te
 "module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028). turn-heic: Turn left on a generated HEIC, written into the file.
 compare-again: a stack of six decided, then its three kept compared again (CC-046).
 empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
+fixes: the Edited badge in albums, Similar photos, compare and Trash; the sidebar's Trash counts and the selection
+bar after a delete; compare's filled-in list once (CC-053).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
 written into the repository. Not collected by pytest (no test_ files).
 """
@@ -201,6 +203,21 @@ SCENES: dict[str, dict] = {
             ("CropForMeCorners", "EditView", "Cropped square, then straightened by hand: the corners crop offered live"),
             ("CropForMeCornersDone", "EditView", "The corners crop shown and accepted: the crop now after the straighten, as it was shown"),
             ("StraightenAgain", "EditView", "The crooked print turned, Straighten for me, Crop for me in 4 : 3 accepted, then Straighten for me again: still drawn"),
+        ],
+    },
+    "fixes": {
+        "library": "boards",
+        "prepare": "scene_fixes:edited",
+        "title": "The Edited badge in every grid, the sidebar's Trash counts and the selection after a delete, and "
+                 "compare's filled-in list once (CC-053)",
+        "shots": [  # (script in boards/fixes.js, board compared, what the shot shows); in this order
+            ("FixEditedHandPicked", "AlbumsHandPicked", "A hand-picked album: edited photos carry the pencil badge"),
+            ("FixEditedSmart", "AlbumsPicasa", "A smart album: the same badge"),
+            ("FixEditedSimilar", "PhotoReviewSimilar", "Similar photos: the stacks' strips and the chosen stack, edited ones badged"),
+            ("FixEditedTrash", "DeleteMarked", "Trash: marked and vault photos with edits show the badge"),
+            ("FixCompareDetails", "CompareKeep", "Compare, C to Trash: A and B kept, each filled-in detail listed once; the badge in the headings"),
+            ("FixDeleteWindow", "DeleteVault", "Four selected and marked, two unticked, Delete: the window's counts after the delete"),
+            ("FixDeleteGrid", "PhotoReview", "Back in Photos: the sidebar's Trash counts match the window; 2 selected, the deleted ones gone"),
         ],
     },
     "compare-grid": {

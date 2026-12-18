@@ -69,6 +69,25 @@ def summaries(ctx: RequestContext, ids: list[int]) -> list[PhotoSummary]:
     return [_summary(rows[i], _edited(ctx, rows[i])) for i in ids if i in rows]
 
 
+EDITED_BATCH = 500
+_EDITED = ("SELECT p.photo_id, p.media_kind, "
+           "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
+           "EXISTS (SELECT 1 FROM ChangeLog c WHERE c.target_type = 'photo' AND c.target_id = CAST(p.photo_id AS TEXT) "
+           "AND c.field IN ('orientation', 'applied_rotation')) AS turned "
+           "FROM PhotoFields p WHERE p.photo_id IN (SELECT value FROM json_each(?))")
+
+
+def list_edited(ctx: RequestContext, photo_ids: Any) -> list[PhotoId]:
+    """The photos among photo_ids that have edits (CC-053), whatever their stage: the same test as is_edited."""
+    if not isinstance(photo_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of photo IDs is needed")
+    if len(photo_ids) > EDITED_BATCH:
+        raise invalid("photo_ids", f"at most {EDITED_BATCH} photos at a time")
+    ids = list(dict.fromkeys(photo_ids))
+    rows = {r["photo_id"]: r for r in runtime.db().query(_EDITED, (json.dumps(ids),))}
+    return [i for i in ids if i in rows and _edited(ctx, rows[i])]
+
+
 def _edited(ctx: RequestContext, r: Any) -> bool:
     """Has edits (CC-040): an active instruction, or an edit state that is not "" (images.run_get_edit_state,
     CC-029), so a photo only turned or flipped counts. Only a photo that was ever turned in the app is asked

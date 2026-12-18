@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { call, photoImage } from "../api/client";
+import { Thumb } from "./Thumb";
 import { issueSeriousness, issueWords, sortIssues } from "../api/filters";
 import type { PhotoDetail } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
@@ -324,7 +325,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           const lvl = p ? waitingLevel(p) : null;
           return (
             <button key={id} className={`strip-cell${id === current ? " on" : ""}`} onClick={() => setCurrent(id)} aria-label={p?.file_name ?? `Photo ${id}`}>
-              {p && <img src={photoImage(p, "small")} alt="" />}
+              {p && <Thumb photo={p} size="small" />}
               {p?.red_x && <RedX />}
               {p && (lvl || p.has_issue) && <span className={`strip-dot ${lvl ? `level-${lvl}` : "issue"}`} title={lvl ? `Date level ${lvl}` : "Has an issue"} />}
             </button>

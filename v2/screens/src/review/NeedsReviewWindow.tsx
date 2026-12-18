@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Images, Maximize2 } from "lucide-react";
 import { call, photoImage } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
 import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
 import { takenWords } from "../components/IssuesBox";
@@ -545,7 +546,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
               <ChevronRight size={14} className="rv-chev" aria-hidden="true" />
               <span className="rv-strip">
                 {(strips[g.group_id] ?? []).map((p) => (
-                  <img key={p.photo_id} alt="" src={photoImage(p, "small")} />
+                  <Thumb key={p.photo_id} photo={p} size="small" inline />
                 ))}
               </span>
               <span className="rv-group-words">
@@ -743,7 +744,7 @@ function ReviewThumb({ item, move, ticked, focused, onTick, onFocus, onOpen }: {
   return (
     <div className={`rv-thumb${ticked ? "" : " off"}${focused ? " focused" : ""}`}>
       <span className="rv-thumb-pic">
-        <img alt={item.photo.file_name} src={photoImage(item.photo, "small")} onClick={onFocus} onDoubleClick={onOpen} />
+        <Thumb photo={item.photo} size="small" alt={item.photo.file_name} onClick={onFocus} onDoubleClick={onOpen} />
         <input type="checkbox" aria-label={`Include ${item.photo.file_name}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} />
       </span>
       {changes ? (
@@ -787,7 +788,7 @@ function SidecarList({ onCompare, refreshToken }: { onCompare: (id: number) => v
       {items.map((p) => (
         <div key={p.photo_id} className="dp-card">
           <span className="dp-photo">
-            <img alt={p.file_name} src={photoImage(p, "small")} />
+            <Thumb photo={p} size="small" alt={p.file_name} />
           </span>
           <span className="words">
             <strong>{p.file_name}</strong>

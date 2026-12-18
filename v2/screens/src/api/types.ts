@@ -2562,6 +2562,8 @@ export interface ApiFunctions {
   "filters/get_photo": { params: { photo_id: number }; result: PhotoDetail };
   /** One saved filter with its tree, grouping and sort. */
   "filters/get_saved_filter": { params: { filter_id: number }; result: SavedFilter };
+  /** Which of these photos have edits (CC-053), for the Edited badge on screens whose photos come from another module (albums, similar, places, review, Trash). */
+  "filters/list_edited_photos": { params: { photo_ids: number[] }; result: number[] };
   /** Used in: every album that takes suggestions from the saved filter (CC-020: none takes its photos from one). */
   "filters/list_filter_usage": { params: { filter_id: number; cursor?: string | null; page_size?: number | null }; result: Page<FilterUsage> };
   /** Every photo ID in the chosen groups, each once. */

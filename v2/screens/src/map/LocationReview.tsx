@@ -9,7 +9,8 @@
 import { MapPin, Search, X } from "lucide-react";
 import { Marker, type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { call, callAll, photoImage } from "../api/client";
+import { call, callAll } from "../api/client";
+import { Thumb } from "../components/Thumb";
 import type {
   LocationGroup,
   LocationSuggestion,
@@ -409,7 +410,7 @@ export function LocationReview({ onBack, onClose }: Props) {
                   }
                   aria-label={s.photo.file_name}
                 />
-                <img src={photoImage(s.photo, "small")} alt="" />
+                <Thumb photo={s.photo} size="small" />
                 <span className="badge">{badge(s, moved.has(s.suggestion_id))}</span>
               </label>
             ))}

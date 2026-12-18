@@ -8,7 +8,7 @@
  * marked nothing is decided. A change never flips another photo the operator can see: a photo whose
  * outcome would change only because of the rule is pinned to what it showed.
  */
-import type { MergeColumn, MergeView } from "../api/types";
+import type { FilledIn, MergeColumn, MergeView } from "../api/types";
 import { type Decision, outcome } from "./words";
 
 export type Mark = "keep" | "delete" | "only" | "unmark";
@@ -190,4 +190,24 @@ export function shortLine(view: Pick<MergeView, "columns" | "rows">, index: numb
     if (!blank(row.field, mine) && having * 2 <= photos.length && having < photos.length) better.push(word);
   }
   return { text, better: better.slice(0, 3), worse };
+}
+
+/** The items without repeats, the first of each kept, in order. */
+export function once<T>(items: T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((it) => {
+    const k = key(it);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * "B is missing these N. They will be filled in": one line per detail and value. With two photos kept the
+ * engine fills each on its own, and every line came twice (CC-053 fixes the engine; this keeps the screen
+ * right whatever it is sent).
+ */
+export function filledOnce(list: FilledIn[]): FilledIn[] {
+  return once(list, (f) => `${f.field}\u001f${f.value}`);
 }
