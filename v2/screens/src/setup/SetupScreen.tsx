@@ -10,6 +10,9 @@
  * Why: the operator's first start took a folder picker's answer without showing it back and made
  * folders beside it unasked; "this startup needs to be easy, fast and work".
  * Outcome: nothing is made until Set up and start; the full path of every folder is shown first.
+ * Layout: each folder is a two-line card (name and what it holds; full path and its state), so the
+ * whole form fits a 1280 x 800 window; on a smaller one the buttons stay in a footer that never
+ * scrolls away.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, Database, Film, FolderOpen, History, Trash2 } from "lucide-react";
@@ -68,13 +71,17 @@ function pathsOf(base: string, rows: Row[]): SetupFolder[] {
   return rows.map((r) => ({ kind: r.kind, name: r.name.trim(), path: joinPath(r.place ?? base, r.name) }));
 }
 
-/** One folder's state in plain words. */
+/** One folder's state in a few plain words (the card's second line, after the path). */
 export function stateWords(c: SetupFolderCheck): { words: string; tone: "ok" | "ask" | "bad" } {
   if (c.problem) return { words: `Can't be used: ${c.problem}.`, tone: "bad" };
-  if (!c.exists) return { words: "A new folder: it will be made.", tone: "ok" };
-  if (c.files === 0 && c.folders === 0) return { words: "Already there and empty: it will be used.", tone: "ok" };
-  return { words: `Already there with ${holdsWords(c)} in it: you will be asked first.`, tone: "ask" };
+  if (!c.exists) return { words: "New folder", tone: "ok" };
+  if (c.files === 0 && c.folders === 0) return { words: "Already there, empty", tone: "ok" };
+  return { words: `Already there with ${holdsWords(c)}: you will be asked first`, tone: "ask" };
 }
+
+/** "New folder · 372 GB free": the state, then the room on its disk when it can be used. */
+const withFree = (words: string, free: number | null | undefined, bad: boolean): string =>
+  bad || free == null ? words : `${words} · ${sizeWords(free)} free`;
 
 export function holdsWords(c: Pick<SetupFolderCheck, "files" | "folders" | "counted_all">): string {
   const more = c.counted_all ? "" : "at least ";
@@ -82,10 +89,24 @@ export function holdsWords(c: Pick<SetupFolderCheck, "files" | "folders" | "coun
   return `${more}${count(c.folders)} folder${c.folders === 1 ? "" : "s"}`;
 }
 
-export const DATABASE_WORDS = "The catalogue of your library: dates, albums, marks and the rest. Kept apart from the photos, never inside them.";
+export const DATABASE_WORDS = "The catalogue of your library: dates, albums, marks and the rest, never inside a photo folder.";
 
-/** Where the database goes when no other place is chosen: a visible Database folder in the base folder. */
-const dbDefault = (base: string): string => joinPath(base, "Database");
+/** Where the database goes when no other place is chosen: a visible folder beside the base folder, named
+ * after it (~/PyPhotoOrganizer-DB beside ~/PyPhotoOrganizer; the operator's choice, 2026-12-18), so that
+ * deleting, renaming or syncing the photo folder never takes the database with it. */
+export const dbDefault = (base: string): string => {
+  const b = base.trim().replace(/[\\/]+$/, "");
+  return b ? joinPath(parentOf(b), `${lastPart(b)}-DB`) : "";
+};
+
+/** Inside the base folder (allowed, unless inside a photo folder, which the engine refuses). */
+export const insideBase = (base: string, folder: string): boolean => {
+  const b = base.trim().replace(/[\\/]+$/, "");
+  const f = folder.trim().replace(/[\\/]+$/, "");
+  return !!b && (f === b || f.startsWith(b + sepOf(b)));
+};
+
+export const INSIDE_BASE_WORDS = "If you delete, rename or sync this folder, the database goes with it.";
 
 export function SetupScreen({ onDone, onLater }: {
   /** The four folders are made and recorded. */
@@ -383,28 +404,31 @@ export function SetupScreen({ onDone, onLater }: {
             const { Icon, what, label } = FOLDER_WORDS[r.kind];
             return (
               <li key={r.kind} className={`setup-folder${st ? ` ${st.tone}` : ""}`} aria-label={`${r.name || DEFAULT_NAMES[r.kind]}: ${label}`}>
-                <Icon size={26} aria-hidden="true" className="setup-icon" />
+                <Icon size={24} aria-hidden="true" className="setup-icon" />
                 <div className="setup-folder-words">
-                  {custom ? (
-                    <input
-                      className="input setup-name"
-                      aria-label={`Name of the ${label} folder`}
-                      value={r.name}
-                      onChange={(e) => change(r.kind, { name: e.target.value })}
-                    />
-                  ) : (
-                    <strong className="setup-name-text">{r.name}</strong>
-                  )}
-                  <span className="setup-what">{what}</span>
-                  <span className="setup-path mono" title={folders[i].path}>
-                    {folders[i].path || "Choose a base folder first"}
-                  </span>
-                  {st && (
-                    <span className={`setup-state ${st.tone}`} role={st.tone === "bad" ? "alert" : undefined}>
-                      {st.words}
-                      {c?.free_bytes != null && st.tone !== "bad" && ` ${sizeWords(c.free_bytes)} free on its disk.`}
+                  <div className="setup-line">
+                    {custom ? (
+                      <input
+                        className="input setup-name"
+                        aria-label={`Name of the ${label} folder`}
+                        value={r.name}
+                        onChange={(e) => change(r.kind, { name: e.target.value })}
+                      />
+                    ) : (
+                      <strong className="setup-name-text">{r.name}</strong>
+                    )}
+                    <span className="setup-what" title={what}>{what}</span>
+                  </div>
+                  <div className="setup-line">
+                    <span className="setup-path mono" title={folders[i].path}>
+                      {folders[i].path || "Choose a base folder first"}
                     </span>
-                  )}
+                    {st && (
+                      <span className={`setup-state ${st.tone}`} role={st.tone === "bad" ? "alert" : undefined}>
+                        {withFree(st.words, c?.free_bytes, st.tone === "bad")}
+                      </span>
+                    )}
+                  </div>
                   {custom && (
                     <div className="setup-place">
                       {pick ? (
@@ -434,6 +458,7 @@ export function SetupScreen({ onDone, onLater }: {
           {db && <DatabaseRow
             db={db}
             folder={dbTarget(base, dbFolder)}
+            inBase={insideBase(base, dbTarget(base, dbFolder))}
             check={dbCheck}
             custom={custom}
             moved={dbFolder !== null}
@@ -447,23 +472,24 @@ export function SetupScreen({ onDone, onLater }: {
           />}
         </ul>
 
-        {error && (
-          <p className="setup-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="setup-actions">
-          <button className="btn primary setup-go" onClick={() => void start()}>
-            {busy ? "Setting up…" : "Set up and start"}
-          </button>
-          <button className="btn setup-btn" aria-expanded={custom} onClick={() => setCustom((v) => !v)}>
-            {custom ? "Done changing" : "Change names or places"}
-          </button>
-        </div>
-        <button className="link setup-later" onClick={onLater}>
-          Not now: look around first (nothing can be imported until this is done)
-        </button>
+        <footer className="setup-footer">
+          {error && (
+            <p className="setup-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="setup-actions">
+            <button className="btn primary setup-go" onClick={() => void start()}>
+              {busy ? "Setting up…" : "Set up and start"}
+            </button>
+            <button className="btn setup-btn" aria-expanded={custom} onClick={() => setCustom((v) => !v)}>
+              {custom ? "Done changing" : "Change names or places"}
+            </button>
+            <button className="link setup-later" onClick={onLater}>
+              Not now: look around first (nothing can be imported until this is done)
+            </button>
+          </div>
+        </footer>
       </section>
 
       {question && (
@@ -491,9 +517,11 @@ export function SetupScreen({ onDone, onLater }: {
   );
 }
 
-function DatabaseRow({ db, folder, check, custom, moved, pick, onPick, onType, onBack }: {
+function DatabaseRow({ db, folder, inBase, check, custom, moved, pick, onPick, onType, onBack }: {
   db: DatabasePlace;
   folder: string;
+  /** The chosen place is inside the base folder: allowed, with a warning. */
+  inBase: boolean;
   check: DatabaseCheck | null;
   custom: boolean;
   moved: boolean;
@@ -502,23 +530,34 @@ function DatabaseRow({ db, folder, check, custom, moved, pick, onPick, onType, o
   onType: (v: string) => void;
   onBack: () => void;
 }) {
-  const tone = !db.can_move ? "ok" : check?.problem ? "bad" : "ok";
+  const warn = db.can_move && !check?.problem && !check?.same && inBase;
+  const tone = !db.can_move ? "ok" : check?.problem ? "bad" : warn ? "ask" : "ok";
   return (
-    <li className={`setup-folder ${tone}`} aria-label="Database: the library's catalogue">
-      <Database size={26} aria-hidden="true" className="setup-icon" />
+    <li className={`setup-folder ${tone}`} aria-label="Database (kept apart from the photos): the library's catalogue">
+      <Database size={24} aria-hidden="true" className="setup-icon" />
       <div className="setup-folder-words">
-        <strong className="setup-name-text">Database</strong>
-        <span className="setup-what">{DATABASE_WORDS}</span>
+        <div className="setup-line">
+          <strong className="setup-name-text">Database <span className="setup-name-note">(kept apart from the photos)</span></strong>
+          <span className="setup-what" title={DATABASE_WORDS}>{DATABASE_WORDS}</span>
+        </div>
         {db.can_move ? (
           <>
-            <span className="setup-path" title={check?.path}>{check?.path ?? folder}</span>
-            {check && (
-              <span className={`setup-state ${tone}`} role={check.problem ? "alert" : undefined}>
-                {check.problem
-                  ? `Can't be used: ${check.problem}.`
-                  : check.same
-                    ? "It is here already."
-                    : `It moves here when you press Set up and start (the app closes and opens again).${check.free_bytes != null ? ` ${sizeWords(check.free_bytes)} free on its disk.` : ""}`}
+            <div className="setup-line">
+              <span className="setup-path" title={check?.path}>{check?.path ?? folder}</span>
+              {check && (
+                <span className={`setup-state ${tone}`} role={check.problem ? "alert" : undefined}
+                  title={check.problem || check.same ? undefined : "The app closes and opens again to move it"}>
+                  {check.problem
+                    ? `Can't be used: ${check.problem}.`
+                    : check.same
+                      ? "It is here already"
+                      : withFree("It moves here when you press Set up and start", check.free_bytes, false)}
+                </span>
+              )}
+            </div>
+            {warn && (
+              <span className="setup-state ask" role="note">
+                Inside the base folder. {INSIDE_BASE_WORDS}
               </span>
             )}
             {custom && (
@@ -531,24 +570,24 @@ function DatabaseRow({ db, folder, check, custom, moved, pick, onPick, onType, o
                   <input
                     className="input setup-input"
                     aria-label="Folder for the database"
-                    placeholder="The Database folder in the base folder; or type another folder's full path"
+                    placeholder="Beside the base folder (its name with -DB); or type another folder's full path"
                     value={moved ? folder : ""}
                     onChange={(e) => onType(e.target.value)}
                   />
                 )}
                 {moved && (
                   <button className="link" onClick={onBack}>
-                    Back to the Database folder in the base folder
+                    Back to the folder beside the base folder
                   </button>
                 )}
               </div>
             )}
           </>
         ) : (
-          <>
+          <div className="setup-line">
             <span className="setup-path">{db.path}</span>
             <span className="setup-state ok">It stays where it is: {db.why_not}.</span>
-          </>
+          </div>
         )}
       </div>
     </li>

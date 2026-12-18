@@ -1225,9 +1225,9 @@ the engine-only `run_set_review_status`. Owners to build:
   - The database's place (asked by the operator the same day): `SetupState.database: DatabasePlace{path, folder,
     suggested, can_move, why_not}`; `storage.preview_database_place(folder, photo_folders=None) -> DatabaseCheck{folder,
     path, exists, free_bytes, problem, same}` and `storage.set_database_place(folder) -> DatabaseMove{path, restarting}`.
-    Default: a visible "Database" folder in the base folder (never ~/.config). Refused in plain words: inside a photo
-    folder (the four in use or chosen), a network share, a disk that can be unplugged (mounted under /media or
-    /run/media, a removable device, a Windows removable drive), a sync app's folder (Dropbox, OneDrive, Google Drive,
+    Default: a visible "Database" folder in the base folder (never ~/.config; changed 2026-12-18, below). Refused in
+    plain words: inside a photo folder (the four in use or chosen), a network share, a disk that can be unplugged
+    (a removable or USB device, a Windows removable drive; by device since 2026-12-18), a sync app's folder (Dropbox, OneDrive, Google Drive,
     Mylio and others), not writable, another database already there. The choice is kept in one place, the pointer
     file `database-location.json` in this computer's settings folder (the Electron userData folder): the desktop app
     (desktop/src/engine.js resolveDb) opens --db, PYPHOTO_DB, the pointer's file, else the default, and tells the
@@ -1238,6 +1238,21 @@ the engine-only `run_set_review_status`. Owners to build:
     compares every table's row count, renames into place, moves "<file>.backup/" (the backup journal) with it and
     keeps the old file as "<name>.moved". The lock and safety copies are named from the database path, so they follow
     it. A failed copy removes the part file, points back at the old file and stops with the reason.
+  - 2026-12-18, decided by the operator after first use: the default base folder is `~/PyPhotoOrganizer` (the home
+    folder, not Pictures; another disk only with clearly more room), and the default database folder is a separate
+    sibling `<parent of base>/<base name>-DB` (`~/PyPhotoOrganizer-DB`), never inside the base folder, so deleting,
+    renaming or syncing the photo folder never takes the database with it; it follows the base folder on the Setup
+    screen until the operator chooses a place by hand. A place inside the base folder (not inside a photo folder) is
+    allowed with the warning "If you delete, rename or sync this folder, the database goes with it." The Setup row reads
+    "Database (kept apart from the photos)". An unpluggable disk is now decided by the device, never the mount path
+    (an internal disk is often mounted under /media): udev ID_BUS=usb, a /sys device path through a USB bus, or the
+    disk's removable flag refuse it ("This disk can be unplugged; the database must stay on a disk inside this
+    computer"); a device that cannot be found is allowed. On Linux a disk formatted for Windows or mounted through
+    FUSE (ntfs, ntfs3, fuseblk, exfat, vfat, msdos) is refused for the database ("The database needs a Linux disk…");
+    ext4, btrfs, xfs, f2fs and zfs are fine, and photo folders may still go on such disks. The restart a move asks for
+    now always ends with exit 75: engine_launcher.py leaves with os._exit once the engine has stopped (the parent-watch
+    thread's read of stdin made the interpreter's shutdown abort with SIGABRT); the desktop app also starts again once
+    when the engine dies any other way while the pointer still names a move (PYPHOTO_RELAUNCHED_FOR_MOVE stops a loop).
   - Screens: the Setup screen before anything else while needed (src/setup), with the database as a fifth row;
     "Set up my folders…" on the Getting started card, the Import window and Settings › Archive and disks, which also
     lists the four ("Your folders") and the database, with "Move the database…".

@@ -110,6 +110,22 @@ function readPointer(userDataDir) {
   }
 }
 
+// Set in the environment of an app started again after an engine died with a database move pending,
+// so that start never starts again by itself a second time (no relaunch loop).
+const RELAUNCHED_ENV = 'PYPHOTO_RELAUNCHED_FOR_MOVE';
+
+/**
+ * What the app does when its engine exits on its own: 'restart' for EXIT_RESTART (a database move,
+ * CC-059); 'recover' when it died some other way while the pointer file still names a move to finish
+ * and this app was not itself started by such a recovery (the move is finished at the next start, so
+ * starting again is the safe way out, once); otherwise null (the engine stopped unexpectedly).
+ */
+function afterExit({ code }, pointer, env = process.env) {
+  if (code === EXIT_RESTART) return 'restart';
+  if (code !== 0 && pointer && pointer.move_from && !env[RELAUNCHED_ENV]) return 'recover';
+  return null;
+}
+
 /** Where the database is and how it was found: --db or PYPHOTO_DB ("given"), the pointer file the
  * Setup screen wrote ("pointer", CC-059), else a default file in the app's user-data folder ("default").
  * pending: a move the engine finishes at this start (the file is not there yet, which is not a first run). */
@@ -339,6 +355,6 @@ function errorDetail(error) {
   return `${error.message}\n\n${error.engineOutput.slice(-2000)}`;
 }
 
-module.exports = { startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
+module.exports = { startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };

@@ -2,7 +2,7 @@ PyPhotoOrganizer 3.0 copies your photos from cameras, cards, phones and folders 
 
 ## 1. Set up your folders
 
-The first time the app starts, it shows **Set up your folders**. It asks for one **base folder** and suggests one, such as `Pictures/PyPhotoOrganizer` in your home folder (or on the disk of this computer with the most free room). Four folders are made inside it:
+The first time the app starts, it shows **Set up your folders**. It asks for one **base folder** and suggests one, such as `PyPhotoOrganizer` in your home folder (or on the disk of this computer with the most free room). Four folders are made inside it:
 
 | Folder | What it holds |
 |---|---|
@@ -11,7 +11,7 @@ The first time the app starts, it shows **Set up your folders**. It asks for one
 | **PhotoRevisions** | The earlier file of a photo when it is changed, such as turned for good or replaced by a better copy. |
 | **DeletedVault** | Photos you delete, kept until you empty it, so a delete can be undone. |
 
-The **Database**, the catalogue of your library (dates, albums, marks and the rest), goes in a visible **Database** folder in the base folder, beside the four. It is never put inside a photo folder: cleaning, moving or syncing photos could damage it. For the same reason it is never put on a network share, on a disk that can be unplugged, or in a folder a sync app looks after (Dropbox, OneDrive, Google Drive, Mylio and the like). After **Set up and start** the app closes and opens again once to move it there; the copy is checked before it is used.
+The **Database**, the catalogue of your library (dates, albums, marks and the rest), is kept apart from the photos: by default in its own visible folder **beside** the base folder, named after it with -DB (such as `PyPhotoOrganizer-DB` beside `PyPhotoOrganizer` in your home folder). Then deleting, renaming or syncing the photo folder never takes the database with it. You can choose another place, such as a fast disk while the photos go on a big one. Inside the base folder is allowed, with a warning; inside a photo folder never is: cleaning, moving or syncing photos could damage it. For the same reason it is never put on a network share, on a disk that can be unplugged (a USB disk), on a disk formatted for Windows (NTFS, exFAT or FAT, on Linux), or in a folder a sync app looks after (Dropbox, OneDrive, Google Drive, Mylio and the like). The photo folders may go on any of those disks. After **Set up and start** the app closes and opens again once to move it there; the copy is checked before it is used.
 
 If the suggestion suits you, just press **Set up and start**. That is all.
 

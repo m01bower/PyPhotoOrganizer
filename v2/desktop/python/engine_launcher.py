@@ -14,14 +14,21 @@ One engine per library: with --create-db the library's lock (api/library_lock.py
 before the database is made; a refusal exits with the engine's EXIT_ALREADY_OPEN code.
 Frozen: v2/packaging freezes this file into the pyphoto-engine program, run the same way
 without python and the script name.
+Leaving: once the engine has stopped (its database closed, ExifTool stopped), the process ends with
+os._exit and the engine's code. The parent-watch thread may still sit in a read of standard input,
+holding that stream's lock; a normal interpreter shutdown then aborts (SIGABRT, "could not acquire
+lock for <stdin>") instead of exiting, which turned the restart a database move asks for (exit 75,
+CC-059) into "The engine stopped unexpectedly".
 Outcome: the same single ready line as `python -m api`; the engine stops when the wrapper goes.
 """
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import sys
 import threading
+import traceback
 from pathlib import Path
 
 
@@ -107,5 +114,31 @@ def main(argv: list[str]) -> int:
         return 0
 
 
+def run(argv: list[str]) -> int:
+    """main's exit code, also when it ends by SystemExit (SIGTERM) or an error, for exit_now."""
+    try:
+        return main(argv)
+    except SystemExit as e:
+        if e.code is None or isinstance(e.code, int):
+            return e.code or 0
+        print(e.code, file=sys.stderr)
+        return 1
+    except BaseException:  # noqa: BLE001 - said on stderr, then the process ends with 1
+        traceback.print_exc()
+        return 1
+
+
+def exit_now(code: int) -> None:
+    """End the process with code once everything is written, without the interpreter's shutdown,
+    which can abort on the parent-watch thread's read of stdin (see Leaving above)."""
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+    os._exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    exit_now(run(sys.argv[1:]))

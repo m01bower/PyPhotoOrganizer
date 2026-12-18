@@ -239,10 +239,11 @@ def _is_other_os_system(point: Path) -> bool:
 
 
 def _disk_places() -> list[Path]:
-    """Folders where a base folder could go, one per disk: the home Pictures folder first, then the top
-    of each other disk of this computer that can be written to (another system's disk left out)."""
+    """Folders where a base folder could go, one per disk: the home folder first (the operator's choice,
+    2026-12-18: photos are not documents or pictures of the desktop's own), then the top of each other
+    disk of this computer that can be written to (another system's disk left out)."""
     home = Path.home()
-    out = [home / "Pictures"]
+    out = [home]
     tops: list[Path] = []
     if os.name == "nt":  # pragma: no cover - Windows only
         tops = [Path(f"{d}:\\") for d in "DEFGHIJKLMNOPQRSTUVWXYZ"]
@@ -276,8 +277,8 @@ def _disk_of(place: Path) -> tuple[int, int] | None:
 
 
 def suggested_base() -> str:
-    """APP_FOLDER on the disk with the most free room; the home Pictures folder unless another disk has
-    clearly more (a quarter more)."""
+    """APP_FOLDER on the disk with the most free room: ~/PyPhotoOrganizer unless another disk has clearly
+    more (a quarter more)."""
     best: tuple[int, Path] | None = None
     seen: set[int] = set()
     for i, place in enumerate(_disk_places()):
@@ -290,7 +291,7 @@ def suggested_base() -> str:
         seen.add(dev)
         if best is None or (i > 0 and free > best[0] * 1.25):
             best = (free, place)
-    return str((best[1] if best else Path.home() / "Pictures") / APP_FOLDER)
+    return str((best[1] if best else Path.home()) / APP_FOLDER)
 
 
 def defaults(base: str) -> list[SetupFolder]:

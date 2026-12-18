@@ -7,7 +7,8 @@ import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { parentOf, joinPath, SetupScreen } from "./SetupScreen";
 
-const BASE = "/home/you/Pictures/PyPhotoOrganizer";
+const BASE = "/home/you/PyPhotoOrganizer";
+const DB_DIR = "/home/you/PyPhotoOrganizer-DB";
 const NAMES = ["PhotoVault", "VideoVault", "PhotoRevisions", "DeletedVault"];
 let engine: FakeEngine;
 /** Folders that are there already, by path: [files, folders]. */
@@ -22,7 +23,7 @@ function checked(f: SetupFolder): SetupFolderCheck {
   };
 }
 
-const DB = { path: "/home/you/.config/PyPhotoOrganizer/PyPhotoOrganizer.pyphoto.db", folder: "/home/you/.config/PyPhotoOrganizer", suggested: `${BASE}/Database`, can_move: true, why_not: null };
+const DB = { path: "/home/you/.config/PyPhotoOrganizer/PyPhotoOrganizer.pyphoto.db", folder: "/home/you/.config/PyPhotoOrganizer", suggested: DB_DIR, can_move: true, why_not: null };
 const IN_PHOTOS = "The database can't go inside a photo folder: cleaning, moving or syncing photos could damage it";
 
 function dbChecked(folder: string, photos: string[]) {
@@ -63,16 +64,26 @@ function shown(onDone = vi.fn(), onLater = vi.fn()) {
 const rowOf = (name: RegExp) => within(screen.getByRole("list", { name: "The four folders" })).getByRole("listitem", { name });
 
 describe("the Setup screen", () => {
+  it("keeps every card to two lines, with the buttons in a footer that stays in view", async () => {
+    shown();
+    const row = await screen.findByRole("listitem", { name: /^PhotoVault/ });
+    expect(row.querySelectorAll(".setup-line")).toHaveLength(2);
+    expect(within(row).getByText("Your photos, in year, month and day folders")).toHaveAttribute("title", "Your photos, in year, month and day folders");
+    const footer = screen.getByRole("button", { name: "Set up and start" }).closest("footer");
+    expect(footer).toHaveClass("setup-footer");
+    expect(within(footer as HTMLElement).getByRole("button", { name: "Change names or places" })).toBeInTheDocument();
+  });
+
   it("suggests a base folder and the four folders, and Set up and start just works", async () => {
     const { onDone } = shown();
     expect(await screen.findByRole("heading", { name: "Welcome to PyPhotoOrganizer" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
     for (const n of NAMES) expect(screen.getByText(`${BASE}/${n}`)).toBeInTheDocument();
-    expect(within(rowOf(/^PhotoVault/)).getByText(/A new folder: it will be made\. 400 GB free on its disk\./)).toBeInTheDocument();
+    expect(within(rowOf(/^PhotoVault/)).getByText("New folder · 400 GB free")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(engine.callsTo("storage/set_up_folders")).toEqual([{ folders: defaults(), use_anyway: [] }]);
-    expect(engine.callsTo("storage/set_database_place")).toEqual([{ folder: `${BASE}/Database` }]);
+    expect(engine.callsTo("storage/set_database_place")).toEqual([{ folder: DB_DIR }]);
   });
 
   it("a typed base folder moves all four", async () => {
@@ -119,7 +130,7 @@ describe("the Setup screen", () => {
   it("asks before using a folder that already holds files: Use it anyway", async () => {
     there[`${BASE}/PhotoVault`] = [1234, 12];
     const { onDone } = shown();
-    expect(await screen.findByText(/Already there with 1,234 files in it: you will be asked first/)).toBeInTheDocument();
+    expect(await screen.findByText(/Already there with 1,234 files: you will be asked first/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
     const ask = await screen.findByRole("alertdialog", { name: "This folder is not empty" });
     expect(within(ask).getByRole("heading", { name: "PhotoVault already has 1,234 files in it" })).toBeInTheDocument();
@@ -132,7 +143,7 @@ describe("the Setup screen", () => {
   it("asks before using a folder that already holds files: Choose another sets up nothing", async () => {
     there[`${BASE}/VideoVault`] = [0, 3];
     const { onDone } = shown();
-    await screen.findByText(/Already there with 3 folders in it/);
+    await screen.findByText(/Already there with 3 folders: you will be asked first/);
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
     const ask = await screen.findByRole("alertdialog");
     expect(within(ask).getByRole("heading", { name: "VideoVault already has 3 folders in it" })).toBeInTheDocument();
@@ -185,18 +196,31 @@ describe("the Setup screen", () => {
 });
 
 describe("the database's place on the Setup screen", () => {
-  it("defaults to a visible Database folder in the base folder, moved after the folders are made", async () => {
+  it("defaults to a visible folder beside the base folder (<base>-DB), moved after the folders are made", async () => {
     engine.on("storage/set_database_place", (p) => ({ path: `${p.folder}/PyPhotoOrganizer.pyphoto.db`, restarting: true }));
     const { onDone } = shown();
     const row = await screen.findByRole("listitem", { name: /^Database/ });
-    expect(await within(row).findByText(`${BASE}/Database/PyPhotoOrganizer.pyphoto.db`)).toBeInTheDocument();
-    expect(within(row).getByText(/It moves here when you press Set up and start/)).toBeInTheDocument();
+    expect(await within(row).findByText(`${DB_DIR}/PyPhotoOrganizer.pyphoto.db`)).toBeInTheDocument();
+    expect(within(row).getByText(/It moves here when you press Set up and start · \d+ GB free/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
     expect(await screen.findByText(/closes and opens again to move the database/)).toBeInTheDocument();
-    expect(screen.getByText(`${BASE}/Database/PyPhotoOrganizer.pyphoto.db`)).toBeInTheDocument();
+    expect(screen.getByText(`${DB_DIR}/PyPhotoOrganizer.pyphoto.db`)).toBeInTheDocument();
     const order = engine.calls.map((c) => c.fn).filter((f) => f === "storage/set_up_folders" || f === "storage/set_database_place");
     expect(order).toEqual(["storage/set_up_folders", "storage/set_database_place"]);
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("follows the base folder; inside the base folder it is allowed with a warning", async () => {
+    shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.change(screen.getByLabelText("Base folder"), { target: { value: "/data/Family" } });
+    const row = screen.getByRole("listitem", { name: /^Database \(kept apart from the photos\)/ });
+    expect(await within(row).findByText("/data/Family-DB/PyPhotoOrganizer.pyphoto.db")).toBeInTheDocument();
+    expect(within(row).queryByRole("note")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Change names or places" }));
+    fireEvent.change(screen.getByLabelText("Folder for the database"), { target: { value: "/data/Family/Database" } });
+    expect(await within(row).findByRole("note")).toHaveTextContent(
+      "Inside the base folder. If you delete, rename or sync this folder, the database goes with it.");
   });
 
   it("refuses a place inside a photo folder and says why; nothing is set up", async () => {
