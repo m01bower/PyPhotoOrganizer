@@ -355,16 +355,38 @@ function errorDetail(error) {
   return `${error.message}\n\n${error.engineOutput.slice(-2000)}`;
 }
 
-// Starting the app again (CC-059's database move). Inside an AppImage, process.execPath lives in
-// the AppImage's temporary mount, which is gone once this app exits, so Electron's default
-// relaunch starts nothing. The AppImage sets APPIMAGE to its own file: start that instead,
-// with the same arguments (argv[0] is the mounted binary, the rest are ours).
+// Starting the app again (CC-059's database move). Inside an AppImage, Electron's app.relaunch()
+// cannot work: it hands the restart to a helper copy of the app's own binary, which lives in the
+// AppImage's temporary mount, and that mount disappears when this app exits, taking the helper
+// with it. So inside an AppImage the restart is a small detached shell that waits for this
+// process to end, then starts the AppImage file (APPIMAGE) again with the same arguments.
+// Outside an AppImage, app.relaunch() is used as before.
 function relaunchOptions(env, argv) {
   const args = argv.slice(1);
   if (env.APPIMAGE) return { execPath: env.APPIMAGE, args };
   return { args };
 }
 
-module.exports = { relaunchOptions, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
+const WAIT_THEN_START = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
+
+// The shell command that restarts an AppImage: [program, args] for child_process.spawn.
+function appImageRestartCommand(env, argv, pid) {
+  const { execPath, args } = relaunchOptions(env, argv);
+  return ['/bin/sh', ['-c', WAIT_THEN_START, 'pyphoto-restart', String(pid), execPath, ...args]];
+}
+
+// Start the app again after it exits. spawn and relaunch are passed in so tests can watch them.
+function restartApp({ env, argv, pid, spawn, relaunch }) {
+  if (env.APPIMAGE) {
+    const [cmd, cmdArgs] = appImageRestartCommand(env, argv, pid);
+    const child = spawn(cmd, cmdArgs, { detached: true, stdio: 'ignore', env });
+    child.unref();
+    return 'appimage';
+  }
+  relaunch(relaunchOptions(env, argv));
+  return 'electron';
+}
+
+module.exports = { relaunchOptions, appImageRestartCommand, restartApp, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };
