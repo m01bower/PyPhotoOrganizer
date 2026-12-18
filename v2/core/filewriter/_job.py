@@ -31,7 +31,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page
 from core.db.connection import Database, utc_now
 from core.filewriter import _fields, _pending
-from core.shared import audit_route, exiftool, runtime, storage
+from core.shared import audit_route, exiftool, heif, runtime, storage
 
 JOB_TYPE = "write_to_files"
 BATCH = 100
@@ -162,9 +162,13 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
             raise _FileFailed(ErrorCode.EXTERNAL_FAILED, "the file is read-only")   # the operator locked it
         if sidecar and not target.exists():
             target.write_text(_EMPTY_XMP, encoding="utf-8")
-        exiftool.write_tags(target, _fields.build(db, pid, sorted(set(kinds)),
-                                                  _fields.Target(row["relative_path"], media_kind, sidecar)))
-        new_hash = None if sidecar else _sha256(path)
+        # a turn alone has nothing to write into a HEIC (its turn stays in the archive, _fields._orientation)
+        if not sidecar and heif.is_heif(row["relative_path"]) and set(kinds) <= {"orientation"}:
+            new_hash = None
+        else:
+            exiftool.write_tags(target, _fields.build(db, pid, sorted(set(kinds)),
+                                                      _fields.Target(row["relative_path"], media_kind, sidecar)))
+            new_hash = None if sidecar else _sha256(path)
     except ServiceError as e:
         raise _FileFailed(ErrorCode.EXTERNAL_FAILED, e.details.get("exiftool") or e.message) from e
     except OSError as e:

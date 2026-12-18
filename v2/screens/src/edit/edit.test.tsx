@@ -250,6 +250,20 @@ describe("Edit view", () => {
     expect(eng.edits().filter((e) => e.kind === "quick_fix")).toHaveLength(1);
   });
 
+  it("puts Auto Enhance on once too: pressed again it says so and adds nothing", async () => {
+    editsEngine();
+    await start();
+    fireEvent.click(cell(1));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    await within(view).findByRole("img", { name: /edited/ });
+    fireEvent.click(within(view).getByRole("button", { name: /^Enhance/ }));
+    await within(view).findByRole("button", { name: "Remove Auto Enhance" });
+    fireEvent.click(within(view).getByRole("button", { name: /^Enhance/ }));
+    expect(await screen.findByText(/Auto Enhance is already on this photo/)).toBeInTheDocument();
+    expect(engine.callsTo("edits/add_edit")).toHaveLength(1);
+  });
+
   it("Quick edits in the details panel: Quick Fix again says the photo has it, Undo is one step, and a turn's Undo turns it back", async () => {
     const eng = editsEngine();
     await start();

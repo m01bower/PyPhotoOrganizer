@@ -18,7 +18,8 @@ export const FEATURE_WORDS: Record<Feature, string> = {
   ratings_labels: "Stars and colour labels on photos, and the filters that use them.",
   tags: "Tags on photos, the tag tree and tag filters.",
   underwater_fix: "Colour and distance correction for photos taken under water.",
-  write_into_files: "Dates, places, tags and albums are written into the photo files and their sidecars, so other apps see them.",
+  write_into_files:
+    "Dates, places, tags, albums and turns are written into the photo files and their sidecars, so other apps see them. A turned HEIC photo is the exception: its turn shows in this app and in exported copies, but other apps showing the original file will not see it.",
   google_photos_export: "Albums can be copied to Google Photos and kept up to date.",
 };
 

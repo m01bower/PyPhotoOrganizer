@@ -24,7 +24,7 @@ fresh-albums: no albums yet, then the first smart and hand-picked albums. fresh-
 other area after the first import, then marking, and importing a second time. trash: Trash's two ways in (D-46).
 fresh-delete, vault-by-hand, vault-unplugged:
 Delete always has a delete vault (CC-026); a scene's "prepare" (a function of tests/visual/scene_vault.py, or
-"module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028). turn-heic: Turn left on a generated HEIC, written into the file.
+"module:function" of another tests/visual module) makes its state on its copy. crop-for-me: Crop for me (CC-028). turn-heic: Turn left on a generated HEIC.
 compare-again: a stack of six decided, then its three kept compared again (CC-046).
 empty-smart-album: a smart album with no rules holds every photo, and its export warns (D-47, CC-042).
 DIR defaults to $CLAUDE_SCRATCH/pyphoto-boards when set, else /tmp/pyphoto-boards. Nothing is
@@ -168,11 +168,11 @@ SCENES: dict[str, dict] = {
     "turn-heic": {
         "library": "boards",
         "prepare": "scene_turn:heic",
-        "title": "Turn left on a generated iPhone-style HEIC, written into the file at once: the edit view and the grid, before and after",
+        "title": "Turn left on a generated iPhone-style HEIC (never written into the file): the edit view and the grid, before and after",
         "shots": [  # (script in boards/turnheic.js, board compared, what the shot shows); in this order
             ("TurnHeicGridBefore", "PhotoReview", "The HEIC selected in the grid, as imported (an iPhone photo standing up)"),
             ("TurnHeicEditBefore", "EditView", "The HEIC in the edit view before the turn"),
-            ("TurnHeicEditAfter", "EditView", "After Turn left, the turn written into the file, the edit view closed and opened again: turned left"),
+            ("TurnHeicEditAfter", "EditView", "After Turn left, the edit view closed and opened again: turned left, the file left as it was"),
             ("TurnHeicGridAfter", "PhotoReview", "The grid after the turn: its thumbnail turned left too"),
         ],
     },

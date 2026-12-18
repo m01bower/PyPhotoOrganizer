@@ -1,16 +1,15 @@
-"""The turn a HEIC file's container gives its picture (its irot box), read from the file's boxes.
+"""A HEIC's own turn: the irot box of its container, read from the file's boxes (shared by C5, C6, C7, C12).
 
 What: container_flag(path) is the EXIF-style orientation flag the decoder applies on its own: libheif
-(through pillow_heif) always turns a HEIC by its primary picture's irot box, and HEIF readers
-ignore the EXIF flag inside the file. pillow_heif hands back that EXIF flag (original_orientation),
-which is only the same turn while nothing has rewritten it.
-Why: writing a turn into a HEIC (core.filewriter writes EXIF:Orientation) changes the EXIF flag but
-not the irot box, so the EXIF flag no longer says how the decoded picture is turned. Taking it for
-that drew the photo with its turn undone: Turn left did nothing to the edit view's picture.
+(through pillow_heif) always turns a HEIC, HEIF or AVIF by its primary picture's irot box, and the
+HEIF standard makes the EXIF flag inside the file informative only (other apps ignore it).
+rotation_flag(degrees) is the same flag from ExifTool's QuickTime:Rotation (the irot box as read at
+import). is_heif(name) says whether a file is one of these formats.
+Why: the EXIF flag of such a file says nothing about how it is shown: an irot-only file says 1, and a
+turn written into the file changes the EXIF flag but not the irot box. Taking the EXIF flag drew photos
+sideways, or with a turn undone.
 Outcome: the flag of the irot box (1 when it has none), or None when the file cannot be read this
 way or is mirrored (imir), where the caller keeps the EXIF flag.
-
-A copy of core/edits/_heif.py: each module decodes HEIC on its own.
 """
 from __future__ import annotations
 
@@ -18,6 +17,7 @@ import struct
 from pathlib import Path
 from typing import BinaryIO
 
+HEIF_SUFFIXES = (".heic", ".heif", ".hif", ".avif")
 MAX_META = 4 * 1024 * 1024            # a meta box larger than this is not read
 # irot's angle (quarter turns anticlockwise) -> the EXIF flag of that display turn
 _IROT_FLAG = {0: 1, 1: 8, 2: 3, 3: 6}
@@ -116,3 +116,17 @@ def container_flag(path: Path) -> int | None:
         return flag
     except (OSError, struct.error, IndexError):
         return None
+
+
+def is_heif(name: str | Path) -> bool:
+    """A HEIC, HEIF or AVIF file, by its name."""
+    return str(name).lower().endswith(HEIF_SUFFIXES)
+
+
+def rotation_flag(degrees: object) -> int:
+    """The flag of ExifTool's QuickTime:Rotation of a HEIC (degrees anticlockwise; none or unreadable: 1)."""
+    try:
+        quarter = round(float(str(degrees)) / 90) % 4
+    except ValueError:
+        return 1
+    return _IROT_FLAG[quarter]

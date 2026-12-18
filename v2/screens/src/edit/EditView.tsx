@@ -312,7 +312,12 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       notify(`Quick Fix was on this photo ${on.length} times; it is on once now. Undo brings the others back.`, "done"),
     );
   };
-  const autoEnhance = () => guard() && void change("Auto Enhance", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "auto_enhance", params: {} } }));
+  // Auto Enhance is on a photo once too (the engine adds it again to no photo that has it)
+  const autoEnhance = () => {
+    if (!guard()) return;
+    if (find("auto_enhance")) return notify("Auto Enhance is already on this photo. Its × under What you changed takes it off.", "info");
+    void change("Auto Enhance", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "auto_enhance", params: {} } }));
+  };
   const turn = (q: number) => {
     if (!guard()) return;
     // the crop being drawn turns with the photo (the engine turns a saved one)

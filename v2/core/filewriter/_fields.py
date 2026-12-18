@@ -12,7 +12,8 @@ Where each value comes from (any module may read any table):
 The photo ID is always written into the private section.
 
 Files that hold only XMP (videos and .xmp sidecars) get the XMP form of every
-field; EXIF and IPTC are written only into images that carry them.
+field; EXIF and IPTC are written only into images that carry them. The orientation
+flag is never written into a HEIC, HEIF or AVIF (see _orientation).
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import json
 from typing import Any
 
 from core.db.connection import Database, utc_now
+from core.shared import heif
 
 PRIVATE = "XMP-pyphoto"
 ALBUM_ROOT = "Albums"
@@ -36,6 +38,7 @@ class Target:
         self.xmp_only = sidecar or media_kind == "video"
         self.iptc = not self.xmp_only and lower.endswith(_IPTC_SUFFIXES)
         self.exif = not self.xmp_only
+        self.heif = heif.is_heif(lower)
 
 
 def _keywords(paths: list[str]) -> list[str]:
@@ -99,7 +102,11 @@ def _date(db: Database, pid: int, t: Target) -> dict[str, Any]:
 
 
 def _orientation(db: Database, pid: int, t: Target) -> dict[str, Any]:
-    if not t.exif:
+    """The orientation flag, into files that are shown by it. Not into a HEIC, HEIF or AVIF: other apps show
+    those by their container's turn (irot) and ignore the EXIF flag, and ExifTool can change an irot box
+    only where the file already has one, so a turn would reach some files and not others. Their turn
+    stays in the archive: this app and every copy made "as you see them" show it."""
+    if not t.exif or t.heif:
         return {}
     row = db.query_one("SELECT orientation FROM PhotoFields WHERE photo_id = ?", (pid,))
     return {"EXIF:Orientation": row["orientation"] if row else 1}

@@ -1,9 +1,9 @@
 /*
  * Scene scripts for `--scene turn-heic` (shoot.py SCENES): Turn left on a generated iPhone-style HEIC
  * (tests/visual/scene_turn.py names it in PYPHOTO_TURN_SCENE), in the edit view and in the grid, before
- * and after. The turn is written into the file at once (write into files is on), as in the operator's
- * archive; the edit view is closed and opened again after that, so its picture is drawn from the
- * rewritten file. The shots run in order on one library: the turn stays for the shots after it.
+ * and after. Write into files is on, but a turn is never written into a HEIC: the file stays as it is;
+ * the edit view is closed and opened again, so its picture is drawn from the file again. The shots run
+ * in order on one library: the turn stays for the shots after it.
  */
 'use strict';
 
@@ -45,7 +45,8 @@ module.exports = {
     const turned = await shownSize(ui);
     if (!turned || !before || turned[0] === before[0]) ui.note(`the picture did not turn at once: ${JSON.stringify([before, turned])}`);
     const hashAfter = (await ui.post('filters/get_photo', { photo_id: PHOTO })).summary?.file_hash;
-    if (!hashBefore || hashBefore === hashAfter) ui.note('the turn was not written into the file (its hash is the same)');
+    // a turn is never written into a HEIC (other apps show it by its container's turn): the file stays as it is
+    if (!hashBefore || hashBefore !== hashAfter) ui.note('the HEIC file was rewritten for a turn (its hash changed)');
     // closed and opened again: drawn from the file the turn was written into
     await ui.key('Escape');
     await ui.settle(500);

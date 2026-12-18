@@ -10,6 +10,8 @@ rows C5 owns, inside the caller's transaction.
 Rules:
 - Every value comes from what the import already read and scored (ImportStaging,
   MetadataEvidence, MetadataResolutions, DateEvidence); no file is read here.
+- A HEIC, HEIF or AVIF photo's orientation is its container's turn (QuickTime:Rotation), not its EXIF
+  flag, which the HEIF standard makes informative only (core.shared.heif).
 - The original folder is never overwritten: a photo keeps its first original
   folder; every other folder a copy was found in is added as "also found in".
 - A photo needs a look when it has no date, a level below Good, or a date
@@ -24,6 +26,7 @@ import unicodedata
 from typing import Any
 
 from core.db.connection import utc_now
+from core.shared import heif
 
 # PhotoFields column -> tag names read at import, in order of preference.
 _FIELD_TAGS: dict[str, tuple[str, ...]] = {
@@ -107,6 +110,13 @@ def fields(conn: sqlite3.Connection, row: Any) -> dict[str, Any]:
             out[r[0]] = json.loads(r[1])
     if not out["orientation"] or not 1 <= out["orientation"] <= 8:
         out["orientation"] = 1
+    if heif.is_heif(row["source_path"] or ""):
+        # a HEIC is shown by its container's turn (the irot box, ExifTool's QuickTime:Rotation): its EXIF
+        # flag is informative only, and wrong in a file that keeps its turn only in the container
+        rot = conn.execute("SELECT value FROM MetadataEvidence WHERE staging_id = ? AND tag_group = 'QuickTime' "
+                           "AND tag_name = 'Rotation' AND value IS NOT NULL ORDER BY origin != 'file', id LIMIT 1",
+                           (row["id"],)).fetchone()
+        out["orientation"] = heif.rotation_flag(rot[0] if rot else 0)
     return out
 
 
