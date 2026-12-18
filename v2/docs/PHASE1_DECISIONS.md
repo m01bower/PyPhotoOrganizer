@@ -446,6 +446,19 @@ took the safe one.
   fully shut down; a folder on this laptop's own Windows partition gets three warnings (not off-site,
   Fast Startup, "Reset this PC") and is allowed; both restores fall back to safe names (CON, a:b) where
   the disk refuses a name, and a backup's restore_without_the_app.py is refreshed by each run.
+- **After the third review**: a jump of more than a week counts as no longer than the backups since it
+  have run (and 45 days at most), and one snapshot of each real backup day before a jump of more than 45
+  days stays while that day is within keep_daily_days on the timeline of real backup days (at most
+  keep_daily_days such days), so a week on a wrong year keeps the real dailies; backups every 9 days or
+  every month still prune. A snapshot ID whose rename into place was tried stays pending (not dropped by
+  the run that tried it; dropped only when two later runs do not see it), and a newest snapshot of a
+  pending ID is accepted, so a share that shows a rename late never makes the laptop a stranger. A
+  snapshot whose CHECKED.json alone is damaged is sealed again from its snapshot.json (its database and
+  file list match it; the lineage tail read from its own database), logged and reported for that run, and
+  kept by the usual rules; one with a damaged part is removed only once older than the newest 10 and only
+  if every file it lists is in another backup (a list that cannot be read restores nothing). The disk
+  identity includes the folder's path inside its mount (gvfs shares all show the source "gvfsd-fuse").
+  Restoring a backup whose database copy is damaged says so and names the previous backup.
 - **Known limits**: a share that only pretends to flush can lose the newest work if the server loses
   power; until the next run repairs it from the laptop (missing files are found by the listing every run
   makes), the newest snapshot may then be incomplete — older snapshots are not affected. The read-back after a write may be served by a

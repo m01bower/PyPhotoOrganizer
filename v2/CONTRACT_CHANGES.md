@@ -929,6 +929,11 @@ the engine-only `run_set_review_status`. Owners to build:
   (hibernated or Fast Startup)." with "Shut Windows down fully or turn off Fast Startup, then reconnect." on a
   read-only NTFS mount (`set_backup_folder` gives the same words); a new problem key `snapshot:<line>:<id>:seal`
   (kind damaged_in_backup) for an older snapshot whose CHECKED.json is damaged.
+- Review 3 (2026-12-18): no change of shapes. The `snapshot:<line>:<id>:seal` problem now means a seal and a part
+  are damaged; a seal alone damaged is written again and reported once as `snapshot:<line>:<id>:resealed`
+  (damaged_in_backup), and the run's result gains `resealed` (IDs). `backup_restore` of a snapshot whose database
+  copy fails its checksum fails with EXTERNAL_FAILED, details `{"reason": "database_damaged", "snapshot_id",
+  "previous": {"snapshot_id", "made"} | null}`, and words that name the previous backup.
 
 ### CC-048 · The export preview counts each outcome once, and says the Lightroom note only when it applies
 - Asked by: the operator through the export builder, 2026-12-17 ("4 photos, 4 files in all ... Photo 970: Copied, with

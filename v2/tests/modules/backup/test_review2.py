@@ -65,7 +65,7 @@ def test_a_new_stretch_after_a_jump_prunes_nothing_until_it_spans_a_week():
     assert {f"d{i}" for i in range(30, 60)} <= keep               # the daily history before the jump stays
 
 
-def test_a_settled_stretch_counts_a_long_gap_as_45_days_only():
+def test_a_settled_stretch_keeps_every_month_before_the_jump():
     snaps = _daily_then(365, [i * 0.5 for i in range(20)])        # ten days of runs on the wrong year
     keep = _prune.keep_set(snaps, SETTINGS, DAY + timedelta(days=59 + 365 + 9.5), None)
     months = {s.checked["made"][:7] for s in snaps if s.snapshot_id in keep and s.snapshot_id.startswith("d")}
@@ -144,6 +144,18 @@ def test_disk_identity_tells_another_source(tmp_path):
     assert _fs.disk_identity(tmp_path, info) != _fs.disk_identity(tmp_path, other)
 
 
+def test_two_gvfs_shares_of_one_size_are_two_disks(tmp_path):
+    """gvfs serves every share under one mount (source "gvfsd-fuse"): the folder's path inside it tells them."""
+    a = tmp_path / "smb-share:server=nas,share=photos" / "backup"
+    b = tmp_path / "smb-share:server=nas,share=old" / "backup"
+    a.mkdir(parents=True)
+    b.mkdir(parents=True)
+    info = f"60 25 0:70 / {tmp_path} rw,nosuid,nodev,relatime - fuse.gvfsd-fuse gvfsd-fuse rw,user_id=1000\n"
+    assert _fs.disk_identity(a, info) != _fs.disk_identity(b, info)
+    assert _fs.disk_identity(a, info) == _fs.disk_identity(a, info)
+    assert _fs.disk_identity(a, info)[2] == "smb-share:server=nas,share=photos/backup"
+
+
 def test_on_a_user_space_file_system_a_new_disk_has_every_file_read_again(setup, monkeypatch):
     lib, server, inv = setup
     source = {"src": "host:/srv/a"}
@@ -192,8 +204,58 @@ def test_change_times_equal_to_modified_times_everywhere_are_not_trusted(setup, 
 
 # -- 4. a damaged old seal ----------------------------------------------------------------------------------
 
-def _break_seal(server: Path, sid: str) -> None:
-    flip_byte(server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / sid / "CHECKED.json")
+def _break_seal(server: Path, sid: str, part: str | None = "library.db") -> None:
+    """Damage a snapshot's CHECKED.json, and (unless part is None) one of its parts too."""
+    folder = server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / sid
+    flip_byte(folder / "CHECKED.json")
+    if part:
+        flip_byte(folder / part)
+
+
+def test_a_snapshot_whose_seal_alone_is_damaged_is_sealed_again(setup, capfd):
+    lib, server, inv = setup
+    first = run_at(lib, server, DAY)["snapshot_id"]
+    folder = server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / first
+    before = _layout.read_checked(FS(), folder)
+    lib.import_photo()
+    assert run_at(lib, server, DAY + timedelta(days=1))["outcome"] == "checked"
+    _break_seal(server, first, part=None)
+    lib.import_photo()
+    result = run_at(lib, server, DAY + timedelta(days=2))
+    assert result["outcome"] == "checked" and result.get("resealed") == [first]
+    after = _layout.read_checked(FS(), folder)
+    assert after is not None and after["sha256"] == before["sha256"] and after["lineage_tail"][-1] == first
+    keys = {p["key"]: p for p in lib.journal().problems()}
+    assert f"snapshot:main:{first}:resealed" in keys and f"snapshot:main:{first}:seal" not in keys
+    assert "sealed again" in capfd.readouterr().err                # the engine log says so
+    lib.import_photo()
+    assert run_at(lib, server, DAY + timedelta(days=3))["outcome"] == "checked"
+    assert f"snapshot:main:{first}:resealed" not in {p["key"] for p in lib.journal().problems()}
+
+
+def test_a_damaged_snapshot_that_last_holds_a_file_is_never_removed(setup):
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    gone = lib.current(3)["file_hash"]
+    first = run_at(lib, server, DAY)["snapshot_id"]
+    lib.delete(3)
+    lib.purge(3)
+    _break_seal(server, first)
+    for i in range(1, _prune.KEEP_NEWEST + 6):
+        lib.import_photo()
+        assert run_at(lib, server, DAY + timedelta(days=i), deleted_grace_days=6)["outcome"] == "checked"
+    assert (root / "lines" / "main" / "snapshots" / first).exists()
+    assert _layout.object_path(root, gone).exists()
+
+
+def test_a_damaged_snapshot_whose_list_cannot_be_read_is_removed_once_old(setup):
+    lib, server, inv = setup
+    first = run_at(lib, server, DAY)["snapshot_id"]
+    _break_seal(server, first, part="files.json.gz")
+    for i in range(1, _prune.KEEP_NEWEST + 3):
+        lib.import_photo()
+        assert run_at(lib, server, DAY + timedelta(days=i))["outcome"] == "checked"
+    assert not (server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / first).exists()
 
 
 def test_a_damaged_old_seal_is_reported_on_every_run_and_collect_carries_on(setup):
@@ -238,7 +300,7 @@ def test_collect_still_removes_files_no_snapshot_lists_while_a_seal_is_damaged(s
     assert removed_on is not None                                  # collect did not stop for good
 
 
-def test_a_reported_damaged_seal_older_than_the_newest_ten_is_removed(setup):
+def test_a_reported_damaged_snapshot_older_than_the_newest_ten_is_removed(setup):
     lib, server, inv = setup
     first = run_at(lib, server, DAY)["snapshot_id"]
     _break_seal(server, first)
@@ -251,7 +313,7 @@ def test_a_reported_damaged_seal_older_than_the_newest_ten_is_removed(setup):
     assert f"snapshot:main:{first}:seal" not in keys               # gone, so no longer reported
 
 
-def test_a_damaged_seal_within_the_newest_ten_stays(setup):
+def test_a_damaged_snapshot_within_the_newest_ten_stays(setup):
     lib, server, inv = setup
     first = run_at(lib, server, DAY)["snapshot_id"]
     _break_seal(server, first)
@@ -371,6 +433,30 @@ def test_both_restores_onto_ntfs_give_refused_names_safe_ones(setup, tmp_path):
         assert want <= by_script and want <= in_app, (by_script, in_app)
     finally:
         __import__("shutil").rmtree(base, ignore_errors=True)
+
+
+def test_a_damaged_database_copy_names_the_previous_backup(setup, tmp_path):
+    from core.contracts.errors import ServiceError
+    lib, server, inv = setup
+    root = server / _layout.FOLDER_NAME
+    older = run_at(lib, server, DAY)["snapshot_id"]
+    lib.import_photo()
+    newest = run_at(lib, server, DAY + timedelta(days=1))["snapshot_id"]
+    flip_byte(root / "lines" / "main" / "snapshots" / newest / "library.db")
+    with pytest.raises(ServiceError) as caught:
+        _restore.restore(FS(), root, newest, tmp_path / "r", storage.machine_id(), lambda d, t, m: None,
+                         lambda: False)
+    err = caught.value
+    assert "is damaged, so that backup cannot be restored. Choose the previous backup, made " in err.message
+    assert err.details["previous"]["snapshot_id"] == older and err.details["reason"] == "database_damaged"
+    out = _restore.restore(FS(), root, older, tmp_path / "r2", storage.machine_id(), lambda d, t, m: None,
+                           lambda: False)
+    assert out["hashes_match"] and out["counts_match"], out
+    with pytest.raises(ServiceError) as caught:
+        flip_byte(root / "lines" / "main" / "snapshots" / older / "library.db")
+        _restore.restore(FS(), root, older, tmp_path / "r3", storage.machine_id(), lambda d, t, m: None,
+                         lambda: False)
+    assert caught.value.details["previous"] is None and "no earlier backup" in caught.value.message
 
 
 def test_an_old_backup_gets_the_newer_restore_script(setup):

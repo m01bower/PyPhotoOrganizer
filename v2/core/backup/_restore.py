@@ -124,6 +124,34 @@ def find_snapshot(fs: FS, root: Path, snapshot_id: str) -> _layout.SnapshotRef:
                                                                                       "id": snapshot_id})
 
 
+def _when(made: Any) -> str:
+    try:
+        when = datetime.strptime(str(made), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone()
+    except ValueError:
+        return "at an unknown time"
+    return when.strftime("%Y-%m-%d %H:%M")
+
+
+def _database_damaged(fs: FS, root: Path, snap: _layout.SnapshotRef) -> ServiceError:
+    """The plain-words error when the chosen backup's database copy fails its checksum: choose the previous
+    backup, which is named (the newest older one in the same line)."""
+    older = [s for s in _layout.list_snapshots(fs, root, snap.line) if s.generation < snap.generation]
+    made = _when(snap.checked.get("made"))
+    if older:
+        prev = older[0]
+        return ServiceError(ErrorCode.EXTERNAL_FAILED,
+                            f"The library's database in the backup made {made} is damaged, so that backup cannot "
+                            f"be restored. Choose the previous backup, made {_when(prev.checked.get('made'))}, "
+                            "and restore again.",
+                            {"reason": "database_damaged", "snapshot_id": snap.snapshot_id,
+                             "previous": {"snapshot_id": prev.snapshot_id, "made": prev.checked.get("made")}})
+    return ServiceError(ErrorCode.EXTERNAL_FAILED,
+                        f"The library's database in the backup made {made} is damaged, and there is no earlier "
+                        "backup to choose. The files can still be restored with restore_without_the_app.py in the "
+                        "backup folder.", {"reason": "database_damaged", "snapshot_id": snap.snapshot_id,
+                                           "previous": None})
+
+
 def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
             progress: Callable[[int, int, str], None], should_stop: Callable[[], bool]) -> dict[str, Any]:
     snap = find_snapshot(fs, root, snapshot_id)
@@ -138,7 +166,10 @@ def restore(fs: FS, root: Path, snapshot_id: str, dest: Path, machine_id: str,
     (dest / "files").mkdir(parents=True, exist_ok=True)
     name = storage.safe_name(str(meta.get("library_name") or "library"))[:80] or "library"
     db_path = dest / "database" / f"{name}.db"
-    _copy_checked(fs, snap.folder / "library.db", db_path, shas["library.db"])
+    try:
+        _copy_checked(fs, snap.folder / "library.db", db_path, shas["library.db"])
+    except (OSError, ServiceError) as exc:
+        raise _database_damaged(fs, root, snap) from exc
     facts = _snapshot.facts(db_path)
     names = _Names(fs, dest / "files")
     root_dirs: dict[int, Path] = {}

@@ -249,17 +249,23 @@ def ctime_is_real(fstype: str | None) -> bool:
 
 def disk_identity(path: Path, mountinfo: str | None = None) -> list[Any] | None:
     """What tells one disk behind a folder from another where change times cannot: the mount's type and
-    source (the server and path, or the device) and the file system's size. A folder copied to another disk
-    (a bigger one, another path) has another; a remount of the same disk has the same. None where unknown."""
-    found = mount_entry(path, mountinfo)
+    source (the server and path, or the device), the folder's path inside the mount (gvfs serves every share
+    under one mount whose source is just "gvfsd-fuse"), and the file system's size. A folder copied to another
+    disk, share or path has another; a remount of the same one has the same. A change only ever costs reading
+    every file back again. None where unknown."""
+    found = _mount(path, mountinfo)
     if found is None:
         return None
+    try:
+        inside = os.path.relpath(os.path.realpath(path), found[0])
+    except (OSError, ValueError):
+        inside = str(path)
     try:
         sv = os.statvfs(path)
         size = sv.f_blocks * sv.f_frsize
     except OSError:
         size = -1
-    return [found[0], found[1], size]
+    return [found[1], found[2], inside, size]
 
 
 def write_back_cache(path: Path, mountinfo: str | None = None) -> str | None:

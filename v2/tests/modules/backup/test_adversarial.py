@@ -814,9 +814,6 @@ class _StaleAfterPublish(FaultyFS):
         return [e for e in super().scandir(path) if e.name not in self.hidden]
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 3: a snapshot published but not yet seen by this run (a lagging "
-                   "share) makes the run fail, and settle_unpublished then drops its ID from the lineage although "
-                   "the folder is there and sealed; the next run refuses the laptop as an older database")
 def test_a_published_snapshot_the_share_shows_late_keeps_its_id(setup):
     lib, server, inv = setup
     assert run_at(lib, server)["outcome"] == "checked"
@@ -827,9 +824,6 @@ def test_a_published_snapshot_the_share_shows_late_keeps_its_id(setup):
     assert result["outcome"] in ("checked", "nothing_new"), result.get("refusal")
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 3: a snapshot whose CHECKED.json alone is damaged (its library.db, "
-                   "files.json.gz and sealed snapshot.json intact) is pruned once older than the newest ten, even "
-                   "when the keep rules (here: the only backup of its month) would keep it")
 def test_an_intact_snapshot_with_a_damaged_seal_is_kept_by_the_keep_rules(setup):
     lib, server, inv = setup
     root = server / _layout.FOLDER_NAME
@@ -849,8 +843,6 @@ def test_an_intact_snapshot_with_a_damaged_seal_is_kept_by_the_keep_rules(setup)
     assert folder.exists(), "the only March backup (whole but for its seal) was removed"
 
 
-@pytest.mark.xfail(strict=True, reason="REVIEW 3 (the builder's stated tradeoff, made visible): a clock a year ahead "
-                   "for a week of runs thins the last month of real daily backups to one a month")
 def test_a_year_ahead_clock_for_a_week_keeps_the_real_dailies(setup):
     lib, server, inv = setup
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
