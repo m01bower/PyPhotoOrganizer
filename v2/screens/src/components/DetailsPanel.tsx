@@ -9,7 +9,7 @@ import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, P
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate } from "../api/filters";
-import type { ColourLabel, EditList, PhotoAlbum, PhotoDetail, TakenDate } from "../api/types";
+import type { ColourLabel, DateFound, EditList, PhotoAlbum, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
@@ -395,7 +395,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             {detail.dates_found.map((d, i) => (
               <li key={i} className={d.is_conflict ? "conflict" : ""}>
                 <span>{d.label}</span>
-                <span className="muted">{takenWords({ value: d.value, precision: d.precision, source: d.family })}</span>
+                <span className="muted">{foundDateWords(d)}</span>
               </li>
             ))}
           </ul>
@@ -588,6 +588,13 @@ function DatesSummary({ level, score }: { level: number | null; score: number | 
 }
 
 /** The words for a photo's iPhone edits (CC-058): "From iPhone: crop, straighten" and "Edited on iPhone: Vivid". */
+/** One date found, in words: an ignored date (a 1 January placeholder, an impossible date) says why
+ * instead of its value, so it never reads as the photo's date (CC-063). */
+export function foundDateWords(d: DateFound): string {
+  if (d.role === "ignored" && d.note) return d.note;
+  return takenWords({ value: d.value, precision: d.precision, source: d.family });
+}
+
 export function iphoneLines(list: EditList | null): string[] {
   if (!list?.iphone) return [];
   const lines: string[] = [];

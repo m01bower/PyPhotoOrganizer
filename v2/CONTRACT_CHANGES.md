@@ -1250,3 +1250,34 @@ the engine-only `run_set_review_status`. Owners to build:
   tests/contracts/test_storage.py (stand-in and real); desktop test/engine.test.js (the pointer read at start, a move
   finished by the real engine); Vitest src/setup/setup.test.tsx.
 - Status: done (this commit).
+
+### CC-063 · 1 January dates from 1999 to 2012: an unknown date unless the camera left other details
+- Asked by: the operator through the orchestrator; the operator decided the rule on 2026-12-18 ("1 jan 1999 is
+  date unknown, unless in the EXIF it has other meta data and it also has Jan 1, 1999 to 2012. if no other meta
+  data exists, then its definitely date unknown"; they used 1 January 1999 as their own "unknown date" in older
+  software). Built by the dates builder, acting for the architect.
+- Why: Spec 3's rule B1 ignored every 1 January, first-hour date from 1999 to 2012 as "camera clock not set",
+  even from a camera that left its make, model and exposure (a real New Year photo was lost); and a date written
+  with no time (IPTC, XMP, a sidecar) slipped past it.
+- Change (behaviour only; no signature, shape, schema, flag or job type changes):
+  - Suspect: 1 January of any year 1999 to 2012, 00:00:00 to 00:59:59 (a date with no time counts as 00:00:00; a
+    year or month alone never does), from any date the scorer reads from the file or beside it (EXIF, IPTC, XMP,
+    video, GPS, sidecars, the copy beside the original, a timestamp file name).
+  - Nothing else from the camera (core/dates/_evidence.has_camera_details: no Make, Model, Software,
+    ExposureTime, FNumber, ISO, FocalLength, GPS position or lens tag in the file's own metadata; a date with only
+    orientation, resolution or colour space has nothing else): the date is ignored as before (role "ignored",
+    flag/issue unset_clock), so the photo is undated exactly as one with no date (no_date, Needs review, filed
+    as undated) unless another source dates it. The row stays in DateEvidence as evidence with the note
+    "1 January 1999 with nothing else from the camera: treated as an unknown date"; it is never offered as an
+    answer or used as the taken date.
+  - Other camera details: the 1 January date is kept and scored like any other date (a midnight time still counts
+    60%, as rule E8).
+  - Source order unchanged: a file name, sidecar, sibling or folder date still wins as before.
+  - Screens: the details panel's Dates list shows an ignored date's note in place of its value.
+  - Not done: RULES_VERSION stays 1, so photos already scored keep their dates until they are rescored.
+- Tests: tests/modules/dates/test_placeholder_dates.py (ExifTool-written photos: 1999 alone, a lone date, Make and
+  Model, each detail kind, 2005 with only orientation and resolution, the first hour, 2013, a file name date, a
+  folder date, 2 January 1999, a year alone); tests/modules/dates/test_rules.py B1 now has no camera details, and
+  a new case keeps 2000-01-01 00:03 from a Canon.
+- Who is affected: dates (C3) only; review (C11) and filters read the same flags and rows.
+- Status: done (this commit).
