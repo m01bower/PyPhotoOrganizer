@@ -54,6 +54,8 @@ export interface PhotoActions {
 /** An action a grid adds to the right-click menu and the selection bar. */
 export interface GridExtra extends MenuExtra {
   icon?: ReactNode;
+  /** In the right-click menu only, not on the selection bar. */
+  menuOnly?: boolean;
 }
 
 interface Options {
@@ -234,7 +236,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         extra={
           <>
             {actions.selectionButton}
-            {extras.map((x) => (
+            {extras.filter((x) => !x.menuOnly).map((x) => (
               <button key={x.label} className="btn ghost" onClick={x.run}>
                 {x.icon} {x.label}
                 {x.keys && <span className="kbd">{x.keys}</span>}

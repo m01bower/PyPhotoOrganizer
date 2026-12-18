@@ -11,15 +11,18 @@
  *   starts a hand-picked album. Both are named in the right panel and made by Create.
  * - Esc or "All albums" goes back to the cover wall.
  * - The photos inside an album have every control of the Photos grid (usePhotoGridControls): right-click,
- *   the selection bar, the keys, sizes, marks, the large view and Edit; the right panel shows the chosen
- *   photos' details. In a hand-picked album Remove from album is added, and Delete asks to take the photos
- *   out of the album (they stay in the archive); a smart album's photos come from its rules, so it has none.
+ *   the selection bar, the keys, sizes, marks, the large view and Edit. In a hand-picked album Remove from
+ *   album is added, and Delete asks to take the photos out of the album (they stay in the archive); a smart
+ *   album's photos come from its rules, so it has none.
+ * - The right panel always shows the album: this screen is for setting an album up, not for browsing.
+ *   A photo's details show there only when asked for (right-click › Details, or I), under "Photo details"
+ *   with a big "Back to album"; Esc goes back too. Opening another album shows the album again.
  *   After any change the photos and the count load again: a photo that no longer matches a smart album's
  *   rules leaves it.
  * Album changes save at once (no Write step); what reaches the photo files is still decided by
  * Settings › Features › Write into files, as everywhere else.
  */
-import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
+import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, Info, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
@@ -99,7 +102,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const [filterWindow, setFilterWindow] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [asking, setAsking] = useState<number[] | null>(null);
-  const [side, setSide] = useState<"album" | "photos">("album");
+  /** The chosen photos' details in the right panel, only when asked for (right-click › Details, or I). */
+  const [showDetails, setShowDetails] = useState(false);
   const pressed = useRef<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -130,6 +134,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   );
   useEffect(() => {
     setSelection(EMPTY_SELECTION);
+    setShowDetails(false);
     setConverting(false);
     setSortKey(null);
     if (albumId === null) {
@@ -145,6 +150,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     if (!newKind) return;
     setDraft(null);
     setSelection(EMPTY_SELECTION);
+    setShowDetails(false);
     setSortKey(null);
     setForm({ name: "", parent: null, people: [], protect: false, pin: false, groupBy: [] });
     setTimeout(() => nameRef.current?.focus(), 0);
@@ -188,9 +194,15 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const showingPhotos = mode.kind !== "wall";
   useEffect(() => onSelection?.(showingPhotos ? selection : null), [onSelection, showingPhotos, selection]);
   useEffect(() => () => onSelection?.(null), [onSelection]);
-  // The right panel shows the chosen photos' details, and the album's settings when none is chosen.
+  // The right panel shows the album; a photo's details only when asked for, and the album again once none is chosen.
   const anyChosen = selection.ids.size > 0;
-  useEffect(() => setSide(anyChosen ? "photos" : "album"), [anyChosen]);
+  useEffect(() => {
+    if (!anyChosen) setShowDetails(false);
+  }, [anyChosen]);
+  const openDetails = useCallback(() => {
+    if (!anyChosen) return notify("Choose a photo first: click one in the album, then press I for its details.");
+    setShowDetails(true);
+  }, [anyChosen, notify]);
   // --- going between the wall and an album -------------------------------------------------
   const toWall = useCallback(() => {
     if (changed) return notify(`The rules of ${detail?.name} are changed but not saved: Save rules or Cancel first.`);
@@ -265,9 +277,10 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       fail(e, "Remove from album");
     }
   };
-  const extras: GridExtra[] = handPicked
-    ? [{ label: "Remove from album", run: () => void removeFromAlbum(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }]
-    : [];
+  const extras: GridExtra[] = [
+    { label: "Details", run: openDetails, keys: "I", menuOnly: true },
+    ...(handPicked ? [{ label: "Remove from album", run: () => void removeFromAlbum(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }] : []),
+  ];
   const order = data.order;
   const grid = usePhotoGridControls({
     actions: acts,
@@ -289,12 +302,27 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
 
   // The album's photos have the Photos grid's keys; Esc with nothing chosen goes back to the cover wall.
   // Keys typed here stay out of the Photos grid behind, and out of the album's text fields.
-  const keys = useRef({ toWall, mode, grid });
-  keys.current = { toWall, mode, grid };
+  // I shows the chosen photos' details (and I again, or Esc, goes back to the album) before the grid's keys.
+  const keys = useRef({ toWall, mode, grid, showDetails, openDetails });
+  keys.current = { toWall, mode, grid, showDetails, openDetails };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(OVER_ALBUM)) return;
       const k = keys.current;
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (k.mode.kind !== "wall" && plain && (e.key === "i" || e.key === "I")) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (k.showDetails) setShowDetails(false);
+        else k.openDetails();
+        return;
+      }
+      if (k.mode.kind !== "wall" && plain && e.key === "Escape" && k.showDetails) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowDetails(false);
+        return;
+      }
       if (k.mode.kind !== "wall" && k.grid.handleKey(e)) {
         e.stopPropagation();
         return;
@@ -706,17 +734,16 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       </main>
 
       <div className="al-side">
-      {anyChosen && (
-        <div className="seg al-side-switch" role="group" aria-label="Right panel">
-          <button className={side === "photos" ? "on" : ""} aria-pressed={side === "photos"} onClick={() => setSide("photos")}>
-            Photo details
-          </button>
-          <button className={side === "album" ? "on" : ""} aria-pressed={side === "album"} onClick={() => setSide("album")}>
-            Album settings
+      {showDetails && anyChosen ? (
+        <>
+        <div className="al-details-head">
+          <h2>
+            <Info size={18} aria-hidden="true" /> Photo details
+          </h2>
+          <button className="btn al-back-album" onClick={() => setShowDetails(false)} title="Back to album (Esc)">
+            <ArrowLeft size={16} aria-hidden="true" /> Back to album
           </button>
         </div>
-      )}
-      {side === "photos" && anyChosen ? (
         <DetailsPanel
           ids={[...selection.ids]}
           focus={selection.focus}
@@ -727,6 +754,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           onNextIssue={() => void grid.nextIssue()}
           onChanged={acts.refresh}
         />
+        </>
       ) : (
       <AlbumPanel
         albums={albums}

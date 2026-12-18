@@ -104,16 +104,18 @@ describe("the photos inside an album", () => {
     expect(within(menu).queryByRole("button", { name: /Remove from album/ })).toBeNull();
   });
 
-  it("two or more chosen show the selection bar; the right panel shows their details", async () => {
+  it("two or more chosen show the selection bar; the right panel keeps showing the album", async () => {
     const region = await openAlbum("Venice");
     fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
     fireEvent.click(albumCell(region, 2), { ctrlKey: true });
     const bar = await within(region).findByRole("region", { name: "Selection" });
     expect(bar).toHaveTextContent("2 selected");
     for (const b of [/Favourite/, /Red X/, /Add to album/, /Correct date/, /Remove from album/, /More/]) expect(within(bar).getByRole("button", { name: b })).toBeInTheDocument();
-    expect(within(region).getByRole("complementary", { name: "Details" })).toBeInTheDocument();
-    fireEvent.click(within(region).getByRole("button", { name: "Album settings" }));
+    // the album stays on the right: no details, no switch, and no Details button on the bar (as in Photos)
     expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
+    expect(within(region).queryByRole("complementary", { name: "Details" })).toBeNull();
+    expect(within(region).queryByText("Photo details")).toBeNull();
+    expect(within(bar).queryByRole("button", { name: /^Details/ })).toBeNull();
     // stars wait for Apply, as in Photos
     key("3");
     expect(bar).toHaveTextContent("Change to 3 stars");
@@ -138,7 +140,6 @@ describe("the photos inside an album", () => {
     key("a", { ctrlKey: true });
     await waitFor(() => expect(albumCell(region, 3)).toHaveAttribute("aria-selected", "true"));
     // typing in the album's name field is typing
-    fireEvent.click(within(region).getByRole("button", { name: "Album settings" }));
     const name = within(region).getByLabelText("Name");
     key("d", {}, name);
     key("f", {}, name);
@@ -172,5 +173,58 @@ describe("the photos inside an album", () => {
     key("Delete");
     expect(await screen.findByRole("dialog", { name: "Trash" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Remove from album" })).toBeNull();
+  });
+
+  it("one photo chosen keeps the album panel", async () => {
+    const region = await openAlbum("Venice");
+    fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
+    expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
+    expect(within(region).queryByRole("complementary", { name: "Details" })).toBeNull();
+  });
+
+  it("right-click › Details shows the photo's details; Back to album shows the album again", async () => {
+    const region = await openAlbum("Venice");
+    fireEvent.contextMenu(await within(region).findByRole("gridcell", { name: /IMG_1002/ }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: /^Details/ }));
+    expect(await within(region).findByText("Photo details")).toBeInTheDocument();
+    expect(within(region).getByRole("complementary", { name: "Details" })).toBeInTheDocument();
+    expect(within(region).queryByLabelText("Album settings")).toBeNull();
+    // changing the chosen photos while details are open shows theirs
+    fireEvent.click(albumCell(region, 3));
+    expect(albumCell(region, 3)).toHaveAttribute("aria-selected", "true");
+    expect(within(region).getByText("Photo details")).toBeInTheDocument();
+    fireEvent.click(within(region).getByRole("button", { name: /Back to album/ }));
+    expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
+    expect(within(region).queryByText("Photo details")).toBeNull();
+    // the photo stays chosen
+    expect(albumCell(region, 3)).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("I shows the details; Esc goes back to the album first, then lets the photos go, then the wall", async () => {
+    const region = await openAlbum("Venice");
+    key("i");
+    expect(await screen.findByText(/Choose a photo first/)).toBeInTheDocument();
+    expect(within(region).queryByText("Photo details")).toBeNull();
+    fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
+    key("i");
+    expect(within(region).getByText("Photo details")).toBeInTheDocument();
+    key("Escape");
+    expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
+    expect(albumCell(region, 1)).toHaveAttribute("aria-selected", "true");
+    key("Escape");
+    await waitFor(() => expect(albumCell(region, 1)).toHaveAttribute("aria-selected", "false"));
+    key("Escape");
+    expect(await screen.findByRole("region", { name: "Not in a group" })).toBeInTheDocument();
+  });
+
+  it("opening another album shows the album panel again", async () => {
+    const region = await openAlbum("Venice");
+    fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
+    key("i");
+    expect(within(region).getByText("Photo details")).toBeInTheDocument();
+    fireEvent.click(within(region).getByRole("button", { name: /Sunsets/ }));
+    await within(region).findByRole("gridcell", { name: /IMG_1007/ });
+    expect(within(region).queryByText("Photo details")).toBeNull();
+    expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
   });
 });
