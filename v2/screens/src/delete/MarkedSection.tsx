@@ -32,6 +32,7 @@ import { RedX } from "../components/PhotoCell";
 import { PlaceChooser } from "../settings/PlaceChooser";
 import { useNotices } from "../state/notices";
 import { MAX_BATCH, chunks, dayWords, failedWords, photoWords, sizeWords } from "./words";
+import { topWindowOpen } from "../state/keyScope";
 
 /** The groups of the last look, in the board's order. */
 const GROUPS: { reason: RedXReason["reason"]; title: string; line: (r: RedXReason) => string }[] = [
@@ -252,7 +253,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   latest.current = deleteTicked;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Delete" && (e.ctrlKey || e.metaKey)) {
+      if (e.key === "Delete" && (e.ctrlKey || e.metaKey) && !topWindowOpen()) {
         e.preventDefault();
         latest.current();
       }

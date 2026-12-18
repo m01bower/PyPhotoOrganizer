@@ -46,6 +46,7 @@ import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
 import { JustImportedBanner } from "./import/JustImportedNote";
+import { topWindowOpen } from "./state/keyScope";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: the album screen's Export to a photo frame…
@@ -500,7 +501,7 @@ export function PhotoReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || document.querySelector(".popover, .map-overlay, .ae-window, .st-window")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .map-overlay, .ae-window")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const ids = targetIds(st.selection);
       const many = st.selection.ids.size > 1;

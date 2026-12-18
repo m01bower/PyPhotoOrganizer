@@ -11,6 +11,7 @@ import { combineFilters, filterSentence, makeFilter } from "../api/filters";
 import type { Filter } from "../api/types";
 import { useNotices } from "../state/notices";
 import { FilterBuilder, useFilterPreview } from "./FilterBuilder";
+import { topWindowOpen } from "../state/keyScope";
 
 interface Props {
   initial: Filter | null;
@@ -35,7 +36,7 @@ export function FilterWindow({ initial, base, onShow, onClose, canSave = true, o
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".popover, .st-window")) {   // Settings over it closes first
+      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".popover")) {   // Settings over it closes first
         e.stopPropagation();
         onClose();
       }

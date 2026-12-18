@@ -30,6 +30,7 @@ import { selectionView } from "./selectionView";
 import { applyMark, chooseLayout, filledOnce, gridShape, once, rememberLayout, rememberedLayout, shortLine, statusWords, tally, usualAspect, type Layout, type Mark } from "./compareModel";
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
+import { topWindowOpen } from "../state/keyScope";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 
@@ -335,7 +336,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
-      if (document.querySelector(".large-view")) return; // the large view opened from here has the keys
+      if (topWindowOpen() || document.querySelector(".large-view")) return; // the large view opened from here has the keys
       const st = keyState.current;
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();

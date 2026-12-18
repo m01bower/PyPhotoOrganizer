@@ -22,6 +22,7 @@ import { RedX } from "../components/PhotoCell";
 import { Filter, Images } from "lucide-react";
 import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
 import "./review.css";
+import { topWindowOpen } from "../state/keyScope";
 
 interface Props {
   startWithRules?: boolean;
@@ -148,7 +149,7 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
   keyState.current = { compareFirst, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".large-view, .compare-view, .modal-back")) return;
+      if (topWindowOpen() || document.querySelector(".large-view, .compare-view, .modal-back")) return;
       const t = e.target as HTMLElement | null;
       e.stopPropagation(); // Photo Review's grid keys wait while Duplicates is open
       if (t && (t.tagName === "INPUT" || t.tagName === "SELECT") && e.key !== "Escape") return;

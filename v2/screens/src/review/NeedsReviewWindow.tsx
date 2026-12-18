@@ -29,6 +29,7 @@ import { KeyHint, ReviewPane } from "./ReviewPane";
 import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, foundVerdict, plural, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 import "./review.css";
 import { reasonsWords } from "../state/failureWords";
+import { topWindowOpen } from "../state/keyScope";
 
 /** The other Needs review lists, by the name the engine gives them (Spec 3, System filters). */
 export type OtherList = "Places disagree" | "Notes files disagree" | "Duplicates" | "Similar photos" | "Underwater check";
@@ -360,7 +361,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   keyState.current = { goTo, index: at, accept, leaveForLater, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".large-view, .compare-view, .similar-back, .modal-back")) return;
+      if (topWindowOpen() || document.querySelector(".large-view, .compare-view, .similar-back, .modal-back")) return;
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
       const st = keyState.current;

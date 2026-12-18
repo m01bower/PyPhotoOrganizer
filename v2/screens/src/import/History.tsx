@@ -10,6 +10,7 @@ import { makeFilter } from "../api/filters";
 import { call, callAll } from "../api/client";
 import type { FileStatus, Filter, ImportFile, ImportSession, ImportTotals, JobStatus } from "../api/types";
 import { useNotices } from "../state/notices";
+import { originalsNote } from "./result";
 import { sessionFilter } from "./Running";
 import { plural, rateWords, tookWords, whenWords } from "./words";
 
@@ -267,6 +268,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
   };
 
   const t = session?.totals;
+  const note = session ? originalsNote([session]) : "not_yet";
   const boxes = t
     ? [
         { n: t.added, title: "Added to the archive", go: showPhotos, goWords: "Show in Photo Review" },
@@ -347,7 +349,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                     : "Move: originals are deleted only after the whole import has finished and each copy is checked."}
                 </span>
               </div>
-            ) : session.safe_to_delete_originals ? (
+            ) : note === "nothing" ? null : note === "safe" ? (
               <div className="iw-callout green">
                 <CircleCheck size={16} aria-hidden="true" />{" "}
                 <span>
