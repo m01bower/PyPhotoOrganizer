@@ -1,4 +1,5 @@
-/* The first-start Setup screen (CC-059): large words and large targets, one column, nothing hidden. */
+/* The first-start Setup screen (CC-059): large words and large targets, one column, nothing hidden.
+   The whole form fits a 1280 x 800 window; on a smaller one the footer with the buttons stays in view. */
 .setup {
   position: fixed;
   inset: 0;
@@ -8,52 +9,74 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 40px 24px;
+  padding: 24px 24px 0;
   font-size: 16px;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 .setup-card {
-  width: min(860px, 100%);
+  width: min(1040px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: var(--shadow);
-  padding: 32px 36px;
+  padding: 24px 32px 0;
+  margin-bottom: 24px;
 }
-.setup-card h1 { font-size: 28px; margin: 0 0 8px; }
-.setup-lead { font-size: 17px; color: var(--text-2); margin: 0 0 22px; }
+.setup-card h1 { font-size: 26px; margin: 0 0 4px; }
+.setup-lead { font-size: 16.5px; color: var(--text-2); margin: 0 0 16px; }
 .setup-label { display: block; font-weight: 600; font-size: 17px; margin-bottom: 6px; }
 .setup-base { display: flex; gap: 10px; align-items: stretch; }
 .setup-input { flex: 1; font-size: 16px; padding: 10px 12px; min-height: 44px; }
 .setup-btn { min-height: 44px; padding: 8px 16px; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; }
-.setup-folders { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 10px; }
+.setup-folders { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
 .setup-folder {
   display: flex;
-  gap: 14px;
+  gap: 12px;
   align-items: flex-start;
   border: 1px solid var(--line);
   border-left: 4px solid var(--line-strong);
   border-radius: 8px;
-  padding: 12px 14px;
+  padding: 8px 14px;
   background: var(--surface-2);
 }
 .setup-folder.ok { border-left-color: var(--green); }
 .setup-folder.ask { border-left-color: var(--amber); }
 .setup-folder.bad { border-left-color: var(--red); }
-.setup-icon { color: var(--accent); flex: none; margin-top: 2px; }
-.setup-folder-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.setup-name-text { font-size: 18px; }
-.setup-name { font-size: 17px; font-weight: 600; padding: 6px 10px; min-height: 40px; max-width: 360px; }
-.setup-what { color: var(--text-2); }
-.setup .setup-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
+.setup-icon { color: var(--accent); flex: none; margin-top: 3px; }
+.setup-folder-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+/* A card's two lines: the name and what it holds; the full path and its state. */
+.setup-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; min-width: 0; }
+.setup-name-text { font-size: 18px; flex: none; }
+.setup-name { font-size: 17px; font-weight: 600; padding: 6px 10px; min-height: 40px; width: 240px; flex: none; }
+.setup-what {
+  color: var(--text-2);
+  font-size: 15px;
+  flex: 1 1 200px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setup .setup-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); font-size: 14.5px; overflow-wrap: anywhere; min-width: 0; }
 .setup-state { font-size: 15px; }
 .setup-state.ok { color: var(--green); }
 .setup-state.ask { color: var(--amber); }
 .setup-state.bad { color: var(--red); font-weight: 600; }
 .setup-place { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .setup-place .btn { min-height: 40px; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
+/* The buttons: below the cards, and held at the bottom of the window when the form is taller than it. */
+.setup-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 16px -32px 0;
+  padding: 14px 32px 18px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+}
 .setup-error {
-  margin: 16px 0 0;
+  margin: 0 0 12px;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--red-soft);
@@ -62,8 +85,9 @@
   font-size: 16px;
 }
 .setup-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 22px; }
+.setup-footer .setup-actions { margin-top: 0; }
 .setup-go { min-height: 52px; padding: 10px 28px; font-size: 19px; font-weight: 600; }
-.setup-later { margin-top: 14px; font-size: 15px; }
+.setup-later { font-size: 15px; min-height: 44px; padding: 0 6px; margin-left: auto; }
 .setup-ask-back {
   position: fixed;
   inset: 0;
@@ -90,3 +114,4 @@
 .your-folders h3 { margin: 0 0 6px; }
 .your-folders-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .your-folders-free { white-space: nowrap; }
+.setup-name-note { font-weight: 400; font-size: 15px; color: var(--text-2); }

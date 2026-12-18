@@ -169,3 +169,54 @@ test('a database move is finished at the next start, before anything opens it (C
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('after a set_database_place the engine exits with 75 (not a signal), and the next start finishes the move (CC-059)', { timeout: 120_000 }, async () => {
+  // The shape of a first Setup: the database in the settings folder, moved to <base>/Database.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyphoto-restart-'));
+  const config = path.join(dir, 'config');
+  const settings = path.join(config, 'PyPhotoOrganizer');
+  const oldDb = path.join(settings, 'PyPhotoOrganizer.pyphoto.db');
+  const folder = path.join(dir, 'PyPhotoOrganizer', 'Database');
+  const newDb = path.join(folder, 'PyPhotoOrganizer.pyphoto.db');
+  const saved = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = config;
+  try {
+    for (let round = 0; round < 2; round += 1) {               // twice: the abort was not every time
+      fs.rmSync(dir, { recursive: true, force: true });
+      const a = await engine.startEngine({ python, engineDir, dbPath: oldDb, dbSource: 'default', createDb: true });
+      const r = await fetch(`${a.ready.origin}/api/v1/storage/set_database_place`, { method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-PyPhoto-Key': a.ready.key }, body: JSON.stringify({ folder }) });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual((await r.json()).restarting, true);
+      const result = await Promise.race([a.exited, new Promise((res) => setTimeout(() => res('timeout'), 30_000))]);
+      assert.deepStrictEqual(result, { code: engine.EXIT_RESTART, signal: null }, 'a clean exit 75, never SIGABRT');
+    }
+    const pointer = engine.readPointer(settings);
+    assert.deepStrictEqual(pointer, { database: newDb, move_from: oldDb });
+    assert.ok(!fs.existsSync(newDb) && fs.existsSync(oldDb), 'nothing is copied until the next start');
+    assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, pointer, {}), 'recover');
+
+    const found = engine.resolveDb([], {}, settings);
+    const b = await engine.startEngine({ python, engineDir, dbPath: found.path, dbSource: found.source, createDb: true });
+    const s = await b.stop();
+    assert.strictEqual(s.code, 0);
+    assert.ok(fs.existsSync(newDb), 'copied and checked into its new place');
+    assert.ok(!fs.existsSync(oldDb) && fs.existsSync(oldDb + '.moved'), 'the old file is kept as .moved');
+    assert.deepStrictEqual(engine.readPointer(settings), { database: newDb });
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an engine that dies with a move pending is started again once, never in a loop (CC-059)', () => {
+  const pending = { database: '/b/Database/x.db', move_from: '/a/x.db' };
+  assert.strictEqual(engine.afterExit({ code: 75, signal: null }, null, {}), 'restart');
+  assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, pending, {}), 'recover');
+  assert.strictEqual(engine.afterExit({ code: 1, signal: null }, pending, {}), 'recover');
+  assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, pending, { [engine.RELAUNCHED_ENV]: '1' }), null);
+  assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, { database: '/b/x.db' }, {}), null);
+  assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, null, {}), null);
+  assert.strictEqual(engine.afterExit({ code: 0, signal: null }, pending, {}), null);
+});

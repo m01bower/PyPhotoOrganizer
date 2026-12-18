@@ -140,7 +140,7 @@ class DatabasePlace(TypedDict):
     """Where the library's database file is, and where Setup suggests it (CC-059)."""
     path: str                      # the database file open now
     folder: str                    # the folder it is in
-    suggested: str                 # a visible folder beside the four: <base>/Database
+    suggested: str                 # a visible folder beside the base folder: <base>-DB (2026-12-18)
     can_move: bool                 # false when it was opened by name (--db, PYPHOTO_DB): it stays put
     why_not: str | None            # why it cannot be moved, in plain words
 
@@ -327,7 +327,7 @@ def get_setup(ctx: RequestContext, base: str | None = None) -> SetupState:
     PhotoRevisions and DeletedVault under it; Settings, Archive and disks shows the four afterwards.
     Outcome: needed when no active archive folder is found on this computer and no file is archived
     yet. Then folders are the four defaults under base (the folder given, or PyPhotoOrganizer on the
-    disk with the most free room, the home Pictures folder first), each checked as preview_setup does.
+    disk with the most free room, the home folder first), each checked as preview_setup does.
     Otherwise folders are the four in use with their places and whether each is there.
     Errors: INVALID_INPUT (base not the full path of a folder).
     """

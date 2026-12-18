@@ -39,7 +39,17 @@ if TYPE_CHECKING:
 
 POINTER = "database-location.json"
 DB_NAME = "PyPhotoOrganizer.pyphoto.db"
-DEFAULT_FOLDER = "Database"
+DB_FOLDER_SUFFIX = "-DB"
+"""The default database folder sits beside the base folder, named after it: ~/PyPhotoOrganizer-DB beside
+~/PyPhotoOrganizer (the operator's choice, 2026-12-18): deleting, renaming or syncing the photo folder
+never takes the database with it."""
+WINDOWS_FS = ("ntfs", "ntfs3", "fuseblk", "exfat", "vfat", "msdos")
+"""File systems refused for the database on Linux; ext4, btrfs, xfs, f2fs and zfs are fine. Photo folders
+may still go on them."""
+ON_WINDOWS_DISK = ("The database needs a Linux disk. This disk is formatted for Windows, so Windows starting "
+                   "up could damage the database. Choose a folder on this computer's Linux disk")
+SYS_BLOCK = Path("/sys/dev/block")
+UDEV_DATA = Path("/run/udev/data")
 SOURCE_ENV = "PYPHOTO_DB_SOURCE"
 EXIT_RESTART = 75
 """The engine's exit code asking the desktop app to start again (desktop/src/engine.js EXIT_RESTART)."""
@@ -47,7 +57,7 @@ SYNC_NAMES = ("dropbox", "onedrive", "google drive", "googledrive", "my drive", 
               "mylio", "drivefs", "box sync", "pcloud", "sync.com", "megasync", "nextcloud", "owncloud")
 IN_PHOTOS = ("The database can't go inside a photo folder: cleaning, moving or syncing photos could damage it")
 ON_NETWORK = "The database can't go on a network share: a share that drops or syncs could damage it"
-UNPLUGGABLE = "The database can't go on a disk that can be unplugged: unplugging it while open could damage it"
+UNPLUGGABLE = "This disk can be unplugged; the database must stay on a disk inside this computer"
 IN_SYNC = "The database can't go in a folder a sync app looks after: syncing an open database can damage it"
 
 restart_requested = threading.Event()
@@ -80,32 +90,67 @@ def write_pointer(data: dict[str, Any]) -> None:
 # -- looking at a place -------------------------------------------------------------------------
 
 
-def _removable(path: Path) -> bool:
-    """On a disk that can be unplugged: mounted where desktops mount plugged-in disks, or a device the
-    system calls removable."""
-    text = str(path)
+def _removable(path: Path) -> bool | None:
+    """On a disk that can be unplugged: decided by the device, never by where it is mounted (an internal
+    disk is often mounted under /media too). True: a removable or USB device; False: a disk inside this
+    computer; None: the device could not be found (allowed: a warning is for the screen to give)."""
     if os.name == "nt":  # pragma: no cover - Windows only
         import ctypes
-        drive = os.path.splitdrive(text)[0] + "\\"
+        drive = os.path.splitdrive(str(path))[0] + "\\"
         return ctypes.windll.kernel32.GetDriveTypeW(drive) == 2           # DRIVE_REMOVABLE
     if sys.platform == "darwin":  # pragma: no cover - macOS only
-        return text.startswith("/Volumes/")
-    for point, _fs in _setup._mounts():
-        if text == point or text.startswith(point.rstrip("/") + "/"):
-            if point.startswith(("/media/", "/run/media/")):
-                return True
-            break
+        return str(path).startswith("/Volumes/")
+    dev = _device(path)
+    return None if dev is None else _unpluggable_device(os.major(dev), os.minor(dev))
+
+
+def _device(path: Path) -> int | None:
+    """The device number of the disk path is on (of the nearest folder above it that is there)."""
     above = _setup._existing_above(path)
     try:
-        dev = os.stat(above).st_dev if above else None
-        if dev is not None:
-            block = Path(f"/sys/dev/block/{os.major(dev)}:{os.minor(dev)}").resolve()
-            for p in (block, *block.parents):
-                flag = p / "removable"
-                if flag.is_file():
-                    return flag.read_text().strip() == "1"
+        return os.stat(above).st_dev if above else None
+    except OSError:
+        return None
+
+
+def _file_system(path: Path) -> str | None:
+    """The file system type of the mount path is on, from /proc/self/mounts (Linux; None elsewhere)."""
+    text = str(path)
+    for point, fs in _setup._mounts():
+        if text == point or text.startswith(point.rstrip("/") + "/"):
+            return fs
+    return None
+
+
+def _windows_disk(path: Path) -> bool:
+    """Linux only: a disk formatted for Windows (or a FUSE file system), where SQLite's locking is not
+    safe and a disk Windows hibernated (Fast Startup) comes up read-only or damaged. On Windows and
+    macOS their own file systems are the native ones and fine."""
+    return sys.platform.startswith("linux") and _file_system(path) in WINDOWS_FS
+
+
+def _unpluggable_device(major: int, minor: int) -> bool | None:
+    """Linux: udev's ID_BUS=usb, a /sys device path through a USB bus, or the disk's removable flag."""
+    link = SYS_BLOCK / f"{major}:{minor}"
+    if not link.exists():
+        return None                             # btrfs, device-mapper and others without a block entry
+    try:
+        if "E:ID_BUS=usb" in (UDEV_DATA / f"b{major}:{minor}").read_text(encoding="utf-8").splitlines():
+            return True
     except OSError:
         pass
+    real = link.resolve()
+    if "/usb" in real.as_posix():
+        return True
+    for p in (real, *real.parents):             # a partition has no flag; the disk above it has
+        if p == SYS_BLOCK.parent.parent:
+            break
+        flag = p / "removable"
+        try:
+            if flag.is_file():
+                return flag.read_text(encoding="utf-8").strip() == "1"
+        except OSError:
+            return None
     return False
 
 
@@ -139,7 +184,9 @@ def problem(folder: Path, photo_folders: list[str] | None = None) -> str | None:
             return IN_PHOTOS
     if any(part.casefold() in SYNC_NAMES for part in folder.parts):
         return IN_SYNC
-    if _removable(folder):
+    if _windows_disk(folder):
+        return ON_WINDOWS_DISK
+    if _removable(folder) is True:
         return UNPLUGGABLE
     if folder.exists() and not folder.is_dir():
         return "that is a file, not a folder"
@@ -160,10 +207,10 @@ def _folder(text: Any) -> Path:
 
 
 def suggested(base: str | None) -> str:
-    b = Path(base) if base else Path(_setup.suggested_base())
-    folder = b / DEFAULT_FOLDER
-    if _removable(folder) or _setup._on_network(folder):
-        folder = Path.home() / "PyPhotoOrganizer" / DEFAULT_FOLDER
+    b = Path(os.path.normpath(base)) if base else Path(_setup.suggested_base())
+    folder = b.parent / (b.name + DB_FOLDER_SUFFIX)
+    if _removable(folder) or _setup._on_network(folder) or _windows_disk(folder):
+        folder = Path.home() / (_setup.APP_FOLDER + DB_FOLDER_SUFFIX)
     return str(folder)
 
 

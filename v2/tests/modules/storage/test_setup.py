@@ -60,8 +60,9 @@ def test_a_new_library_needs_setup_and_suggests_the_four_under_a_base(empty, ctx
     assert Path(default).name == "PyPhotoOrganizer" and os.path.isabs(default)
 
 
-def test_the_suggested_base_is_home_pictures_unless_another_disk_has_clearly_more(monkeypatch, tmp_path):
-    home, big = tmp_path / "home" / "Pictures", tmp_path / "big"
+def test_the_suggested_base_is_home_unless_another_disk_has_clearly_more(monkeypatch, tmp_path):
+    assert _setup._disk_places()[0] == Path.home()                 # ~/PyPhotoOrganizer, not ~/Pictures (2026-12-18)
+    home, big = tmp_path / "home", tmp_path / "big"
     home.mkdir(parents=True)
     big.mkdir()
     monkeypatch.setattr(_setup, "_disk_places", lambda: [home, big])

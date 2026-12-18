@@ -212,9 +212,15 @@ async function start() {
   log.write('info', `engine ready at ${engineOrigin} (pid ${engine.child.pid})`);
   engine.exited.then(({ code, signal }) => {
     log.write(quitting && code === 0 ? 'info' : 'error', `engine exited: code ${code}, signal ${signal}`);
-    if (!quitting && code === engineLauncher.EXIT_RESTART) {
+    const next = quitting ? null : engineLauncher.afterExit({ code, signal },
+      engineLauncher.readPointer(app.getPath('userData')));
+    if (next) {
       // The operator moved the database (CC-059): start again; the engine finishes the move first.
-      log.write('info', 'restarting to move the database');
+      // An engine that died instead of asking ('recover') still left the move to finish: start
+      // again once, marked so that the next start never does this again by itself.
+      log.write('info', next === 'restart' ? 'restarting to move the database'
+        : 'the engine stopped while a database move was pending; starting again once to finish it');
+      if (next === 'recover') process.env[engineLauncher.RELAUNCHED_ENV] = '1';
       quitting = true;
       app.relaunch();
       app.exit(0);

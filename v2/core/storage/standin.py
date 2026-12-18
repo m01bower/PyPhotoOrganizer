@@ -319,7 +319,7 @@ def get_setup(ctx: RequestContext, base: str | None = None) -> SetupState:
     b = base.strip() if isinstance(base, str) else _setup.suggested_base()
     return {"needed": False, "archived_files": len(fakes.library().photos), "base": b, "folders": out,
             "database": {"path": STANDIN_DB, "folder": str(Path(STANDIN_DB).parent),
-                         "suggested": str(Path(b) / "Database"), "can_move": False,
+                         "suggested": str(Path(b).parent / (Path(b).name + "-DB")), "can_move": False,
                          "why_not": "the sample library's database stays where it is"}}
 
 
