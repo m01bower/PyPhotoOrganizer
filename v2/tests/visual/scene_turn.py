@@ -59,6 +59,10 @@ def heic(db_path: Path, folder: Path) -> None:
                          (new_rel, dest.name, dest.stat().st_size, old_hash))
             conn.execute("UPDATE PhotoFields SET orientation = 6, width = 4032, height = 3024 WHERE photo_id = ?", (pid,))
             conn.execute("DELETE FROM ThumbnailCache WHERE file_hash = ?", (old_hash,))
+            # nothing else waits to be written into it, so the scene sees what a turn alone writes (nothing)
+            conn.execute("DELETE FROM PendingFileWrites WHERE photo_id = ?", (pid,))
+            conn.execute("UPDATE PhotoTags SET written_to_file = 1 WHERE photo_id = ?", (pid,))
+            conn.execute("UPDATE PhotoMarks SET written_to_file = 1 WHERE photo_id = ?", (pid,))
             os.environ["PYPHOTO_TURN_SCENE"] = json.dumps({"heic": pid})
             return
     raise RuntimeError("the boards' library has no writable JPEG photo to make a HEIC of")

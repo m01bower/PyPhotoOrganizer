@@ -76,8 +76,21 @@ def active(conn: sqlite3.Connection, photo_id: int) -> list[dict[str, Any]]:
         (photo_id,))]
 
 
+CORRECTED = "heic-orientation:"
+"""Request ID prefix of a HEIC orientation correction (core/edits/_heif_fix.py): "heic-orientation:<flag>:<id>",
+<flag> being the photo's flag as imported, read from its container. It is a fresh start for the photo's
+turns: the flag as imported from then on, and no Undo past it (the steps before it hold flags read the
+old way)."""
+
+
 def imported_orientation(conn: sqlite3.Connection, photo_id: int, current: int) -> int:
-    """The flag before the first recorded turn (the file as imported)."""
+    """The flag before the first recorded turn (the file as imported); after a HEIC correction, the flag
+    of the HEIC's container."""
+    fix = conn.execute("SELECT request_id FROM ChangeLog WHERE target_type = 'photo' AND target_id = ? "
+                       "AND field = 'orientation' AND request_id LIKE ? ORDER BY id DESC LIMIT 1",
+                       (str(photo_id), CORRECTED + "%")).fetchone()
+    if fix is not None:
+        return int(fix[0].split(":")[1])
     row = conn.execute("SELECT old_value FROM ChangeLog WHERE target_type = 'photo' AND target_id = ? "
                        "AND field = 'orientation' ORDER BY id LIMIT 1", (str(photo_id),)).fetchone()
     return int(json.loads(row[0])) if row and row[0] else current
@@ -108,6 +121,10 @@ def stacks(conn: sqlite3.Connection, photo_id: int) -> Stacks:
             steps.append(Step(r["request_id"]))
         steps[-1].rows.append(r)
     for step in steps:
+        if step.request_id.startswith(CORRECTED):      # a fresh start: nothing before it is undone
+            out.undo.clear()
+            out.redo.clear()
+            continue
         first = step.rows[0]["undoes_change_id"]
         what = "do" if first is None else ("redo" if kind.get(first) == "undo" else "undo")
         for r in step.rows:

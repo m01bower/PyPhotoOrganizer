@@ -24,8 +24,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from core.contracts.errors import ErrorCode, ServiceError
-from core.images import _heif
-from core.shared import edit_maths
+from core.shared import edit_maths, heif
 
 try:  # HEIC support; the version 2 venv has pillow_heif
     import pillow_heif
@@ -85,8 +84,8 @@ def _failed(path: Path, why: str) -> ServiceError:
 def _own_flag(img: Image.Image, path: Path) -> int:
     """The orientation flag the decoded picture is shown by: a HEIC's irot box (the decoder turns it so,
     whatever EXIF flag was written into it since), else the file's EXIF flag."""
-    if img.format == "HEIF":
-        flag = _heif.container_flag(path)
+    if img.format in ("HEIF", "AVIF") or heif.is_heif(path):
+        flag = heif.container_flag(path)
         if flag is not None:
             return flag
     return int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)

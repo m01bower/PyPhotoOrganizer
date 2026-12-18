@@ -4,7 +4,7 @@ the grid's thumbnail and the large view at once, and stays so after the turn is 
 The edit view's picture did not change on a HEIC: core.filewriter writes the turn into the file as
 EXIF:Orientation, but a HEIC is shown by its irot box, which that write leaves alone. Drawing took the
 rewritten EXIF flag for the turn the decoded picture already had, so the turn was undone on screen
-(core/edits/_heif.py, core/images/_heif.py).
+(core/shared/heif.py).
 """
 from __future__ import annotations
 
@@ -18,12 +18,11 @@ from PIL import Image
 
 from core.contracts.errors import ErrorCode
 from core.db.connection import utc_now
-from core.edits import _draw, _heif
+from core.edits import _draw
 from core.edits import service as edits
-from core.images import _heif as images_heif
 from core.images import _render
 from core.images import service as images
-from core.shared import exiftool
+from core.shared import exiftool, heif
 from tests.modules.edits.test_edits_real import archive, ctx  # noqa: F401  (fixtures)
 
 RED, GREEN, BLUE, YELLOW = (220, 30, 30), (30, 200, 40), (30, 50, 220), (230, 220, 30)
@@ -237,8 +236,8 @@ def test_a_turn_written_into_a_heic_still_counts_as_an_edit_for_copies(archive, 
 
 
 @needs_exiftool
-@pytest.mark.parametrize("reader", [_heif.container_flag, images_heif.container_flag])
-def test_the_container_turn_is_read_from_the_irot_box(archive, tmp_path, reader):  # noqa: F811
+def test_the_container_turn_is_read_from_the_irot_box(archive, tmp_path):  # noqa: F811
+    reader = heif.container_flag
     for name, exif, irot_only, want in (("a.heic", 1, False, 1), ("b.heic", 6, False, 6), ("c.heic", 6, True, 6),
                                         ("d.heic", 8, False, 8), ("e.heic", 3, False, 3)):
         _, path = _file(archive, name, exif=exif, irot_only=irot_only)

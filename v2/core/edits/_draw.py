@@ -24,8 +24,8 @@ from typing import Any
 from PIL import Image
 
 from core.contracts.errors import ErrorCode, ServiceError, not_found
-from core.edits import _heif, _store
-from core.shared import runtime, storage
+from core.edits import _store
+from core.shared import heif, runtime, storage
 from core.shared.edit_maths import apply
 
 try:  # HEIC support; the version 2 venv has pillow_heif
@@ -83,7 +83,7 @@ def _decode(path: Path, orientation: int) -> Image.Image:
         if img.format == "JPEG":
             img.draft("RGB", (BASE_SIDE, BASE_SIDE))
         # a HEIC is shown by its irot box, whatever EXIF flag was written into it since (a written turn)
-        heif_flag = _heif.container_flag(path) if img.format == "HEIF" else None
+        heif_flag = heif.container_flag(path) if img.format in ("HEIF", "AVIF") or heif.is_heif(path) else None
         file_flag = heif_flag or int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
         img.load()
         left = int(img.getexif().get(0x0112) or 1)          # what the decoder has not applied

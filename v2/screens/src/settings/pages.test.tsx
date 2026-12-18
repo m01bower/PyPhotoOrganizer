@@ -19,6 +19,7 @@ beforeEach(() => {
   features = [
     { feature: "review_before_archive", on: false, name: "Review before archive", note: null },
     { feature: "underwater_fix", on: true, name: "Underwater fix", note: "Downloads a 100 MB depth model the first time it is used" },
+    { feature: "write_into_files", on: true, name: "Write changes into files", note: null },
   ];
   archive = {
     organization_template: "{YYYY}/{MM}/{DD}", map_download_detail: true, map_online_detail: true, neighbour_window_minutes: 120,
@@ -82,6 +83,8 @@ describe("Settings pages", () => {
     const sw = await screen.findByRole("switch", { name: "Review before archive" });
     expect(screen.getByText(/Every import waits for your approval/)).toBeInTheDocument();
     expect(screen.getByText(/Downloads a 100 MB depth model/)).toBeInTheDocument();
+    // a turn is never written into a HEIC: said plainly where writing into files is switched on
+    expect(screen.getByText(/A turned HEIC photo is the exception: its turn shows in this app and in exported copies, but other apps/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Coming later" })).toBeInTheDocument();
     fireEvent.click(sw);
     await waitFor(() => expect(engine.callsTo("settings/set_feature")).toEqual([{ feature: "review_before_archive", on: true }]));
