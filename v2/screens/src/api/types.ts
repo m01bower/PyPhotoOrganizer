@@ -72,6 +72,7 @@ export type RotationKind = "quarter_turns" | "straighten";
 export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword";
 export type SameStep = "exact" | "normal" | "loose";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
+export type SetupKind = "archive" | "video" | "prior_revision" | "delete_vault";
 export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeout_json" | "picasa_ini" | "myb" | "iphone_render" | "other";
 export type SortField = "date_taken" | "date_added" | "file_name" | "rating" | "colour_label" | "date_score" | "file_size" | "original_folder";
 export type Source = "screen" | "job" | "import" | "web" | "mcp" | "migration" | "test";
@@ -560,6 +561,30 @@ export interface CropSuggestions {
   angle: number;
   suggestions: CropSuggestion[];
   notes: string[];
+}
+
+/** A folder chosen for the database, looked at without changing anything (CC-059). */
+export interface DatabaseCheck {
+  folder: string;
+  path: string;
+  exists: boolean;
+  free_bytes: number | null;
+  problem: string | null;
+  same: boolean;
+}
+
+export interface DatabaseMove {
+  path: string;
+  restarting: boolean;
+}
+
+/** Where the library's database file is, and where Setup suggests it (CC-059). */
+export interface DatabasePlace {
+  path: string;
+  folder: string;
+  suggested: string;
+  can_move: boolean;
+  why_not: string | null;
 }
 
 /** A date the operator types: '1987', '1987-08' or '1987-08-14' at year, month or day precision. */
@@ -1956,6 +1981,37 @@ export interface SettlePreview {
   failed: Failure[];
 }
 
+/** One of the four folders as the operator chose it (CC-059). */
+export interface SetupFolder {
+  kind: SetupKind;
+  name: string;
+  path: string;
+}
+
+/** What a chosen folder is like now; nothing is changed by looking (CC-059). */
+export interface SetupFolderCheck {
+  kind: SetupKind;
+  name: string;
+  path: string;
+  exists: boolean;
+  files: number;
+  folders: number;
+  counted_all: boolean;
+  free_bytes: number | null;
+  problem: string | null;
+  in_use: boolean;
+  there: boolean;
+}
+
+/** Whether the first-start setup is needed, and the four folders (CC-059). */
+export interface SetupState {
+  needed: boolean;
+  archived_files: number;
+  base: string;
+  folders: SetupFolderCheck[];
+  database: DatabasePlace;
+}
+
 export interface ShiftRow {
   photo_id: number;
   old: TakenDate;
@@ -2992,6 +3048,8 @@ export interface ApiFunctions {
   "storage/create_storage_root": { params: { spec: StorageRootSpec }; result: StorageRoot };
   /** The delete vault or prior revisions root in use on this machine, made when there is none (CC-026). */
   "storage/get_root_in_use": { params: { kind: SpecialKind }; result: EnsuredRoot };
+  /** Whether this library still needs its folders, and the four folders (CC-059). */
+  "storage/get_setup": { params: { base?: string | null }; result: SetupState };
   /** One storage root. */
   "storage/get_storage_root": { params: { root_id: number }; result: StorageRoot };
   /** Whether videos are stored on their own video disks (off by default). */
@@ -3000,16 +3058,24 @@ export interface ApiFunctions {
   "storage/list_missing_root_locations": { params: { cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
   /** Every storage root, or only one kind, archive and video disks in fill order. */
   "storage/list_storage_roots": { params: { kind?: RootKind | null; cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
+  /** Look at a folder chosen for the database without changing anything (CC-059). */
+  "storage/preview_database_place": { params: { folder: string; photo_folders?: string[] | null }; result: DatabaseCheck };
   /** How many files Move into standard layout would move, with a sample. */
   "storage/preview_move_into_standard_layout": { params: {  }; result: LayoutPreview };
   /** The full folder set_root_place would use, to show before saving (CC-026). */
   "storage/preview_root_place": { params: { kind: SpecialKind; location: string }; result: string };
+  /** Look at four chosen folders without changing anything (CC-059). */
+  "storage/preview_setup": { params: { folders: SetupFolder[] }; result: SetupFolderCheck[] };
   /** Whether a delete vault's files sit straight in the folder chosen for it, and what tidying moves (CC-026). */
   "storage/preview_vault_own_folder": { params: { root_id: number }; result: TidyPreview };
+  /** Move the library's database into a folder, by a checked copy, then switch (CC-059). */
+  "storage/set_database_place": { params: { folder: string }; result: DatabaseMove };
   /** Say where a storage root is on this machine (D-30: the one path this module takes). */
   "storage/set_root_location": { params: { root_id: number; location: string }; result: StorageRoot };
   /** Use a place chosen by hand for the delete vault or prior revisions from now on (CC-026). */
   "storage/set_root_place": { params: { kind: SpecialKind; location: string }; result: EnsuredRoot };
+  /** Make the four folders and use them from now on (CC-059). */
+  "storage/set_up_folders": { params: { folders: SetupFolder[]; use_anyway: SetupKind[] }; result: StorageRoot[] };
   /** Move a delete vault's recorded files into its own "Delete vault" folder inside the chosen one (CC-026). */
   "storage/set_vault_own_folder": { params: { root_id: number }; result: TidyPreview };
   /** Store new videos on their own disks, or with the photos. */
@@ -3191,6 +3257,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "similar/get_similar_settings",
   "similar/list_similar_groups",
   "storage/get_root_in_use",
+  "storage/get_setup",
   "storage/get_storage_root",
   "storage/get_videos_on_own_disks",
   "storage/list_missing_root_locations",

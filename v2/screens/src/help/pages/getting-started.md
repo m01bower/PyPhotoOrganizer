@@ -1,14 +1,36 @@
 PyPhotoOrganizer 3.0 copies your photos from cameras, cards, phones and folders into one archive, sorted by date, with each photo kept once.
 
-## 1. Choose the archive disk
+## 1. Set up your folders
 
-1. Click the gear at the top right for Settings, and choose **Archive and disks** (`Ctrl+,` opens Settings too).
-2. Choose **Add an archive disk…** (or **Add a disk…** once you have one), and leave the kind on **Archive disk**.
-3. Give the disk a name, such as Photos A, and choose its folder on this computer. In the desktop app **Choose…** opens a folder window; in a browser, type the full path.
+The first time the app starts, it shows **Set up your folders**. It asks for one **base folder** and suggests one, such as `Pictures/PyPhotoOrganizer` in your home folder (or on the disk of this computer with the most free room). Four folders are made inside it:
 
-Imported photos go into this folder in year, month and day folders, such as 2019/06/14. A photo whose day is not known goes into a 00 folder, such as 1987/08/00.
+| Folder | What it holds |
+|---|---|
+| **PhotoVault** | Your photos, in year, month and day folders, such as 2019/06/14. A photo whose day is not known goes into a 00 folder, such as 1987/08/00. |
+| **VideoVault** | Your videos, kept apart from the photos. |
+| **PhotoRevisions** | The earlier file of a photo when it is changed, such as turned for good or replaced by a better copy. |
+| **DeletedVault** | Photos you delete, kept until you empty it, so a delete can be undone. |
 
-> You can add more disks later: a backup disk, a delete vault and a disk for earlier versions. See [Settings › Archive and disks](#archive-disks).
+The **Database**, the catalogue of your library (dates, albums, marks and the rest), goes in a visible **Database** folder in the base folder, beside the four. It is never put inside a photo folder: cleaning, moving or syncing photos could damage it. For the same reason it is never put on a network share, on a disk that can be unplugged, or in a folder a sync app looks after (Dropbox, OneDrive, Google Drive, Mylio and the like). After **Set up and start** the app closes and opens again once to move it there; the copy is checked before it is used.
+
+If the suggestion suits you, just press **Set up and start**. That is all.
+
+To choose another base folder, type its full path or press **Choose…**. The full path of each of the four folders is shown before anything is made, with the free room on its disk.
+
+**Change names or places** lets you rename any of the four, or put one (or the database) somewhere else with **Put it somewhere else…**, such as VideoVault on another disk. **Back inside the base folder** undoes that.
+
+Before anything is made, each folder is checked:
+
+- A folder that is not there yet is made.
+- A folder that is there and empty is used.
+- A folder that already holds files is used only if you say so: the app asks "PhotoVault already has 1,234 files in it" with **Use it anyway** or **Choose another**. Nothing there is moved or deleted.
+- A folder that cannot be written to, is on a network share, is inside another of the four, or is the same folder as another is refused, and the screen says why.
+
+If a folder cannot be made, nothing is set up and the screen says why. Nothing goes to a different place without asking.
+
+**Not now: look around first** goes to the photos without setting up; nothing can be imported until you do. The **Getting started** card and the Import window offer **Set up my folders…** again.
+
+> Afterwards, Settings › Archive and disks lists the four folders with their places. See [Settings › Archive and disks](#archive-disks). If a folder is missing (a disk not plugged in), an import does not start: it says which folder is not there, so you can connect the disk or choose its place.
 
 ## 2. Your first import
 

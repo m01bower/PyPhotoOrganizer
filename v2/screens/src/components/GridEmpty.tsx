@@ -11,6 +11,7 @@ import { CircleCheck, CircleHelp, Download, FilterX, HardDrive, Images } from "l
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
 import { JustImportedNote } from "../import/JustImportedNote";
+import { useSetupScreen } from "../setup/SetupGate";
 
 interface Props {
   /** The filter bar holds rules of its own (Clear empties it). */
@@ -35,6 +36,7 @@ interface Library {
 
 export function GridEmpty({ filtered, narrowed, title, justImported = false, onDisks, onImport, onHelp, onClearFilter, onAllPhotos }: Props) {
   const [lib, setLib] = useState<Library | null>(null);
+  const setup = useSetupScreen();
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -67,10 +69,10 @@ export function GridEmpty({ filtered, narrowed, title, justImported = false, onD
               {hasDisk ? <CircleCheck size={16} aria-hidden="true" /> : <span className="step-no">1</span>}
               <span className="step-words">
                 <strong>Choose where the archive goes</strong>
-                <span className="muted small">{hasDisk ? `Done: ${lib.disks} archive disk${lib.disks === 1 ? "" : "s"}.` : "A folder on this computer or an external disk."}</span>
+                <span className="muted small">{hasDisk ? `Done: ${lib.disks} archive disk${lib.disks === 1 ? "" : "s"}.` : "One folder on this computer or an external disk: PhotoVault, VideoVault, PhotoRevisions and DeletedVault are made inside it."}</span>
               </span>
-              <button className={`btn${hasDisk ? "" : " primary"}`} onClick={onDisks}>
-                <HardDrive size={14} aria-hidden="true" /> {hasDisk ? "Archive and disks" : "Choose the archive disk…"}
+              <button className={`btn${hasDisk ? "" : " primary"}`} onClick={hasDisk || !setup ? onDisks : setup.openSetup}>
+                <HardDrive size={14} aria-hidden="true" /> {hasDisk ? "Archive and disks" : setup ? "Set up my folders…" : "Choose the archive disk…"}
               </button>
             </li>
             <li>

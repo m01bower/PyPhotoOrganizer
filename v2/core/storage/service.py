@@ -33,6 +33,10 @@ Rules every function here follows:
 - Every archive has a delete vault and a prior revisions folder (CC-026): locating the first
   archive disk makes both beside its folder on the same disk, and get_root_in_use makes one when
   an older database lacks it. A place chosen by hand gets its own named folder inside it.
+- First start (CC-059): get_setup, preview_setup and set_up_folders set up the four folders (photo
+  archive, videos, prior revisions, delete vault) under one base folder, or each where the operator
+  puts it. Their places are shown to the operator, who chose them (an exception to D-30 the
+  operator asked for, like CC-026's tidy preview).
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
@@ -44,7 +48,7 @@ from typing import Literal, NotRequired, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, RootId
 from core.shared.runtime import contract
-from core.storage import _defaults, _layout, _roots
+from core.storage import _dbplace, _defaults, _layout, _roots, _setup
 
 RootKind = Literal["archive", "video", "prior_revision", "delete_vault", "album", "export", "source", "backup"]
 RootStatus = Literal["active", "full", "retired"]
@@ -104,6 +108,66 @@ class TidyPreview(TypedDict):
     missing: int                   # recorded files not found there (left as they are)
     place: str                     # the folder the vault is in now
     folder: str                    # its own folder the files move into, inside place
+
+
+SetupKind = Literal["archive", "video", "prior_revision", "delete_vault"]
+"""The four folders of the first-start setup (CC-059)."""
+
+
+class SetupFolder(TypedDict):
+    """One of the four folders as the operator chose it (CC-059)."""
+    kind: SetupKind
+    name: str                      # the folder's name, also the root's name: PhotoVault, VideoVault, ...
+    path: str                      # its full path on this computer
+
+
+class SetupFolderCheck(TypedDict):
+    """What a chosen folder is like now; nothing is changed by looking (CC-059)."""
+    kind: SetupKind
+    name: str
+    path: str
+    exists: bool                   # the folder is there already
+    files: int                     # files already in it, at any depth
+    folders: int                   # folders already in it
+    counted_all: bool              # false: counting stopped at 100,000, so "at least"
+    free_bytes: int | None         # free room on its disk
+    problem: str | None            # why it cannot be used, in plain words; None when it can
+    in_use: bool                   # the folder this computer uses now (get_setup once set up)
+    there: bool                    # the folder is found on this computer
+
+
+class DatabasePlace(TypedDict):
+    """Where the library's database file is, and where Setup suggests it (CC-059)."""
+    path: str                      # the database file open now
+    folder: str                    # the folder it is in
+    suggested: str                 # a visible folder beside the four: <base>/Database
+    can_move: bool                 # false when it was opened by name (--db, PYPHOTO_DB): it stays put
+    why_not: str | None            # why it cannot be moved, in plain words
+
+
+class DatabaseCheck(TypedDict):
+    """A folder chosen for the database, looked at without changing anything (CC-059)."""
+    folder: str
+    path: str                      # the database file it would be
+    exists: bool                   # the folder is there already
+    free_bytes: int | None
+    problem: str | None            # inside a photo folder, a network share, a disk that can be unplugged,
+                                   # a sync app's folder, cannot be written, a database already there
+    same: bool                     # the database is there already
+
+
+class DatabaseMove(TypedDict):
+    path: str                      # the database file from the next start
+    restarting: bool               # the app closes and opens again to move it
+
+
+class SetupState(TypedDict):
+    """Whether the first-start setup is needed, and the four folders (CC-059)."""
+    needed: bool                   # no archive folder here and no archived file yet
+    archived_files: int
+    base: str                      # the base folder suggested, or the one given
+    folders: list[SetupFolderCheck]  # needed: the four defaults under base; else the four in use
+    database: DatabasePlace
 
 
 class LayoutMove(TypedDict):
@@ -253,6 +317,82 @@ def set_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
     moved was put back).
     """
     return _defaults.tidy(ctx, root_id)
+
+
+@contract
+def get_setup(ctx: RequestContext, base: str | None = None) -> SetupState:
+    """Whether this library still needs its folders, and the four folders (CC-059).
+
+    Why: on first start one screen asks for a base folder and makes PhotoVault, VideoVault,
+    PhotoRevisions and DeletedVault under it; Settings, Archive and disks shows the four afterwards.
+    Outcome: needed when no active archive folder is found on this computer and no file is archived
+    yet. Then folders are the four defaults under base (the folder given, or PyPhotoOrganizer on the
+    disk with the most free room, the home Pictures folder first), each checked as preview_setup does.
+    Otherwise folders are the four in use with their places and whether each is there.
+    Errors: INVALID_INPUT (base not the full path of a folder).
+    """
+    return _setup.state(base)
+
+
+@contract
+def preview_setup(ctx: RequestContext, folders: list[SetupFolder]) -> list[SetupFolderCheck]:
+    """Look at four chosen folders without changing anything (CC-059).
+
+    Outcome: for each, whether it is there, what it already holds, the free room on its disk, and the
+    problem that stops it in plain words: not a full path, a file, a network share, cannot be written
+    to, a bad name, the same folder as another, or inside another.
+    Errors: INVALID_INPUT (not each of the four kinds once, or an unknown key).
+    """
+    return _setup.check(folders)
+
+
+@contract
+def set_up_folders(ctx: RequestContext, folders: list[SetupFolder], use_anyway: list[SetupKind]) -> list[StorageRoot]:
+    """Make the four folders and use them from now on (CC-059).
+
+    Outcome: each folder not there is made (with the folders above it), each is checked by writing to
+    it, then the four become the active archive, video, prior revisions and delete vault roots of this
+    computer, named as given; any earlier roots of those kinds are retired, videos are kept on their
+    own disks. One transaction through the audit route. Returns the four new roots.
+    Errors: INVALID_INPUT (as preview_setup, or any folder with a problem: details kind),
+    PRECONDITION_FAILED with details {"needs": "confirm", kind, files, folders} (a folder that holds
+    anything and is not in use_anyway), CONFLICT (the library is set up and its archive holds files),
+    EXTERNAL_FAILED (a folder could not be made or written: every folder this call made is removed
+    and nothing is recorded).
+    """
+    return _setup.run(ctx, folders, use_anyway)
+
+
+@contract
+def preview_database_place(ctx: RequestContext, folder: str, photo_folders: list[str] | None = None) -> DatabaseCheck:
+    """Look at a folder chosen for the database without changing anything (CC-059).
+
+    Why: the operator lost a database twice to a sync tool; it goes in a visible folder they choose.
+    Outcome: the database file it would be, and the problem that stops it in plain words: inside a
+    photo folder (the archive, video, prior revisions or delete vault folders in use, or
+    photo_folders, the four chosen on the Setup screen), on a network share, on a disk that can be
+    unplugged, in a sync app's folder, cannot be written to, or another database already there.
+    Errors: INVALID_INPUT (not the full path of a folder; photo_folders not a list of paths).
+    """
+    return _dbplace.check(folder, photo_folders)
+
+
+@contract
+def set_database_place(ctx: RequestContext, folder: str) -> DatabaseMove:
+    """Move the library's database into a folder, by a checked copy, then switch (CC-059).
+
+    Outcome: the folder is made and checked by writing; the pointer file in this computer's settings
+    folder (database-location.json) names the new file with the old one to move from; the engine then
+    stops and the desktop app starts again. At that start, before anything opens it, the database is
+    copied with SQLite's backup, read back and compared, and only then put in place; its backup
+    journal follows it and the old file is kept as "<name>.moved". A failed copy leaves the database
+    where it was, says why, and the pointer names the old file again. Choosing the folder it is in
+    changes nothing (restarting false). Recorded through the audit route (setting database place).
+    Errors: INVALID_INPUT (as preview_database_place, or a problem: details field folder),
+    PRECONDITION_FAILED (the database was opened by name with --db or PYPHOTO_DB), EXTERNAL_FAILED
+    (the folder cannot be made or written to).
+    """
+    return _dbplace.move(ctx, folder)
 
 
 @contract

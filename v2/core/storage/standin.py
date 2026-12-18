@@ -19,8 +19,9 @@ from core.contracts.shapes import JobId, Page, RootId
 from core.db.connection import utc_now
 from core.jobs.service import get_job
 from core.shared import fakes, runtime
-from core.storage.service import (EnsuredRoot, LayoutPreview, RootKind, SpecialKind, StorageRoot, StorageRootChanges,
-                                  StorageRootSpec, TidyPreview)
+from core.storage.service import (DatabaseCheck, DatabaseMove, EnsuredRoot, LayoutPreview, RootKind, SetupFolder, SetupFolderCheck, SetupKind,
+                                  SetupState, SpecialKind, StorageRoot, StorageRootChanges, StorageRootSpec,
+                                  TidyPreview)
 
 CREATABLE = ("archive", "video", "prior_revision", "delete_vault", "backup")
 FILLED = ("archive", "video")
@@ -295,6 +296,73 @@ def set_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
             raise ServiceError(ErrorCode.CONFLICT, "the delete vault is already in its own folder", {"root_id": root_id})
         _locations[root_id] = p["folder"]
         return p
+
+
+# -- the first-start setup (CC-059): the sample library is set up; checks look at the real folders ---
+SETUP_KINDS = ("archive", "video", "prior_revision", "delete_vault")
+
+
+def get_setup(ctx: RequestContext, base: str | None = None) -> SetupState:
+    from core.storage import _setup
+    if base is not None and (not isinstance(base, str) or not _is_absolute(base.strip())):
+        raise invalid("base", "choose a folder: its full path is needed")
+    out: list[SetupFolderCheck] = []
+    for kind in SETUP_KINDS:
+        r = next((x for x in _ordered() if x["kind"] == kind and x["status"] == "active"), None)
+        if r is None:
+            continue
+        path = _locations.get(r["root_id"], "")
+        out.append({"kind": kind, "name": r["name"], "path": path, "exists": bool(path), "files": 0,  # type: ignore[typeddict-item]
+                    "folders": 0, "counted_all": True, "free_bytes": r["size"] - r["used"] if path else None,
+                    "problem": None if path else "this computer does not know where it is", "in_use": True,
+                    "there": bool(path)})
+    b = base.strip() if isinstance(base, str) else _setup.suggested_base()
+    return {"needed": False, "archived_files": len(fakes.library().photos), "base": b, "folders": out,
+            "database": {"path": STANDIN_DB, "folder": str(Path(STANDIN_DB).parent),
+                         "suggested": str(Path(b) / "Database"), "can_move": False,
+                         "why_not": "the sample library's database stays where it is"}}
+
+
+STANDIN_DB = "/srv/photos/PyPhotoOrganizer.pyphoto.db"
+
+
+def preview_database_place(ctx: RequestContext, folder: str, photo_folders: list[str] | None = None) -> DatabaseCheck:
+    from core.storage import _dbplace
+    t = folder.strip() if isinstance(folder, str) else ""
+    if not t or not (_is_absolute(t)):
+        raise invalid("folder", "choose a folder: its full path is needed")
+    if photo_folders is not None and (not isinstance(photo_folders, list)
+                                      or not all(isinstance(p, str) for p in photo_folders)):
+        raise invalid("photo_folders", "must be a list of full paths")
+    place = Path(t)
+    photos = [Path(p) for r, p in _locations.items() if _roots[r]["kind"] in SETUP_KINDS] + \
+        [Path(p) for p in photo_folders or []]
+    problem = None
+    if t.startswith(("//", "\\\\")):
+        problem = _dbplace.ON_NETWORK
+    elif any(place == p or p in place.parents for p in photos):
+        problem = _dbplace.IN_PHOTOS
+    return {"folder": str(place), "path": str(place / _dbplace.DB_NAME), "exists": place.is_dir(),
+            "free_bytes": 2 * TB, "problem": problem, "same": str(place) == str(Path(STANDIN_DB).parent)}
+
+
+def set_database_place(ctx: RequestContext, folder: str) -> DatabaseMove:
+    preview_database_place(ctx, folder)
+    raise ServiceError(ErrorCode.PRECONDITION_FAILED, "the sample library's database stays where it is")
+
+
+def preview_setup(ctx: RequestContext, folders: list[SetupFolder]) -> list[SetupFolderCheck]:
+    from core.storage import _setup
+    return _setup.check(folders)
+
+
+def set_up_folders(ctx: RequestContext, folders: list[SetupFolder], use_anyway: list[SetupKind]) -> list[StorageRoot]:
+    from core.storage import _setup
+    _setup.check(folders)
+    if use_anyway is not None and (not isinstance(use_anyway, list) or any(k not in SETUP_KINDS for k in use_anyway)):
+        raise invalid("use_anyway", "must list folder kinds")
+    raise ServiceError(ErrorCode.CONFLICT, "your folders are already set up and the archive holds photos; "
+                                           "change a place in Settings, Archive and disks")
 
 
 def list_missing_root_locations(ctx: RequestContext, cursor: str | None = None,

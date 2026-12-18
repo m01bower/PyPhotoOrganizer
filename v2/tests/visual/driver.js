@@ -305,7 +305,7 @@ async function shoot(win, board, origin) {
 
 async function main() {
   engine = await startEngine({
-    python: cfg.python, engineDir: cfg.v2, dbPath: cfg.db, screensDir: cfg.screens,
+    python: cfg.python, engineDir: cfg.v2, dbPath: cfg.db, screensDir: cfg.screens, dbSource: cfg.db_source || null,
     onLog: (line) => log.write(line + '\n'),
   });
   const { origin, launchUrl } = engine.ready;
