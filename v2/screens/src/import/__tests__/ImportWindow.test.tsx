@@ -500,7 +500,9 @@ describe("board parity (Spec 7 boards)", () => {
       expect(screen.getByLabelText(/Find similar photos/)).toBeChecked();
       fireEvent.click(await screen.findByRole("button", { name: /Import 214 photos/ }));
       await waitFor(() => expect(engine.callsTo("similar/start_find_similar")).toEqual([{ scope: "photos", photo_ids: [31] }]));
-      fireEvent.click(await screen.findByRole("button", { name: "Show the new photos" }));
+      // the notice and the finished Running view both offer it
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Show the new photos" })).toHaveLength(2));
+      fireEvent.click(screen.getAllByRole("button", { name: "Show the new photos" })[0]);
       expect(onShowPhotos).toHaveBeenCalledWith(expect.objectContaining({ root: expect.anything() }), "The new photos");
     } finally {
       afterTiming.every = 2000;

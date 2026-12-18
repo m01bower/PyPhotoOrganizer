@@ -17,7 +17,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +31,10 @@ CAPTURE_ONE_FOLDER = "captureone"
 TAKEOUT_SUFFIX = ".supplemental-metadata"
 KINDS = {".xmp": "xmp", ".aae": "aae", ".dop": "dop", ".cos": "cos", ".on1": "on1", ".pp3": "pp3",
          ".json": "takeout_json", ".picasa.ini": "picasa_ini", ".myb": "myb"}
+
+
+class Stopped(Exception):
+    """The walk was asked to stop (Stop or Pause) before it ended."""
 
 
 @dataclass
@@ -163,18 +167,23 @@ def pair(sidecar: Path, ending: str, folder_media: dict[Path, list[Path]]) -> li
     return [Pairing(p.path, kind, p.strength) for p in (found or [])]
 
 
-def walk(root: Path, opts: WalkOptions) -> Iterator[Found]:
+def walk(root: Path, opts: WalkOptions, stop: Callable[[], bool] | None = None) -> Iterator[Found]:
     """Every file under root (folder by folder, names in order), sidecars paired. Held until the walk
-    ends, because a Capture One settings subfolder pairs with photos of a folder above it."""
+    ends, because a Capture One settings subfolder pairs with photos of a folder above it.
+    stop: asked in every folder and for every file (it should be cheap); True raises Stopped."""
     folder_media: dict[Path, list[Path]] = {}
     found: dict[Path, Found] = {}
     for folder, dirs, files in os.walk(root, onerror=None):
+        if stop is not None and stop():
+            raise Stopped()
         here = Path(folder)
         dirs[:] = sorted(d for d in dirs if opts.include_subfolders and not d.startswith(".")
                          and not skipped_folder(d, opts.skip_folder_names))
         sidecars: list[tuple[Path, str]] = []
         media: list[Path] = []
         for name in sorted(files):
+            if stop is not None and stop():
+                raise Stopped()
             path = here / name
             what = _classify(name, opts)
             if what is None or not path.is_file():

@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { CircleCheck, CircleHelp, Download, FilterX, HardDrive, Images } from "lucide-react";
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
+import { JustImportedNote } from "../import/JustImportedNote";
 
 interface Props {
   /** The filter bar holds rules of its own (Clear empties it). */
@@ -18,6 +19,8 @@ interface Props {
   narrowed: boolean;
   /** The view's name, for the words. */
   title: string;
+  /** The view is Just imported: say why it is empty (the last import added nothing new). */
+  justImported?: boolean;
   onDisks: () => void;
   onImport: () => void;
   onHelp: () => void;
@@ -30,7 +33,7 @@ interface Library {
   disks: number;
 }
 
-export function GridEmpty({ filtered, narrowed, title, onDisks, onImport, onHelp, onClearFilter, onAllPhotos }: Props) {
+export function GridEmpty({ filtered, narrowed, title, justImported = false, onDisks, onImport, onHelp, onClearFilter, onAllPhotos }: Props) {
   const [lib, setLib] = useState<Library | null>(null);
   useEffect(() => {
     let live = true;
@@ -84,6 +87,28 @@ export function GridEmpty({ filtered, narrowed, title, onDisks, onImport, onHelp
           <button className="link small" onClick={onHelp}>
             <CircleHelp size={13} aria-hidden="true" /> Getting started in Help
           </button>
+        </section>
+      </div>
+    );
+  }
+
+  if (justImported && !filtered) {
+    return (
+      <div className="grid-empty">
+        <section className="empty-card" aria-label="Nothing new in Just imported">
+          <Download size={28} aria-hidden="true" className="empty-icon" />
+          <h2>No new photos from your last import</h2>
+          <p className="muted">
+            <JustImportedNote />
+          </p>
+          <div className="empty-actions">
+            <button className="btn primary" onClick={onImport}>
+              <Download size={14} aria-hidden="true" /> Import… <span className="kbd">Ctrl+I</span>
+            </button>
+            <button className="btn" onClick={onAllPhotos}>
+              <Images size={14} aria-hidden="true" /> Show all photos
+            </button>
+          </div>
         </section>
       </div>
     );

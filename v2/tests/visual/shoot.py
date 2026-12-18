@@ -252,6 +252,18 @@ SCENES: dict[str, dict] = {
             ("VaultUnpluggedDone", "DeleteMarked", "Use this place: the photos moved into the new vault"),
         ],
     },
+    "import-outcomes": {
+        "library": "fresh",
+        "prepare": "scene_imports:outcomes",
+        "title": "Imports that bring nothing new say so, and Stop ends an import within seconds",
+        "shots": [  # (script in boards/importoutcome.js, board compared, what the shot shows); in this order
+            ("ImportAllDuplicates", "ImportRunning", "Only Trip duplicates ticked and imported: all already in the archive, said so"),
+            ("ImportEmptyFolder", "ImportRunning", "Only Empty folder ticked and imported: no photos found, and what was looked for"),
+            ("ImportStopping", "ImportRunning", "Old drive importing, Stop pressed and confirmed: stopping"),
+            ("ImportStopped", "ImportRunning", "The stopped import, a moment later"),
+            ("JustImportedExplained", "PhotoReview", "Just imported after imports that added nothing: the explanation above the photos"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",

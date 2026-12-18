@@ -1,0 +1,253 @@
+/**
+ * An import reads only what was picked; Stop says it ends within seconds; and every import that
+ * ends says what it came to (nothing found, all already in the archive, the counts). Just imported,
+ * when empty, explains itself.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ImportFile, ImportSession, ImportSource, ImportTotals, JobStatus } from "../../api/types";
+import { GridEmpty } from "../../components/GridEmpty";
+import { NoticeArea, NoticeProvider } from "../../state/notices";
+import { FakeError, fakeEngine, type FakeEngine } from "../../test/fakeEngine";
+import { ImportWindow, type ImportView } from "../ImportWindow";
+import { JustImportedBanner } from "../JustImportedNote";
+import { endingsWords, importOutcome, justImportedWords } from "../result";
+
+let engine: FakeEngine;
+const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
+const ENDINGS = [".jpg", ".jpeg", ".heic", ".png", ".mov", ".mp4", ".tif"];
+
+function source(root_id: number, name: string, extra: Partial<ImportSource> = {}): ImportSource {
+  return { root_id, name, kind: "folder", is_reachable: true, last_imported: "2026-12-16T10:00:00", new_photo_count: 10, review_first: false, owner_id: 1, ...extra };
+}
+
+function totals(extra: Partial<ImportTotals> = {}): ImportTotals {
+  return {
+    found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
+    filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, ...extra,
+  };
+}
+
+function session(extra: Partial<ImportSession> = {}, t: Partial<ImportTotals> = {}): ImportSession {
+  return {
+    session_id: "s9", job_id: 9, source_root_id: 6, source_name: "Trip duplicates", started: "2026-12-17T02:04:00", finished: "2026-12-17T02:04:01",
+    state: "finished", originals: "copy", review_before_archive: false, speed: "normal", skip_videos: false, totals: totals(t),
+    safe_to_delete_originals: true, originals_deleted: 0, album_id: null, recent_photo_ids: [], ...extra,
+  };
+}
+
+function job(extra: Partial<JobStatus> = {}): JobStatus {
+  return {
+    job_id: 9, type: "import", state: "succeeded", progress_done: 0, progress_total: 0, message: null,
+    result: { session_ids: ["s9"] }, errors: [], created: "2026-12-17T02:04:00", started: "2026-12-17T02:04:00", finished: "2026-12-17T02:04:01", ...extra,
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  engine = fakeEngine(3);
+  engine.on("storage/list_storage_roots", () => page([{ root_id: 1, kind: "archive", name: "Photos A", position: 1, fill_limit_pct: null, status: "active", volume_label: null, located_here: true, used_bytes: 0, free_bytes: 412 * 1024 ** 3, first_year: null, last_year: null }]));
+  engine.on("archive/list_waiting_imports", () => page([]));
+  engine.on("jobs/list_jobs", () => page([]));
+  engine.on("imports/get_import_settings", () => ({ file_endings: ENDINGS, sidecar_extensions: [".xmp"], import_speed: "normal", skipped_folder_names: [] }));
+  engine.on("copies/get_photo_filter_settings", () => ({ min_file_size: 51200 }));
+  engine.on("settings/get_features", () => [{ feature: "review_before_archive", on: false, name: "Review before archive", note: null }]);
+  engine.on("imports/preview_import", (p) => {
+    const n = (p.request as { sources: unknown[] }).sources.length;
+    return { sources: [], straight_to_archive: 5 * n, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 5 * n };
+  });
+});
+afterEach(() => {
+  engine.restore();
+  delete (window as unknown as { pyphotoDesktop?: unknown }).pyphotoDesktop;
+});
+
+function open(view: ImportView = "start") {
+  const onShowPhotos = vi.fn();
+  render(
+    <NoticeProvider>
+      <ImportWindow initial={view} onClose={vi.fn()} onShowPhotos={onShowPhotos} onOpenUtilities={vi.fn()} />
+      <NoticeArea />
+    </NoticeProvider>,
+  );
+  return { onShowPhotos };
+}
+
+describe("an import reads only the folders picked", () => {
+  beforeEach(() => {
+    // two saved folders, both with photos the window counts as new, as on the operator's computer
+    engine.on("imports/list_import_sources", () => page([source(1, "Pictures", { new_photo_count: 1642 }), source(2, "Old phone", { new_photo_count: 12 })]));
+  });
+
+  it("opening the window ticks no saved folder", async () => {
+    open();
+    expect(await screen.findByLabelText("Import from Pictures")).not.toBeChecked();
+    expect(screen.getByLabelText("Import from Old phone")).not.toBeChecked();
+    expect(screen.getByText(/Only ticked sources are imported/)).toBeInTheDocument();
+  });
+
+  it("with a single saved folder that has new photos, that one is ticked", async () => {
+    engine.on("imports/list_import_sources", () => page([source(1, "Pictures", { new_photo_count: 4 })]));
+    open();
+    await waitFor(() => expect(screen.getByLabelText("Import from Pictures")).toBeChecked());
+  });
+
+  it("a folder just picked is ticked on its own and is the only one imported", async () => {
+    const pickFolder = vi.fn(async () => "/media/drive/Trip duplicates");
+    (window as unknown as { pyphotoDesktop: unknown }).pyphotoDesktop = { pickFolder };
+    let list = [source(1, "Pictures", { new_photo_count: 1642 }), source(2, "Old phone", { new_photo_count: 12 })];
+    engine.on("imports/list_import_sources", () => page(list));
+    engine.on("imports/add_import_source", () => {
+      list = [...list, source(6, "Trip duplicates", { last_imported: null, new_photo_count: 37 })];
+      return list[2];
+    });
+    engine.on("imports/start_import", () => 9);
+    engine.on("jobs/get_job", () => job({ state: "running", result: null, finished: null }));
+    open();
+    fireEvent.click(await screen.findByLabelText("Import from Pictures")); // ticked by hand before picking
+    fireEvent.click(await screen.findByRole("button", { name: /Add folder/ }));
+    expect(await screen.findByLabelText("Import from Trip duplicates")).toBeChecked();
+    expect(screen.getByLabelText("Import from Pictures")).not.toBeChecked();
+    expect(screen.getByText(/Only it is ticked: tick a saved source as well/)).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Import 5 photos/ }));
+    await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
+    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([{ root_id: 6, review_first: false }]);
+  });
+
+  it("looking in a saved folder as well is an explicit tick", async () => {
+    engine.on("imports/start_import", () => 9);
+    engine.on("jobs/get_job", () => job({ state: "running", result: null, finished: null }));
+    open();
+    fireEvent.click(await screen.findByLabelText("Import from Old phone"));
+    fireEvent.click(await screen.findByRole("button", { name: /Import 5 photos/ }));
+    await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
+    expect((engine.callsTo("imports/start_import")[0].request as { sources: unknown[] }).sources).toEqual([{ root_id: 2, review_first: false }]);
+  });
+
+  it("picking a folder that is already saved ticks it on its own instead of failing", async () => {
+    (window as unknown as { pyphotoDesktop: unknown }).pyphotoDesktop = { pickFolder: async () => "/media/drive/Old phone" };
+    engine.on("imports/add_import_source", () => {
+      throw new FakeError(409, "CONFLICT", "this folder is already a source", { root_id: 2 });
+    });
+    open();
+    fireEvent.click(await screen.findByLabelText("Import from Pictures"));
+    fireEvent.click(screen.getByRole("button", { name: /Add folder/ }));
+    expect(await screen.findByText(/Old phone is already on the list. It is ticked on its own/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Import from Old phone")).toBeChecked();
+    expect(screen.getByLabelText("Import from Pictures")).not.toBeChecked();
+  });
+});
+
+describe("what an import came to, in words", () => {
+  it("an empty folder: no photos found, and what was looked for", () => {
+    const o = importOutcome([session({}, { found: 0 })], "succeeded", ENDINGS);
+    expect(o.text).toBe("No photos found in Trip duplicates. Looked for .jpg, .jpeg, .heic, .png, .mov and 2 more, in sub-folders too unless they are skipped.");
+    expect(o.show).toBeNull();
+    expect(endingsWords([".jpg", ".heic"])).toBe(".jpg and .heic");
+  });
+
+  it("all already in the archive", () => {
+    const o = importOutcome([session({}, { found: 37, already_in_archive: 37 })], "succeeded", ENDINGS);
+    expect(o.text).toBe("37 photos found in Trip duplicates; all 37 are already in your archive. Nothing new to import.");
+    expect(o.show).toBe("already");
+  });
+
+  it("new, already there and skipped", () => {
+    const o = importOutcome([session({}, { found: 40, added: 12, already_in_archive: 25, filtered: 3 })], "succeeded", ENDINGS);
+    expect(o.text).toBe("12 new photos imported, 25 already in your archive, 3 skipped (too small to be photos).");
+    expect(o.show).toBe("new");
+  });
+
+  it("stopped", () => {
+    const o = importOutcome([session({ state: "cancelled" }, { found: 1642, already_in_archive: 20 })], "cancelled", ENDINGS);
+    expect(o.text).toMatch(/^Import stopped. Nothing new came in before it stopped; 20 already in your archive. Files it had not reached are found again/);
+  });
+
+  it("Just imported, empty, says why", () => {
+    expect(justImportedWords([session({}, { found: 37, already_in_archive: 37 }), session({ job_id: 8 }, { found: 3, added: 3 })], ENDINGS)).toBe(
+      "Your last import added no new photos: the 37 photos it found were all already in the archive.",
+    );
+    expect(justImportedWords([session({}, { found: 0 })], [".jpg"])).toBe("Your last import added no new photos: no photos were found in Trip duplicates (looked for .jpg).");
+    expect(justImportedWords([], ENDINGS)).toMatch(/No import yet/);
+  });
+});
+
+describe("the Running view once the import has ended", () => {
+  it("an empty folder says no photos were found", async () => {
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 0 })]));
+    open("running");
+    expect(await screen.findByText(/No photos found in Trip duplicates. Looked for .jpg/)).toBeInTheDocument();
+  });
+
+  it("all duplicates: the counts, and Show them opens those archive photos", async () => {
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 2, already_in_archive: 2 })]));
+    const file = (id: number, photo_id: number): ImportFile => ({
+      file_id: id, session_id: "s9", file_name: `IMG_${id}.jpg`, original_folder: "x", media_kind: "photo", file_size: 1, status: "NotKept", status_time: "",
+      photo_id, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null,
+    });
+    engine.on("imports/list_import_files", () => page([file(1, 31), file(2, 32)]));
+    const { onShowPhotos } = open("running");
+    expect(await screen.findByText(/all 2 are already in your archive. Nothing new to import./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show them" }));
+    await waitFor(() =>
+      expect(onShowPhotos).toHaveBeenCalledWith(
+        expect.objectContaining({ root: expect.objectContaining({ items: [{ join: "and", node: { type: "rule", kind: "photo_ids", photo_ids: [31, 32] } }] }) }),
+        "Already in your archive",
+      ),
+    );
+    expect(engine.callsTo("imports/list_import_files")[0]).toMatchObject({ session_id: "s9", status: "NotKept" });
+  });
+
+  it("while stopping, says it ends within seconds", async () => {
+    engine.on("jobs/list_jobs", () => page([job({ state: "cancelling", result: null, finished: null, message: "Pictures: Reading metadata", progress_total: 1642 })]));
+    engine.on("jobs/get_job", () => job({ state: "cancelling", result: null, finished: null }));
+    engine.on("imports/list_import_sessions", () => page([session({ state: "running", source_name: "Pictures" }, { found: 1642 })]));
+    open("running");
+    expect(await screen.findByText(/Stopping: the files in hand are finished first, which takes a few seconds/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText(/Already stopping: it ends within a few seconds/)).toBeInTheDocument();
+  });
+});
+
+describe("Just imported, empty", () => {
+  it("explains that the last import added nothing new", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 37, already_in_archive: 37 })]));
+    const onImport = vi.fn();
+    render(
+      <GridEmpty filtered={false} narrowed title="Just imported" justImported onDisks={vi.fn()} onImport={onImport} onHelp={vi.fn()} onClearFilter={vi.fn()} onAllPhotos={vi.fn()} />,
+    );
+    expect(await screen.findByText("Your last import added no new photos: the 37 photos it found were all already in the archive.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Import…/ }));
+    expect(onImport).toHaveBeenCalled();
+  });
+});
+
+describe("Just imported, showing earlier imports", () => {
+  it("says the last import added nothing, above the photos of earlier imports", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 37, already_in_archive: 37 }), session({ job_id: 8, session_id: "s8" }, { found: 60, added: 60 })]));
+    render(<JustImportedBanner />);
+    expect(await screen.findByText(/^Your last import added no new photos: the 37 photos it found were all already in the archive. The photos below are from your earlier recent imports.$/)).toBeInTheDocument();
+  });
+
+  it("says nothing when the last import added photos", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 3, added: 3 })]));
+    const { container } = render(<JustImportedBanner />);
+    await waitFor(() => expect(engine.callsTo("imports/list_import_sessions")).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.textContent).toBe("");
+  });
+});
+
+describe("Just imported after a stopped import", () => {
+  it("says the import was stopped before anything new came in", () => {
+    expect(justImportedWords([session({ state: "cancelled", source_name: "Old drive" }, { found: 414 })], ENDINGS)).toBe(
+      "Your last import, from Old drive, was stopped before any new photo came in.",
+    );
+    expect(justImportedWords([session({}, { found: 5, already_in_archive: 3, filtered: 2 })], ENDINGS)).toBe(
+      "Your last import added no new photos: of the 5 photos it found in Trip duplicates, 3 already in your archive, 2 skipped (too small to be photos).",
+    );
+  });
+});

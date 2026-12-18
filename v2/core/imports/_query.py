@@ -52,8 +52,9 @@ def create_session(ctx: RequestContext, session_id: str, root_id: int, job_id: i
             "VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (session_id, started, json.dumps([root_id]), originals, json.dumps(notes), name,
              int(review), originals, speed, int(skip_videos), job_id))
-        conn.execute("UPDATE SourceDirectories SET last_scanned = ? WHERE root_id = ?", (started, root_id))
     runtime.db().write(write)
+    # SourceDirectories.last_scanned ("Last imported") is set when the session finishes, never here: an
+    # import stopped before it read a source must not make that source look imported.
 
 
 def session_row(session_id: str) -> sqlite3.Row:
@@ -91,6 +92,12 @@ def set_session_status(session_id: str, status: str, *, job_id: int | None = Non
         ended = None if status == "running" else utc_now()
         conn.execute("UPDATE ImportSession SET status = ?, job_id = COALESCE(?, job_id), total_files_scanned = ?, "
                      "end_timestamp = ? WHERE session_id = ?", (status, job_id, found, ended, session_id))
+        if status == "finished":      # the source was read to the end: it is "Last imported" as of this import
+            start, roots = conn.execute("SELECT start_timestamp, source_directories FROM ImportSession "
+                                        "WHERE session_id = ?", (session_id,)).fetchone()
+            for root_id in json.loads(roots or "[]")[:1]:
+                conn.execute("UPDATE SourceDirectories SET last_scanned = ? WHERE root_id = ? "
+                             "AND (last_scanned IS NULL OR last_scanned < ?)", (start, root_id, start))
     runtime.db().write(write)
 
 

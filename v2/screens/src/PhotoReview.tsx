@@ -43,6 +43,7 @@ import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
+import { JustImportedBanner } from "./import/JustImportedNote";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: the album screen's Export to a photo frame…
@@ -738,6 +739,7 @@ export function PhotoReview() {
             </div>
           </div>
         </div>
+        {view.nodeRef === "library:recent" && (data.total ?? 0) > 0 && <JustImportedBanner />}
         <div
           className="grid-area"
           onContextMenu={(e) => {
@@ -777,6 +779,7 @@ export function PhotoReview() {
                 filtered={!!view.barFilter}
                 narrowed={!!view.nodeRef && view.nodeRef !== "library:all"}
                 title={view.title}
+                justImported={view.nodeRef === "library:recent"}
                 onDisks={() => settingsScreens.open("disks")}
                 onImport={() => setImportView("start")}
                 onHelp={() => help.open("getting-started")}

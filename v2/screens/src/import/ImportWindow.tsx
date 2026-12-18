@@ -109,14 +109,15 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
   const started = (s: JobStatus, after: AfterImport) => {
     setJob(s);
     setView("running");
-    void afterImport(s.job_id, after, { notify, onShowPhotos: (ids) => onShowPhotos(sessionFilter(ids), "The new photos") });
+    void afterImport(s.job_id, after, { notify, onShowPhotos: (ids) => onShowPhotos(sessionFilter(ids), "The new photos"), onShowFilter: onShowPhotos });
   };
 
   const pct = Math.round(importProgress(job).share * 100);
   const runningLabel = !running ? "Last import" : job?.state === "paused" ? "Paused" : job?.state === "interrupted" ? "Interrupted" : "Importing";
   const nav: { key: ImportView; icon: ReactNode; label: string; badge?: string; amber?: boolean }[] = [
     { key: "start", icon: <Download size={15} />, label: "New import" },
-    ...(running || view === "running" ? [{ key: "running" as const, icon: <Play size={15} />, label: runningLabel, badge: running ? `${pct}%` : undefined }] : []),
+    // Last import stays reachable once it has ended, so what it came to can always be read again.
+    ...(running || view === "running" || job ? [{ key: "running" as const, icon: <Play size={15} />, label: runningLabel, badge: running ? `${pct}%` : undefined }] : []),
     { key: "waiting", icon: <Clock size={15} />, label: "Waiting for approval", badge: waiting ? waiting.toLocaleString() : undefined, amber: true },
     { key: "history", icon: <List size={15} />, label: "Import history" },
   ];
