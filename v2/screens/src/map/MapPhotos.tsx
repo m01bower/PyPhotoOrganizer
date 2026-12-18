@@ -16,6 +16,7 @@ import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "../state/selection";
 import type { Marks } from "../state/useMarks";
+import { topWindowOpen } from "../state/keyScope";
 
 const GAP = 6;
 const PAD = 10;
@@ -81,7 +82,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.defaultPrevented || isTyping(t) || document.querySelector(".modal-back, .popover, .large-view, .al-pop-back")) return;
+      if (e.defaultPrevented || isTyping(t) || topWindowOpen() || document.querySelector(".modal-back, .popover, .large-view, .al-pop-back")) return;
       if (t?.closest?.(".map-canvas, .map-divider")) return;
       const { sel: s, order: all, cols: c } = st.current;
       const ctrl = e.ctrlKey || e.metaKey;

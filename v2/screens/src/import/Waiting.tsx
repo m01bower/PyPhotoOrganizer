@@ -19,6 +19,7 @@ import { jobFailures, usePhotoSummaries, waitForJob } from "./engine";
 import { shortFolder } from "./History";
 import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
 import { reasonsWords } from "../state/failureWords";
+import { topWindowOpen } from "../state/keyScope";
 
 type SubView = "date" | "similar" | "copies";
 
@@ -318,7 +319,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keys.current;
-      if (st.large || isTyping(e.target) || document.querySelector(".modal-back, .popover, .compare-view")) return;
+      if (st.large || isTyping(e.target) || topWindowOpen() || document.querySelector(".modal-back, .popover, .compare-view")) return;
       const k = e.key.toLowerCase();
       let handled = true;
       if ((e.ctrlKey || e.metaKey) && k === "z") void undo();

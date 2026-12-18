@@ -51,6 +51,25 @@ function otherParts(t: ImportTotals): string[] {
   return others;
 }
 
+/**
+ * Which originals note an import shows (Running and Import history, Copy imports).
+ * - "safe": the green "Safe to delete the originals". The import found at least one photo or video, and the
+ *   engine says every file has a checked copy (safe_to_delete_originals: the import finished, nothing failed,
+ *   no file is still without a copy in the archive or in staging).
+ * - "nothing": an import that ended having found no photo or video has no originals to delete, so neither note
+ *   shows (the engine's "every file has a copy" is true of no files at all).
+ * - "not_yet": anything else, the amber "Don't delete the originals yet".
+ */
+export function originalsNote(sessions: ImportSession[]): "safe" | "not_yet" | "nothing" {
+  const t = sum(sessions);
+  const media = t.found - t.skipped - t.unpaired;
+  const ended = sessions.length > 0 && sessions.every((s) => ENDED.includes(s.state));
+  if (media <= 0) return ended ? "nothing" : "not_yet";
+  return sessions.every((s) => s.safe_to_delete_originals) ? "safe" : "not_yet";
+}
+
+const ENDED: ImportSession["state"][] = ["finished", "waiting_for_approval", "cancelled", "failed"];
+
 /** The sentence for an import that ended (state succeeded, cancelled or failed). */
 export function importOutcome(sessions: ImportSession[], state: JobState, endings: string[] | null): ImportOutcome {
   const t = sum(sessions);

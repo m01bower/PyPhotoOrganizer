@@ -104,7 +104,7 @@ def _large(path: Path, size: tuple[int, int], fmt: str) -> None:
     img.save(path, fmt, quality=90)
 
 
-def _save_time(ctx, db, pid) -> float:  # type: ignore[no-untyped-def]  # noqa: F811
+def save_time(ctx, db, pid) -> float:  # type: ignore[no-untyped-def]  # noqa: F811
     """Seconds the thumbnails of one save take (what C12 runs after each edit), best of two saves.
     Each save sets a new brightness amount: a new edit state, so every thumbnail size is drawn again."""
     best = 10.0
@@ -118,24 +118,77 @@ def _save_time(ctx, db, pid) -> float:  # type: ignore[no-untyped-def]  # noqa: 
     return best
 
 
-def test_saving_an_edit_on_a_48_mp_jpeg_draws_thumbnails_in_under_half_a_second(archive, ctx):  # noqa: F811
+class _Decodes:
+    """What the saves decoded: how often the file itself was opened, and the size of each picture drawn from.
+    Counting work instead of timing it keeps these tests true on a busy machine; the time limits themselves
+    are in tests/perf/test_speed_limits.py (PYPHOTO_PERF=1)."""
+
+    def __init__(self, monkeypatch, path: Path) -> None:  # type: ignore[no-untyped-def]
+        self.opened = 0
+        self.sizes: list[tuple[int, int]] = []
+        real_open, real_decode = Image.open, _render._decode
+
+        def counting_open(fp, *a, **kw):  # type: ignore[no-untyped-def]
+            if isinstance(fp, (str, Path)) and Path(fp) == path:
+                self.opened += 1
+            return real_open(fp, *a, **kw)
+
+        def recording_decode(*a, **kw):  # type: ignore[no-untyped-def]
+            d = real_decode(*a, **kw)
+            self.sizes.append(d.image.size)
+            return d
+        monkeypatch.setattr(Image, "open", counting_open)
+        monkeypatch.setattr(_render, "_decode", recording_decode)
+
+
+def _save(ctx, db, pid, amount: int) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    """One save of an edit: a new brightness amount, so every thumbnail size is drawn again."""
+    db.write(lambda c: c.execute(
+        "UPDATE PhotoEdits SET params = ? WHERE photo_id = ? AND kind = 'brightness'", (f'{{"amount": {amount}}}', pid)))
+    r = images.run_make_thumbnails(ctx, [pid])
+    assert r["changed"] == 1 and r["failed"] == []
+
+
+def big_jpeg(archive):  # type: ignore[no-untyped-def]  # noqa: F811
+    """A 48 MP JPEG with edits, its small thumbnail drawn (the grid showed it before the edit)."""
     pid = archive("big.jpg", orientation=1)
-    _large(archive.root / "2019" / "big.jpg", (8000, 6000), "JPEG")
+    path = archive.root / "2019" / "big.jpg"
+    _large(path, (8000, 6000), "JPEG")
     store_edits(archive.db, pid, edits=[*EDITS, ("brightness", {"amount": 0})])
-    images.get_thumbnail(ctx, pid, "small")              # the grid showed it before the edit
-    seconds = _save_time(ctx, archive.db, pid)
-    assert seconds < 0.5, seconds
+    return pid, path
+
+
+def big_heic(archive):  # type: ignore[no-untyped-def]  # noqa: F811
+    """A 12 MP HEIC turned and edited, opened in the large view before editing."""
+    _render.forget()
+    pid = archive("big.heic", orientation=1)
+    path = archive.root / "2019" / "big.heic"
+    _large(path, (4000, 3000), "HEIF")
+    store_edits(archive.db, pid, orientation=TURNED_RIGHT, edits=[*EDITS, ("brightness", {"amount": 0})])
+    return pid, path
+
+
+def test_saving_an_edit_on_a_48_mp_jpeg_draws_thumbnails_from_a_reduced_decode(archive, ctx, monkeypatch):  # noqa: F811
+    pid, path = big_jpeg(archive)
+    images.get_thumbnail(ctx, pid, "small")
+    seen = _Decodes(monkeypatch, path)
+    for amount in (10, 20):
+        _save(ctx, archive.db, pid, amount)
+    assert seen.opened == 2 and len(seen.sizes) == 2                 # one decode per save, every size from it
+    for w, h in seen.sizes:
+        assert w * h <= 8000 * 6000 // 16 and max(w, h) >= 800, (w, h)   # the decoder reduced it, a quarter a side
     with Image.open(io.BytesIO(images.get_thumbnail(ctx, pid, "large")["data"])) as t:
         assert max(t.size) == 800                       # drawn at full thumbnail size, not smaller
 
 
-def test_saving_an_edit_on_a_heic_reuses_its_working_copy(archive, ctx):  # noqa: F811
-    _render.forget()
-    pid = archive("big.heic", orientation=1)
-    _large(archive.root / "2019" / "big.heic", (4000, 3000), "HEIF")
-    store_edits(archive.db, pid, orientation=TURNED_RIGHT, edits=[*EDITS, ("brightness", {"amount": 0})])
+def test_saving_an_edit_on_a_heic_reuses_its_working_copy(archive, ctx, monkeypatch):  # noqa: F811
+    pid, path = big_heic(archive)
     images.get_image(ctx, pid, "screen")                # the photo was open in the large view before editing
-    assert _save_time(ctx, archive.db, pid) < 0.5
+    seen = _Decodes(monkeypatch, path)
+    for amount in (10, 20):
+        _save(ctx, archive.db, pid, amount)
+    assert seen.opened == 0                             # never decoded again: the working copy is reused
+    assert seen.sizes and all(max(s) < 4000 for s in seen.sizes), seen.sizes   # drawn from the reduced copy
     with Image.open(io.BytesIO(images.get_thumbnail(ctx, pid, "large")["data"])) as t:
         assert max(t.size) == 800
 

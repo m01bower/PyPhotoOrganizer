@@ -28,6 +28,7 @@ import { FitPicture, stageSize, useRoom, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
 import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
 
 type Look = "edited" | "original" | "side";
 type Shape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" | "16:9";
@@ -535,7 +536,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge, zoom, hintAtFit };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".uw-view")) return; // the underwater fix opened from here has the keys
+      if (document.querySelector(".uw-view") || topWindowOpen()) return; // the underwater fix or a top window has the keys
       e.stopImmediatePropagation();
       const t = e.target as HTMLElement | null;
       // Space is "hold to move the photo" even from a slider or a tick box just used; only typing keeps it
@@ -578,7 +579,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       if (handled) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== " " || document.querySelector(".uw-view")) return;
+      if (e.key !== " " || document.querySelector(".uw-view") || topWindowOpen()) return;
       setSpaceHeld(false);
       const t = e.target as HTMLElement | null;
       if (t && typingIn(t)) return;

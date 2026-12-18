@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import time
 
 import numpy as np
 import pytest
@@ -187,7 +186,11 @@ def test_a_photo_imported_turned_counts_turns_from_there(archive, ctx):
 
 # -- pictures --------------------------------------------------------------
 
-def test_preview_is_turned_sized_and_fast(archive, ctx):
+SLIDER = [{"kind": "straighten", "params": {"angle": 2.0}}, {"kind": "quick_fix", "params": {}},
+          {"kind": "contrast", "params": {"amount": 15}}, {"kind": "saturation", "params": {"amount": 10}}]
+
+
+def test_preview_is_turned_sized_and_drawn_from_its_base_copy(archive, ctx, monkeypatch):
     pid = archive("big.jpg", size=(4000, 3000))
     first = edits.preview_edit(ctx, pid, [])
     assert (first["width"], first["height"]) == (1600, 1200)
@@ -195,12 +198,16 @@ def test_preview_is_turned_sized_and_fast(archive, ctx):
     turned = edits.preview_edit(ctx, pid, [], "medium")
     assert (turned["width"], turned["height"]) == (300, 400)
     edits.preview_edit(ctx, pid, [BRIGHT])                       # base copy decoded and kept
-    slider = [{"kind": "straighten", "params": {"angle": 2.0}}, {"kind": "quick_fix", "params": {}},
-              {"kind": "contrast", "params": {"amount": 15}}, {"kind": "saturation", "params": {"amount": 10}}]
-    start = time.perf_counter()
+    # A slider move draws on the kept screen-size copy and never decodes the file again. The work is
+    # counted, not timed, so a busy machine cannot fail it; the 0.2 s limit is in tests/perf (PYPHOTO_PERF=1).
+    decodes: list[object] = []
+    real = _draw._decode
+    monkeypatch.setattr(_draw, "_decode", lambda *a: decodes.append(a) or real(*a))
     for amount in (10, 20, 30):
-        edits.preview_edit(ctx, pid, [*slider, {"kind": "brightness", "params": {"amount": amount}}])
-    assert (time.perf_counter() - start) / 3 < 0.2
+        moved = edits.preview_edit(ctx, pid, [*SLIDER, {"kind": "brightness", "params": {"amount": amount}}])
+        assert max(moved["width"], moved["height"]) <= _draw.BASE_SIDE
+    assert decodes == []
+    assert max(_draw.base(pid).size) == _draw.BASE_SIDE
 
 
 def test_preview_checks_its_input(archive, ctx):

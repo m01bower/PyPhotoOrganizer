@@ -16,6 +16,7 @@ import { useNotices } from "../state/notices";
 import { closenessWords } from "./words";
 import "./similar.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
 
 const STATUS_WORDS: Record<GroupStatus, string> = { open: "To look at", kept_all: "Kept all", settled: "Settled" };
 
@@ -34,7 +35,7 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarg
   const [tab, setTab] = useState(start);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".large-view")) return;
+      if (topWindowOpen() || document.querySelector(".large-view")) return;
       const t = e.target as HTMLElement | null;
       if (!(t && (t.tagName === "INPUT" || t.tagName === "SELECT"))) e.stopPropagation(); // not the grid's keys
       if (e.key === "Escape" && !document.querySelector(".compare-view")) onClose();

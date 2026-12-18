@@ -15,6 +15,7 @@ import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
 import { desktopFolderPicker, type AfterImport } from "./engine";
 import { dayWords, plural, sizeWords } from "./words";
+import { topWindowOpen } from "../state/keyScope";
 
 const KIND_WORDS: Record<SourceKind, string> = { card: "Camera card", folder: "Folder", phone: "Phone" };
 const KIND_ICON: Record<SourceKind, ReactNode> = {
@@ -211,7 +212,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !document.querySelector(".modal-back")) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !topWindowOpen() && !document.querySelector(".modal-back")) {
         e.preventDefault();
         void start();
       }

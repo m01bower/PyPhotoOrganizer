@@ -27,6 +27,7 @@ import { useNotices } from "../state/notices";
 import { MapCanvas, frameOnPhotos } from "./MapCanvas";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
 
 const METHOD_WORDS: Record<Method, string> = {
   camera: "Camera GPS",
@@ -277,7 +278,7 @@ export function LocationReview({ onBack, onClose }: Props) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (placing || (e.target instanceof HTMLElement && e.target.closest("input, select, textarea"))) return;
+      if (placing || topWindowOpen() || (e.target instanceof HTMLElement && e.target.closest("input, select, textarea"))) return;
       const k = e.key.toLowerCase();
       if (k === "a" || k === "enter") void accept();
       else if (k === "r") void reject();

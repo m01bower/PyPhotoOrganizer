@@ -15,6 +15,7 @@ import { ScheduleDialog } from "./ScheduleDialog";
 import { ACTIVE_STATES, duration, problemParts, resultWords, scheduleWords, schedulesLine, when } from "./words";
 import "./utilities.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { topWindowOpen } from "../state/keyScope";
 
 const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and places", "Export and backup"];
 const POLL_MS = 1000;
@@ -85,7 +86,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".ut-schedule-dialog")) {
+      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".ut-schedule-dialog")) {
         e.stopPropagation();
         onClose();
       }

@@ -13,7 +13,7 @@ import { photoStore } from "../state/photoStore";
 import { useNotices } from "../state/notices";
 import { usePhotoSummaries } from "./engine";
 import { IMPORT_STEPS, importProgress, isActive, type ImportProgress } from "./progress";
-import { alreadyFilter, importOutcome, lookedFor } from "./result";
+import { alreadyFilter, importOutcome, lookedFor, originalsNote } from "./result";
 import { clockWords, plural } from "./words";
 
 const SESSION_POLL_MS = 2000;
@@ -154,7 +154,8 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
   const straight = sessions.filter((s) => !s.review_before_archive && s.totals.added);
   const held = sessions.filter((s) => s.review_before_archive);
   const moving = sessions.some((s) => s.originals === "move");
-  const safe = sessions.length > 0 && sessions.every((s) => s.safe_to_delete_originals);
+  const note = originalsNote(sessions);
+  const safe = note === "safe";
   const sessionIds = sessions.map((s) => s.session_id);
   const ended = !active && sessions.length > 0 && ["succeeded", "cancelled", "failed"].includes(job.state);
   const outcome = ended ? importOutcome(sessions, job.state, endings) : null;
@@ -331,7 +332,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
               <strong>Move:</strong> each original is deleted only after its copy is read back and matches, and only once the whole import has finished.
               {sessions.some((s) => s.originals_deleted) ? ` ${plural(sessions.reduce((n, s) => n + s.originals_deleted, 0), "original")} deleted so far.` : ""}
             </div>
-          ) : safe ? (
+          ) : note === "nothing" ? null : safe ? (
             <div className="iw-callout green">
               <CircleCheck size={16} aria-hidden="true" /> <span><strong>Safe to delete the originals.</strong> Every file from this import has a copy in the archive or in staging.</span>
             </div>

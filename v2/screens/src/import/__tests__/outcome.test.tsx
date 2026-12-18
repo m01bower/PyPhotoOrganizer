@@ -11,7 +11,7 @@ import { NoticeArea, NoticeProvider } from "../../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../../test/fakeEngine";
 import { ImportWindow, type ImportView } from "../ImportWindow";
 import { JustImportedBanner } from "../JustImportedNote";
-import { endingsWords, importOutcome, justImportedWords } from "../result";
+import { endingsWords, importOutcome, justImportedWords, originalsNote } from "../result";
 
 let engine: FakeEngine;
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
@@ -173,12 +173,50 @@ describe("what an import came to, in words", () => {
   });
 });
 
+describe("the originals note", () => {
+  it("is safe only when photos were found and the engine says every file has a checked copy", () => {
+    expect(originalsNote([session({}, { found: 0 })])).toBe("nothing");
+    expect(originalsNote([session({}, { found: 2, skipped: 2 })])).toBe("nothing");        // only files that are not photos
+    expect(originalsNote([session({ state: "running", finished: null, safe_to_delete_originals: false }, { found: 0 })])).toBe("not_yet");
+    expect(originalsNote([session({}, { found: 5, added: 5 })])).toBe("safe");
+    expect(originalsNote([session({ safe_to_delete_originals: false }, { found: 5, added: 4, failed: 1 })])).toBe("not_yet");
+    // two sources, one of them empty: the photos of the other decide
+    expect(originalsNote([session({}, { found: 5, added: 5 }), session({ session_id: "s10" }, { found: 0 })])).toBe("safe");
+    expect(originalsNote([])).toBe("not_yet");
+  });
+
+  it("Import history leaves the note out for an import that found nothing", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 0 })]));
+    engine.on("imports/list_import_files", () => page([]));
+    open("history");
+    expect(await screen.findByText("Added to the archive")).toBeInTheDocument();
+    expect(screen.queryByText(/Safe to delete the originals/)).not.toBeInTheDocument();
+  });
+});
+
 describe("the Running view once the import has ended", () => {
   it("an empty folder says no photos were found", async () => {
     engine.on("jobs/list_jobs", () => page([job()]));
     engine.on("imports/list_import_sessions", () => page([session({}, { found: 0 })]));
     open("running");
     expect(await screen.findByText(/No photos found in Trip duplicates. Looked for .jpg/)).toBeInTheDocument();
+  });
+
+  it("an import that found nothing never says it is safe to delete the originals", async () => {
+    engine.on("jobs/list_jobs", () => page([job()]));
+    // the engine's flag is true for no files at all ("every file has a copy"): the window must not trust it alone
+    engine.on("imports/list_import_sessions", () => page([session({ safe_to_delete_originals: true }, { found: 0 })]));
+    open("running");
+    expect(await screen.findByText(/No photos found in Trip duplicates/)).toBeInTheDocument();
+    expect(screen.queryByText(/Safe to delete the originals/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Don't delete the originals yet/)).not.toBeInTheDocument();
+  });
+
+  it("says it is safe once photos were found and every one has a checked copy", async () => {
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("imports/list_import_sessions", () => page([session({ safe_to_delete_originals: true }, { found: 3, added: 3 })]));
+    open("running");
+    expect(await screen.findByText(/Safe to delete the originals/)).toBeInTheDocument();
   });
 
   it("all duplicates: the counts, and Show them opens those archive photos", async () => {
