@@ -220,8 +220,9 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const drawAt = { revision: list?.quarter_turns ?? 0, size: stageSize(room) };
   const edited = usePreview(look === "original" ? null : photoId, shownList, { ...drawAt, delay: moving ? REST_MS : 0 });
   const original = usePreview(look === "edited" ? null : photoId, list ? [] : null, drawAt);
-  // the loupe's sharp picture: the crop tool's own picture at full size, asked for once a handle is grabbed
-  const full = usePreview(sharp && crop && look !== "original" ? photoId : null, sharp && crop ? shownList : null, { revision: drawAt.revision, size: "full" });
+  // the loupe's sharp picture: the crop tool's own picture at the largest size the engine draws a preview
+  // ("screen"; preview_edit refuses "full"), asked for once a handle is grabbed
+  const full = usePreview(sharp && crop && look !== "original" ? photoId : null, sharp && crop ? shownList : null, { revision: drawAt.revision, size: "screen" });
 
   /** Run one change, then show the photo's list as it now is. */
   const change = useCallback(
@@ -294,7 +295,23 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     return true;
   };
 
-  const quickFix = () => guard() && void change("Quick Fix", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "quick_fix", params: {} } }));
+  /** Take off these instructions one by one (one Undo step each); answers the list as it then is. */
+  const removeAll = async (ids: number[]): Promise<EditList | null> => {
+    let out: EditList | null = null;
+    for (const edit_id of ids) out = await call("edits/remove_edit", { photo_id: photoId, edit_id });
+    return out;
+  };
+  // Quick Fix is on a photo once: pressed again it changes nothing, and Quick Fixes stacked by an
+  // earlier build (each one drawn again on the last) become one.
+  const quickFix = () => {
+    if (!guard()) return;
+    const on = edits.filter((e) => e.kind === "quick_fix");
+    if (!on.length) return void change("Quick Fix", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "quick_fix", params: {} } }));
+    if (on.length === 1) return notify("Quick Fix is already on this photo. Its × under What you changed takes it off.", "info");
+    void change("Quick Fix", () => removeAll(on.slice(1).map((e) => e.edit_id))).then(() =>
+      notify(`Quick Fix was on this photo ${on.length} times; it is on once now. Undo brings the others back.`, "done"),
+    );
+  };
   const autoEnhance = () => guard() && void change("Auto Enhance", () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind: "auto_enhance", params: {} } }));
   const turn = (q: number) => {
     if (!guard()) return;
@@ -724,11 +741,17 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     );
   };
 
+  // Quick Fixes stacked by an earlier build show as one line that says how many; its × takes them all off.
+  const quickFixes = edits.filter((e) => e.kind === "quick_fix");
   const changes: ChangeLine[] = [
-    ...edits.map((e) => {
-      const w = changeWords(e);
-      return { key: `e${e.edit_id}`, ...w, remove: () => guard() && void change(`Remove ${w.label}`, () => call("edits/remove_edit", { photo_id: photoId, edit_id: e.edit_id })) };
-    }),
+    ...edits
+      .filter((e) => e.kind !== "quick_fix" || e === quickFixes[0])
+      .map((e) => {
+        const w = changeWords(e);
+        const ids = e.kind === "quick_fix" ? quickFixes.map((q) => q.edit_id) : [e.edit_id];
+        const detail = ids.length > 1 ? `${w.detail}, applied ${ids.length} times` : w.detail;
+        return { key: `e${e.edit_id}`, ...w, detail, remove: () => guard() && void change(`Remove ${w.label}`, () => removeAll(ids)) };
+      }),
     ...(list?.quarter_turns
       ? [{ key: "turn", label: "Turned", detail: TURN_WORDS[list.quarter_turns], remove: () => turn((4 - list.quarter_turns) % 4) }]
       : []),

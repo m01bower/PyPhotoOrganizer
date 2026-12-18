@@ -22,6 +22,21 @@ def test_add_edit_lists_it_and_counts_photos(impl, ctx):
     assert lst["can_undo"] and not lst["can_redo"]
 
 
+def test_quick_fix_and_auto_enhance_are_on_a_photo_once(impl, ctx):
+    edits.add_edit(ctx, [3], {"kind": "quick_fix", "params": {}})
+    # pressed again on a selection: only the photo without it changes, and nothing is stacked
+    assert edits.add_edit(ctx, [3, 4], {"kind": "quick_fix", "params": {}}) == {"changed": 1, "failed": []}
+    assert edits.add_edit(ctx, [3, 4], {"kind": "quick_fix", "params": {}}) == {"changed": 0, "failed": []}
+    edits.add_edit(ctx, [3], {"kind": "auto_enhance", "params": {}})
+    edits.add_edit(ctx, [3], {"kind": "auto_enhance", "params": {}})
+    assert [e["kind"] for e in edits.get_edits(ctx, 3)["edits"]] == ["quick_fix", "auto_enhance"]
+    assert [e["kind"] for e in edits.get_edits(ctx, 4)["edits"]] == ["quick_fix"]
+    # a slider kind is not limited by this: each add is its own instruction
+    edits.add_edit(ctx, [3], BRIGHT)  # type: ignore[arg-type]
+    edits.add_edit(ctx, [3], BRIGHT)  # type: ignore[arg-type]
+    assert [e["kind"] for e in edits.get_edits(ctx, 3)["edits"]].count("brightness") == 2
+
+
 def test_batch_reports_unknown_photos_and_videos(impl, ctx):
     r = edits.add_edit(ctx, [1, 48, 999_999], BRIGHT)  # type: ignore[arg-type]
     assert r["changed"] == 1

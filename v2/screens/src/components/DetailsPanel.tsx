@@ -95,18 +95,29 @@ export function useQuickEdits(onChanged: (ids: number[]) => void) {
       }
       try {
         if (what === "Quick Fix") {
+          // Quick Fix is on a photo once: the engine leaves a photo that has it already as it is
           const r = await call("edits/add_edit", { photo_ids: ids, edit: { kind: "quick_fix", params: {} } });
           onChanged(ids);
-          notify(`Quick Fix on ${r.changed} photo${r.changed === 1 ? "" : "s"}${r.failed.length ? `; ${r.failed.length} could not be fixed` : ""}`, "done", {
-            label: "Undo",
-            run: () => void Promise.all(ids.map((photo_id) => call("edits/undo_edit", { photo_id }))).then(() => onChanged(ids)),
-          });
+          const failedIds = new Set(r.failed.map((f) => f.id));
+          const had = ids.length - r.failed.length - r.changed;
+          const words = [
+            r.changed ? `Quick Fix on ${r.changed} photo${r.changed === 1 ? "" : "s"}` : "",
+            had ? `${had === 1 && ids.length === 1 ? "this photo" : had} already had Quick Fix` : "",
+            r.failed.length ? `${r.failed.length} could not be fixed` : "",
+          ].filter(Boolean);
+          const said = words.join("; ").replace(/^./, (c) => c.toUpperCase());
+          // Undo is one step on every photo it changed; offered when it changed every photo it could
+          // (undoing on a photo it left alone would take back that photo's own last change)
+          const first = ids.find((id) => !failedIds.has(id));
+          if (r.changed && !had && first !== undefined)
+            notify(said, "done", { label: "Undo", run: () => void call("edits/undo_edit", { photo_id: first }).then(() => onChanged(ids)) });
+          else notify(said, r.changed ? "done" : "info");
         } else if (what === "Rotate") {
           await call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 });
           onChanged(ids);
           notify(`Turned ${ids.length === 1 ? "the photo" : `${ids.length} photos`} a quarter to the right`, "done", {
             label: "Undo",
-            run: () => void call("edits/update_orientation", { photo_ids: ids, quarter_turns: -1 }).then(() => onChanged(ids)),
+            run: () => void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 3 }).then(() => onChanged(ids)),
           });
         } else {
           runMenu("review.edit");

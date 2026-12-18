@@ -11,6 +11,8 @@ KINDS = ("quick_fix", "auto_enhance", "red_eye", "straighten", "crop", "brightne
 SHAPES = ("free", "as_taken", "square", "4:3", "3:2", "7:5", "16:9")
 SLIDERS = ("brightness", "contrast", "saturation")
 ROTATION_KINDS = ("quarter_turns", "straighten")
+ONCE = ("quick_fix", "auto_enhance")
+"""Kinds without settings that are on a photo once: drawing one twice would apply it again on its own result."""
 
 
 def check_ids(photo_ids: Any) -> list[PhotoId]:

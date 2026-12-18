@@ -4,7 +4,7 @@ Edits never change your original file. They are kept with the photo, and you can
 
 Select a photo and press `E` (or right-click it and choose **Edit**). The side panel has:
 
-- **Quick Fix** and **Auto Enhance**, one click each.
+- **Quick Fix** and **Auto Enhance**, one click each. Each is on a photo once: pressed again, it changes nothing (its × under What you changed takes it off).
 - Crop, turn, red-eye, and straighten (with **Straighten for me**).
 - **Crop for me** (`Shift+C`), under Straighten for me.
 - Brightness, contrast and saturation sliders.

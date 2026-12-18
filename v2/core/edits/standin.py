@@ -159,6 +159,8 @@ def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> Ba
     params = _check_params(kind, edit.get("params", {}))
 
     def change(p):  # type: ignore[no-untyped-def]
+        if kind in ("quick_fix", "auto_enhance") and any(e["kind"] == kind for e in p.edits):
+            return False            # on the photo once: pressed again it changes nothing
         p.edits.append({"edit_id": next(_edit_ids), "kind": kind, "name": _name(kind, params),  # type: ignore[arg-type]
                         "position": len(p.edits) + 1, "params": dict(params)})
         return True
