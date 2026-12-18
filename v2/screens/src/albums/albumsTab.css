@@ -107,3 +107,9 @@ button.al-group-title { padding: 0; }
 /* links on the Albums tab read as plain accent words, as in the mockup */
 .al-tab .link, .al-save .link { text-decoration: none; }
 .al-tab .link:hover, .al-save .link:hover { text-decoration: underline; }
+/* The right column: the album's settings, or the chosen photos' details (with a switch between them). */
+.al-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--line); background: var(--surface); }
+.al-side > .al-right, .al-side > .details { flex: 1; min-height: 0; border-left: none; }
+.al-side-switch { display: flex; margin: 8px 8px 0; }
+.al-side-switch > button { flex: 1; }
+.al-head .seg.sizes { margin-right: 4px; }

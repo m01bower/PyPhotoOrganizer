@@ -8,7 +8,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { isEmptyFilter } from "../api/filters";
 import type { AlbumDetail, Filter } from "../api/types";
+import type { PhotoActions } from "../components/usePhotoGridControls";
 import { useNotices } from "../state/notices";
+import type { Selection } from "../state/selection";
 import { AddToAlbum } from "./AddToAlbum";
 import { AlbumsTab, type AlbumsStart } from "./AlbumsTab";
 import { SaveSmartAlbum } from "./SaveSmartAlbum";
@@ -16,14 +18,20 @@ import "./albums.css";
 
 type Shown = null | { kind: "tab"; start: AlbumsStart; photos: Filter | null } | { kind: "add"; ids: number[] };
 
-export function useAlbumScreens({ selectedIds, filter, title, onChanged, onOpenLarge, onShowInPhotos, tabTools }: {
+export function useAlbumScreens({ selectedIds, filter, title, onChanged, onOpenLarge, onShowInPhotos, tabTools, actions, refreshToken, onSelection }: {
   selectedIds: number[];
+  /** Photo Review's photo screens, for the photos inside an album (right-click, selection bar, keys). */
+  actions?: PhotoActions;
+  /** Changes after any change to photos: the album's photos and count load again. */
+  refreshToken?: number;
+  /** The selection in the album's photos (null when no album's photos are shown). */
+  onSelection?: (s: Selection | null) => void;
   /** The filter in use in Photos (sidebar node and filter bar together); null when every photo is shown. */
   filter: Filter | null;
   /** The Photos grid's title now, to know whether its bar still holds an album's rules. */
   title: string;
   onChanged: () => void;
-  onOpenLarge: (ids: number[], start: number) => void;
+  onOpenLarge: (ids: number[], start: number, back?: (last: number) => void) => void;
   /** Open in Photos: show these photos in the Photos grid under this title, with the filter on the bar. */
   onShowInPhotos: (filter: Filter, title: string) => void;
   /** Buttons for the cover wall's top line (Export to a photo frame…). */
@@ -89,6 +97,9 @@ export function useAlbumScreens({ selectedIds, filter, title, onChanged, onOpenL
         onChanged={onChanged}
         onOpenLarge={onOpenLarge}
         tools={tabTools}
+        actions={actions}
+        refreshToken={refreshToken}
+        onSelection={onSelection}
         onOpenInPhotos={(album, f) => {
           setFromAlbum(album.membership === "filter" ? { id: album.album_id, name: album.name } : null);
           setShown(null);

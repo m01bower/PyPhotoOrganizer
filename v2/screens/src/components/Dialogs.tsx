@@ -2,7 +2,7 @@
  * Smaller windows of Photo Review: the tabs row, the keyboard
  * shortcuts list (?), and the right-click menu on photos.
  */
-import { useEffect, type ReactNode } from "react";
+import { Fragment, useEffect, type ReactNode } from "react";
 import { COLOURS } from "../api/filters";
 import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
@@ -100,6 +100,15 @@ export interface ContextActions {
   /** Set owner… and Export… for these photos. */
   setOwner?: () => void;
   exportPhotos?: () => void;
+  /** Actions the grid adds (an album's Remove from album), above Delete marked photos…. */
+  more?: MenuExtra[];
+}
+
+/** An action a grid adds to the right-click menu. */
+export interface MenuExtra {
+  label: string;
+  run: () => void;
+  keys?: string;
 }
 
 /** `photoId`: the one photo the menu acts on; with it, the desktop app adds Open original and the rest (CC-056). */
@@ -162,6 +171,8 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {item("Rotate", actions.rotate ?? (() => actions.notBuilt("Rotate")), "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
+        {actions.more?.length ? <li className="sep" role="separator" /> : null}
+        {actions.more?.map((m) => <Fragment key={m.label}>{item(m.label, m.run, m.keys)}</Fragment>)}
         {count === 1 && photoId != null && photoFileOpener() && <PhotoFileMenuItems photoId={photoId} onClose={onClose} />}
         <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}

@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { PhotoFiles } from "../api/types";
-import { fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 
 let engine: FakeEngine;
 let files: PhotoFiles;
@@ -102,6 +102,31 @@ describe("the right-click menu", () => {
     expect(within(menu()).getByRole("button", { name: /^Export…/ })).toBeInTheDocument();
     expect(within(menu()).queryByRole("button", { name: "Open original" })).toBeNull();
     expect(engine.callsTo("archive/get_photo_files")).toEqual([]);
+  });
+});
+
+describe("an album's photos (the shared grid controls)", () => {
+  it("have the same items on their right-click menu", async () => {
+    const venice = { album_id: 4, name: "Venice", parent_id: null, membership: "hand_picked", group_by: [], write_tags: true,
+      is_protected: false, is_pinned: false, export_enabled: false, export_shape: "one_folder", target_type: null, owner_id: 1,
+      photo_count: 3, shared_with: [], has_children: false, path: ["Venice"], photo_count_with_sub_albums: 3 };
+    engine.on("albums/list_albums", (p) => ({ items: p.parent_id ? [] : [venice], next_cursor: "", total: p.parent_id ? 0 : 1 }));
+    engine.on("albums/get_album", () => ({ ...venice, rules: null, suggest_filter_id: null, sort: [], tag_mode: "album_path", tag_path: null,
+      is_folder_tree: false, holiday_key: null, export_root_id: null, target_ref: null, copy_name_mode: "archive", copy_name_template: null,
+      sync_deletions: false, last_refresh: null }));
+    engine.on("albums/list_album_photos", () => ({ items: [], next_cursor: "", total: 0 }));
+    engine.on("albums/list_recent_albums", () => ({ items: [], next_cursor: "", total: 0 }));
+    engine.on("settings/list_people", () => []);
+    engine.on("filters/list_photos", () => ({ items: [1, 2, 3].map((i) => photo(i)), next_cursor: "", total: 3 }));
+    await start();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Albums" }));
+    const region = await screen.findByRole("region", { name: "Albums" });
+    fireEvent.click(await within(region).findByText("Venice"));
+    await screen.findByLabelText("Album settings");
+    const opened = screen.getByRole("region", { name: "Albums" });
+    fireEvent.contextMenu(await within(opened).findByRole("gridcell", { name: /IMG_1003/ }));
+    fireEvent.click(await within(await screen.findByRole("menu")).findByRole("button", { name: "Open archive copy" }));
+    await waitFor(() => expect(openPhotoFile).toHaveBeenLastCalledWith({ photoId: 3, which: "archive", how: "open" }));
   });
 });
 
