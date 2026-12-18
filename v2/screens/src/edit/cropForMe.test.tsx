@@ -539,8 +539,9 @@ describe("Cropping by hand in the edit view", () => {
     fireEvent.pointerMove(frame, { clientX: 20, clientY: 10 });
     expect(loupe.querySelector(".ed-loupe-crop")).not.toBeNull();
     expect(loupe.querySelectorAll(".ed-loupe-cross")).toHaveLength(2);
-    // the full-size picture is asked for once, for the loupe
-    await waitFor(() => expect(previews().some((p) => p.params.size === "full")).toBe(true));
+    // the loupe's sharp picture is asked for at a size preview_edit draws ("full" was refused with a 400)
+    await waitFor(() => expect(previews().some((p) => p.params.size === "screen")).toBe(true));
+    expect(previews().every((p) => ["screen", "large", "medium"].includes(String(p.params.size)))).toBe(true);
     fireEvent.pointerUp(frame);
     expect(view.querySelector(".ed-loupe")).toBeNull();
     expect(cropBox(view)).toEqual([20, 10, 80, 90]);

@@ -91,8 +91,10 @@ def test_orientation_flag_is_honoured(archive, ctx):
     # the database's flag wins: the operator turned it back upright
     upright = archive("upright.jpg", size=(600, 300), extra={"EXIF:Orientation": 6}, orientation=1)
     assert (images.get_thumbnail(ctx, upright, "medium")["width"]) == 400
+    # a HEIC is shown by its container's turn (irot), never by its EXIF flag: this one has no irot box,
+    # so its pixels are shown as stored, and the database's flag 1 leaves them so
     heic = archive("turned.heic", size=(600, 300), extra={"EXIF:Orientation": 6}, orientation=1)
-    assert images.get_thumbnail(ctx, heic, "medium")["height"] == 400
+    assert images.get_thumbnail(ctx, heic, "medium")["width"] == 400
 
 
 def test_cache_hit_returns_same_etag_and_bytes(archive, ctx):

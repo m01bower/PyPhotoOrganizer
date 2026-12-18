@@ -119,8 +119,13 @@ def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> Ba
     kind = edit.get("kind")
     params = _rules.check_params(kind, edit.get("params", {}))
     new = {"kind": kind, "params": params}
-    return _batch(ctx, photo_ids, lambda step, conn, row: _store.change(
-        step, conn, row["photo_id"], edits=[*_store.active(conn, row["photo_id"]), new]))
+
+    def change(step: RequestContext, conn: sqlite3.Connection, row: sqlite3.Row) -> set[str]:
+        now = _store.active(conn, row["photo_id"])
+        if kind in _rules.ONCE and any(e["kind"] == kind for e in now):
+            return set()            # on the photo already: pressed again it changes nothing (not counted)
+        return _store.change(step, conn, row["photo_id"], edits=[*now, new])
+    return _batch(ctx, photo_ids, change)
 
 
 def update_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int, params: dict[str, Any]) -> EditList:

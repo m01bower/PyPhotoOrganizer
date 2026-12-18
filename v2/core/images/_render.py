@@ -24,6 +24,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from core.contracts.errors import ErrorCode, ServiceError
+from core.images import _heif
 from core.shared import edit_maths
 
 try:  # HEIC support; the version 2 venv has pillow_heif
@@ -80,6 +81,16 @@ def _failed(path: Path, why: str) -> ServiceError:
 
 
 # -- orientation -----------------------------------------------------------
+
+def _own_flag(img: Image.Image, path: Path) -> int:
+    """The orientation flag the decoded picture is shown by: a HEIC's irot box (the decoder turns it so,
+    whatever EXIF flag was written into it since), else the file's EXIF flag."""
+    if img.format == "HEIF":
+        flag = _heif.container_flag(path)
+        if flag is not None:
+            return flag
+    return int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
+
 
 def _turn_between(file_orientation: int, wanted: int) -> Image.Transpose | None:
     """The transpose that takes the photo shown upright for file_orientation to wanted."""
@@ -149,7 +160,7 @@ def _decode(path: Path, long_side: int | None, edits: list[tuple[str, dict[str, 
                     _work.move_to_end(key)
                     return hit
     img = Image.open(path)
-    file_flag = int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
+    file_flag = _own_flag(img, path)
     need = _share(img.size, long_side, edits)
     if img.format == "JPEG" and need < 1.0:
         img.draft("RGB", (math.ceil(img.size[0] * need), math.ceil(img.size[1] * need)))
@@ -186,8 +197,8 @@ def _open_upright(path: Path, orientation: int | None, long_side: int | None,
                   edits: list[tuple[str, dict[str, Any]]]) -> tuple[Image.Image, bytes | None]:
     """Decode the file shown as its orientation flag says. orientation None: the file's own flag.
 
-    Pillow turns TIFFs on load and pillow_heif shows HEIC by its irot box,
-    leaving the EXIF flag in original_orientation; JPEG and PNG keep the flag.
+    Pillow turns TIFFs on load and pillow_heif shows HEIC by its irot box (_own_flag reads that box,
+    not the EXIF flag, which a written turn changes alone); JPEG and PNG keep the flag.
     """
     d = _decode(path, long_side, edits)
     img = d.image
@@ -269,9 +280,9 @@ _LAYOUT_TAGS = {254, 255, 256, 257, 258, 259, 262, 263, 266, 273, 277, 278, 279,
 
 
 def file_flag(path: Path) -> int:
-    """The orientation flag the file itself carries (1 when it has none). Reads the header only."""
+    """The orientation flag the file itself is shown by (1 when it has none). Reads the header only."""
     with Image.open(path) as img:
-        return int(img.info.get("original_orientation") or img.getexif().get(0x0112) or 1)
+        return _own_flag(img, path)
 
 
 def write_full(path: Path, dest: Path, *, orientation: int | None, edits: list[tuple[str, dict[str, Any]]]) -> None:
