@@ -8,7 +8,8 @@
  * the whole photo, to crop by hand.
  * The crop box has corners and sides to drag (cropBox.ts), a loupe magnifying the point dragged
  * from the full-size picture, arrow-key nudges of the handle grabbed last, and works zoomed in
- * (Ctrl + wheel to zoom, Space + drag to move around). The picture is drawn by the engine as sliders move; letting
+ * (Ctrl + wheel to zoom; Space + drag, the middle button, or a drag outside the box moves a
+ * zoomed photo; at Fit they say to zoom in first). The picture is drawn by the engine as sliders move; letting
  * go saves the change (there is no Save button). Every change is listed with its own remove
  * button; Back to the original removes them all. The original file is never changed.
  */
@@ -147,6 +148,15 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   const [sharp, setSharp] = useState(false);
   /** Space held down: dragging moves a zoomed photo, even over the crop box. */
   const [spaceHeld, setSpaceHeld] = useState(false);
+  /** "Zoom in first": a move asked for at Fit, said on the picture for a moment. */
+  const [panHint, setPanHint] = useState(false);
+  const hintTimer = useRef<number | undefined>(undefined);
+  const hintAtFit = () => {
+    setPanHint(true);
+    window.clearTimeout(hintTimer.current);
+    hintTimer.current = window.setTimeout(() => setPanHint(false), 2500);
+  };
+  useEffect(() => () => window.clearTimeout(hintTimer.current), []);
   const askSeq = useRef(0);
   const changed = useRef(new Set<number>());
   const frame = useRef<HTMLDivElement>(null);
@@ -499,14 +509,15 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
 
   // Keys: captured so Photo Review's own keys wait while the edit view is open.
   const onZoom = (dir: 1 | -1 | 0) => setZoom((z) => zoomStep(z, dir));
-  const keys = useRef({ close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge });
-  keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge };
+  const keys = useRef({ close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge, zoom, hintAtFit });
+  keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge, zoom, hintAtFit };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".uw-view")) return; // the underwater fix opened from here has the keys
       e.stopImmediatePropagation();
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+      // Space is "hold to move the photo" even from a slider or a tick box just used; only typing keeps it
+      if (t && (e.key === " " ? typingIn(t) : t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
       const k = keys.current;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -522,7 +533,13 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         else if (k.redEyeClicks) setRedEyeClicks(false);
         else k.close();
       } else if (e.key === "Enter" && k.crop) k.useCrop();
-      else if (e.key === " " && k.crop) setSpaceHeld(true);
+      else if (e.key === " ") {
+        // Space only ever means "hold to move the photo" here: never a focused button, never Photo Review's keys
+        if (!e.repeat) {
+          setSpaceHeld(true);
+          if (k.crop && k.zoom <= 1) k.hintAtFit();
+        }
+      }
       else if (e.key.startsWith("Arrow") && k.crop && k.handle) {
         const step = e.shiftKey ? 10 : 1;
         k.nudge(e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0, e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0);
@@ -539,7 +556,13 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       if (handled) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === " ") setSpaceHeld(false);
+      if (e.key !== " " || document.querySelector(".uw-view")) return;
+      setSpaceHeld(false);
+      const t = e.target as HTMLElement | null;
+      if (t && typingIn(t)) return;
+      // a focused button (or tick box) is pressed by Space's key-up: it must not be
+      e.preventDefault();
+      e.stopImmediatePropagation();
     };
     const onBlur = () => setSpaceHeld(false);
     window.addEventListener("keydown", onKey, true);
@@ -559,7 +582,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     if (!r || !r.width || !r.height) return { x: 0, y: 0 };
     return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
   };
-  /** The loupe at this pointer: away from it, in the stage, while a corner or side is dragged. */
+  /** The loupe at this pointer: centred on it, kept whole in the stage, while a corner or side is dragged. */
   const showLoupe = (e: { clientX: number; clientY: number }, p: { x: number; y: number }) => {
     const f = frame.current?.getBoundingClientRect();
     const st = stage.current?.getBoundingClientRect();
@@ -569,7 +592,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     setLoupe({ x: p.x, y: p.y, fw: f?.width || 1, fh: f?.height || 1, sx: e.clientX - (st?.left ?? 0), sy: e.clientY - top, sw: st?.width || room.w, sh: sh > 0 ? sh : room.h });
   };
   const onCropDown = (h: Handle) => (e: ReactPointerEvent) => {
-    if (!crop || spaceHeld) return; // Space held: the drag moves the zoomed photo instead
+    if (!crop || spaceHeld || e.button !== 0) return; // Space held or the middle button: the drag moves the zoomed photo instead
     e.stopPropagation();
     (e.target as Element).setPointerCapture?.(e.pointerId);
     const p = at(e);
@@ -621,12 +644,14 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         zoom={zoom}
         label={look === "side" ? (mine ? "With changes" : "Original") : undefined}
         frameRef={mine ? frame : undefined}
-        frameClass={`${redEyeClicks && mine ? "clicking" : ""}${spaceHeld && zoom > 1 ? " spacing" : ""}`}
+        frameClass={`${redEyeClicks && mine ? "clicking" : ""}${spaceHeld ? " spacing" : ""}`}
         onClick={mine ? onPictureClick : undefined}
         onPointerMove={mine ? onCropMove : undefined}
         onPointerUp={mine ? onCropUp : undefined}
         onSize={mine ? setSize : undefined}
-        pan={!(mine && (crop || redEyeClicks)) || spaceHeld}
+        pan={mine && redEyeClicks ? false : mine && crop ? (e) => !(e.target as Element).closest?.(".ed-crop") : true}
+        grabbing={spaceHeld}
+        onPanAtFit={hintAtFit}
         onZoom={mine ? onZoom : undefined}
         imgStyle={live}
       >
@@ -688,6 +713,11 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
           </span>
         )}
         {look !== "edited" && list && !hasChanges && (!mine || look === "original") && <span className="ed-same">This photo has no changes</span>}
+        {mine && panHint && zoom <= 1 && (
+          <span className="ed-pan-hint" role="status">
+            Zoom in first (Ctrl+scroll) to move around
+          </span>
+        )}
         {st.drawing && <span className="ed-drawing">Drawing…</span>}
         {st.error && st.picture && <span className="ed-drawing error">{st.error}</span>}
       </FitPicture>
@@ -763,7 +793,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
             const wh = loupe.fh * K;
             const pts = outline?.map((q) => `${q.x * 100},${q.y * 100}`).join(" ");
             return (
-              <div className="ed-loupe" data-place={pos.place} style={{ left: pos.left, top: pos.top, width: L, height: L }} aria-hidden="true">
+              <div className="ed-loupe" data-place={pos.place} style={{ left: pos.left, top: pos.top, width: L, height: L, pointerEvents: "none" }} aria-hidden="true">
                 <div className="ed-loupe-world" style={{ width: ww, height: wh, left: L / 2 - loupe.x * ww, top: L / 2 - loupe.y * wh }}>
                   <img src={full.picture?.url ?? edited.picture.url} alt="" draggable={false} />
                   <span
@@ -995,4 +1025,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       )}
     </div>
   );
+}
+
+/** A field that takes typed text, where Space is a space (not a slider, tick box or radio button). */
+function typingIn(t: HTMLElement): boolean {
+  if (t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return true;
+  return t.tagName === "INPUT" && !["range", "checkbox", "radio", "button", "submit"].includes((t as HTMLInputElement).type);
 }

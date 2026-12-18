@@ -64,6 +64,11 @@ const CHUNK = 1000;
 
 /** Counts the selection's edited photos and its RAW files and videos, a thousand photos per call. */
 export async function countKinds(ids: number[]): Promise<SelectionKinds> {
+  return (await readSelection(ids)).kinds;
+}
+
+/** The selection's photos (their names and thumbnails for the preview) and what they hold. */
+export async function readSelection(ids: number[]): Promise<{ kinds: SelectionKinds; photos: Map<number, PhotoSummary> }> {
   const all: PhotoSummary[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) {
     const part = ids.slice(i, i + CHUNK);
@@ -71,5 +76,5 @@ export async function countKinds(ids: number[]): Promise<SelectionKinds> {
     const page = await call("filters/list_photos", { filter, page_size: part.length });
     all.push(...page.items);
   }
-  return kindsOf(all);
+  return { kinds: kindsOf(all), photos: new Map(all.map((p) => [p.photo_id, p])) };
 }

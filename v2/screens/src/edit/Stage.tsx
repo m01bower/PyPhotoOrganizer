@@ -1,7 +1,8 @@
 /**
  * The picture area of the edit screens (boards EditView, EditBeforeAfter, UnderwaterPhoto):
  * - FitPicture: the photo fitted to the room it has (made larger or smaller), or zoomed in from
- *   there with scroll bars and drag to move; overlays (the crop box, labels) sit on the photo.
+ *   there with scroll bars and drag to move (the middle mouse button always moves it; Space held
+ *   shows a grab hand); overlays (the crop box, labels) sit on the photo.
  * - ZoomButtons: Fit and the zoom-in button of the top bar (Ctrl + / Ctrl − / Ctrl 0).
  * - useColouredDepth: the engine's depth map (light is near, dark is far) in the board's
  *   colours, near light yellow to far dark purple.
@@ -49,8 +50,12 @@ interface FitProps {
   onPointerUp?: (e: ReactPointerEvent) => void;
   /** The picture's own size, once loaded. */
   onSize?: (size: { w: number; h: number }) => void;
-  /** Drag to move a zoomed photo (off while the crop box takes the drags). */
-  pan?: boolean;
+  /** Drag to move a zoomed photo: always, never, or for the drags this says (the crop box keeps its own). */
+  pan?: boolean | ((e: ReactPointerEvent) => boolean);
+  /** Space is held: a grab hand, and every drag moves the photo. */
+  grabbing?: boolean;
+  /** A move was asked for (Space or the middle button) with nothing to move: the photo is at Fit. */
+  onPanAtFit?: () => void;
   /** The picture's live look while a slider moves (a turn, filters), before the engine draws it. */
   imgStyle?: CSSProperties;
   /** Ctrl + the mouse wheel zooms in (1) or out (-1); without Ctrl the wheel scrolls a zoomed photo. */
@@ -58,11 +63,12 @@ interface FitProps {
   children?: ReactNode;
 }
 
-export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", onClick, onPointerMove, onPointerUp, onSize, pan = true, imgStyle, onZoom, children }: FitProps) {
+export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", onClick, onPointerMove, onPointerUp, onSize, pan = true, grabbing = false, onPanAtFit, imgStyle, onZoom, children }: FitProps) {
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const [own, setOwn] = useState<{ w: number; h: number } | null>(null);
   const grab = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const [moving, setMoving] = useState(false);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -104,14 +110,35 @@ export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", o
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  const panning = pan && zoom > 1;
+  const zoomed = zoom > 1;
+  const panning = zoomed && (pan !== false || grabbing);
+  const end = () => {
+    grab.current = null;
+    setMoving(false);
+  };
   return (
     <div
-      className={`ed-fit${panning ? " panning" : ""}`}
+      className={`ed-fit${panning ? " panning" : ""}${grabbing ? " grab" : ""}${moving ? " moving" : ""}`}
       ref={box}
       onPointerDown={(e) => {
-        if (!panning || !box.current) return;
-        grab.current = { x: e.clientX, y: e.clientY, left: box.current.scrollLeft, top: box.current.scrollTop };
+        const el = box.current;
+        if (!el) return;
+        const middle = e.button === 1;
+        if (!middle && e.button !== 0) return;
+        const asked = middle || grabbing; // a move asked for plainly, whatever is under the pointer
+        if (!asked && !(pan === true || (typeof pan === "function" && pan(e)))) return;
+        if (middle) e.preventDefault(); // no autoscroll
+        if (!zoomed) {
+          if (asked) onPanAtFit?.();
+          return;
+        }
+        grab.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch {
+          /* a made-up pointer (tests) cannot be captured */
+        }
+        setMoving(true);
       }}
       onPointerMove={(e) => {
         const g = grab.current;
@@ -119,8 +146,9 @@ export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", o
         box.current.scrollLeft = g.left - (e.clientX - g.x);
         box.current.scrollTop = g.top - (e.clientY - g.y);
       }}
-      onPointerUp={() => (grab.current = null)}
-      onPointerLeave={() => (grab.current = null)}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onAuxClick={(e) => e.button === 1 && e.preventDefault()}
     >
       <div className={`ed-frame${style ? " fitted" : ""}${imgStyle ? " live" : ""} ${frameClass}`} style={style} ref={frameRef} onClick={onClick} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
         <img

@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheckOut, ExportPreview } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { kindsOf } from "./picture";
+import { summarise } from "./summary";
 import { CheckOutsWindow } from "./CheckOutsWindow";
 import { ExportDialog } from "./ExportDialog";
 
@@ -14,6 +15,8 @@ const PREVIEW: ExportPreview = {
   files: 2,
   warnings: ["Edits made in Lightroom stay in its catalog"],
   sample: [{ photo_id: 1, image_action: "copy_raw_untouched", sidecars: [{ name: "IMG_1.xmp", action: "updated" }], warnings: [] }],
+  images: { copy_raw_untouched: 1 },
+  notes: [],
 };
 
 function checkOut(id: number, status: CheckOut["status"], extra: Partial<CheckOut> = {}): CheckOut {
@@ -44,8 +47,9 @@ describe("export dialog", () => {
         <NoticeArea />
       </NoticeProvider>,
     );
+    expect(await screen.findByText("Edits made in Lightroom stay in its catalog.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show each photo" }));
     expect(await screen.findByText("IMG_1.xmp: updated with the archive's knowledge")).toBeInTheDocument();
-    expect(screen.getByText("Edits made in Lightroom stay in its catalog")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Check out 1 photo" }));
     expect(await screen.findByText(/Choose the folder|Type the folder/)).toBeInTheDocument();
     expect(engine.callsTo("checkout/start_export")).toEqual([]);
@@ -85,6 +89,8 @@ describe("export dialog: the pictures (CC-029)", () => {
       photos: 5,
       sample: [1, 2].map((id) => ({ photo_id: id, image_action: p.picture === "original" ? "copy" : "copy_edited", sidecars: [],
         warnings: p.picture === "original" ? [ORIGINAL] : [] })),
+      images: p.picture === "original" ? { copy: 5 } : { copy_edited: 2, copy: 3 },
+      notes: p.picture === "original" ? [{ text: ORIGINAL, photos: 2 }] : [],
     }));
   });
 
@@ -115,7 +121,7 @@ describe("export dialog: the pictures (CC-029)", () => {
   it("sends the originals when chosen, warns how many have edits, and remembers the choice", async () => {
     const first = open();
     fireEvent.click(await screen.findByRole("radio", { name: "The original files, without edits" }));
-    expect(await screen.findByText(/^2 of these photos have edits\. The original files go out without them/)).toBeInTheDocument();
+    expect(await screen.findByText("2 of them have edits in the app; the edits do not go out.")).toBeInTheDocument();
     await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.picture).toBe("original"));
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/media/out" } });
     engine.on("checkout/start_export", () => 41);
@@ -132,6 +138,86 @@ describe("export dialog: the pictures (CC-029)", () => {
 
   it("counts edited photos apart from RAW files and videos", () => {
     expect(kindsOf(selection)).toEqual({ edited: 2, asIs: 2 });
+  });
+});
+
+describe("export dialog: the preview in short (CC-048)", () => {
+  const ORIGINAL = "The original picture goes out, without the edits made in the app";
+  const WAITING = "The date is waiting for review, so it goes out as it was imported";
+  const LIGHTROOM = 'Edits made in Lightroom with "Automatically write changes into XMP" off stay in its catalog and cannot come back';
+  const ids = [970, 971, 966, 959];
+  const names: Record<number, string> = { 970: "Beach 1.jpg", 971: "Beach 2.jpg", 966: "Dog.jpg", 959: "Cake.jpg" };
+  const edited = [966, 959];
+  let warnings: string[] = [];
+  beforeEach(() => {
+    warnings = [];
+    localStorage.setItem("pyphoto.exportPicture", "original");
+    engine.on("filters/list_photos", () => page(ids.map((id) => photo(id, { file_name: names[id], is_edited: edited.includes(id) }))));
+    engine.on("checkout/preview_export", () => ({
+      photos: 4,
+      files: 4,
+      warnings,
+      sample: ids.map((id) => ({ photo_id: id, image_action: "copy_with_metadata", sidecars: [],
+        warnings: edited.includes(id) ? [ORIGINAL, WAITING] : [WAITING] })),
+      images: { copy_with_metadata: 4 },
+      notes: [{ text: ORIGINAL, photos: 2 }, { text: WAITING, photos: 4 }],
+    }));
+  });
+  const open = () =>
+    render(
+      <NoticeProvider>
+        <ExportDialog photoIds={ids} onClose={() => undefined} onShowCheckOuts={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+
+  it("says each outcome once with its count, never a photo's number", async () => {
+    open();
+    const summary = await screen.findByRole("list", { name: "In short" });
+    expect(summary).toHaveTextContent("4 photos go out as their original files, with the app's dates, keywords and ratings written in.");
+    expect(summary).toHaveTextContent("2 of them have edits in the app; the edits do not go out.");
+    expect(summary).toHaveTextContent("4 dates are still waiting for review, so they go out as they were imported.");
+    expect(screen.getAllByText(/waiting for review/)).toHaveLength(1);
+    const panel = screen.getByRole("complementary", { name: "What the export writes" });
+    expect(panel.textContent).not.toMatch(/Lightroom/);
+    expect(panel.textContent).not.toMatch(/\b(970|971|966|959)\b/);
+  });
+
+  it("lists each photo by thumbnail and name only when asked, with what differs from the summary", async () => {
+    open();
+    const toggle = await screen.findByRole("button", { name: "Show each photo" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Each photo" })).toBeNull();
+    fireEvent.click(toggle);
+    const each = await screen.findByRole("list", { name: "Each photo" });
+    await waitFor(() => expect(each).toHaveTextContent("Dog.jpg"));
+    const rows = within(each).getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(rows[0].querySelector("img")).not.toBeNull();
+    // the date line is true of every photo, so it is said once above; the edits left out only of Dog and Cake
+    expect(within(each).queryByText(/waiting for review/)).toBeNull();
+    expect(within(rows[2]).getByText(`${ORIGINAL}.`)).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Nothing more than the summary says.")).toBeInTheDocument();
+    expect(each.textContent).not.toMatch(/\b(970|971|966|959)\b/);
+    fireEvent.click(screen.getByRole("button", { name: "Hide each photo" }));
+    expect(screen.queryByRole("list", { name: "Each photo" })).toBeNull();
+  });
+
+  it("shows the Lightroom note only when the engine sends it, and names a missing photo by its file", async () => {
+    warnings = [LIGHTROOM, "photo 971 was not found"];
+    open();
+    expect(await screen.findByText(`${LIGHTROOM}.`)).toBeInTheDocument();
+    expect(await screen.findByText("Beach 2.jpg is no longer in the archive and left out.")).toBeInTheDocument();
+  });
+
+  it("counts from the photos shown when the engine gives no counts", () => {
+    const preview: ExportPreview = {
+      photos: 2, files: 2, warnings: [],
+      sample: [1, 2].map((id) => ({ photo_id: id, image_action: "copy" as const, sidecars: [], warnings: [WAITING] })),
+    } as unknown as ExportPreview;
+    const lines = summarise({ preview, mode: "original", picture: "original", kinds: null, photos: new Map() }).map((l) => l.text);
+    expect(lines).toEqual(["2 photos go out as their original files, exactly as in the archive.",
+      "2 dates are still waiting for review, so they go out as they were imported."]);
   });
 });
 

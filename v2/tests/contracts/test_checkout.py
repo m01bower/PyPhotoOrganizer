@@ -26,6 +26,18 @@ def test_preview_export_shape(impl, ctx):
     assert any("999999" in w for w in p["warnings"])
 
 
+def test_preview_counts_every_photo_and_says_each_note_once(impl, ctx):  # CC-048
+    p = checkout.preview_export(ctx, [1, 2, 3], picture="original")
+    assert sum(p["images"].values()) == p["photos"] == 3
+    assert set(p["images"]) <= {"copy", "copy_with_metadata", "copy_edited", "copy_raw_untouched"}
+    texts = [n["text"] for n in p["notes"]]
+    assert len(texts) == len(set(texts))
+    for n in p["notes"]:
+        assert 1 <= n["photos"] <= p["photos"]
+        assert n["photos"] == sum(n["text"] in i["warnings"] for i in p["sample"])
+    assert not any("Lightroom" in w for w in p["warnings"])     # the sample photos' sidecars are not Lightroom's
+
+
 def test_preview_and_export_check_inputs(impl, ctx, tmp_path):
     for call in (lambda: checkout.preview_export(ctx, []),
                  lambda: checkout.preview_export(ctx, [1], "raw"),  # type: ignore[arg-type]

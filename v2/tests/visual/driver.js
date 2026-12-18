@@ -251,9 +251,18 @@ function ui(win, notes) {
     async eval(code) {
       return js(code);
     },
-    /** One raw mouse event at (x, y): 'mouseDown', 'mouseMove' (with the button held) or 'mouseUp'. */
-    mouse(type, x, y) {
-      wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
+    /** One raw mouse event at (x, y): 'mouseDown', 'mouseMove' (with the button held) or 'mouseUp';
+     * button 'left' (the default), 'middle' or 'right'. */
+    mouse(type, x, y, button = 'left') {
+      const held = type === 'mouseMove' && button !== 'left' ? { modifiers: [`${button}ButtonDown`] } : {};
+      wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button, clickCount: 1, ...held });
+    },
+    /** A key pressed and held (keyDown only), and let go (keyUp): Space held while dragging. */
+    keyDown(key, modifiers = []) {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: key === ' ' ? 'Space' : key, modifiers });
+    },
+    keyUp(key, modifiers = []) {
+      wc.sendInputEvent({ type: 'keyUp', keyCode: key === ' ' ? 'Space' : key, modifiers });
     },
     sleep,
     async scroll(selector, top) {
