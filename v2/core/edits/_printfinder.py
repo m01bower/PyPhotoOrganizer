@@ -1,10 +1,14 @@
-"""Crop for me, the print finder (CC-028, CC-044): find a printed photo lying on a desk or a scanner.
+"""Crop for me, the print finder (CC-028, CC-044, CC-049): find a printed photo lying on a desk or a scanner.
 
 What: find_prints(img) finds each print in a picture: a photo lying on wood, carpet, fabric or stone
 and photographed with a phone, or on a scanner's glass or lid. It gives each print's four corners,
 turned and seen at an angle (perspective) as they are.
 Why: the operator's verdict on the scanner-border finder was "it just guesses and does not find a
 picture on a desk top with a brown background" (2026-12-17); he expects what phone scanner apps do.
+Then on this finder: "Crop for me found no borders ... if the photo is put on a dark surface it
+should find it. Like if you scan receipts" (2026-12-17): a borderless print with dark content on a
+dark desk, which the backdrop model cannot tell from the desk, is found by its straight edges
+(_scanfinder.py).
 Outcome: the prints found with clear edges on all four sides, largest first; none when it is not
 sure. It never guesses: an ordinary photo gives none (benchmark: tests/modules/edits/
 print_finder_bench, where it was chosen against other designs).
@@ -23,17 +27,25 @@ How, on a copy shrunk to WORK_SIDE:
 4. A quad counts only when it is a real print (is_print): big enough, a plausible shape, filling the
    piece it came from, with a clear colour step all round and no backdrop inside. Of quads for the
    same print, the one that best matches its piece wins.
+5. Then the scanner path (_scanfinder): quads from the edges (outlines and straight lines), and if
+   still nothing, from GrabCut, each counted only when its four sides are clear edges with surface
+   outside (is_print_edge). A print found by both keeps the piece's quad.
+6. Last, each print's sides are polished onto the edge where it is visible (_scanfinder.polish), so
+   a thumb over a corner does not pull the corner out.
 """
 from __future__ import annotations
 
 import math
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
+
+from core.edits import _scanfinder
 
 Point = tuple[float, float]
 
@@ -345,14 +357,15 @@ def _unlike_backdrop(pic: Picture) -> np.ndarray:
     return cv2.morphologyEx(fg, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (big, big)))
 
 
-def candidates(pic: Picture, sources: tuple[str, ...] = ("backdrop", "salient")) -> list[tuple[np.ndarray, dict[str, float]]]:
+def candidates(pic: Picture, sources: tuple[str, ...] = ("backdrop", "salient"),
+               saliency: np.ndarray | None = None) -> list[tuple[np.ndarray, dict[str, float]]]:
     """Every quad tried, with its measures. Sources: "backdrop" (pieces unlike the backdrop, refined)
-    and "salient" (the model's object, as it is and refined)."""
+    and "salient" (the model's object, as it is and refined; `saliency` is its map when already made)."""
     masks = []
     if "backdrop" in sources:
         masks.append((_unlike_backdrop(pic), False))
     if "salient" in sources:
-        masks.append(((salient(pic.rgb) > 0.5).astype(np.uint8), True))
+        masks.append((((salient(pic.rgb) if saliency is None else saliency) > 0.5).astype(np.uint8), True))
     out = []
     for fg, keep_raw in masks:
         for piece in _pieces(pic, fg):
@@ -376,18 +389,58 @@ def _overlap(a: np.ndarray, b: np.ndarray) -> float:
     return float(inter / union) if union > 0 else 0.0
 
 
-def find_prints(img: Image.Image, sources: tuple[str, ...] = ("backdrop", "salient")) -> list[Print]:
+SOURCES = ("backdrop", "scanner", "grabcut", "salient")
+_ahead = ThreadPoolExecutor(1, thread_name_prefix="print-finder")
+
+
+def find_prints(img: Image.Image, sources: tuple[str, ...] = SOURCES) -> list[Print]:
     """The prints with clear edges in the picture, largest first; [] when there is none. The largest
-    covers at least MIN_AREA of the picture; more prints beside it at least MIN_AREA_MORE."""
+    covers at least MIN_AREA of the picture; more prints beside it at least MIN_AREA_MORE.
+
+    Sources, in turn: the pieces unlike the backdrop and the salient model's pieces (as before
+    CC-049), the scanner path's quads from edges (_scanfinder), and GrabCut's outline only while no
+    print is found. The model, the slowest, starts at once in its own thread, beside the backdrop
+    and the scanner path's gradients. Where two sources find the same print, the first one's quad is
+    kept; then every print's sides are polished."""
     pic = Picture(img)
-    good = [(q, m) for q, m in candidates(pic, sources) if is_print(m, MIN_AREA_MORE)]
-    good.sort(key=lambda c: -(c[1]["fill"] - c[1]["spill"]))       # the best match with its piece first
-    chosen: list[tuple[np.ndarray, dict[str, float]]] = []
-    for q, m in good:
+    ahead = _ahead.submit(salient, pic.rgb) if "salient" in sources else None
+    good: list[tuple[np.ndarray, float]] = []          # quad, area
+
+    def found_one() -> bool:
+        return any(a >= MIN_AREA for _, a in good)
+
+    def add_pieces(which: tuple[str, ...], saliency: np.ndarray | None = None) -> None:
+        found = [(q, m) for q, m in candidates(pic, which, saliency) if is_print(m, MIN_AREA_MORE)]
+        found.sort(key=lambda c: -(c[1]["fill"] - c[1]["spill"]))   # the best match with its piece first
+        good.extend((q, m["area"]) for q, m in found)
+
+    gr = _scanfinder.Gradients(pic) if "scanner" in sources or "grabcut" in sources else None
+
+    def add_quads(source: str) -> None:
+        assert gr is not None
+        found = [(q / gr.k, m) for q, m in _scanfinder.quads(gr, source) if _scanfinder.is_print_edge(m)]
+        found.sort(key=lambda c: -c[1]["strength"])
+        for q, _m in found:         # a white paper border round the picture is part of the print
+            wide = _order(_paper_border(pic, _order(q), math.sqrt(abs(cv2.contourArea(q.astype(np.float32))))))
+            if _scanfinder.shape_ok(wide, pic.w, pic.h):
+                q = wide
+            good.append((q, abs(cv2.contourArea(q.astype(np.float32))) / (pic.w * pic.h)))
+
+    pieces = tuple(x for x in ("backdrop", "salient") if x in sources)
+    if pieces:
+        add_pieces(pieces, ahead.result() if ahead is not None else None)
+    if "scanner" in sources:
+        add_quads("edges")
+    if "grabcut" in sources and not found_one():
+        add_quads("grabcut")
+    chosen: list[tuple[np.ndarray, float]] = []
+    for q, a in good:
         if all(_overlap(q, c[0]) <= SAME for c in chosen):
-            chosen.append((q, m))
-    chosen.sort(key=lambda c: -c[1]["area"])
-    if not chosen or chosen[0][1]["area"] < MIN_AREA:
+            chosen.append((q, a))
+    chosen.sort(key=lambda c: -c[1])
+    if not chosen or chosen[0][1] < MIN_AREA:
         return []
+    if gr is not None:
+        chosen = [(_scanfinder.polish(gr, q * gr.k) / gr.k, a) for q, a in chosen]
     s = pic.scale
-    return [Print([(float(x) * s, float(y) * s) for x, y in q], m["area"]) for q, m in chosen]
+    return [Print([(float(x) * s, float(y) * s) for x, y in q], a) for q, a in chosen]

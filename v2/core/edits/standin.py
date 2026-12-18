@@ -66,6 +66,8 @@ def _check_params(kind: Any, params: Any) -> dict[str, Any]:
         raise invalid("kind", f"unknown edit kind {kind}")
     if not isinstance(params, dict):
         raise invalid("params", "must be a dictionary")
+    if kind == "crop" and params.get("corners") is not None:
+        return _rules.check_params(kind, params)      # a perspective crop (CC-049): its edges are its bounds
     if kind == "red_eye":
         eyes = params.get("eyes")
         if not isinstance(eyes, list) or not eyes:
@@ -93,7 +95,7 @@ def _name(kind: str, params: dict[str, Any]) -> str:
     if kind in ("brightness", "contrast", "saturation"):
         return f"{kind.capitalize()} {params['amount']:+g}"
     if kind == "crop":
-        return f"Crop {params['shape'].replace('_', ' ')}"
+        return "Crop squared" if params.get("corners") else f"Crop {params['shape'].replace('_', ' ')}"
     if kind == "straighten":
         return f"Straighten {params['angle']:+g}°"
     return {"quick_fix": "Quick Fix", "auto_enhance": "Auto Enhance", "red_eye": "Red-eye",
@@ -161,8 +163,13 @@ def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> Ba
     def change(p):  # type: ignore[no-untyped-def]
         if kind in ("quick_fix", "auto_enhance") and any(e["kind"] == kind for e in p.edits):
             return False            # on the photo once: pressed again it changes nothing
-        p.edits.append({"edit_id": next(_edit_ids), "kind": kind, "name": _name(kind, params),  # type: ignore[arg-type]
-                        "position": len(p.edits) + 1, "params": dict(params)})
+        new = {"edit_id": next(_edit_ids), "kind": kind, "name": _name(kind, params),  # type: ignore[arg-type]
+               "position": len(p.edits) + 1, "params": dict(params)}
+        if _rules.squared(new):     # first, in place of the straighten and any other crop (CC-049)
+            p.edits = _rules.squared_first(p.edits, new)
+            _renumber(p)
+        else:
+            p.edits.append(new)
         return True
     return _batch(photo_ids, change)
 
@@ -184,6 +191,9 @@ def update_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int, params: di
         if params != e["params"]:
             before = _snapshot(p)
             e["params"], e["name"] = params, _name(e["kind"], params)
+            if _rules.squared(e):   # first, in place of the straighten and any other crop (CC-049)
+                p.edits = _rules.squared_first([x for x in p.edits if x is not e], e)
+                _renumber(p)
             _changed(p, before, next(_steps))
     return get_edits(ctx, photo_id)
 
@@ -322,9 +332,10 @@ def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[Cr
                     "angle": None, "reason": "Trims the empty corners left by straightening"})
     if "border" in kinds:
         if p.file_name.startswith("scan_"):
-            out.append({"kind": "border", "crop": _crop("free", "wide", 0.06, 0.07), "angle": -1.5,
-                        "reason": "Finds the print and squares it",
-                        "print_corners": [[0.05, 0.08], [0.93, 0.05], [0.95, 0.92], [0.07, 0.95]]})
+            corners = [[0.05, 0.08], [0.93, 0.05], [0.95, 0.92], [0.07, 0.95]]
+            # turned, so squared by a perspective crop (CC-049)
+            out.append({"kind": "border", "crop": _rules.check_params("crop", {"shape": "free", "corners": corners}),
+                        "angle": 0.0, "reason": "Finds the print and squares it", "print_corners": corners})
         else:
             notes.append("No print with clear edges was found.")
     if "framing" in kinds:

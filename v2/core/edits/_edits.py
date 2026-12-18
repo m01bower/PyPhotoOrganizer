@@ -124,6 +124,8 @@ def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> Ba
         now = _store.active(conn, row["photo_id"])
         if kind in _rules.ONCE and any(e["kind"] == kind for e in now):
             return set()            # on the photo already: pressed again it changes nothing (not counted)
+        if _rules.squared(new):     # first in the list, in place of the straighten and crop (CC-049)
+            return _store.change(step, conn, row["photo_id"], edits=_rules.squared_first(now, new))
         return _store.change(step, conn, row["photo_id"], edits=[*now, new])
     return _batch(ctx, photo_ids, change)
 
@@ -133,7 +135,10 @@ def update_edit(ctx: RequestContext, photo_id: PhotoId, edit_id: int, params: di
         if now[i]["kind"] == "underwater":
             raise ServiceError(ErrorCode.CONFLICT, "the underwater fix is changed through core.underwater",
                                {"edit_id": edit_id})
-        return [*now[:i], {**now[i], "params": _rules.check_params(now[i]["kind"], params)}, *now[i + 1:]]
+        new = {**now[i], "params": _rules.check_params(now[i]["kind"], params)}
+        if _rules.squared(new):     # first in the list, in place of the straighten (CC-049)
+            return _rules.squared_first(now[:i] + now[i + 1:], new)
+        return [*now[:i], new, *now[i + 1:]]
     return _one(ctx, photo_id, edit_id, new_list)
 
 

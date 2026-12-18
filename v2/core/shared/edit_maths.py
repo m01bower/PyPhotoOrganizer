@@ -1,8 +1,8 @@
 """The drawing maths of every edit instruction (CC-004 items 18 and 24).
 
 What: apply(img, edits) draws a photo's active PhotoEdits instructions in order on an
-upright RGB picture: straighten, crop, the brightness, contrast and saturation sliders,
-Quick Fix, Auto Enhance, red-eye and the underwater fix. The pieces (quick_fix,
+upright RGB picture: straighten, crop (with four corners, a perspective crop: CC-049), the
+brightness, contrast and saturation sliders, Quick Fix, Auto Enhance, red-eye and the underwater fix. The pieces (quick_fix,
 auto_amounts, red_eye, correct, ...) are here too, for the analysers and their tests.
 Why: the edit preview (C12) and the thumbnails (C7) must look the same; with one copy of
 the maths they cannot drift apart.
@@ -50,13 +50,51 @@ def straighten(img: Image.Image, angle: float) -> Image.Image:
 
 
 def crop(img: Image.Image, p: dict[str, Any]) -> Image.Image:
-    """Crop to the box given as fractions of the width and height; a box under a pixel is ignored."""
+    """Crop to the box given as fractions of the width and height; a box under a pixel is ignored.
+    A crop with four corners squares them instead (perspective, CC-049)."""
+    if p.get("corners"):
+        return perspective(img, p)
     w, h = img.size
     box = (round(float(p.get("left", 0)) * w), round(float(p.get("top", 0)) * h),
            round(float(p.get("right", 1)) * w), round(float(p.get("bottom", 1)) * h))
     if box[2] - box[0] < 1 or box[3] - box[1] < 1:
         return img
     return img.crop(box)
+
+
+def perspective_size(corners: list[list[float]], w: float, h: float) -> tuple[float, float]:
+    """The squared picture's width and height in pixels: the longer of the quad's top and bottom
+    sides, and the longer of its left and right sides, measured on a w x h picture (CC-049)."""
+    q = [(float(x) * w, float(y) * h) for x, y in corners]
+    side = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])   # noqa: E731
+    return max(side(q[0], q[1]), side(q[3], q[2])), max(side(q[0], q[3]), side(q[1], q[2]))
+
+
+def perspective(img: Image.Image, p: dict[str, Any]) -> Image.Image:
+    """Square a quad (a crop's corners, CC-049): its four corners, fractions of the picture, top left first and clockwise,
+    are drawn onto the corners of an upright rectangle sized from the quad's measured sides
+    (perspective_size). A print photographed at an angle comes out flat and square. A quad that
+    cannot be drawn (not four corners, or no area) leaves the picture as it is."""
+    corners = p.get("corners") or []
+    if len(corners) != 4:
+        return img
+    w, h = img.size
+    tw, th = perspective_size(corners, w, h)
+    out_w, out_h = max(1, round(tw)), max(1, round(th))
+    rows, rhs = [], []
+    # Pillow's PERSPECTIVE coefficients take each output point to the input point it samples
+    for (x, y), (cx, cy) in zip(((0, 0), (out_w, 0), (out_w, out_h), (0, out_h)), corners):
+        u, v = float(cx) * w, float(cy) * h
+        rows += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]]
+        rhs += [u, v]
+    try:
+        coeffs = np.linalg.solve(np.array(rows, float), np.array(rhs, float))
+    except np.linalg.LinAlgError:
+        return img
+    if not np.all(np.isfinite(coeffs)):
+        return img
+    return img.transform((out_w, out_h), Image.Transform.PERSPECTIVE, tuple(float(c) for c in coeffs),
+                         Image.Resampling.BICUBIC)
 
 
 def factor(amount: float) -> float:

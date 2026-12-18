@@ -181,12 +181,16 @@ SCENES: dict[str, dict] = {
     "crop-for-me": {
         "library": "boards",
         "prepare": "scene_crop:paint",
-        "title": "Crop for me (CC-028, CC-044): prints found on a brown desk and a scanner lid, and an ordinary photo with one clear subject",
+        "title": "Crop for me (CC-028, CC-044, CC-049): prints found on a brown desk, dark wood and a scanner lid, and an ordinary photo with one clear subject",
         "shots": [  # (script in boards/cropforme.js, board compared, what the shot shows)
             ("CropForMeDeskLooking", "EditView", "A print on a brown wooden desk, Crop for me just pressed: Looking for the print… on the button and the picture"),
             ("CropForMeDesk", "EditCrop", "The print found on the desk: its outline with corner dots, the crop box inside it"),
             ("CropForMeDeskDone", "EditView", "The print's suggestion accepted: squared, then cropped to the print"),
-            ("CropForMeAngled", "EditCrop", "A print on the desk seen at an angle: its outline as it is, the note beside it"),
+            ("CropForMeAngled", "EditCrop", "A print on the desk seen at an angle (keystoned): its own four corners drawn, to drag one by one"),
+            ("CropForMeAngledDone", "EditView", "The keystoned print squared: a perspective crop, listed as Squared (CC-049)"),
+            ("CropForMeDark", "EditCrop", "A borderless, very dark print turned on dark wood: found, its four corners drawn (CC-049)"),
+            ("CropForMeDarkDrag", "EditCrop", "One of the dark print's corners dragged on its own: it follows the pointer freely, the loupe on the pointer"),
+            ("CropForMeDarkDone", "EditView", "The dark print squared: flat and square, listed as Squared in What you changed"),
             ("CropForMeOrdinary", "EditCrop", "An ordinary photo: No print with clear edges was found, the framing suggestions instead"),
             ("CropLoupe", "EditCrop", "A corner of the box dragged on the print on the desk: the loupe sits on the pointer, its cross on the corner, magnified"),
             ("CropLoupeEdge", "EditCrop", "A corner dragged into the stage's corner: the loupe shifts just enough to stay whole"),

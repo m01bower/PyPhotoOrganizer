@@ -116,6 +116,7 @@ export function changeWords(e: Edit, touchedUp = false): { label: string; detail
     case "saturation":
       return { label: e.kind[0].toUpperCase() + e.kind.slice(1), detail: signed(Number(p.amount ?? 0)) };
     case "crop": {
+      if (Array.isArray(p.corners)) return { label: "Squared", detail: "Print found, perspective fixed" };
       const shape = String(p.shape ?? "free");
       const words = SHAPE_WORDS[shape] ?? `${shape.replace(":", " : ")} ${p.orientation === "tall" ? "tall" : "wide"}`;
       return { label: "Cropped", detail: words };
@@ -139,19 +140,29 @@ export interface CropBox {
   top: number;
   right: number;
   bottom: number;
+  /** A perspective crop's corners (CC-049): [x, y] fractions, top left first and clockwise. */
+  corners?: number[][];
 }
 
 const RATIO_SHAPES = ["4:3", "3:2", "7:5", "16:9"];
 
 /** The crop after the shown photo turns quarterTurns times clockwise: on the same part of the photo,
- * and a 4 : 3 wide crop becomes 4 : 3 tall on a quarter turn (as the engine turns a saved crop). */
+ * and a 4 : 3 wide crop becomes 4 : 3 tall on a quarter turn (as the engine turns a saved crop). A
+ * perspective crop's corners turn too, the one now at the top left first (CC-049). */
 export function turnCrop<C extends CropBox>(c: C, quarterTurns: number): C {
   let { left: l, top: t, right: r, bottom: b } = c;
+  let corners = c.corners;
   const q = ((quarterTurns % 4) + 4) % 4;
-  for (let i = 0; i < q; i++) [l, t, r, b] = [1 - b, l, 1 - t, r]; // one turn right: (x, y) -> (1 - y, x)
+  for (let i = 0; i < q; i++) {
+    [l, t, r, b] = [1 - b, l, 1 - t, r]; // one turn right: (x, y) -> (1 - y, x)
+    if (corners) {
+      const turned = corners.map(([x, y]) => [1 - y, x]);
+      corners = [turned[3], turned[0], turned[1], turned[2]];
+    }
+  }
   const swap = q % 2 === 1 && RATIO_SHAPES.includes(c.shape);
   const orientation = swap ? (c.orientation === "wide" ? "tall" : "wide") : c.orientation;
-  return { ...c, orientation, left: l, top: t, right: r, bottom: b };
+  return { ...c, orientation, left: l, top: t, right: r, bottom: b, ...(corners ? { corners } : {}) };
 }
 
 const angleOf = (list: NewEdit[]) => list.filter((e) => e.kind === "straighten").reduce((a, e) => a + Number(e.params.angle ?? 0), 0);

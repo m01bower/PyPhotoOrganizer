@@ -45,6 +45,15 @@ Instruction settings (params) by kind:
 - crop: {"shape": free | as_taken | square | 4:3 | 3:2 | 7:5 | 16:9,
   "orientation": wide | tall, "left", "top", "right", "bottom"} with the
   edges as fractions 0..1 (left < right, top < bottom).
+  A perspective crop (CC-049) also has "corners": [[x, y] x 4], fractions
+  0..1 of the photo upright with nothing drawn, top left first and clockwise
+  round a convex four-sided shape; that shape is drawn square and flat, as
+  large as its longer top or bottom side by its longer left or right side.
+  Its shape is "free" and its edges are the corners' bounds (set by the
+  engine). Saving one (add_edit or update_edit) puts it first in the list
+  and takes off the photo's straighten and any other crop, in the same Undo
+  step: the squared print is level and is the crop. A straighten added later
+  is drawn on the squared picture.
 - brightness, contrast, saturation: {"amount": -100..100}.
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
@@ -121,6 +130,9 @@ class CropParams(TypedDict):
     top: float
     right: float
     bottom: float
+    corners: NotRequired[list[list[float]]]   # a perspective crop (CC-049): four [x, y] fractions of the
+                                   # photo upright with nothing drawn, top left first and clockwise; the
+                                   # edges are then the corners' bounds
 
 
 class CropSuggestion(TypedDict):
@@ -165,7 +177,8 @@ def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
 
 @contract
 def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> BatchResult:
-    """Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view).
+    """Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view);
+    a perspective crop goes first instead, in place of the straighten and any other crop (CC-049).
 
     Why: quick edits are one click on a photo or on a selection in the grid.
     Outcome: each photo has the instruction; thumbnails are rebuilt; the
@@ -297,12 +310,14 @@ def find_crop_suggestions(ctx: RequestContext, photo_id: PhotoId, kinds: list[Cr
     corners (offered whenever the photo is straightened: the largest crop with no empty corner,
     in the photo's shape or the crop shape chosen; exact geometry, fast), border (a print lying
     on a desk or a scanner: the straight crop inside it, the angle that squares it and its four
-    corners; none when no print has clear edges, never a guess, CC-044) and framing (the faces, else the most eye-catching part, on the thirds
-    or in the centre, never cutting a face, in the photo's own shape and 4:3, 3:2, 16:9 and
-    square). Each crop is given as fractions of the crop tool's picture: the photo upright,
-    drawn with every active instruction but its crop, straightened by angle (the photo's saved
-    straighten angle when None; a border suggestion's own angle for that suggestion). Save it as
-    the photo's crop after its straighten. shape and orientation are the crop shape chosen in
+    corners; none when no print has clear edges, never a guess, CC-044; a print that is turned or
+    seen at an angle gets a perspective crop with its corners and angle 0.0 instead, CC-049) and
+    framing (the faces, else the most eye-catching part, on the thirds or in the centre, never
+    cutting a face, in the photo's own shape and 4:3, 3:2, 16:9 and square). Each crop is given
+    as fractions of the crop tool's picture: the photo upright, drawn with every active
+    instruction but its crop, straightened by angle (the photo's saved straighten angle when
+    None; a border suggestion's own angle for that suggestion). Save it as the photo's crop after
+    its straighten (a perspective crop puts itself first and takes the straighten off). shape and orientation are the crop shape chosen in
     the crop tool (the photo's crop's shape when None). Nothing is saved; no file is written.
     Errors: NOT_FOUND, INVALID_INPUT (a video, an unknown kind, shape or orientation, an empty
     kinds list, angle outside -45..45), EXTERNAL_FAILED (the file cannot be read).
