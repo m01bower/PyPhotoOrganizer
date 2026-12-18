@@ -28,6 +28,9 @@ const ENGINE_EXE_NAME = process.platform === 'win32' ? 'pyphoto-engine.exe' : 'p
 // while it still moves; an engine that goes quiet for this long is given up on.
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
+// The engine's exit code when another engine already has the library open (api/library_lock.py
+// EXIT_ALREADY_OPEN); its first line of standard error is then the plain reason for the user.
+const EXIT_ALREADY_OPEN = 3;
 
 /** Parse one line of engine output; returns the ready event, or null for any other line. */
 function parseReadyLine(line) {
@@ -283,12 +286,30 @@ function startEngine(opts) {
     child.stderr.on('data', (chunk) => err.push(chunk));
     child.stderr.on('end', () => err.end());
     child.once('error', (e) => fail(new Error(`cannot run ${command}: ${e.message}`)));
-    child.once('exit', (code, signal) => fail(new Error(
-      `the engine stopped before it was ready (exit ${code === null ? signal : code})` +
-      (tail.length ? `:\n${tail.slice(-10).join('\n')}` : ''))));
+    child.once('exit', (code, signal) => fail(startupError(code, signal, tail)));
   });
 }
 
-module.exports = { parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath,
+/**
+ * Why the engine stopped before it was ready. The library already open elsewhere is said in the
+ * engine's own plain words (error.plain: show only the message); anything else names the exit
+ * and the last lines of output.
+ */
+function startupError(code, signal, tail) {
+  if (code === EXIT_ALREADY_OPEN) {
+    const reason = tail.find((line) => line.startsWith('PyPhotoOrganizer is already open'));
+    if (reason) return Object.assign(new Error(reason), { plain: true });
+  }
+  return new Error(`the engine stopped before it was ready (exit ${code === null ? signal : code})` +
+    (tail.length ? `:\n${tail.slice(-10).join('\n')}` : ''));
+}
+
+/** The text of a start-up error dialog: plain errors alone, others with the engine's last output. */
+function errorDetail(error) {
+  if (error.plain || !error.engineOutput) return error.message;
+  return `${error.message}\n\n${error.engineOutput.slice(-2000)}`;
+}
+
+module.exports = { startupError, errorDetail, EXIT_ALREADY_OPEN, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };

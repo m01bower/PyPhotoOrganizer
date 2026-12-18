@@ -62,6 +62,15 @@ choosing the database is later work.
   is ever signalled.
 - The engine is stopped when the app quits, the window closes, or the window's renderer
   crashes; if the engine itself stops, the app shows the reason and quits.
+- One copy at a time (`src/single.js`): Electron's single-instance lock, kept in the user-data
+  folder (so an AppImage, mounted at a new place each launch, is covered too). A second launch
+  restores and focuses the first window and quits before it starts an engine.
+- One engine per library (`v2/api/library_lock.py`): before it opens the database, the engine
+  takes an exclusive OS lock on `<database>.lock` (flock; LockFile on Windows), writes its pid,
+  host and start time there, and holds it until it ends; the OS drops it on a crash. Another
+  engine on the same library, however it was started, exits with code 3 and the plain words
+  "PyPhotoOrganizer is already open on this library. ..." which the window shows alone. A lock
+  file whose holder has gone is simply locked again; it is never deleted.
 
 ## Security (locked down, with a build check)
 

@@ -29,6 +29,7 @@ const { createLog } = require('./log');
 const security = require('./security');
 const { appKey, macAppMenu } = require('./menu');
 const { recentCalls, hangWatch, HANG_MS } = require('./watchdog');
+const { singleInstance } = require('./single');
 
 const argv = process.argv.slice(app.isPackaged ? 1 : 2);
 const isDev = !app.isPackaged;
@@ -73,16 +74,12 @@ protocol.registerSchemesAsPrivileged([
   { scheme: security.APP_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+// One app per user: a second launch (the AppImage too: the lock lives in the user-data folder,
+// not the mounted image) shows the first window and quits before starting any engine.
+if (singleInstance(app, () => mainWindow)) {
   app.whenReady().then(start).catch((e) => fatal('PyPhotoOrganizer could not start', e));
+} else {
+  log.write('info', 'PyPhotoOrganizer is already running; showing its window instead');
 }
 
 /** Every web contents: no navigation away, no new windows, no webviews (security.js rules). */
@@ -378,7 +375,7 @@ function fatal(title, error) {
   if (quitting) return; // a window or engine going away while the app quits is expected
   console.error(`${title}: ${error.message}${error.engineOutput ? '\n' + error.engineOutput : ''}`);
   if (!smokeTest) {
-    dialog.showErrorBox(title, `${error.message}${error.engineOutput ? '\n\n' + error.engineOutput.slice(-2000) : ''}`);
+    dialog.showErrorBox(title, engineLauncher.errorDetail(error));
   }
   exitCode = 1;
   app.quit();
