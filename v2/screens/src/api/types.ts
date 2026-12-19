@@ -41,7 +41,7 @@ export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKe
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
 export type GroupLevel = "year" | "month" | "day" | "holiday" | "country" | "region" | "city" | "original_folder" | "folder" | "camera" | "import_session" | "album" | "tag" | "rating" | "colour_label" | "date_level" | "issue" | "review_status" | "duplicate_group" | "camera_batch" | "time_cluster";
 export type GroupStatus = "open" | "settled" | "kept_all";
-export type HistoryAction = "create" | "rename" | "move" | "convert" | "delete" | "merge" | "protect" | "unprotect";
+export type HistoryAction = "create" | "rename" | "move" | "convert" | "delete" | "merge" | "protect" | "unprotect" | "folders";
 export type IPhoneAnswer = "iphone" | "mine";
 export type IPhoneHow = "record" | "compared" | "none";
 export type ImageSize = "phone" | "small" | "medium" | "large" | "screen" | "full";
@@ -69,7 +69,7 @@ export type RevisionReason = "check_in" | "apply_rotations" | "replace_copy" | "
 export type RootKind = "archive" | "video" | "prior_revision" | "delete_vault" | "album" | "export" | "source" | "backup";
 export type RootStatus = "active" | "full" | "retired";
 export type RotationKind = "quarter_turns" | "straighten";
-export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword";
+export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword" | "album_folder";
 export type SameStep = "exact" | "normal" | "loose";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
 export type SetupKind = "archive" | "video" | "prior_revision" | "delete_vault";
@@ -193,6 +193,19 @@ export interface AlbumExportChange {
   copy_name_mode?: CopyNameMode;
   copy_name_template?: string;
   sync_deletions?: boolean;
+}
+
+/** One folder of a folder-tree album (CC-067), as the album shows it. */
+export interface AlbumFolder {
+  folder: string;
+  name: string;
+  path: string[];
+  depth: number;
+  photo_count: number;
+  total_count: number;
+  cover_photo_id: number | null;
+  has_children: boolean;
+  made_here: boolean;
 }
 
 export interface AlbumHistoryEntry {
@@ -1014,6 +1027,14 @@ export interface FiltersAlbumEffect {
   leave: number;
   before: number;
   after: number;
+}
+
+/** Move to folder: how many photos moved (photos already there count as neither moved nor failed). */
+export interface FolderMoveResult {
+  changed: number;
+  failed: Failure[];
+  folder: string;
+  name: string;
 }
 
 /** How far the photo's original folder can be trusted for dates. */
@@ -2529,6 +2550,8 @@ export interface ApiFunctions {
   "albums/create_album": { params: { album: NewAlbum }; result: AlbumDetail };
   /** Start a draft: changes collected and applied together on Write (the Albums tab saves at once, D-44). */
   "albums/create_album_draft": { params: {  }; result: AlbumDraft };
+  /** New folder here (CC-067): an empty folder inside a folder of a folder-tree album ('' the top). */
+  "albums/create_album_folder": { params: { album_id: number; parent: string; name: string }; result: AlbumFolder };
   /** Save as smart album (from the filter bar): a smart album whose own rules are a copy of the filter. */
   "albums/create_album_from_filter": { params: { name: string; filter: Filter; parent_id: number | null; group_by?: GroupLevel[] | null }; result: AlbumDetail };
   /** Make a separate album from a generated sub-album ("Spain 2025, Nerja"). */
@@ -2545,6 +2568,8 @@ export interface ApiFunctions {
   "albums/delete_album_by_merging": { params: { album_id: number; into_album_id: number }; result: AlbumMergeResult };
   /** Discard: throw a draft away; nothing in the tree changes. */
   "albums/delete_album_draft": { params: { draft_id: string }; result: null };
+  /** Remove empty folder (CC-067): take away a folder that holds no photo, nor any folder inside it. */
+  "albums/delete_album_folder": { params: { album_id: number; folder: string }; result: null };
   /** Albums whose name contains the text, for the picker's search and phone search. */
   "albums/find_albums": { params: { text: string; include_filter_albums?: boolean; cursor?: string | null; page_size?: number | null }; result: Page<AlbumNode> };
   /** One album with every setting and its counts. */
@@ -2555,6 +2580,10 @@ export interface ApiFunctions {
   "albums/get_album_draft": { params: { draft_id: string }; result: AlbumDraft };
   /** Drafts not yet written or discarded, newest first, so the editor can reopen one after a restart. */
   "albums/list_album_drafts": { params: { cursor?: string | null; page_size?: number | null }; result: Page<AlbumDraft> };
+  /** The photos in one folder of a folder-tree album (and in the folders inside it, with include_below), in the album's order (CC-067). The grid itself uses the filter rule album_folder. */
+  "albums/list_album_folder_photos": { params: { album_id: number; folder: string; include_below?: boolean; cursor?: string | null; page_size?: number | null }; result: Page<number> };
+  /** A folder-tree album's folders, as a tree, for the album list's tree and the Folders view (CC-067). */
+  "albums/list_album_folders": { params: { album_id: number }; result: AlbumFolder[] };
   /** An album's history, newest first, including after it was deleted. */
   "albums/list_album_history": { params: { album_id: number; cursor?: string | null; page_size?: number | null }; result: Page<AlbumHistoryEntry> };
   /** The photos of an album: its own, or with everything below it (the view switch). */
@@ -2589,6 +2618,8 @@ export interface ApiFunctions {
   "albums/remove_from_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
   /** Set as album cover (CC-062): choose the photo the album shows, or None to go back to its first photo. */
   "albums/set_album_cover": { params: { album_id: number; photo_id: number | null }; result: PhotoSummary | null };
+  /** Move to folder (CC-067): put photos of a folder-tree album in another of its folders. */
+  "albums/set_album_folder": { params: { album_id: number; photo_ids: number[]; folder: string }; result: FolderMoveResult };
   /** Change kind: hand-picked to smart (with its new rules) or smart to hand-picked. */
   "albums/set_album_membership": { params: { album_id: number; membership: Membership; rules?: Filter | null }; result: AlbumDetail };
   /** Use this order: the given photos first, in this order; the album's other photos follow in their old order. */
@@ -2609,6 +2640,8 @@ export interface ApiFunctions {
   "albums/undo_album_change": { params: {  }; result: AlbumHistoryEntry };
   /** Rename an album or change its settings (a smart album's rules, grouping, Write as tags, suggestion filter, sort, tag target, export settings). */
   "albums/update_album": { params: { album_id: number; changes: AlbumChange }; result: AlbumDetail };
+  /** Rename folder (CC-067): a folder of a folder-tree album gets a new name. */
+  "albums/update_album_folder": { params: { album_id: number; folder: string; name: string }; result: AlbumFolder };
   /** Write (Ctrl+S): apply every change of a draft in order, in one transaction, then delete the draft. */
   "albums/update_albums_from_draft": { params: { draft_id: string }; result: DraftWriteResult };
   /** Approve photos waiting for approval: file them into the archive (key A, Approve all Good). */
@@ -3189,6 +3222,8 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "albums/get_album_cover",
   "albums/get_album_draft",
   "albums/list_album_drafts",
+  "albums/list_album_folder_photos",
+  "albums/list_album_folders",
   "albums/list_album_history",
   "albums/list_album_suggestions",
   "albums/list_albums",

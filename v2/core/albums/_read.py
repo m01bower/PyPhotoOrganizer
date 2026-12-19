@@ -247,6 +247,7 @@ def describe(h: Any) -> str:
         "merge": f"merged into {h['new_name']}",
         "protect": "Protect switched on",
         "unprotect": "Protect switched off",
+        "folders": h["new_name"] or "changed its folders",
     }[action]
 
 

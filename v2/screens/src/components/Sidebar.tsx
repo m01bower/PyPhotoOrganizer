@@ -14,10 +14,10 @@ import {
   Calendar, CalendarX2, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Download, Filter, Folder, Images, Info, Lock,
   MapPin, Palette, Plus, Square, Star, Tag, Trash2, Upload, Waves, X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { ALBUM_NAMES } from "../api/filters";
-import type { Feature, FilterRule, TreeName } from "../api/types";
+import type { AlbumFolder, Feature, FilterRule, TreeName } from "../api/types";
 import { FEATURES_CHANGED } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
 import { Section, readFolds, saveFold } from "./Section";
@@ -50,7 +50,15 @@ interface Item {
   foldId?: string;
   /** Shown as chosen when this is the active key (a run line whose screen shows a sidebar list). */
   activeKey?: string;
+  /** Clicking the line also opens it (a folder-tree album opens its folders, CC-067). */
+  openOnPick?: boolean;
+  /** Photos dropped here move to this folder of a folder-tree album (CC-067). */
+  dropTo?: { albumId: number; folder: string; words: string };
 }
+
+/** What dropping photos on a folder line does (the Sidebar's own handler). */
+const DropContext = createContext<((to: NonNullable<Item["dropTo"]>, ids: number[]) => void) | null>(null);
+const DRAG_PHOTOS = "application/x-pyphoto-photos";
 
 type Loader = (parent: string | null) => Promise<Item[]>;
 
@@ -59,6 +67,8 @@ interface Props {
   onPick: (p: Pick, newTab: boolean) => void;
   /** Changes when marks or dates change, so counts are fetched again. */
   refreshToken: number;
+  /** Photos were moved to another folder of an album here (CC-067): the grid loads again. */
+  onChanged?: () => void;
 }
 
 function pickKey(p: Pick): string {
@@ -79,6 +89,8 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded, em
 }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const onDropPhotos = useContext(DropContext);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const seeded = useRef(new Set<string>());
 
@@ -128,7 +140,31 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded, em
         const active = activeKey !== null && ((it.pick && activeKey === pickKey(it.pick)) || (it.activeKey !== undefined && activeKey === it.activeKey));
         return (
           <li key={it.id} role="treeitem" aria-expanded={it.hasChildren ? isOpen : undefined} aria-selected={!!active} className={it.divider ? "tree-divider" : undefined}>
-            <div className={`node${active ? " active" : ""}`} style={{ paddingLeft: 6 + depth * 14 }}>
+            <div
+              className={`node${active ? " active" : ""}${dropOn === it.id ? " drop" : ""}`}
+              style={{ paddingLeft: 6 + depth * 14 }}
+              {...(it.dropTo && onDropPhotos
+                ? {
+                    title: `Drag photos here to move them into ${it.dropTo.words}`,
+                    onDragOver: (e: React.DragEvent) => {
+                      if (![...e.dataTransfer.types].includes(DRAG_PHOTOS)) return;
+                      e.preventDefault();
+                      setDropOn(it.id);
+                    },
+                    onDragLeave: () => setDropOn((d) => (d === it.id ? null : d)),
+                    onDrop: (e: React.DragEvent) => {
+                      e.preventDefault();
+                      setDropOn(null);
+                      try {
+                        const ids = JSON.parse(e.dataTransfer.getData(DRAG_PHOTOS) || "[]") as number[];
+                        if (ids.length) onDropPhotos(it.dropTo!, ids);
+                      } catch {
+                        /* not photos */
+                      }
+                    },
+                  }
+                : {})}
+            >
               <button
                 className="node-chev"
                 aria-label={it.hasChildren ? (isOpen ? `Fold ${it.label}` : `Open ${it.label}`) : undefined}
@@ -139,7 +175,12 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded, em
               </button>
               <button
                 className={`node-label${it.run && !it.opens ? " node-action" : ""}`}
-                onClick={(e: MouseEvent) => (it.run ? it.run() : it.pick ? onPick(it.pick, e.ctrlKey || e.metaKey) : it.hasChildren && toggle(it))}
+                onClick={(e: MouseEvent) => {
+                  if (it.openOnPick && it.hasChildren && !isOpen) toggle(it);
+                  if (it.run) it.run();
+                  else if (it.pick) onPick(it.pick, e.ctrlKey || e.metaKey);
+                  else if (it.hasChildren) toggle(it);
+                }}
                 onAuxClick={(e: MouseEvent) => e.button === 1 && it.pick && onPick(it.pick, true)}
               >
                 {it.icon !== undefined && <span className="node-icon">{it.icon}</span>}
@@ -374,6 +415,7 @@ const LOADERS: Record<string, Loader> = {
     ref.startsWith("rating") ? <Star size={ICON} aria-hidden="true" /> : ref.startsWith("flag:red") ? <X size={ICON} aria-hidden="true" /> : <Palette size={ICON} aria-hidden="true" />,
   ),
   albums: async (parent) => {
+    if (parent !== null && (parent.startsWith("af:") || TREE_ALBUMS.has(Number(parent)))) return albumFolderItems(parent);
     const [page, exports] = await Promise.all([
       call("albums/list_albums", { parent_id: parent === null ? null : Number(parent), include_filter_albums: true, page_size: 500 }),
       exportStates(),
@@ -383,7 +425,8 @@ const LOADERS: Record<string, Loader> = {
       id: String(a.album_id),
       label: a.name,
       count: a.photo_count,
-      hasChildren: a.has_children,
+      hasChildren: a.has_children || isTreeAlbum(a, true),
+      openOnPick: isTreeAlbum(a),
       icon: albumIcon(a.membership, parent === null ? 0 : 1),
       extra: (
         <>
@@ -428,6 +471,42 @@ const LOADERS: Record<string, Loader> = {
     }));
   },
 };
+
+/** A folder-tree album (CC-064): one smart album grouped by its folders; its folders show under it. */
+const TREE_ALBUMS = new Map<number, string>();
+function isTreeAlbum(a: { album_id: number; name: string; membership: string; group_by?: string[] | null }, remember = false): boolean {
+  const yes = a.membership === "filter" && (a.group_by ?? []).includes("folder");
+  if (yes && remember) TREE_ALBUMS.set(a.album_id, a.name);
+  return yes;
+}
+
+/** The folders inside an album ("12") or inside one of its folders ("af:12:1957"), nested at every depth. */
+async function albumFolderItems(parent: string): Promise<Item[]> {
+  const [albumId, under] = parent.startsWith("af:") ? [Number(parent.split(":")[1]), parent.split(":").slice(2).join(":")] : [Number(parent), ""];
+  const name = TREE_ALBUMS.get(albumId) ?? ALBUM_NAMES.get(albumId) ?? "the album";
+  let folders: AlbumFolder[];
+  try {
+    folders = await call("albums/list_album_folders", { album_id: albumId });
+  } catch {
+    return [];
+  }
+  const depth = under ? under.split("/").length : 0;
+  const low = under.toLocaleLowerCase();
+  return folders
+    .filter((f) => f.depth === depth + 1 && (!under || f.folder.toLocaleLowerCase().startsWith(low + "/")))
+    .map((f) => {
+      const words = [name, ...f.path].join(" › ");
+      return {
+        id: `af:${albumId}:${f.folder}`,
+        label: f.name,
+        count: f.total_count,
+        hasChildren: f.has_children,
+        icon: <Folder size={ICON} aria-hidden="true" />,
+        dropTo: { albumId, folder: f.folder, words },
+        pick: { kind: "rule", label: words, rule: { type: "rule", kind: "album_folder", album_ids: [albumId], folder: f.folder, include_below: true } },
+      };
+    });
+}
 
 /** What a section's heading counts once its top level is loaded: the photos waiting at a date level, or its items. */
 function headingCount(key: string, items: Item[]): number | undefined {
@@ -475,8 +554,34 @@ export function sidebarSections(on: FeatureOn = () => true): string[] {
   return [...FIND, ...FIND_AFTER_MAP, ...WORK].filter((s) => !s.feature || on(s.feature)).map((s) => s.title);
 }
 
-export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
-  useNotices();
+export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged }: Props) {
+  const { notify, fail } = useNotices();
+  const [moves, setMoves] = useState(0);
+  const refreshToken = outerToken + moves * 100_000;
+  /** Photos dropped on a folder of a folder-tree album move there, in that album only (CC-067). */
+  const dropPhotos = useCallback(
+    async (to: NonNullable<Item["dropTo"]>, ids: number[]) => {
+      const done = () => {
+        setMoves((m) => m + 1);
+        onChanged?.();
+      };
+      try {
+        const r = await call("albums/set_album_folder", { album_id: to.albumId, photo_ids: ids, folder: to.folder });
+        const n = (k: number) => `${k.toLocaleString()} photo${k === 1 ? "" : "s"}`;
+        if (!r.changed && r.failed.length)
+          return notify(`Those photos are not in ${to.words.split(" › ")[0]}: photos move only between the folders of their own album.`, "warn");
+        if (!r.changed) return notify(`${ids.length === 1 ? "That photo is" : "Those photos are"} in ${r.name} already.`);
+        notify(`Moved ${n(r.changed)} to ${r.name}.${r.failed.length ? ` ${n(r.failed.length)} not in that album stayed where they were.` : ""}`, r.failed.length ? "warn" : "done", {
+          label: "Undo",
+          run: () => void call("albums/undo_album_change", {}).then(done, (e) => fail(e, "Undo")),
+        });
+        done();
+      } catch (e) {
+        fail(e, "Move to folder");
+      }
+    },
+    [notify, fail, onChanged],
+  );
   const on = useFeatures();
   const pick = useCallback((p: Pick, newTab: boolean) => onPick(p, newTab), [onPick]);
   const [counts, setCounts] = useState<Record<string, number | undefined>>({});
@@ -541,6 +646,7 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
   // Chosen when nothing narrower is: no other line, album, tag, search or Review screen.
   const allChosen = activeKey === ALL_PHOTOS.ref;
   return (
+    <DropContext.Provider value={(to, ids) => void dropPhotos(to, ids)}>
     <nav className="sidebar" aria-label="Sidebar">
       <section className={`box side-link side-all${allChosen ? " active" : ""}`}>
         <div className="box-head">
@@ -580,6 +686,7 @@ export function Sidebar({ activeKey, onPick, refreshToken }: Props) {
       <div className="side-divider" role="separator" aria-label="Work" />
       {WORK.map(section)}
     </nav>
+    </DropContext.Provider>
   );
 }
 

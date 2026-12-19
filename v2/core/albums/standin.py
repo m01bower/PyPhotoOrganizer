@@ -21,8 +21,8 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import AlbumId, BatchResult, Failure, JobId, Page, PersonId, PhotoId, PhotoSummary, SessionId
 from core.albums.service import (AlbumChange, AlbumDeletePreview, AlbumDeleteResult, AlbumDetail, AlbumDraft,
-                                 AlbumEffect, AlbumHistoryEntry, AlbumMergeResult, AlbumMoveImpact, AlbumNode,
-                                 AlbumsMade, DraftPreview, DraftWriteResult, FilterAlbumCheck, GeneratedAlbum,
+                                 AlbumEffect, AlbumFolder, AlbumHistoryEntry, AlbumMergeResult, AlbumMoveImpact, AlbumNode,
+                                 AlbumsMade, DraftPreview, DraftWriteResult, FilterAlbumCheck, FolderMoveResult, GeneratedAlbum,
                                  MAX_SHARED_WITH, Membership, NewAlbum, NewDraftChange, PhotoAlbum, RefreshPreview,
                                  TagAlbumsPreview, DraftChangeType)
 import core.filters.service as filters
@@ -40,7 +40,7 @@ SETTING_KEYS = set(AlbumChange.__annotations__)
 
 def _fresh_state() -> dict[str, Any]:
     return {"history": [], "undo": [], "recent": [], "drafts": {}, "next_draft": 1, "last_members": {},
-            "folder_trees": {}}
+            "folder_trees": {}, "places": {}, "made_folders": {}}
 
 
 _state: dict[str, Any] = _fresh_state()
@@ -348,7 +348,8 @@ def _check_parent_kind(parent_id: AlbumId | None, membership: str) -> None:
 
 def _snapshot() -> dict[str, Any]:
     lib = fakes.library()
-    return {"albums": copy.deepcopy(lib.albums), "members": copy.deepcopy(lib.album_members)}
+    return {"albums": copy.deepcopy(lib.albums), "members": copy.deepcopy(lib.album_members),
+            "places": copy.deepcopy(_state["places"]), "made_folders": copy.deepcopy(_state["made_folders"])}
 
 
 def _record(ctx: RequestContext, album_id: int, action: str, before: dict[str, Any] | None, *,
@@ -358,6 +359,8 @@ def _record(ctx: RequestContext, album_id: int, action: str, before: dict[str, A
         where = (_albums()[old_parent]["name"] if old_parent in _albums() else "the top level") \
             if old_parent is not None else "the top level"
         desc = f"previously the album {old_name or new_name} {'at' if old_parent is None else 'under'} {where}"
+    elif action == "folders":
+        desc = new_name or "changed its folders"
     else:
         desc = f"{action} {new_name or old_name or ''}".strip()
     entry: AlbumHistoryEntry = {"album_id": album_id, "action": action, "old_name": old_name,  # type: ignore[typeddict-item]
@@ -1042,6 +1045,11 @@ def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
                 lib.album_members[k] = list(before["members"][k])
             elif k not in lib.albums:
                 lib.album_members.pop(k, None)
+        if entry["action"] == "folders":      # a folder-tree album's folders (CC-067)
+            _state["places"], _state["made_folders"] = before["places"], before["made_folders"]
+            _record(ctx, aid, "folders", None, old_name=entry.get("old_name"),
+                    new_name=f"took back: {entry.get('new_name')}", undoable=False)
+            return entry
         name = restored["name"] if restored else entry.get("new_name")
         _record(ctx, aid, entry["action"], None, old_name=entry.get("new_name"), new_name=name,
                 old_parent=entry.get("new_parent"), new_parent=entry.get("old_parent"), undoable=False)
@@ -1394,3 +1402,170 @@ def update_albums_from_draft(ctx: RequestContext, draft_id: str) -> DraftWriteRe
 def delete_album_draft(ctx: RequestContext, draft_id: str) -> None:
     _draft(draft_id)
     del _state["drafts"][draft_id]
+
+
+# --- A folder-tree album's own folders (CC-067) -----------------------------------------------
+
+def _tree_album(album_id: AlbumId) -> dict[str, Any]:
+    a = _album(album_id)
+    if not a.get("is_folder_tree") or _membership(a) != "filter":
+        raise invalid("album_id", "an album made from an imported folder tree")
+    return a
+
+
+def _tops(a: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        if node.get("type") == "group":
+            for item in node.get("items", []):
+                walk(item["node"])
+        elif node.get("kind") == "original_folder" and node.get("folder"):
+            out.append(node["folder"].replace("\\", "/").rstrip("/"))
+    walk(a["rules"]["root"])
+    return sorted(out, key=len, reverse=True)
+
+
+def _clean_folder(folder: Any, field: str = "folder") -> str:
+    if not isinstance(folder, str):
+        raise invalid(field, "a folder of the album, its names joined with /")
+    names = [x.strip() for x in folder.replace("\\", "/").split("/") if x.strip()]
+    if any("|" in x for x in names):
+        raise invalid(field, "a folder name cannot hold |")
+    return "/".join(names)
+
+
+def _clean_folder_name(name: Any) -> str:
+    if not isinstance(name, str) or not name.strip() or any(c in name for c in "/\\|") or len(name.strip()) > 100:
+        raise invalid("name", "a folder name without / \\ or |, at most 100 characters")
+    return name.strip()
+
+
+def _tree(ctx: RequestContext, album_id: AlbumId) -> tuple[dict[str, Any], dict[int, str], dict[str, str]]:
+    """The album, each photo's folder (moved, else its original folder below a top), every folder by key."""
+    a = _tree_album(album_id)
+    tops = _tops(a)
+    moved = _state["places"].get(album_id, {})
+    photos = fakes.library().photos
+    where: dict[int, str] = {}
+    for pid in _members(ctx, album_id):
+        if pid in moved:
+            where[pid] = moved[pid]
+            continue
+        f = photos[pid].folder.replace("\\", "/").rstrip("/") if pid in photos else ""
+        top = next((t for t in tops if f.lower() == t.lower() or f.lower().startswith(t.lower() + "/")), None)
+        where[pid] = "/".join(x for x in f[len(top):].split("/") if x) if top else ""
+    folders = {"": ""}
+    for f in [*(where[p] for p in sorted(where)), *sorted(_state["made_folders"].get(album_id, set()))]:
+        names = f.split("/") if f else []
+        for d in range(1, len(names) + 1):
+            folders.setdefault("/".join(names[:d]).lower(), "/".join(names[:d]))
+    return a, where, folders
+
+
+def _under(f: str, top: str) -> bool:
+    return not top or f.lower() == top.lower() or f.lower().startswith(top.lower() + "/")
+
+
+def _find_folder(folders: dict[str, str], folder: str) -> str:
+    if folder.lower() not in folders:
+        raise not_found("folder", folder)
+    return folders[folder.lower()]
+
+
+def list_album_folders(ctx: RequestContext, album_id: AlbumId) -> list[AlbumFolder]:
+    with fakes.lock():
+        a, where, folders = _tree(ctx, album_id)
+        made = {f.lower() for f in _state["made_folders"].get(album_id, set())}
+        out: list[AlbumFolder] = []
+        for k in sorted(folders, key=lambda k: [x.lower() for x in folders[k].split("/")] if k else []):
+            f = folders[k]
+            inside = [p for p, w in where.items() if _under(w, f)]
+            out.append({"folder": f, "name": f.split("/")[-1] if f else a["name"], "path": f.split("/") if f else [],
+                        "depth": len(f.split("/")) if f else 0,
+                        "photo_count": sum(1 for w in where.values() if w.lower() == k),
+                        "total_count": len(inside), "cover_photo_id": min(inside) if inside else None,
+                        "has_children": any(kk != k and (not k or kk.startswith(k + "/")) for kk in folders),
+                        "made_here": k in made})
+        return out
+
+
+def list_album_folder_photos(ctx: RequestContext, album_id: AlbumId, folder: str, include_below: bool = False,
+                             cursor: str | None = None, page_size: int | None = None) -> Page[PhotoId]:
+    with fakes.lock():
+        _, where, folders = _tree(ctx, album_id)
+        f = _find_folder(folders, _clean_folder(folder))
+        ids = [p for p, w in where.items() if w.lower() == f.lower() or (include_below and _under(w, f))]
+        return _page(ids, cursor, page_size)
+
+
+def set_album_folder(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId], folder: str) -> FolderMoveResult:
+    with fakes.lock():
+        _check_ids(photo_ids)
+        a, where, folders = _tree(ctx, album_id)
+        _check_not_protected(album_id)
+        target = _find_folder(folders, _clean_folder(folder))
+        before = _snapshot()
+        failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="the photo is not in this album")
+                  for p in photo_ids if p not in where]
+        moved = [p for p in dict.fromkeys(photo_ids) if p in where and where[p] != target]
+        for p in moved:
+            _state["places"].setdefault(album_id, {})[p] = target
+        name = target.split("/")[-1] if target else a["name"]
+        if moved:
+            _record(ctx, album_id, "folders", before, old_name=a["name"],
+                    new_name=f"moved {len(moved)} photo{'' if len(moved) == 1 else 's'} to {name}")
+        return {"changed": len(moved), "failed": failed, "folder": target, "name": name}
+
+
+def create_album_folder(ctx: RequestContext, album_id: AlbumId, parent: str, name: str) -> AlbumFolder:
+    with fakes.lock():
+        a, _, folders = _tree(ctx, album_id)
+        _check_not_protected(album_id)
+        under = _find_folder(folders, _clean_folder(parent, "parent"))
+        n = _clean_folder_name(name)
+        folder = f"{under}/{n}" if under else n
+        if folder.lower() in folders:
+            raise _conflict(f"that folder already has a folder named {n}", folder=folders[folder.lower()])
+        before = _snapshot()
+        _state["made_folders"].setdefault(album_id, set()).add(folder)
+        _record(ctx, album_id, "folders", before, old_name=a["name"], new_name=f"made the folder {folder}")
+    return next(f for f in list_album_folders(ctx, album_id) if f["folder"] == folder)
+
+
+def update_album_folder(ctx: RequestContext, album_id: AlbumId, folder: str, name: str) -> AlbumFolder:
+    with fakes.lock():
+        a, where, folders = _tree(ctx, album_id)
+        _check_not_protected(album_id)
+        old = _find_folder(folders, _clean_folder(folder))
+        if not old:
+            raise invalid("folder", "the album's top folder is named by the album: rename the album instead")
+        n = _clean_folder_name(name)
+        parent = old.rsplit("/", 1)[0] if "/" in old else ""
+        new = f"{parent}/{n}" if parent else n
+        if new.lower() in folders and new.lower() != old.lower():
+            raise _conflict(f"a folder beside it is named {n}", folder=folders[new.lower()])
+        before = _snapshot()
+        for p, w in where.items():
+            if _under(w, old):
+                _state["places"].setdefault(album_id, {})[p] = new + w[len(old):]
+        made = _state["made_folders"].get(album_id, set())
+        _state["made_folders"][album_id] = {new + f[len(old):] if _under(f, old) else f for f in made}
+        _record(ctx, album_id, "folders", before, old_name=a["name"], new_name=f"renamed the folder {old} to {n}")
+    return next(f for f in list_album_folders(ctx, album_id) if f["folder"] == new)
+
+
+def delete_album_folder(ctx: RequestContext, album_id: AlbumId, folder: str) -> None:
+    with fakes.lock():
+        a, where, folders = _tree(ctx, album_id)
+        _check_not_protected(album_id)
+        gone = _find_folder(folders, _clean_folder(folder))
+        if not gone:
+            raise invalid("folder", "the album's top folder cannot be removed")
+        held = [p for p, w in where.items() if _under(w, gone)]
+        if held:
+            raise _conflict(f"the folder still holds {len(held)} photos: move them to another folder first",
+                            folder=gone, photos=len(held))
+        before = _snapshot()
+        _state["made_folders"][album_id] = {f for f in _state["made_folders"].get(album_id, set()) if not _under(f, gone)}
+        _record(ctx, album_id, "folders", before, old_name=a["name"], new_name=f"removed the folder {gone}")

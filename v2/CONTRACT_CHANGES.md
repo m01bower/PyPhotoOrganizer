@@ -1512,3 +1512,49 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: dates (C3) scoring and start-up; review lists and the Needs review window; the Details panel's
   many-photo summary.
 - Status: done (this commit).
+
+### CC-067 · A folder-tree album's own folders: move photos between folders in the album only; schema 8
+- Asked by: the operator through the orchestrator, 2026-12-18: "The album view is NOT a folder tree, it's just a big
+  long list, so you can't drag things to another folder ... it would be nice to have both views as an option: True
+  Tree, or list like this. I like the tree to click into a YEAR and be able to jump around." Built by the album-folders
+  builder, acting for the architect.
+- Change:
+  - Schema 8 (`core/db/upgrade_v8.py`, after the safety copy every upgrade gets, one transaction):
+    `AlbumFolderPlaces (album_id → Albums ON DELETE CASCADE, photo_id, folder; PRIMARY KEY (album_id, photo_id))`, a
+    photo's place in a folder-tree album after Move to folder, the folder below the album's top folder with `/` ('' the
+    top); `AlbumFolders (album_id, folder)`, folders made with New folder here (and folders a move empties), kept while
+    empty; AlbumHistory's action may be `folders` (the table rebuilt, rows kept). No foreign key to PhotoIds, so the
+    vault's forget needs no change (a forgotten photo's row matches nothing). Writer: albums (C9).
+  - A photo's folder in a folder-tree album is its AlbumFolderPlaces row, else where its original folder sits below
+    one of the album's top folders (its "original folder under" rules). PhotoFolders is never changed.
+  - albums, new and published: `list_album_folders(album_id) -> list[AlbumFolder]` (the top first, then depth first by
+    name; AlbumFolder {folder, name, path, depth, photo_count, total_count, cover_photo_id, has_children, made_here});
+    `list_album_folder_photos(album_id, folder, include_below=False, cursor, page_size) -> Page[PhotoId]`;
+    `set_album_folder(album_id, photo_ids, folder) -> FolderMoveResult` (BatchResult + folder, name; Move to folder);
+    `create_album_folder(album_id, parent, name) -> AlbumFolder`; `update_album_folder(album_id, folder, name) ->
+    AlbumFolder` (Rename: everything in it moves with it); `delete_album_folder(album_id, folder) -> None` (Remove
+    empty folder; CONFLICT while it holds photos). INVALID_INPUT for an album that is not a folder-tree album;
+    CONFLICT on protected albums. Each change is one AlbumHistory step `folders` (ChangeLog fields folder_places and
+    album_folders), so `undo_album_change` takes back a whole move. A move's album tags follow the folder through the
+    album's tag route ("Old Bower Pictures|1957|(07) July" → "Old Bower Pictures|1958") and the write job writes them.
+  - A second import of the same tree (create_folder_tree_album finding its album by its folder) brings the album up to
+    date: new photos get their tags, moved photos keep their places.
+  - filters: new rule kind `album_folder` {album_ids: [one album], folder, include_below}. With such a rule in the
+    filter, the group level `folder` is the album's own tree (keys "/" and "/1957/(07) July", the top's photos first
+    under the album's name; core/filters/_foldertree.album_tree_groups, shared with the stand-in). The stand-in reads
+    the places through albums.list_album_folders and list_album_folder_photos.
+  - Stand-ins: both modules, in memory. types.ts regenerated.
+- Screens: Albums tab: a folder-tree album has an arrow in the album list and opens its tree (every depth, counts);
+  a big Folders | List switch at the top of the album, remembered per album; Folders: the clickable path, a tile per
+  folder (cover, name, count), New folder here…, then the photos directly in the folder; List: every photo with a
+  bold heading per folder. Photos dragged onto a folder (tree, tile or path) or right-click › Move to folder… (a tree
+  picker) move there, with Undo and "Moved 12 photos to 1958"; right-click a folder: Open, New folder here…, Rename
+  folder…, Remove empty folder. Photos sidebar: the album opens its folder tree when clicked; a folder shows its photos;
+  photos dragged from the grid onto a folder move there. Every group starts open each time an album is opened.
+- Tests: contract test `test_a_folder_tree_albums_own_folders` (stand-in and real); tests/modules/albums/
+  test_folder_moves.py (a real import of a 3-level tree: moves, tags follow, original folders unchanged, the grid and
+  the List headings follow, Undo, New folder kept, Rename, Remove empty folder, a second import keeps the moves);
+  Vitest src/albums/folderTree.test.tsx.
+- Who is affected: albums (C9), filters (C8) rule and grouping, the schema (every module opens schema 8), the Albums
+  tab, the Photos sidebar.
+- Status: done

@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from core.filters._check import COLOURS, moment
+from core.filters._foldertree import folder_rules
 from core.filters.service import Filter
 from core.shared import runtime
 
@@ -124,6 +125,25 @@ def under(column: str, path: str, sep: str) -> Sql:
             [path, path + sep, path + chr(ord(sep) + 1)])
 
 
+def _text(value: str) -> str:
+    """A string as an SQL literal (for expressions that also serve as a grouping level, which takes no parameters)."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def album_place(album_id: int, tops: list[str]) -> str:
+    """A photo's folder in a folder-tree album (CC-067), below the album's top folder ('' the top itself):
+    where Move to folder put it (AlbumFolderPlaces), else where its original folder is below a top; NULL when
+    neither. Same rule as core.filters._foldertree.relative."""
+    whens = []
+    for t in tops:
+        whens.append(f"WHEN lower(o) = lower({_text(t)}) THEN ''")
+        whens.append(f"WHEN lower(substr(o, 1, {len(t) + 1})) = lower({_text(t + '/')}) THEN substr(o, {len(t) + 2})")
+    found = (f"(SELECT CASE {' '.join(whens)} END FROM (SELECT rtrim(replace(f.folder_path, '\\', '/'), '/') AS o "
+             "FROM PhotoFolders f WHERE f.photo_id = p.photo_id AND f.is_original = 1))") if whens else "NULL"
+    return (f"COALESCE((SELECT afp.folder FROM AlbumFolderPlaces afp WHERE afp.album_id = {int(album_id)} "
+            f"AND afp.photo_id = p.photo_id), {found})")
+
+
 def clean_folder(folder: str) -> str:
     folder = folder.strip().replace("\\", "/")
     return folder.rstrip("/") or "/"
@@ -198,6 +218,7 @@ class Compiler:
         self.counting = counting
         self._albums: dict[int, dict[str, Any]] | None = None
         self._stack: list[int] = []
+        self.tree_album: int | None = None  # the album of the first album_folder rule: the folder level follows it
 
     # albums -----------------------------------------------------------------------------------
     def albums(self) -> dict[int, dict[str, Any]]:
@@ -240,6 +261,26 @@ class Compiler:
             return join_sql(parts, "AND")
         finally:
             self._stack.pop()
+
+    def place(self, album_id: int) -> str:
+        """The album_place expression of one album (its tops from its own rules)."""
+        a = self.albums().get(album_id)
+        tops = folder_rules(stored_filter(a["rules_json"])) if a and a["rules_json"] else []
+        return album_place(album_id, tops)
+
+    def album_folder(self, r: dict[str, Any]) -> Sql:
+        """album_folder (CC-067): photos whose folder in the album is this one (and below it, with include_below)."""
+        album_id = r["album_ids"][0]
+        if self.tree_album is None:
+            self.tree_album = album_id
+        rel = self.place(album_id)
+        folder = "/".join(x.strip() for x in r.get("folder", "").replace("\\", "/").split("/") if x.strip())
+        below = bool(r.get("include_below", False))
+        if not folder:
+            return (f"({rel} IS NOT NULL)", []) if below else (f"({rel} = '')", [])
+        if not below:
+            return f"(lower({rel}) = lower(?))", [folder]
+        return f"(lower({rel}) = lower(?) OR lower(substr({rel}, 1, ?)) = lower(?))", [folder, len(folder) + 1, folder + "/"]
 
     def in_album(self, album_id: int, include_sub: bool) -> Sql:
         ids = self.subtree(album_id) if include_sub else ([album_id] if album_id in self.albums() else [])
@@ -303,6 +344,8 @@ class Compiler:
                 cond = "(" + " OR ".join("f.folder_path LIKE ? ESCAPE '\\'" for _ in words) + ")"
                 params = [_like(w) for w in words]
             return among(f"SELECT photo_id FROM PhotoFolders f WHERE {cond}"), params
+        if k == "album_folder":
+            return self.album_folder(r)
         if k == "rating":
             allowed = [v for v in range(6) if any((rg.get("min") is None or v >= rg["min"])
                                                   and (rg.get("max") is None or v <= rg["max"])
@@ -540,6 +583,8 @@ def level(name: str, compiler: Compiler) -> Level:
         "rating": f"CAST(NULLIF({RATING}, 0) AS TEXT)", "colour_label": LABEL,
         "date_level": f"CAST({DATE_LEVEL} AS TEXT)", "review_status": REVIEW_STATUS,
     }
+    if name == "folder" and compiler.tree_album is not None:   # inside a folder-tree album (CC-067)
+        return Level(expr=f"('/' || {compiler.place(compiler.tree_album)})")
     if name in single:
         return Level(expr=f"NULLIF({single[name]}, '')")
     if name == "tag":

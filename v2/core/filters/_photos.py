@@ -12,7 +12,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import DateSource, Page, PhotoDetail, PhotoId, PhotoSummary
 from core.filters import _query as q
-from core.filters._foldertree import folder_tree_groups
+from core.filters._foldertree import album_tree_groups, folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
 from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, SortKey
 from core.shared import runtime
@@ -251,9 +251,10 @@ def list_group_photo_ids(f: Filter | None, group_by: list[str], groups: list[lis
     flt = check_filter(f)
 
     def where(comp: q.Compiler) -> q.Sql:
+        compiled = comp.filter(flt)        # first: a folder-tree album's rule decides the folder level (CC-067)
         made = {n: q.level(n, comp) for n in levels}
         chosen = q.join_sql([q.join_sql([made[n].has(k) for n, k in zip(levels, g)], "AND") for g in groups], "OR")
-        return q.join_sql([comp.filter(flt), chosen], "AND")
+        return q.join_sql([compiled, chosen], "AND")
     return page_ids(where, [], cursor, page_size)
 
 
@@ -412,12 +413,25 @@ def list_photo_groups(ctx: RequestContext, f: Filter | None, group_by: list[str]
 
 
 def _folder_tree(comp: q.Compiler, where: tuple[str, list], cursor: str | None, size: int) -> PhotoGroups:
-    """The folder-tree headings (CC-064), from each original folder's photo count."""
+    """The folder-tree headings (CC-064), from each original folder's photo count; inside a folder-tree album
+    (an album_folder rule, CC-067) the album's own tree."""
+    if comp.tree_album is not None:
+        rows = runtime.db().query(
+            f"SELECT {comp.place(comp.tree_album)} AS k, COUNT(DISTINCT p.photo_id) FROM PhotoFields p "
+            f"WHERE {where[0]} GROUP BY k", where[1])
+        name = (comp.albums().get(comp.tree_album) or {}).get("album_name", "")
+        out = album_tree_groups({r[0]: r[1] for r in rows if r[0] is not None}, name,
+                                sum(r[1] for r in rows if r[0] is None), MISSING["folder"])
+        return _groups_page(out, cursor, size, count(where))
     rows = runtime.db().query(
         f"SELECT {q.ORIGINAL_FOLDER} AS k, COUNT(DISTINCT p.photo_id) FROM PhotoFields p WHERE {where[0]} GROUP BY k",
         where[1])
     out = folder_tree_groups({r[0]: r[1] for r in rows if r[0]}, sum(r[1] for r in rows if not r[0]),
                              MISSING["folder"])
+    return _groups_page(out, cursor, size, count(where))
+
+
+def _groups_page(out: list[Any], cursor: str | None, size: int, photo_count: int) -> PhotoGroups:
     pos = decode_cursor(cursor)
     start = 0
     if pos is not None:
@@ -428,7 +442,7 @@ def _folder_tree(comp: q.Compiler, where: tuple[str, list], cursor: str | None, 
         start = index + 1
     chunk = out[start:start + size]
     nxt = encode_cursor({"after": chunk[-1]["keys"]}) if start + size < len(out) else ""
-    return {"groups": {"items": chunk, "next_cursor": nxt, "total": len(out)}, "photo_count": count(where)}
+    return {"groups": {"items": chunk, "next_cursor": nxt, "total": len(out)}, "photo_count": photo_count}
 
 
 def _day_places(made: list, levels: list[str], where: tuple[str, list]) -> dict[str, str]:
@@ -588,6 +602,10 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
             return f"{no}in no album"
         names = {a["id"]: a["album_name"] for a in runtime.db().query("SELECT id, album_name FROM Albums")}
         return f"{no}in album {_either([names.get(i, f'{i} (deleted)') for i in r['album_ids']])}"
+    if k == "album_folder":
+        row = runtime.db().query_one("SELECT album_name FROM Albums WHERE id = ?", (r["album_ids"][0],))
+        path = " › ".join([row[0] if row else f"album {r['album_ids'][0]}", *[x for x in r.get("folder", "").split("/") if x]])
+        return f"{no}in the folder {path}" + (" or a folder inside it" if r.get("include_below") else "")
     if k == "tag":
         return f"{no}tagged {_either([t.split('|')[-1] for t in r['tag_paths']])}"
     if k == "camera":

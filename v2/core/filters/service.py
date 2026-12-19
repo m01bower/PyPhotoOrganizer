@@ -102,6 +102,9 @@ RuleKind = Literal[
     "folder_photos",     # number_ranges, 0..: dated photos in the same original folder, the photo included
     "accepted_by",       # words: the date source or rule that accepted the date (camera, filename, folder...)
     "status_keyword",    # words: a tag such as "Wrong Dates" or "To Be Indexed" (name or path, any case)
+    # CC-067: a folder of a folder-tree album, as the album shows it (after Move to folder)
+    "album_folder",      # album_ids (exactly one folder-tree album), folder (below its top folder, '' the top
+                         # itself, names joined with /, case ignored), include_below (default False)
 ]
 
 DATE_FLAGS: tuple[IssueKind, ...] = ("midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
@@ -117,7 +120,10 @@ GroupLevel = Literal[
 """folder (CC-064): the original folders as a tree, a heading per folder named by its own folder name only and
 nested level by level below the photos' common top folder ("2019 Tuscany", then "Day trips" inside it); each
 heading holds the photos directly in its folder (a folder with none still heads its sub-folders, count 0). Its
-key is the folder itself, so the same name may head groups at different places. It is the only level when used."""
+key is the folder itself, so the same name may head groups at different places. It is the only level when used.
+Inside a folder-tree album (CC-067: the filter holds an album_folder rule) the tree is the album's own: each photo
+under its folder in that album (where Move to folder put it, else its original folder), the top folder's photos
+first under the album's name; the key is "/" and the path below the top folder ("/1957/(07) July", "/" the top)."""
 
 SortField = Literal["date_taken", "date_added", "file_name", "rating", "colour_label", "date_score",
                     "file_size", "original_folder"]

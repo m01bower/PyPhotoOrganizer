@@ -22,6 +22,7 @@ import { TopBar, type Place } from "./components/TopBar";
 import { Popover } from "./components/Popover";
 import { GridEmpty } from "./components/GridEmpty";
 import { PhotoGrid } from "./components/PhotoGrid";
+import { photoDragProps } from "./albums/FolderTree";
 import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
 import { useSidebarLayout } from "./components/useSidebarLayout";
 import { NoticeArea, useNotices } from "./state/notices";
@@ -179,8 +180,12 @@ export function PhotoReview() {
   const [groupPicker, setGroupPicker] = useState(false);
   const [themePicker, setThemePicker] = useState(false);
   const [showMarks, setShowMarks] = useState(readShowMarks);
+  /** The photo pressed in the grid: dragged onto a folder of a folder-tree album in the sidebar, it moves there (CC-067). */
+  const pressed = useRef<number | null>(null);
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
+  // Going into an album (or any other line, tab or search) opens every group again: folds last while you stay.
+  useEffect(() => setFolded(new Set()), [view.activeKey, view.title, activeTab]);
   const data = useGridData(filter, view.groupBy, view.newestFirst);
   // Photos that leave the view (deleted, restored, removed, imported over) leave the selection too.
   // After a photo's own change (a date set) a selection that leaves the view moves on to the next photo;
@@ -621,6 +626,7 @@ export function PhotoReview() {
           activeKey={reviewScreens.activeKey ?? view.activeKey}
           onPick={(p, inNewTab) => reviewScreens.pickFromSidebar(p) || void onPick(p, inNewTab)}
           refreshToken={sideToken}
+          onChanged={changed}
         />
       )}
       {side.divider}
@@ -697,7 +703,7 @@ export function PhotoReview() {
           </div>
         </div>
         {view.nodeRef === "library:recent" && (data.total ?? 0) > 0 && <JustImportedBanner />}
-        <div className="grid-area" {...grid.areaProps}>
+        <div className="grid-area" {...photoDragProps(selection, pressed)} {...grid.areaProps}>
           {data.error instanceof ApiCallError && <div className="grid-error">{data.error.plain}</div>}
           <PhotoGrid
             data={data}

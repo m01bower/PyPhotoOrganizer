@@ -19,7 +19,11 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
   - Each photo is tagged with its folder path from the top folder: My Homes|NH, Xmas|2025. Search for "My Homes/NH" to find that folder only. Search for "NH" and each NH is suggested with its whole path (My Homes › NH, Paintball › NH), so you can pick the one you mean.
   - It is off until you tick it. Leave it off for a part of an old archive in year, month and day folders: then no album is made and no folder name becomes a tag.
   - The album has the source's name. To change it, click the name under the tick, or type a name in **Add a source**. If another album already has that name, the Import window asks first: add these photos to that album, or choose another name.
-  - Importing the same source again adds the new photos to the same album.
+  - The album opens in **Folders**: the path at the top (click any level to go back up), a big tile for each folder inside (click one to go in), then the photos in that folder. Switch to **List** at the top to see every photo in one long list, with a bold heading for each folder. The album remembers your choice.
+  - To put photos in another folder, drag them onto a folder in the tree on the left, onto a folder tile, or onto a level of the path; or right-click them and choose **Move to folder…**. Only the album changes: where each photo came from is kept, and its tag follows its new folder (Xmas|2025 becomes Xmas|2024). **Undo** takes a move back.
+  - Right-click a folder for **New folder here…**, **Rename folder…** and **Remove empty folder**.
+  - In Photos, click the album in the sidebar and its folders open under it; click a folder to see its photos, or drag photos from the grid onto it.
+  - Importing the same source again adds the new photos to the same album, and keeps the photos you moved where you put them.
   - Your choice is remembered for the source's next import.
 - **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
 

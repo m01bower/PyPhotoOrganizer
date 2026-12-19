@@ -968,7 +968,8 @@ CREATE INDEX idx_albumphoto_photo ON AlbumPhotos(photo_id);
 CREATE TABLE AlbumHistory (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     album_id INTEGER NOT NULL,             -- no foreign key: history outlives the album
-    action TEXT NOT NULL CHECK (action IN ('create', 'rename', 'move', 'convert', 'delete', 'merge', 'protect', 'unprotect')),
+    action TEXT NOT NULL CHECK (action IN ('create', 'rename', 'move', 'convert', 'delete', 'merge', 'protect', 'unprotect',
+                                           'folders')),  -- folders: a folder-tree album's folders changed [CC-067]
     old_name TEXT,
     new_name TEXT,
     old_parent INTEGER,
@@ -977,6 +978,26 @@ CREATE TABLE AlbumHistory (
     timestamp TEXT NOT NULL
 );
 CREATE INDEX idx_albumhistory_album ON AlbumHistory(album_id, timestamp);
+
+-- AlbumFolderPlaces: new [CC-067]. A photo's place in a folder-tree album when the operator moved it there
+-- (Move to folder, Rename folder). Only the album's own tree changes: PhotoFolders (where the photo was
+-- found at import) is never changed. A photo with no row sits where its original folder puts it.
+-- No foreign key to PhotoIds: a photo forgotten by the vault leaves a row that matches nothing.
+CREATE TABLE AlbumFolderPlaces (
+    album_id INTEGER NOT NULL REFERENCES Albums(id) ON DELETE CASCADE,
+    photo_id INTEGER NOT NULL,
+    folder TEXT NOT NULL,                  -- below the album's top folder, names joined with '/'; '' is the top itself
+    PRIMARY KEY (album_id, photo_id)
+);
+CREATE INDEX idx_albumfolderplaces_photo ON AlbumFolderPlaces(photo_id);
+
+-- AlbumFolders: new [CC-067]. Folders the operator made in a folder-tree album (New folder here), kept
+-- while empty; a folder that holds photos needs no row.
+CREATE TABLE AlbumFolders (
+    album_id INTEGER NOT NULL REFERENCES Albums(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL,                  -- below the album's top folder, names joined with '/'
+    PRIMARY KEY (album_id, folder)
+);
 
 -- AlbumDrafts: new. Unwritten changes in the album tree editor, applied in order at Write.
 CREATE TABLE AlbumDrafts (
