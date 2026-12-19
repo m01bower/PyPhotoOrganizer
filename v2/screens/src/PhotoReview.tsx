@@ -183,9 +183,15 @@ export function PhotoReview() {
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
   const data = useGridData(filter, view.groupBy, view.newestFirst);
   // Photos that leave the view (deleted, restored, removed, imported over) leave the selection too.
-  useSelectionPrune(filter, data.loading, selection, setSelection, sideToken);
+  // After a photo's own change (a date set) a selection that leaves the view moves on to the next photo;
+  // after a delete or other change it empties.
+  const moveOn = useRef(false);
+  const gridOrder = data.order;
+  const moveOnOrder = useCallback(() => (moveOn.current ? gridOrder() : null), [gridOrder]);
+  useSelectionPrune(filter, data.loading, selection, setSelection, sideToken, false, moveOnOrder);
   /** After any change the grid, the sidebar's counts (Trash among them) and the Edited badges load again. */
   const changed = useCallback(() => {
+    moveOn.current = false;
     data.reload();
     setSideToken((t) => t + 1);
     editedStore.clear();
@@ -196,17 +202,16 @@ export function PhotoReview() {
   );
 
 
+  /** Photos changed (a date set, a turn): their cells show it at once, and the grid loads again so a photo
+   * that no longer belongs (a date set in Needs a date) leaves it; the selection moves on to the next photo. */
   const refreshPhotos = useCallback(
     async (ids: number[]) => {
-      if (ids.length > 60) {
-        changed();
-        return;
+      if (ids.length <= 60) {
+        const details = await Promise.all(ids.map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
+        photoStore.put(details.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary));
       }
-      const details = await Promise.all(ids.map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
-      photoStore.put(details.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary));
-      setSideToken((t) => t + 1);
-      editedStore.clear();
-      checkedOutStore.clear();
+      changed();
+      moveOn.current = true;
     },
     [changed],
   );

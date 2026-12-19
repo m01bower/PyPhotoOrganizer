@@ -21,7 +21,7 @@ import { call, photoImage } from "../api/client";
 import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
 import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
-import { takenWords } from "../components/IssuesBox";
+import { suggestedWords, takenWords } from "../components/IssuesBox";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
 import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
@@ -296,6 +296,39 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
     [notify, fail, onChanged, undo],
   );
 
+  /** Quick review: every photo in the list takes its own suggested date, in one step that one Undo takes back. */
+  const acceptAll = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ids: number[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { items: ReviewPhoto[]; next_cursor: string } = await call("review/list_review_photos", { filter: { queue: "quick_review" }, cursor, page_size: 1000 });
+        ids.push(...page.items.map((p) => p.photo.photo_id));
+        cursor = page.next_cursor || null;
+      } while (cursor);
+      if (!ids.length) {
+        notify("Nothing waits in Quick review.", "info");
+        return;
+      }
+      let changed = 0;
+      const failed: { reason: string }[] = [];
+      for (let i = 0; i < ids.length; i += 10_000) {
+        const r = await call("review/set_taken_date", { photo_ids: ids.slice(i, i + 10_000), use_suggestion: true });
+        changed += r.changed;
+        failed.push(...r.failed);
+      }
+      notify(suggestedWords(changed, failed), changed ? "done" : "info", changed ? { label: "Undo", run: () => void undo() } : undefined);
+      onChanged();
+      setToken((t) => t + 1);
+    } catch (e) {
+      fail(e, "Accepting the suggested dates");
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, notify, fail, onChanged, undo]);
+
   const noDate = useCallback(() => {
     if (busy) return;
     if (!current || !n) {
@@ -446,6 +479,11 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
         <>
           <strong className="rv-title">{queueInfo?.label ?? "Needs review"}</strong>
           <span className="muted">{groups ? `${plural(photoCount, "photo")} in ${plural(groupCount, "group")}` : "Loading…"}</span>
+          {queue === "quick_review" && !sidecars && (counts?.quick_review ?? 0) > 0 && (
+            <button className="btn primary rv-accept-all" onClick={() => void acceptAll()}>
+              {counts?.quick_review === 1 ? "Accept the suggested date" : `Accept all ${counts?.quick_review.toLocaleString()} suggested dates`}
+            </button>
+          )}
           {picker}
           <span className="spacer" />
           <label className="rv-groupby muted">

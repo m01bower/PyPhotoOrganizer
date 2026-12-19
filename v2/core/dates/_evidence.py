@@ -465,7 +465,7 @@ def _exif(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
             return c
         if make_ and model and p.dt.year < era:
             c.role, c.note = "ignored", f"a camera date before the digital era ({era})"
-            c.flags.add("impossible_date")
+            c.flags |= {"impossible_date", "before_digital_era"}
             return c
         if p.precision == "time" and p.dt.strftime("%H:%M:%S") in folder.stamped_times:
             c.precision, c.value, c.writer = "day", iso(p.dt, "day"), "tool"

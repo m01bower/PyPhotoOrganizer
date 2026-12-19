@@ -261,7 +261,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
     const first = photoStore.get(ids[ids.length - 1]);
     return (
       <aside className="details" aria-label="Details">
-        <IssuesSummary ids={ids} onChanged={changed} />
+        <IssuesSummary ids={ids} onChanged={changed} refresh={refresh} />
         {first && (
           <div className="preview">
             <img src={photoImage(first, "large")} alt="" />

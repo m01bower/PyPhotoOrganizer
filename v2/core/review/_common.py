@@ -18,6 +18,10 @@ GROUP_BYS = ("folder", "camera_batch", "tag_or_album", "import_session", "duplic
 SORTS = ("lowest_score", "most_reliable_folder")
 FLAGS = ("midnight", "lone_date", "batch_stamped_time", "stale_sidecar", "sidecar_date_from_modified",
          "unset_clock", "impossible_date", "outlier")
+DATE_ISSUES = ("no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date",
+               "batch_stamped_time", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier")
+"""The date questions C3 puts in PhotoIssues; a decision answers them all, so it clears them and Undo
+puts them back (CC-065)."""
 CLUE_KINDS = ("tag_or_album", "gps_nearby", "folder", "copies", "prior_revision")
 STATUSES = ("Pending", "Corrected", "Reorganized", "Approved", "NoDate", "Archived")
 DATE_SOURCES = ("camera", "iptc", "xmp", "video", "gps", "sidecar", "filename", "folder", "neighbours", "os",

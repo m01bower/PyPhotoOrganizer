@@ -136,11 +136,13 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: Any, use
 
 
 def _accept_suggestion(old: dict[str, Any], now: str) -> Any:
+    if old["source"] == "operator":     # the operator's own date is already the accepted one
+        return None
     r = old["review"]
     if r is not None:
         value, precision, limit = r["suggested"], r["suggested_precision"], r["suggested_is_limit"]
-    else:       # never in review: its own date is the suggestion, unless the operator gave it
-        value = old["taken"] if old["source"] != "operator" else None
+    else:       # never in review: its own date is the suggestion
+        value = old["taken"]
         precision, limit = old["precision"], False
     if not value:
         return c.fail(old["photo_id"], ErrorCode.CONFLICT, "there is no suggested date")
@@ -207,6 +209,7 @@ def start_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: Any) 
 
 def register(runner: Any) -> None:
     runner.register(TIME_SHIFT_JOB, _time_shift_job, resumable=True)
+    runtime.db().write(_state.clear_settled_issues)
 
 
 def _time_shift_job(handle: JobHandle) -> dict[str, Any]:

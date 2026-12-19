@@ -9,8 +9,10 @@ Outcome: decisions that change nothing are seen as such; Undo puts back exactly
 what a decision replaced.
 
 Tables written here: UniquePhotos date columns of the current revision and
-PhotoFields taken_local/taken_utc_offset after a decision, and the review
-columns of UnreliableDates (review_status, corrected_date, correction_timestamp).
+PhotoFields taken_local/taken_utc_offset after a decision, the review
+columns of UnreliableDates (review_status, corrected_date, correction_timestamp),
+and the photo's date questions in PhotoIssues (C3's kinds): a decision answers
+them, so they are cleared, and Undo puts them back with their details (CC-065).
 C5 creates UnreliableDates rows; C3 owns their date_score and date_level.
 """
 from __future__ import annotations
@@ -19,10 +21,13 @@ import sqlite3
 from typing import Any
 
 from core.contracts.context import RequestContext
+from core.review._common import DATE_ISSUES
 from core.shared import audit_route
 
 DECISION_FIELD = "date_decision"
 """The ChangeLog field of every review decision; old and new are snapshots."""
+
+_ISSUE_MARKS = ",".join("?" * len(DATE_ISSUES))
 
 PARTIAL_CONFIRMED = (89, 2)    # D-29: a confirmed month-only or year-only date, never Level 1
 CONFIRMED = (100, 1)
@@ -50,12 +55,15 @@ def read(conn: sqlite3.Connection, photo_id: int) -> dict[str, Any] | None:
     f = conn.execute("SELECT taken_local, taken_utc_offset FROM PhotoFields WHERE photo_id = ?",
                      (photo_id,)).fetchone()
     ud = review_row(conn, photo_id)
+    issues = {r[0]: [r[1], r[2]] for r in conn.execute(
+        f"SELECT issue, detail, created_timestamp FROM PhotoIssues WHERE photo_id = ? AND issue IN ({_ISSUE_MARKS})",
+        (photo_id, *DATE_ISSUES))}
     taken = (f["taken_local"] if f is not None else None) or u["create_datetime"] or None
     return {
         "photo_id": photo_id, "taken": taken, "precision": u["date_precision"] if taken else None,
         "offset": f["taken_utc_offset"] if f is not None else None,
         "score": u["date_score"], "level": u["date_level"], "source": u["date_source"],
-        "reliable": u["date_reliable"],
+        "reliable": u["date_reliable"], "issues": issues,
         "review": None if ud is None else {
             "id": ud["id"], "status": ud["review_status"], "corrected": ud["corrected_date"],
             "when": ud["correction_timestamp"], "flag": ud["flag_reason"],
@@ -64,17 +72,33 @@ def read(conn: sqlite3.Connection, photo_id: int) -> dict[str, Any] | None:
     }
 
 
+def clear_settled_issues(conn: sqlite3.Connection) -> int:
+    """Clear the date questions of photos the operator already settled (a date they gave or confirmed, or
+    No date) before decisions cleared them (CC-065). Returns how many were cleared."""
+    return conn.execute(
+        f"DELETE FROM PhotoIssues WHERE issue IN ({_ISSUE_MARKS}) AND photo_id IN ("
+        f"SELECT u.photo_id FROM UniquePhotos u WHERE u.date_source = 'operator' AND u.file_hash = "
+        f"({CURRENT_REVISION.format(pid='u.photo_id')}) "
+        f"UNION SELECT d.photo_id FROM UnreliableDates d WHERE d.review_status = 'NoDate' "
+        f"AND d.id = (SELECT MAX(x.id) FROM UnreliableDates x WHERE x.photo_id = d.photo_id))",
+        DATE_ISSUES).rowcount
+
+
 def in_spot_check(state: dict[str, Any]) -> bool:
     r = state["review"]
     return r is not None and r["flag"] == "spot_check" and r["when"] is None
 
 
 def same(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Two snapshots hold the same decision (the decision's time and kind aside)."""
+    """Two snapshots hold the same decision (the decision's time and kind aside). Date questions count
+    only when both snapshots hold them (a decision recorded before CC-065 has none)."""
+    both = "issues" in a and "issues" in b
+
     def key(s: dict[str, Any]) -> tuple:
         r = s["review"]
         rk = None if r is None else (r["id"], r["status"], r["corrected"], r["when"] is not None)
-        return (s["taken"], s["precision"], s["offset"], s["score"], s["level"], s["source"], s["reliable"], rk)
+        return (s["taken"], s["precision"], s["offset"], s["score"], s["level"], s["source"], s["reliable"], rk,
+                sorted(s["issues"]) if both else None)
     return key(a) == key(b)
 
 
@@ -95,6 +119,13 @@ def write(conn: sqlite3.Connection, photo_id: int, state: dict[str, Any]) -> Non
     if r is not None:
         conn.execute("UPDATE UnreliableDates SET review_status = ?, corrected_date = ?, correction_timestamp = ? "
                      "WHERE id = ?", (r["status"], r["corrected"], r["when"], r["id"]))
+    if "issues" in state:
+        keep = state["issues"]
+        conn.execute(f"DELETE FROM PhotoIssues WHERE photo_id = ? AND issue IN ({_ISSUE_MARKS})",
+                     (photo_id, *DATE_ISSUES))
+        for kind, (detail, since) in keep.items():
+            conn.execute("INSERT INTO PhotoIssues (photo_id, issue, detail, created_timestamp) VALUES (?,?,?,?)",
+                         (photo_id, kind, detail, since))
 
 
 def record(ctx: RequestContext, conn: sqlite3.Connection, photo_id: int, old: dict[str, Any],
@@ -108,7 +139,7 @@ def dated(old: dict[str, Any], value: str, precision: str, status: str, when: st
     """The snapshot after the operator gives or confirms a date."""
     score, level = PARTIAL_CONFIRMED if precision in ("year", "month") else CONFIRMED
     new = {**old, "taken": value, "precision": precision, "offset": old["offset"] if keep_offset else None,
-           "score": score, "level": level, "source": "operator", "reliable": 1}
+           "score": score, "level": level, "source": "operator", "reliable": 1, "issues": {}}
     r = old["review"]
     if r is not None:
         new["review"] = {**r, "status": status, "when": when,
@@ -118,7 +149,7 @@ def dated(old: dict[str, Any], value: str, precision: str, status: str, when: st
 
 def undated(old: dict[str, Any], when: str) -> dict[str, Any]:
     """The snapshot after No date: no date, no source, review NoDate (the scorer's score stays)."""
-    new = {**old, "taken": None, "precision": None, "offset": None, "source": None, "reliable": 0}
+    new = {**old, "taken": None, "precision": None, "offset": None, "source": None, "reliable": 0, "issues": {}}
     r = old["review"]
     if r is not None:
         new["review"] = {**r, "status": "NoDate", "corrected": None, "when": when}
