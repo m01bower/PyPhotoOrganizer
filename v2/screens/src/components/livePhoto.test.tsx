@@ -140,6 +140,33 @@ describe("the large view and the player", () => {
   });
 });
 
+describe("no video converter on this computer", () => {
+  it("says what ffmpeg is and how to get it, and Check again plays the video once it is installed", async () => {
+    let state = "not_found";
+    engine.on("images/get_video_converter", () => ({ state, platform: "linux" }));
+    engine.on("images/get_video_playback", (p) => ({ ...HEVC, photo_id: p.photo_id, can_convert: state === "ready" }));
+    const { container } = render(<NoticeProvider><VideoPlayer photo={film} /></NoticeProvider>);
+    expect(await screen.findByText("This video can't be played inside the app.")).toBeInTheDocument();
+    const help = await screen.findByRole("note", { name: "Play it inside the app" });
+    expect(help).toHaveTextContent("ffmpeg, a free video tool");
+    expect(help).toHaveTextContent("sudo apt install ffmpeg");
+    state = "ready";
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(container.querySelector("video")?.getAttribute("src")).toBe("/video/2/play/full"));
+  });
+
+  it("Settings › General says found or not found", async () => {
+    const { GeneralPage } = await import("../settings/GeneralPage");
+    engine.on("images/get_video_converter", () => ({ state: "not_found", platform: "windows" }));
+    engine.on("settings/get_archive_settings", () => ({ organization_template: "{YYYY}/{MM}" }));
+    engine.on("archive/get_filename_template", () => ({ template: "", placeholders: [] }));
+    engine.on("settings/list_people", () => [{ person_id: 1, name: "Me", is_operator: true, created: "" }]);
+    render(<NoticeProvider><GeneralPage /></NoticeProvider>);
+    expect(await screen.findByText("Video converter: not found.")).toBeInTheDocument();
+    expect(screen.getByRole("note", { name: "Play it inside the app" })).toHaveTextContent("winget install ffmpeg");
+  });
+});
+
 describe("Export asks about Live Photos", () => {
   it("Photo only is the standard; Photo and motion sends motion", async () => {
     engine.on("checkout/get_sidecar_formats", () => ["xmp"]);

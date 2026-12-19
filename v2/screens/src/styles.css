@@ -929,3 +929,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .sidecar-label { font-weight: 700; }
 .sidecar-values { display: flex; flex-direction: column; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
 .sidecar-all { padding-top: 2px; }
+
+/* "Play it inside the app" (CC-075): how to get ffmpeg */
+.converter-help { margin-top: 12px; max-width: 34em; text-align: left; font-size: 14px; line-height: 1.45; }
+.converter-help p { margin: 4px 0; }
+.converter-help .btn { margin-top: 6px; min-height: 36px; }

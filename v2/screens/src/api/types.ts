@@ -87,6 +87,7 @@ export type TreeName = "library" | "needs_review" | "archive_folders" | "places"
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup";
 export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
+export type VideoConverterState = "ready" | "not_found" | "no_hevc" | "no_h264" | "no_aac";
 export type VideoSize = "small" | "full";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
@@ -2490,6 +2491,12 @@ export interface VaultPurgePreview {
   oldest_deleted: string | null;
 }
 
+/** The video converter: the computer's own ffmpeg (nothing is bundled). platform says which computer the engine runs on ("linux", "windows", "mac", "other"), so the screen gives the right way to get it. */
+export interface VideoConverter {
+  state: VideoConverterState;
+  platform: "linux" | "windows" | "mac" | "other";
+}
+
 /** A video's own file, for the web layer to stream with range requests (CC-070). */
 export interface VideoFile {
   path: string;
@@ -2497,7 +2504,7 @@ export interface VideoFile {
   media_type: string;
 }
 
-/** How a video can play (CC-075). media_type is the file's type with its codecs ('video/mp4; codecs="hvc1.1.6.L120.90, mp4a.40.2"'), for the screen to ask its browser (canPlayType, MediaCapabilities); plays_in_app says whether the desktop app's own Chromium plays it (never HEVC, AVI or WMV); can_convert whether a playable copy can be made here (ffmpeg found), served at videoPlayPath(photo_id, size) with converted_media_type. Codecs are ffmpeg's names ("hevc", "h264"); None when unknown (no ffmpeg). */
+/** How a video can play (CC-075). media_type is the file's type with its codecs ('video/mp4; codecs="hvc1.1.6.L120.90, mp4a.40.2"'), for the screen to ask its browser (canPlayType, MediaCapabilities); plays_in_app says whether the desktop app's own Chromium plays it (never HEVC, AVI or WMV); can_convert whether a playable copy can be made here (the computer's ffmpeg can), served at videoPlayPath(photo_id, size) with converted_media_type. Codecs are ffmpeg's names ("hevc", "h264"); None when unknown (no ffmpeg). */
 export interface VideoPlayback {
   photo_id: number;
   media_type: string;
@@ -2994,6 +3001,8 @@ export interface ApiFunctions {
   "images/get_thumbnail_cache": { params: {  }; result: ThumbnailCacheInfo };
   /** A video's current file, to play in the large view and in its own window (CC-070). */
   "images/get_video": { params: { photo_id: number }; result: VideoFile };
+  /** Whether this computer's own ffmpeg can convert videos for playing (CC-075): Settings › General. */
+  "images/get_video_converter": { params: {  }; result: VideoConverter };
   /** What a video's file holds and how it can play (CC-075). */
   "images/get_video_playback": { params: { photo_id: number }; result: VideoPlayback };
   /** Set this machine's thumbnail cache limit in megabytes (100 to 1,000,000). */
@@ -3395,6 +3404,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "images/get_file_info",
   "images/get_thumbnail_address",
   "images/get_thumbnail_cache",
+  "images/get_video_converter",
   "images/get_video_playback",
   "imports/get_import_session",
   "imports/get_import_settings",

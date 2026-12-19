@@ -26,7 +26,8 @@ def register(runner: Any) -> None:
     runner.register(_images.JOB_TYPE, _images._rebuild, resumable=True)
     if runtime.uses_standin("images"):
         return
-    from core.images import _live
+    from core.images import _live, _playback
+    _playback.check_soon()               # what the computer's ffmpeg can do, learnt in the background (CC-075)
     _live.pair_at_start()                # Live Photos of a library imported before they were paired (CC-075)
     try:
         db = runtime.db()

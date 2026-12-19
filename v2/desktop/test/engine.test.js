@@ -220,17 +220,3 @@ test('an engine that dies with a move pending is started again once, never in a 
   assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, null, {}), null);
   assert.strictEqual(engine.afterExit({ code: 0, signal: null }, pending, {}), null);
 });
-
-test('the bundled ffmpeg folder is found beside the frozen engine only when it holds the program (CC-075)', () => {
-  const fsMod = require('node:fs');
-  const os = require('node:os');
-  const pathMod = require('node:path');
-  const { bundledFfmpegDir } = require('../src/engine');
-  const res = fsMod.mkdtempSync(pathMod.join(os.tmpdir(), 'pyphoto-ffmpeg-'));
-  const exe = pathMod.join(res, 'engine', 'pyphoto-engine');
-  fsMod.mkdirSync(pathMod.join(res, 'ffmpeg'), { recursive: true });
-  assert.equal(bundledFfmpegDir(exe), null);          // only the note: the computer's own ffmpeg is used
-  fsMod.writeFileSync(pathMod.join(res, 'ffmpeg', 'ffmpeg'), '');
-  assert.equal(bundledFfmpegDir(exe), pathMod.join(res, 'ffmpeg'));
-  fsMod.rmSync(res, { recursive: true, force: true });
-});

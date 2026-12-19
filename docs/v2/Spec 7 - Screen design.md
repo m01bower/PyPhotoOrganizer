@@ -199,7 +199,7 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 - The marks are on the photo itself, in the same corners as in the grid, and can be clicked there. Unset marks appear when pointing at the photo.
 - An issue shows as a coloured button at the top; clicking it opens the same Issues box.
 - A Live Photo has a **LIVE** button in the top bar: it plays the movement over the photo at full size, once.
-- A video plays with its own controls. One the app's Chromium cannot play as it is (HEVC from newer iPhones, AVI, WMV) plays from a copy the engine converts while it plays (H.264, kept in the engine's memory only, never on disk; the original is never changed). In a browser such as Safari the original plays when the browser says it can. Only without a converter does it say "This video can't be played inside the app" with **Open in my video player**.
+- A video plays with its own controls. One the app's Chromium cannot play as it is (HEVC from newer iPhones, AVI, WMV) plays from a copy the engine converts while it plays (H.264, kept in the engine's memory only, never on disk; the original is never changed), using the computer's own ffmpeg (never bundled). In a browser such as Safari the original plays when the browser says it can. Without a usable ffmpeg it says "This video can't be played inside the app" with **Open in my video player**, and a **Play it inside the app** note: ffmpeg is a free video tool, how to get it on this computer (Linux, Windows or Mac words), and **Check again** (found without a restart). Settings › General has a Videos section: "Video converter: found" or "not found", with the same note.
 - With several photos selected, the view steps only through those photos; marks apply to the photo shown, and the selection is still there on return.
 
 ![Large view, details open, with issues](screens/LargePhotoIssue.jpg)
@@ -624,7 +624,7 @@ These were open in the specs and were decided during design. The operator approv
 
 - **Duplicate thresholds:** how close two pictures must be for Exact, Normal and Loose, to be tested on real libraries.
 - **Underwater fix:** final tuning needs camera originals (ideally with RAW and a dive-computer log).
-- **Video playback** (SD-16): settled by CC-075: HEVC, AVI and WMV are converted on play by ffmpeg (bundled LGPL build in the desktop app, else the computer's own).
+- **Video playback** (SD-16): settled by CC-075: HEVC, AVI and WMV are converted on play by the computer's own ffmpeg (nothing bundled); without one, Open in my video player and how to get ffmpeg.
 - **License:** waiting on the original author's written OK.
 
 ## Board list

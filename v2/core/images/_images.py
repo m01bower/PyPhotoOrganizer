@@ -239,11 +239,10 @@ def get_video_playback(ctx: RequestContext, photo_id: PhotoId) -> Any:
     if probe.duration is None:
         row = runtime.db().query_one("SELECT duration_seconds FROM PhotoFields WHERE photo_id = ?", (photo_id,))
         probe.duration = row[0] if row else None
-    ffmpeg = _playback.program()
     return {"photo_id": photo_id, "media_type": probe.media_type(found["path"]), "video_codec": probe.video_codec,
             "audio_codec": probe.audio_codec, "width": probe.width, "height": probe.height,
             "duration_seconds": probe.duration, "plays_in_app": probe.plays_in_chromium(found["path"]),
-            "can_convert": bool(ffmpeg and _playback._encoder(ffmpeg)),
+            "can_convert": _playback.abilities().usable,
             "converted_media_type": _playback.CONVERTED_TYPE}
 
 
@@ -260,12 +259,21 @@ def get_converted_video(ctx: RequestContext, photo_id: PhotoId, size: Any) -> An
     try:
         chunks = _playback.stream(found["path"], size, row[0] if row else None)
     except _playback.CannotConvert as exc:
-        if "not on this computer" in str(exc) or "cannot write" in str(exc):
+        if "cannot convert videos" in str(exc):
             raise ServiceError(ErrorCode.NOT_AVAILABLE, "this video can't be converted here; open it in your video "
                                "player", {"kind": "video", "id": photo_id}) from None
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the video file could not be read for playing",
                            {"kind": "video", "id": photo_id}) from None
     return {"media_type": "video/mp4", "whole": None, "chunks": chunks}
+
+
+def get_video_converter(ctx: RequestContext) -> Any:
+    """Whether the computer's ffmpeg can convert videos (CC-075)."""
+    import sys
+    from core.images import _playback
+    can = _playback.abilities()
+    platform = {"linux": "linux", "win32": "windows", "darwin": "mac"}.get(sys.platform, "other")
+    return {"state": can.problem or "ready", "platform": platform}
 
 
 def run_pair_live_photos(ctx: RequestContext) -> Any:

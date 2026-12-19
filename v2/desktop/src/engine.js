@@ -268,12 +268,6 @@ function checkDatabaseFile(found, file, timeoutMs = 60_000) {
  * (0 = free), timeoutMs (restarted by each progress line), onLog(line) for engine output.
  * Resolves to { ready, child, stop(), exited } where exited is a promise of { code, signal }.
  */
-/** <resources>/ffmpeg when it holds the ffmpeg program (the frozen engine is <resources>/engine/<exe>), else null. */
-function bundledFfmpegDir(exe) {
-  const dir = path.join(path.dirname(path.dirname(exe)), 'ffmpeg');
-  return fs.existsSync(path.join(dir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')) ? dir : null;
-}
-
 function startEngine(opts) {
   const { python, exe, engineDir, dbPath, dbSource = null, createDb = false, standins, screensDir, exiftoolDir = null,
           port = 0, timeoutMs = READY_TIMEOUT_MS, onLog = () => {} } = opts;
@@ -295,10 +289,6 @@ function startEngine(opts) {
     for (const k of ['PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONUSERBASE']) delete env[k];
   }
   if (exiftoolDir) env.PATH = [exiftoolDir, env.PATH].filter(Boolean).join(path.delimiter);
-  // The bundled ffmpeg (CC-075: videos converted on play, video thumbnails), beside the frozen engine's folder:
-  // first on its PATH when the build carried one; else the computer's own ffmpeg, if any, is used.
-  const ffmpegDir = exe ? bundledFfmpegDir(exe) : null;
-  if (ffmpegDir) env.PATH = [ffmpegDir, env.PATH].filter(Boolean).join(path.delimiter);
   const child = spawn(command, args, { cwd: exe ? path.dirname(exe) : engineDir, env,
                                        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   // Closing stdin of an engine that already died raises EPIPE on the stream; unhandled, that
@@ -439,5 +429,5 @@ function restartApp({ env, argv, pid, spawn, relaunch }) {
 }
 
 module.exports = { checkDatabaseFile, relaunchOptions, appImageRestartCommand, restartApp, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
-                   resolveScreensDir, resolveEngine, checkExiftool, startEngine, bundledFfmpegDir, DEFAULT_DB_NAME,
+                   resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };

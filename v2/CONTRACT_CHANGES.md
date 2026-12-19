@@ -1935,25 +1935,31 @@ the engine-only `run_set_review_status`. Owners to build:
     `videoPlayPath` in types.ts): H.264/AAC fragmented MP4 streamed while ffmpeg converts (small: at most 720 px
     on the shorter side, full: its own size), kept IN MEMORY ONLY (LRU, about 300 MB; videos over 180 s stream
     without being kept); once whole, served from memory with range requests. Nothing is written to disk; the
-    original is never changed. Errors as get_video, plus NOT_AVAILABLE (no ffmpeg that writes H.264) and
-    EXTERNAL_FAILED (ffmpeg could not read it). ffmpeg: PYPHOTO_FFMPEG, the bundled copy beside the frozen
-    engine (resources/ffmpeg, first on its PATH from the desktop wrapper), else the system's; libx264 ultrafast
-    when present, else libopenh264. Stand-in: plays_in_app, no converter (NOT_AVAILABLE).
-  - Packaging: build_engine.py bundles the pinned LGPL static ffmpeg (FFmpeg-Builds, SHA-256 pinned; only the
-    ffmpeg program, LICENSE.txt and a README.txt); `--skip-ffmpeg` / PYPHOTO_BUILD_SKIP_FFMPEG=1 ships the note
-    only. Licence notes in desktop/README.md. The packaged smoke test can play the converted copy
-    (PYPHOTO_SMOKE_PLAY_CONVERTED=1) and checks no conversion is left running.
+    original is never changed. Errors as get_video, plus NOT_AVAILABLE (the computer's ffmpeg is missing
+    or cannot convert) and EXTERNAL_FAILED (ffmpeg could not read it).
+  - images, new and published: `get_video_converter() -> VideoConverter` {state: "ready" | "not_found" |
+    "no_hevc" | "no_h264" | "no_aac", platform: "linux" | "windows" | "mac" | "other"}. ffmpeg is the
+    computer's own, never bundled: on the PATH (or PYPHOTO_FFMPEG). Judged at engine start (in the background)
+    and when first needed by what it lists, not its version: an HEVC decoder (`-decoders`), an H.264 encoder
+    (`-encoders`: libx264 ultrafast, else libopenh264, else a hardware one that encodes a test frame:
+    videotoolbox, mf, nvenc, qsv, amf) and AAC. Kept per program file and its time; a missing ffmpeg is looked
+    for again on every call, so one installed while the app runs is used without a restart. Stand-in:
+    not_found.
+  - Packaging: nothing of ffmpeg is bundled (so no ffmpeg licence duties for this project); the .deb
+    recommends the ffmpeg package. The packaged smoke test checks no conversion is left running and can play
+    the converted copy (PYPHOTO_SMOKE_PLAY_CONVERTED=1) when the computer has ffmpeg.
 - Screens: components/livePhoto.tsx: LIVE badge, "▶ 0:42", press and hold (0.3 s) plays the motion in place
   (720p), Space held on a Live Photo plays it (a quick Space still opens the large view), the large view's LIVE
   button (full size); VideoPlayer chooses the original or the converted copy (engine's answer, canPlayType and
   MediaCapabilities in a browser) and tries the converted copy when the original fails before saying it cannot
-  play; Export asks Photo only / Photo and motion; "Live Photo motion, photo not found" on a lone clip. Help
+  play, then offers Open in my video player and "Play it inside the app" (what ffmpeg is, how to get it on
+  Linux, Windows or Mac, Check again); Settings › General: Videos, "Video converter: found / not found"; Export asks Photo only / Photo and motion; "Live Photo motion, photo not found" on a lone clip. Help
   (Photo Review, Large view, Export, the keys list) and Spec 7 updated.
 - Tests: tests/modules/images/test_live_photos.py (real engine, made-up files: pairing by name and time and by
   identifier, ambiguity, orphans, the grid, the follow rules with one Undo, export with and without motion,
   originals unchanged, HEVC converted in memory with nothing on disk, the LRU, no ffmpeg); tests/db/test_schema.py
   (8 to 9); tests/api/test_api.py (the converted video's address, streaming, ranges, key); Vitest
-  src/components/livePhoto.test.tsx; desktop test/engine.test.js (bundled ffmpeg folder).
+  src/components/livePhoto.test.tsx (also the converter help and Check again, Settings).
 - Who is affected: images (C7), filters (C8/C9), albums, places, ratings, similar, merge, review, archive, vault,
   checkout, imports (one stage), the web layer, the desktop wrapper and packaging, every grid, the large view,
   the video player, Export.

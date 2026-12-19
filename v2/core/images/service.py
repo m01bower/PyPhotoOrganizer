@@ -81,7 +81,7 @@ class VideoPlayback(TypedDict):
     """How a video can play (CC-075). media_type is the file's type with its codecs
     ('video/mp4; codecs="hvc1.1.6.L120.90, mp4a.40.2"'), for the screen to ask its browser (canPlayType,
     MediaCapabilities); plays_in_app says whether the desktop app's own Chromium plays it (never HEVC, AVI
-    or WMV); can_convert whether a playable copy can be made here (ffmpeg found), served at
+    or WMV); can_convert whether a playable copy can be made here (the computer's ffmpeg can), served at
     videoPlayPath(photo_id, size) with converted_media_type. Codecs are ffmpeg's names ("hevc", "h264");
     None when unknown (no ffmpeg)."""
     photo_id: PhotoId
@@ -94,6 +94,18 @@ class VideoPlayback(TypedDict):
     plays_in_app: bool
     can_convert: bool
     converted_media_type: str
+
+
+VideoConverterState = Literal["ready", "not_found", "no_hevc", "no_h264", "no_aac"]
+"""The computer's ffmpeg (CC-075): ready; not on this computer; or there but unable to read HEVC, or to write
+H.264, or AAC sound."""
+
+
+class VideoConverter(TypedDict):
+    """The video converter: the computer's own ffmpeg (nothing is bundled). platform says which computer
+    the engine runs on ("linux", "windows", "mac", "other"), so the screen gives the right way to get it."""
+    state: VideoConverterState
+    platform: Literal["linux", "windows", "mac", "other"]
 
 
 class ConvertedVideo(TypedDict):
@@ -232,10 +244,25 @@ def get_converted_video(ctx: RequestContext, photo_id: PhotoId, size: VideoSize 
     converts (playback starts before the conversion ends). Converted clips are kept in memory only, the
     most recently used first, up to about 300 MB, while the engine runs; nothing is written to disk; the
     original is never changed.
-    Errors: as get_video; NOT_AVAILABLE (no ffmpeg that can convert here: "Open in my video player"),
+    Errors: as get_video; NOT_AVAILABLE (the computer's own ffmpeg is missing or cannot convert:
+    "Open in my video player", and how to get ffmpeg; see get_video_converter),
     EXTERNAL_FAILED (ffmpeg could not read the file).
     """
     return _impl().get_converted_video(ctx, photo_id, size)
+
+
+@contract
+def get_video_converter(ctx: RequestContext) -> VideoConverter:
+    """Whether this computer's own ffmpeg can convert videos for playing (CC-075): Settings › General.
+
+    Why: nothing is bundled; a person without ffmpeg is told what it is and how to get it, and one
+    installed while the app runs is used without a restart.
+    Outcome: read only; judged by what ffmpeg lists (`-decoders`, `-encoders`: reads HEVC, writes H.264
+    with libx264, libopenh264 or a working hardware encoder, and AAC), not by its version; looked for again
+    on every call until found, and again when the program file changes.
+    Errors: none.
+    """
+    return _impl().get_video_converter(ctx)
 
 
 @contract

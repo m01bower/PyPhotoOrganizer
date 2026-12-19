@@ -241,3 +241,25 @@ def test_probe_words_and_the_live_helpers():
     assert live.only_stills({"changed": 4, "failed": [{"id": 9, "code": "X", "reason": ""}]}, {9}, 3) == \
         {"changed": 3, "failed": []}
     assert _live._stem("folder/IMG_0001.HEIC") == _live._stem("IMG_0001.mov") == "img_0001"
+
+
+def test_the_converter_is_judged_by_what_it_can_do_and_found_without_a_restart(real, ctx, monkeypatch):
+    """Nothing is bundled: the computer's own ffmpeg, judged by its lists (not its version); one installed
+    while the app runs is used when asked again."""
+    decoders = " V..... = Video\n ------\n V....D hevc                 HEVC (High Efficiency Video Coding)\n"
+    lists = _playback.parse_codec_list(decoders)
+    assert lists == {"hevc": "V....D"}
+    encoders = _playback.parse_codec_list(" V....D h264_nvenc  NVIDIA\n V....D h264_vaapi  VAAPI\n A....D aac  AAC\n")
+    assert _playback.judge(lists, encoders, lambda n: False) == (True, None, "aac")     # listed, no hardware
+    assert _playback.judge(lists, encoders, lambda n: n == "h264_nvenc") == (True, "h264_nvenc", "aac")
+    assert _playback.judge({}, encoders)[0] is False
+    cmd = _playback.command("ffmpeg", "x.mov", "small", "h264_nvenc", "aac")
+    assert cmd[cmd.index("-g") + 1] == "60" and cmd[cmd.index("-c:v") + 1] == "h264_nvenc"
+    import core.images.service as images
+
+    monkeypatch.setenv("PATH", str(real / "nothing-here"))
+    monkeypatch.delenv(_playback.FFMPEG_ENV, raising=False)
+    assert images.get_video_converter(ctx)["state"] == "not_found"
+    assert images.get_video_converter(ctx)["platform"] == "linux"
+    monkeypatch.setenv(_playback.FFMPEG_ENV, shutil.which("ffmpeg", path="/usr/bin:/usr/local/bin:/opt/homebrew/bin") or "")
+    assert images.get_video_converter(ctx)["state"] == "ready"                         # installed: no restart

@@ -6,16 +6,18 @@
  * Not every video plays inside the app as it is: Chromium on Linux often cannot decode HEVC (newer iPhone
  * videos), and AVI or WMV do not play at all. Such a video plays from a copy the engine converts while it
  * plays (CC-075: full size here, kept in the engine's memory only): chosen at once when the engine says
- * the file will not play here, or after the original failed. Only when no copy can be made (no ffmpeg) does
- * the player say so in plain words and offer "Open in my video player" (the desktop opens the archive copy with the
- * computer's own player, CC-056), or in a browser, "Download the video". A video whose disk is not
- * connected says that instead.
+ * the file will not play here, or after the original failed. Only when no copy can be made (the computer has no
+ * ffmpeg, which is never bundled, or one that cannot convert) does the player say so in plain words and offer
+ * "Open in my video player" (the desktop opens the archive copy with the computer's own player, CC-056), or in
+ * a browser, "Download the video", with "Play it inside the app": how to get ffmpeg, and Check again (no
+ * restart). A video whose disk is not connected says that instead.
  */
 import { Download, Film, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { photoImage } from "../api/client";
 import { videoPath, type PhotoSummary } from "../api/types";
-import { convertedInstead, playableSource } from "./livePhoto";
+import { convertedInstead, forgetPlayback, playableSource } from "./livePhoto";
+import { ConverterHelp, useVideoConverter } from "./VideoConverterHelp";
 import { useNotices } from "../state/notices";
 import { openPhotoFile, photoFileOpener } from "./OpenFiles";
 import "../viewer/viewer.css";
@@ -51,6 +53,7 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
   const id = photo.photo_id;
   const [src, setSrc] = useState(videoPath(id));
   const converted = useRef(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     setProblem(null);
@@ -59,14 +62,16 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
     let live = true;
     // What the file holds: a format this browser cannot play goes straight to the converted copy (CC-075)
     void playableSource(id, "full").then((s) => {
-      if (!live || !("src" in s) || !s.converted) return;
+      if (!live) return;
+      if (!("src" in s)) return setProblem({ kind: "format" });  // neither this browser nor a converter: say so at once
+      if (!s.converted) return;
       converted.current = true;
       setSrc(s.src);
     });
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, tries]);
 
   const failed = useCallback(async () => {
     const words = await videoFileProblem(id);
@@ -81,6 +86,10 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
 
   if (problem) {
     const opener = photoFileOpener();
+    const retry = () => {
+      forgetPlayback();          // ffmpeg installed meanwhile: ask the engine afresh
+      setTries((t) => t + 1);
+    };
     return (
       <div className="video-problem" role="note" data-state="cannot-play">
         <Film size={34} strokeWidth={1.6} aria-hidden="true" />
@@ -99,6 +108,7 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
                 <Download size={16} aria-hidden="true" /> Download the video
               </a>
             )}
+            <PlayInsideHelp onReady={retry} />
           </>
         )}
       </div>
@@ -128,6 +138,21 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
         }
         onSize?.({ w: v.videoWidth, h: v.videoHeight });
       }}
+    />
+  );
+}
+
+/** "Play it inside the app" under the problem: how to get ffmpeg; Check again plays the video once it is found. */
+function PlayInsideHelp({ onReady }: { onReady: () => void }) {
+  const { converter, recheck } = useVideoConverter();
+  return (
+    <ConverterHelp
+      converter={converter}
+      onRecheck={() =>
+        void recheck().then((c) => {
+          if (c?.state === "ready") onReady();
+        })
+      }
     />
   );
 }

@@ -226,6 +226,11 @@ def get_video_playback(ctx: RequestContext, photo_id: PhotoId) -> dict:
             "converted_media_type": 'video/mp4; codecs="avc1.42E01F, mp4a.40.2"'}
 
 
+def get_video_converter(ctx: RequestContext) -> dict:
+    """Stand-in (CC-075): no converter, as on a computer without ffmpeg."""
+    return {"state": "not_found", "platform": "linux"}
+
+
 def get_converted_video(ctx: RequestContext, photo_id: PhotoId, size: str = "small") -> dict:
     """Stand-in (CC-075): nothing converts here, as on a computer without ffmpeg."""
     if size not in ("small", "full"):

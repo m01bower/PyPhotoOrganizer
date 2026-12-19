@@ -1,6 +1,7 @@
 """Playing every video (CC-075): what a video's file holds, and a copy the app can play, made while it plays.
 
-What: program() finds ffmpeg (PYPHOTO_FFMPEG, the copy bundled with the desktop app, else the system's);
+What: program() finds the computer's own ffmpeg (nothing is bundled); abilities() says whether it can do the
+job (reads HEVC, writes H.264 and AAC), judged by what it lists, not by its version;
 probe(path) says what the file holds (container, video and sound codecs, size, length) in the words a
 browser's canPlayType understands; stream(path, size) gives an H.264/AAC MP4 converted on the fly,
 fragmented so the player starts before the conversion ends.
@@ -46,34 +47,116 @@ _EXT_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".3
 
 
 def program() -> str | None:
-    """ffmpeg: PYPHOTO_FFMPEG when it names a program that exists (the desktop app sets it to its bundled
-    copy), a copy beside a frozen engine, else the one on PATH; None when there is none."""
+    """The computer's own ffmpeg: PYPHOTO_FFMPEG when it names a program that exists (tests, or a person who
+    keeps ffmpeg somewhere odd), else the one on PATH; None when there is none. Nothing is bundled."""
     given = os.environ.get(FFMPEG_ENV, "").strip()
     if given:
         found = shutil.which(given)
         if found:
             return found
-    if getattr(sys, "frozen", False):
-        beside = Path(sys.executable).resolve().parent.parent / "ffmpeg" / "ffmpeg"
-        if beside.is_file() and os.access(beside, os.X_OK):
-            return str(beside)
     return shutil.which("ffmpeg")
 
 
-_encoders: dict[str, str | None] = {}
+# H.264 encoders tried in this order: software first (they always work when listed), then hardware ones,
+# each tried on a tiny made-up clip before it is trusted (a listed hardware encoder may have no hardware).
+SOFTWARE_H264 = ("libx264", "libopenh264")
+HARDWARE_H264 = ("h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf")
+AAC = ("aac", "libfdk_aac")
 
 
-def _encoder(ffmpeg: str) -> str | None:
-    """libx264 when this ffmpeg has it (the system's), else libopenh264 (the bundled LGPL build), else None."""
-    if ffmpeg not in _encoders:
-        try:
-            out = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-encoders"], capture_output=True, text=True,
-                                 timeout=20).stdout
-        except (OSError, subprocess.SubprocessError):
-            out = ""
-        names = set(re.findall(r"^\s*V\S*\s+(\S+)", out, re.M))
-        _encoders[ffmpeg] = next((n for n in ("libx264", "libopenh264") if n in names), None)
-    return _encoders[ffmpeg]
+@dataclass(frozen=True)
+class Abilities:
+    """What this computer's ffmpeg can do for playback: read HEVC, write H.264 and AAC."""
+    program: str | None
+    hevc: bool = False
+    h264: str | None = None
+    aac: str | None = None
+
+    @property
+    def usable(self) -> bool:
+        return bool(self.program and self.hevc and self.h264 and self.aac)
+
+    @property
+    def problem(self) -> str | None:
+        if not self.program:
+            return "not_found"
+        if not self.hevc:
+            return "no_hevc"
+        if not self.h264:
+            return "no_h264"
+        if not self.aac:
+            return "no_aac"
+        return None
+
+
+def _names(ffmpeg: str, what: str) -> dict[str, str]:
+    """`ffmpeg -decoders` / `-encoders`: name -> its flags (V video, A audio)."""
+    try:
+        out = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", f"-{what}"], capture_output=True, text=True,
+                             timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return parse_codec_list(out)
+
+
+def parse_codec_list(text: str) -> dict[str, str]:
+    """The lines of `ffmpeg -encoders` or `-decoders` (" V....D libx264   libx264 H.264 ...") as name -> flags."""
+    found: dict[str, str] = {}
+    for m in re.finditer(r"^\s*([VAS][A-Z.]{5})\s+(\S+)", text, re.M):
+        if m.group(2) != "=":
+            found[m.group(2)] = m.group(1)
+    return found
+
+
+def _encodes(ffmpeg: str, encoder: str) -> bool:
+    """Whether the encoder really writes a frame here (hardware encoders are listed without hardware)."""
+    try:
+        return subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                               "color=c=gray:s=256x256:d=0.1", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v",
+                               encoder, "-f", "null", "-"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def judge(decoders: dict[str, str], encoders: dict[str, str], works=lambda name: True) -> tuple[bool, str | None, str | None]:
+    """(reads HEVC, the H.264 encoder to use, the AAC encoder) from the two lists; works(name) tries a hardware one."""
+    hevc = any(n == "hevc" or n.startswith("hevc_") for n in decoders)
+    h264 = next((n for n in SOFTWARE_H264 if n in encoders), None) \
+        or next((n for n in HARDWARE_H264 if n in encoders and works(n)), None)
+    aac = next((n for n in AAC if n in encoders), None)
+    return hevc, h264, aac
+
+
+_abilities: dict[tuple[str, float], Abilities] = {}
+_abilities_lock = threading.Lock()      # its own: abilities() is asked while _lock is held (_start)
+
+
+def abilities() -> Abilities:
+    """What the computer's ffmpeg can do, checked by what it lists (not its version number). Kept per program
+    and its file's time, so an ffmpeg installed or updated while the app runs is noticed when asked again; a
+    missing ffmpeg is looked for again on every call (shutil.which is cheap)."""
+    ffmpeg = program()
+    if not ffmpeg:
+        return Abilities(None)
+    try:
+        key = (ffmpeg, os.stat(ffmpeg).st_mtime)
+    except OSError:
+        return Abilities(None)
+    with _abilities_lock:
+        known = _abilities.get(key)
+    if known is None:
+        hevc, h264, aac = judge(_names(ffmpeg, "decoders"), _names(ffmpeg, "encoders"),
+                                lambda name: _encodes(ffmpeg, name))
+        known = Abilities(ffmpeg, hevc, h264, aac)
+        with _abilities_lock:
+            _abilities[key] = known
+        _log.info("video converter: %s", "ready (%s, %s)" % (h264, aac) if known.usable else known.problem)
+    return known
+
+
+def check_soon() -> None:
+    """At engine start: learn what the computer's ffmpeg can do in the background, so the first video is quick."""
+    threading.Thread(target=abilities, name="video-converter-check", daemon=True).start()
 
 
 @dataclass
@@ -148,7 +231,7 @@ def parse_probe(text: str) -> Probe:
     return got
 
 
-def command(ffmpeg: str, path: str, size: str, encoder: str) -> list[str]:
+def command(ffmpeg: str, path: str, size: str, encoder: str, aac: str = "aac") -> list[str]:
     """The conversion: H.264 (yuv420p) and AAC in a fragmented MP4 written to the pipe, turned as the
     video says (ffmpeg's autorotate), small at most 720 pixels on the shorter side."""
     args = [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-i", path,
@@ -161,14 +244,14 @@ def command(ffmpeg: str, path: str, size: str, encoder: str) -> list[str]:
     if encoder == "libx264":
         args += ["-preset", "ultrafast", "-crf", "23" if size == "small" else "20", "-tune", "fastdecode"]
     else:
-        args += ["-b:v", "2500k" if size == "small" else "8000k"]
-    args += ["-c:a", "aac", "-b:a", "128k", "-ac", "2",
+        args += ["-b:v", "2500k" if size == "small" else "8000k", "-g", "60"]   # a keyframe each 2 s: fragments
+    args += ["-c:a", aac, "-b:a", "128k", "-ac", "2",
              "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
     return args
 
 
 class CannotConvert(Exception):
-    """No ffmpeg, or none that can write H.264, or the file cannot be read."""
+    """No ffmpeg, or one that cannot read HEVC or write H.264 and AAC, or the file cannot be read."""
 
 
 @dataclass
@@ -235,14 +318,11 @@ def _pump(job: _Job) -> None:
 
 
 def _start(key: tuple[Any, ...], path: str, size: str, keep: bool) -> _Job:
-    ffmpeg = program()
-    if not ffmpeg:
-        raise CannotConvert("ffmpeg is not on this computer")
-    encoder = _encoder(ffmpeg)
-    if not encoder:
-        raise CannotConvert("this ffmpeg cannot write H.264")
+    can = abilities()
+    if not can.usable:
+        raise CannotConvert(f"the computer's ffmpeg cannot convert videos ({can.problem})")
     job = _Job(key=key, keep=keep)
-    job.proc = subprocess.Popen(command(ffmpeg, path, size, encoder), stdin=subprocess.DEVNULL,
+    job.proc = subprocess.Popen(command(can.program, path, size, can.h264, can.aac), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     threading.Thread(target=_pump, args=(job,), name="video-convert", daemon=True).start()
     return job
