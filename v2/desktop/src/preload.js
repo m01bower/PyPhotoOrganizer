@@ -12,7 +12,9 @@
  * expects it: one word from a fixed list; answered only for the start window, src/startup.js).
  * Why: the page runs sandboxed with no Node; anything else it needs from the desktop is added
  * here deliberately, one function at a time (Spec 5, C18).
- * Outcome: window.pyphotoDesktop has exactly these six functions.
+ * and openPhotoWindow(photoId) (Open in its own window, CC-070: the page names one photo; the main process
+ * makes the engine address and opens a second locked-down window on it).
+ * Outcome: window.pyphotoDesktop has exactly these seven functions.
  */
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
@@ -37,4 +39,6 @@ contextBridge.exposeInMainWorld('pyphotoDesktop', Object.freeze({
   showLastExportFolder: () => ipcRenderer.invoke('pyphoto:show-last-export-folder'),
   /** The start window's buttons: 'details' | 'try-again' | 'find' | 'start-new' | 'quit'. Resolves the window's state. */
   startChoice: (action) => ipcRenderer.invoke('pyphoto:start-choice', typeof action === 'string' ? action : ''),
+  /** Open one photo (or video) in a window of its own. Resolves { ok, reason }. */
+  openPhotoWindow: (photoId) => ipcRenderer.invoke('pyphoto:open-photo-window', Number.isSafeInteger(photoId) ? photoId : 0),
 }));

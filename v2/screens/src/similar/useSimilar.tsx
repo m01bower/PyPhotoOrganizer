@@ -3,7 +3,8 @@
  * - compare(): the C key, the selection bar and right-click › Compare side by side. Two or more
  *   photos selected: those photos, side by side, whether or not they are in a stack. One photo: its
  *   stack, open or already decided (CC-046: "Compare these 3 again");
- * - openList(): Actions › Similar photos (the stacks and the look-alike search);
+ * - openList(): the sidebar's Review › Similar photos (the stacks and the look-alike search), shown in
+ *   Photo Review's layout like Needs review; closeList() and listOpen for the sidebar;
  * - element: the windows, rendered once at the end of Photo Review.
  * The stack badge, the Issues box and the details panel reach a photo's stack through openStack's
  * event; only that stack-specific way says "This photo is not in a stack".
@@ -183,5 +184,7 @@ export function useSimilar({ focusId, selectedIds = [], gridVersion = 0, onChang
     else void compareStack(ids[0] ?? focus.current);
   }, [compareSelection, compareStack]);
   const openList = useCallback(() => setList("stacks"), []);
-  return { compare, openList, element };
+  const closeList = useCallback(() => setList(null), []);
+  /** listOpen: Similar photos shows in Photo Review's layout now (the sidebar marks its line). */
+  return { compare, openList, closeList, listOpen: list !== null, element };
 }

@@ -31,7 +31,7 @@ from core.shared import audit_route, heif, runtime, storage, workers
 from core.shared.jobs import JobHandle
 
 if TYPE_CHECKING:  # service.py imports this module
-    from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo
+    from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo, VideoFile
 
 MAX_IDS = 10_000
 BATCH = 100
@@ -210,6 +210,25 @@ def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAd
     photo = find_photo(runtime.db(), photo_id)
     return cast("ThumbnailAddress", {"photo_id": photo.photo_id, "file_hash": photo.file_hash,
                                    "thumbnail_version": photo.version, "sizes": list(_render.THUMB_SIZES)})
+
+
+def get_video(ctx: RequestContext, photo_id: PhotoId) -> VideoFile:
+    """The video's current file as it is (CC-070): read only, never converted."""
+    db = runtime.db()
+    photo = find_photo(db, photo_id)
+    if not photo.video:
+        raise invalid("photo_id", f"photo {photo_id} is not a video")
+    path = storage.resolve(db, photo.root_id, photo.relative_path)
+    try:
+        if not path.is_file():
+            raise OSError("not a file")
+        size = path.stat().st_size
+    except OSError:
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED,
+                           "the video file is not there now; is its disk connected?",
+                           {"kind": "video", "id": photo_id}) from None
+    return cast("VideoFile", {"path": str(path), "size": size,
+                              "media_type": _render.video_media_type(photo.relative_path)})
 
 
 def _plan(ctx: RequestContext, db: Database, photo_id: int, *, rebuild: bool) -> tuple[Photo, list[str]]:

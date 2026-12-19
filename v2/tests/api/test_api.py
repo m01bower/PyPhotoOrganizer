@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import build_app, image_address
-from api.routes import FILE_FUNCTIONS, IMAGE_FUNCTIONS, published_functions, service_modules
+from api.routes import FILE_FUNCTIONS, IMAGE_FUNCTIONS, VIDEO_FUNCTIONS, published_functions, service_modules
 from api.security import KEY_COOKIE, KEY_HEADER, Guard
 from core.contracts import HTTP_STATUS, ErrorCode, ServiceError
 from core.db import create_database
@@ -72,6 +72,8 @@ def test_every_contract_function_has_a_route_and_run_functions_have_none(app):
             assert "GET" in paths["/img/{photo_id}/{file_hash}/{thumbnail_version}/{size}"]
         elif (module, name) in FILE_FUNCTIONS:
             assert {"GET", "HEAD"} <= paths["/maps/{relative:path}"]
+        elif (module, name) in VIDEO_FUNCTIONS:
+            assert {"GET", "HEAD"} <= paths["/video/{photo_id}"]
         else:
             assert "POST" in paths[f"/api/v1/{module}/{name}"], f"{module}.{name} has no address"
     assert len(published) == len([1 for _, n in _all_contracts() if not n.startswith("run_")])
@@ -319,6 +321,21 @@ def test_drawn_previews_come_back_as_bytes_never_cached(client):
         pytest.skip(f"edits stand-in answered {r.status_code}: {r.text}")
     assert r.headers["content-type"] in ("image/jpeg", "image/webp")
     assert r.headers["cache-control"] == "no-store" and "etag" not in r.headers
+
+
+def test_a_video_streams_with_ranges_so_the_player_can_seek(app, client, bare):
+    """GET/HEAD /video/<photo_id> serves images.get_video's file with range requests (CC-070); the key is needed."""
+    whole = client.get("/video/48")
+    assert whole.status_code == 200 and whole.headers["content-type"].startswith("video/quicktime")
+    assert whole.headers["accept-ranges"] == "bytes" and int(whole.headers["content-length"]) == len(whole.content)
+    part = client.get("/video/48", headers={"Range": "bytes=4-11"})
+    assert part.status_code == 206 and part.content == whole.content[4:12]
+    assert part.headers["content-range"] == f"bytes 4-11/{len(whole.content)}"
+    assert client.head("/video/48").status_code == 200
+    assert client.get("/video/1").json()["code"] == "INVALID_INPUT"        # a photo is not a video
+    assert client.get("/video/999999").json()["code"] == "NOT_FOUND"
+    assert bare.get("/video/48").status_code == 403
+    assert client.post("/api/v1/images/get_video", json={"photo_id": 48}).status_code == 404   # never under /api
 
 
 def test_map_files_are_served_with_ranges_from_the_maps_folder_only(app, client, tmp_path, monkeypatch):

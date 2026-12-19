@@ -79,3 +79,6 @@ body.map-resizing, body.map-resizing * { cursor: col-resize !important; user-sel
 .map-empty p { margin: 0; color: var(--text-2); }
 .map-years-none { align-self: flex-end; padding: 0 0 1px 8px; }
 .review-empty { margin: 4px 12px 12px; }
+/* Which photos the map shows when it was opened on a list or an album, with Show all photos. */
+.map-scope { font-size: 14px; color: var(--text-dim, inherit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.map-scope .link { font-size: 14px; }

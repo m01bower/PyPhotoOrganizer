@@ -4,3 +4,5 @@ The large view shows one photo filling the window. Open it with `Space` or a dou
 - `Ctrl +` and `Ctrl −` zoom, `Ctrl 0` fits the photo to the window, a double-click jumps to full size. Drag to move around.
 - `1` to `5` and `0` set stars, `F` Favourite, `D` Red X, for the photo shown.
 - `I` shows or hides the details.
+- A video plays here: press play, drag along the time bar to jump, set the volume, or fill the screen. While the video has the keyboard, `Space` plays and pauses it. A video the app cannot play (often newer iPhone videos, on Linux) says so, with **Open in my video player**.
+- **Open in its own window** (the arrow-out button at the top right) puts the photo, or the playing video, in a window of its own, to keep beside the app or on another screen. `Esc` closes that window.

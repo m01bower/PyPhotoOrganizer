@@ -4,8 +4,8 @@
  *
  * What: fails (exit 1) if the wrapper's locked-down settings change: the webPreferences in
  * src/security.js, every BrowserWindow using them, the navigation and new-window guards, the
- * permission refusals, the preload exposing only the folder picker, Show log folder, Show folder and
- * open photo file (each
+ * permission refusals (full screen for the engine's own pages is the one permission given), the preload
+ * exposing only the folder picker, Show log folder, Show folder, open photo file and open photo window (each
  * handler checking its caller), and the Electron fuses in the electron-builder config.
  * Why: these settings are what keep a local web page from becoming a way into the computer;
  * loosening one must be a deliberate change to this check, never an accident.
@@ -87,6 +87,24 @@ function checkSecurity() {
   }
   if (security.isAllowedUrl(`${origin}/`, null)) problems.push('isAllowedUrl allows an engine address before the engine started');
 
+  // 2b. Permissions: full screen for the engine's own pages only; nothing else, for anyone.
+  if (!security.isAllowedPermission('fullscreen', `${origin}/?photo=1`, origin)) problems.push('isAllowedPermission refuses full screen to the engine page');
+  for (const p of ['media', 'geolocation', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal',
+                   'pointerLock', 'midi', 'hid', 'serial', 'usb', 'display-capture', 'fileSystem', 'unknown']) {
+    if (security.isAllowedPermission(p, `${origin}/`, origin)) problems.push(`isAllowedPermission allows ${p}`);
+  }
+  for (const u of [...refused, security.placeholderUrl(), security.startUrl()]) {
+    if (security.isAllowedPermission('fullscreen', u, origin)) problems.push(`isAllowedPermission allows full screen to ${u}`);
+  }
+  if (security.isAllowedPermission('fullscreen', `${origin}/`, null)) problems.push('isAllowedPermission allows full screen before the engine started');
+
+  // 2c. The photo window's address: the engine's page and a photo ID, nothing else.
+  if (security.photoWindowUrl(origin, 12) !== `${origin}/?photo=12`) problems.push('photoWindowUrl does not make the engine page address');
+  for (const bad of [0, -1, 1.5, '12', '12&x=1', null, undefined, {}, 2 ** 60]) {
+    if (security.photoWindowUrl(origin, bad) !== null) problems.push(`photoWindowUrl accepts ${JSON.stringify(bad)}`);
+  }
+  if (security.photoWindowUrl(null, 12) !== null) problems.push('photoWindowUrl makes an address before the engine started');
+
   // 3. The source: every window uses the settings, the guards are installed, nothing loosens them.
   const srcDir = path.join(ROOT, 'src');
   const sources = fs.readdirSync(srcDir).filter((f) => f.endsWith('.js'));
@@ -106,7 +124,9 @@ function checkSecurity() {
     ["contents.on('will-attach-webview'", 'webview refusal'],
     ["setWindowOpenHandler", 'new-window refusal'],
     ["action: 'deny'", 'new windows denied'],
-    ['setPermissionRequestHandler', 'permission refusal'],
+    ['setPermissionRequestHandler((_wc, permission, callback, details) =>\n    callback(security.isAllowedPermission(permission, details && details.requestingUrl, engineOrigin)))', 'permission refusal (only full screen, engine pages)'],
+    ['setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>\n    security.isAllowedPermission(', 'permission check (only full screen, engine pages)'],
+    ["ipcMain.handle('pyphoto:open-photo-window', openPhotoWindow)", 'open photo window handler'],
     ['webRequest.onBeforeRequest', 'request filter (no remote content)'],
     ["ipcMain.handle('pyphoto:pick-folder', pickFolder)", 'folder picker handler'],
     ["ipcMain.handle('pyphoto:show-log-folder', (event) => {\n    if (security.isAllowedUrl(event.senderFrame.url, engineOrigin))", 'Show log folder checks the caller'],
@@ -139,6 +159,10 @@ function checkSecurity() {
     problems.push('src/main.js Show last export folder no longer checks the caller and the folder on disk');
   }
 
+  if (!/async function openPhotoWindow\(event, photoId\) \{\n\s*if \(!security\.isAllowedUrl\(event\.senderFrame\.url, engineOrigin\)\) return \{ ok: false, reason: 'refused' \};\n\s*const url = engine \? security\.photoWindowUrl\(engineOrigin, photoId\) : null;/.test(main)) {
+    problems.push('src/main.js open photo window no longer checks the caller and makes the address itself');
+  }
+
   // 4. The preload exposes the folder picker, Show log folder, Show folder, open photo file and Show last
   // export folder, and nothing else.
   const preload = read('src/preload.js');
@@ -147,8 +171,12 @@ function checkSecurity() {
     problems.push('src/preload.js must expose exactly one bridge, pyphotoDesktop');
   }
   const bridgeFns = (preload.match(/^\s{2}(\w+)\s*:/gm) || []).map((s) => s.trim().replace(/\s*:$/, ''));
-  if (bridgeFns.join(',') !== 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice') {
-    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice only`);
+  const BRIDGE = 'pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice,openPhotoWindow';
+  if (bridgeFns.join(',') !== BRIDGE) {
+    problems.push(`src/preload.js bridge has ${bridgeFns.join(',') || 'nothing'}, must be ${BRIDGE} only`);
+  }
+  if (!/openPhotoWindow: \(photoId\) => ipcRenderer\.invoke\('pyphoto:open-photo-window', Number\.isSafeInteger\(photoId\) \? photoId : 0\)/.test(preload)) {
+    problems.push('src/preload.js openPhotoWindow must pass only a photo ID');
   }
   if (!/showLastExportFolder: \(\) => ipcRenderer\.invoke\('pyphoto:show-last-export-folder'\)/.test(preload)) {
     problems.push('src/preload.js showLastExportFolder must pass nothing from the page');

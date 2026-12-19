@@ -5,7 +5,7 @@
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "./api/client";
-import { combineFilters, makeFilter } from "./api/filters";
+import { combineFilters, isEmptyFilter, makeFilter } from "./api/filters";
 import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { useIssueNav } from "./state/useIssueNav";
@@ -85,6 +85,9 @@ function isTyping(t: EventTarget | null): boolean {
  * There are no menus: the top bar's tabs go to one place each, and every other action lives where
  * it is used (right-click on a photo, the selection bar, the sidebar, the keys).
  */
+/** The sidebar's Review › Similar photos line, marked while Similar photos is shown. */
+const SIMILAR_LINE = "review:similar";
+
 export const COMMAND_HOMES: Record<string, string> = {
   "view.grid": "the Photos tab",
   "albums.editor": "the Albums tab",
@@ -102,7 +105,8 @@ export const COMMAND_HOMES: Record<string, string> = {
   "help.open": "the ? (Help) at the top right",
   "filter.window": "the filter bar's Filter button (Ctrl+F)",
   "filters.saved": "the Albums tab: saved searches are smart albums now",
-  "view.map": "the sidebar's Map (M)",
+  "view.map": "View › Map (M): the photos shown now on the map",
+  "view.map.all": "the sidebar's Map: every photo with a position",
   "actions.needs-review": "the sidebar's Review › Needs review",
   "actions.duplicates": "the sidebar's Review › Duplicates",
   "review.similar": "the sidebar's Review › Similar photos",
@@ -172,6 +176,12 @@ export function PhotoReview() {
   /** The selection of the album open in the Albums tab: the photo screens act on it while it is in front. */
   const [albumSel, setAlbumSel] = useState<Selection | null>(null);
   const [mapScreen, setMapScreen] = useState<MapScreen | null>(null);
+  /** The sidebar's Map shows the whole library; M (View › Map) the photos shown now. */
+  const [mapAll, setMapAll] = useState(false);
+  const openMap = useCallback((all: boolean) => {
+    setMapAll(all);
+    setMapScreen("map");
+  }, []);
   const [exportOpen, setExportOpen] = useState(false); // L1 Album export
   const [sideToken, setSideToken] = useState(0);
   const [showDetails, setShowDetails] = useState(true);
@@ -550,7 +560,7 @@ export function PhotoReview() {
       else if (ctrl && (e.key === "i" || e.key === "I")) setImportView("start");
       else if (st.albumTab) return; // the Albums tab's grid has its own keys: none reach the Photos grid behind it
       else if (!ctrl && e.key === "?") setDialog("keys");
-      else if (!ctrl && (e.key === "m" || e.key === "M")) setMapScreen("map");
+      else if (!ctrl && (e.key === "m" || e.key === "M")) openMap(false);
       else handled = grid.handleKey(e);
       if (handled) e.preventDefault();
     };
@@ -569,6 +579,7 @@ export function PhotoReview() {
   const goTo = (p: Place) => {
     showGrid();
     reviewScreens.close();
+    similar.closeList();
     if (p !== "albums") albumScreens.close();
     if (p !== "utilities") utilitiesScreens.close();
     if (p === "albums") albumScreens.openTab();
@@ -593,10 +604,11 @@ export function PhotoReview() {
     "help.open": () => help.open(),
     "filter.window": () => setFilterWindow(true),
     "filters.saved": () => goTo("albums"),
-    "view.map": () => setMapScreen("map"),
-    "actions.needs-review": reviewScreens.openNeedsReview,
-    "actions.duplicates": reviewScreens.openDuplicates,
-    "review.similar": similar.openList,
+    "view.map": () => openMap(false),
+    "view.map.all": () => openMap(true),
+    "actions.needs-review": () => { similar.closeList(); reviewScreens.openNeedsReview(); },
+    "actions.duplicates": () => { similar.closeList(); reviewScreens.openDuplicates(); },
+    "review.similar": () => { reviewScreens.close(); similar.openList(); },
     "review.location": () => setMapScreen("review"),
     "file.delete-vault": deleteScreens.openVault,
     "albums.new": () => { goTo("photos"); albumScreens.openTab({ kind: "new", smart: false }); },
@@ -623,8 +635,11 @@ export function PhotoReview() {
       />
       {showSidebar && (
         <Sidebar
-          activeKey={reviewScreens.activeKey ?? view.activeKey}
-          onPick={(p, inNewTab) => reviewScreens.pickFromSidebar(p) || void onPick(p, inNewTab)}
+          activeKey={similar.listOpen ? SIMILAR_LINE : (reviewScreens.activeKey ?? view.activeKey)}
+          onPick={(p, inNewTab) => {
+            similar.closeList(); // another line goes back to the photos (or to Needs review's list)
+            if (!reviewScreens.pickFromSidebar(p)) void onPick(p, inNewTab);
+          }}
           refreshToken={sideToken}
           onChanged={changed}
         />
@@ -807,7 +822,8 @@ export function PhotoReview() {
         <Suspense fallback={<div className="map-overlay" />}>
           <MapWindow
             start={mapScreen}
-            query={filter as Record<string, unknown> | null}
+            query={mapAll || !filter || (isEmptyFilter(filter) && filter.include_in_review) ? null : (filter as unknown as Record<string, unknown>)}
+            scopeTitle={view.title}
             onUseArea={(b) => {
               const area = makeFilter([{ type: "rule", kind: "gps_area", area: { shape: "box", ...b } }]);
               setView((v) => ({ ...v, barFilter: combineFilters(v.barFilter, area) }));

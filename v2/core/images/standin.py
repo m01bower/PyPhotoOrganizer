@@ -14,7 +14,7 @@ from typing import Literal, get_args
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import ImageSize, JobId, PhotoId
-from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo
+from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo, VideoFile
 from core.shared import fakes, runtime
 
 THUMB_SIZES: dict[str, int] = {"phone": 160, "small": 200, "medium": 400, "large": 800}
@@ -68,6 +68,35 @@ def get_image(ctx: RequestContext, photo_id: PhotoId, size: Literal["screen", "f
     if size not in IMAGE_SIZES:
         raise invalid("size", "must be screen or full")
     return _render(_photo(photo_id), IMAGE_SIZES[size], "JPEG", size)
+
+
+_VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime"}
+
+
+def _container(brand: bytes, seed: bytes) -> bytes:
+    """A tiny MP4/MOV container with a movie header and no frames: real bytes to stream, not playable."""
+    import struct
+
+    def box(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", 8 + len(payload)) + kind + payload
+    mvhd = box(b"mvhd", bytes(4) + struct.pack(">IIII", 0, 0, 1000, 1000) + struct.pack(">IH", 0x00010000, 0x0100)
+               + bytes(10) + struct.pack(">9I", 0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000) + bytes(24)
+               + struct.pack(">I", 2))
+    return box(b"ftyp", brand + struct.pack(">I", 512) + brand + b"mp42") + box(b"moov", mvhd) + box(b"mdat", seed * 64)
+
+
+def get_video(ctx: RequestContext, photo_id: PhotoId) -> VideoFile:
+    """Stand-in: the sample's video is a small frameless container written to the temp folder (CC-070)."""
+    import tempfile
+    p = _photo(photo_id)
+    if p.media_kind != "video":
+        raise invalid("photo_id", f"photo {photo_id} is not a video")
+    ext = Path(p.file_name).suffix.lower()
+    path = Path(tempfile.gettempdir()) / "pyphoto-standin-videos" / f"{p.file_hash[:16]}{ext}"
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_container(b"qt  " if ext == ".mov" else b"isom", hashlib.sha256(p.file_hash.encode()).digest()))
+    return {"path": str(path), "size": path.stat().st_size, "media_type": _VIDEO_TYPES.get(ext, "video/mp4")}
 
 
 def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAddress:

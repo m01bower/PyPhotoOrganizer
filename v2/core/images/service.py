@@ -61,6 +61,16 @@ class ThumbnailAddress(TypedDict):
     sizes: list[ImageSize]   # the sizes get_thumbnail serves
 
 
+class VideoFile(TypedDict):
+    """A video's own file, for the web layer to stream with range requests (CC-070).
+
+    path is an absolute path on this machine: the web layer serves it at GET/HEAD /video/<photo_id>
+    and it is never stored or shown (the CC-004a exception for files the web layer serves)."""
+    path: str
+    size: int                # bytes
+    media_type: str          # "video/mp4", "video/quicktime", "video/webm", ... from the file's type
+
+
 class ThumbnailCacheInfo(TypedDict):
     """This machine's thumbnail cache."""
     used_bytes: int
@@ -109,6 +119,24 @@ def get_thumbnail_address(ctx: RequestContext, photo_id: PhotoId) -> ThumbnailAd
     Errors: NOT_FOUND.
     """
     return _impl().get_thumbnail_address(ctx, photo_id)
+
+
+@contract
+def get_video(ctx: RequestContext, photo_id: PhotoId) -> VideoFile:
+    """A video's current file, to play in the large view and in its own window (CC-070).
+
+    Why: a video in the grid must play with normal controls; the browser seeks
+    by asking for parts of the file, so the web layer serves it with range
+    requests at GET/HEAD /video/<photo_id>, never under /api.
+    Outcome: the file the photo's images are drawn from (the archive copy, the
+    delete vault copy, or the staging copy while it waits for approval), read
+    only, as it is: no conversion. Whether the browser can decode it (HEVC on
+    Linux often not) is for the screen to find out and explain.
+    Errors: NOT_FOUND (no such photo, or erased), INVALID_INPUT (not a video),
+    PRECONDITION_FAILED (its storage root has no location on this machine),
+    EXTERNAL_FAILED (the file is not there now: its disk is not connected).
+    """
+    return _impl().get_video(ctx, photo_id)
 
 
 @contract

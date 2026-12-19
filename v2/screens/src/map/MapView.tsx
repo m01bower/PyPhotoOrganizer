@@ -33,6 +33,8 @@ const MAX_BUBBLES = 2000;
 interface Props {
   /** The current filter (C8 JSON), so the map shows the same photos as the grid; null for all. */
   query?: Record<string, unknown> | null;
+  /** What query finds, in words ("Needs a date", an album's name): said above the map with Show all photos. */
+  scopeTitle?: string;
   onLocationReview: () => void;
   onMapStorage: () => void;
   /** Use visible area as filter: the visible area becomes the location part of the filter. */
@@ -115,7 +117,8 @@ const PRESET_ICONS: Record<MapPreset, ReactNode> = {
 };
 
 export function MapView({
-  query = null,
+  query: givenQuery = null,
+  scopeTitle,
   onLocationReview,
   onMapStorage,
   onUseArea,
@@ -143,6 +146,11 @@ export function MapView({
   const [bounds, setBounds] = useState<MapBounds | null>(null);
   const yearRef = useRef(year);
   yearRef.current = year;
+  // Opened from a list or an album the map shows only its photos; Show all photos widens it to the library.
+  const [all, setAll] = useState(false);
+  const query = all ? null : givenQuery;
+  /** Photos with a position in the whole library, asked only when the photos shown have none. */
+  const [libraryPlaced, setLibraryPlaced] = useState<number | null | undefined>(undefined);
 
   const load = useCallback(async () => {
     const map = mapRef.current;
@@ -256,6 +264,34 @@ export function MapView({
     return () => window.cancelAnimationFrame(id);
   }, [layout.width, layout.body]);
 
+  // Show all photos (or back): frame the map on the photos now shown and ask again.
+  const firstQuery = useRef(true);
+  useEffect(() => {
+    if (firstQuery.current) {
+      firstQuery.current = false;
+      return;
+    }
+    cache.current.clear();
+    setPicked(null);
+    const map = mapRef.current;
+    if (map) void frameOnPhotos(map, query).catch(() => false).then(() => load());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all]);
+
+  // The photos shown have no position: does the library have some? Then say so, with Show all photos.
+  const scoped = query !== null;
+  const noneHere = !!summary && noPositions(summary);
+  useEffect(() => {
+    if (!scoped || !noneHere) return;
+    let live = true;
+    call("places/get_map_summary", { bounds: { south: -90, west: -180, north: 90, east: 180 }, query: null })
+      .then((s) => live && setLibraryPlaced(s.photos_in_view))
+      .catch(() => live && setLibraryPlaced(null));
+    return () => {
+      live = false;
+    };
+  }, [scoped, noneHere]);
+
   const find = useFindPositions(() => {
     cache.current.clear();
     const map = mapRef.current;
@@ -277,6 +313,25 @@ export function MapView({
           <MapPin size={15} aria-hidden /> Map
         </strong>
         <span className="muted">{summary ? `${photoCount(summary.photos_in_view)} in view` : "Loading…"}</span>
+        {givenQuery !== null && (
+          <span className="map-scope" role="status">
+            {all ? (
+              <>
+                All photos ·{" "}
+                <button className="link" onClick={() => setAll(false)}>
+                  Only {scopeTitle ? `“${scopeTitle}”` : "the photos shown"}
+                </button>
+              </>
+            ) : (
+              <>
+                Only {scopeTitle ? `“${scopeTitle}”` : "the photos shown"} ·{" "}
+                <button className="link" onClick={() => setAll(true)}>
+                  Show all photos
+                </button>
+              </>
+            )}
+          </span>
+        )}
         <span className="spacer" />
         <div className="map-sizes" role="group" aria-label="Map and photos sizes">
           {PRESETS.map((p) => (
@@ -349,6 +404,19 @@ export function MapView({
                   <p>Photos whose camera or phone saved where they were taken show here as numbered bubbles once they are imported.</p>
                   <button className="btn primary map-icon-btn" onClick={importPhotos}>
                     <Download size={14} aria-hidden /> Import photos…
+                  </button>
+                </div>
+              ) : summary && noPositions(summary) && scoped && libraryPlaced === undefined ? (
+                <p className="muted">Looking…</p>
+              ) : summary && noPositions(summary) && scoped && libraryPlaced ? (
+                <div className="map-empty" role="note">
+                  <strong>None of these photos has a position</strong>
+                  <p>
+                    The map shows only {scopeTitle ? `“${scopeTitle}”` : "the photos shown"}, and none of them has a position.{" "}
+                    {photoCount(libraryPlaced)} in the library {libraryPlaced === 1 ? "has" : "have"} one.
+                  </p>
+                  <button className="btn primary map-icon-btn" onClick={() => setAll(true)}>
+                    <MapPin size={14} aria-hidden /> Show all photos on the map
                   </button>
                 </div>
               ) : summary && noPositions(summary) ? (

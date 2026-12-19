@@ -49,6 +49,17 @@ WORK_KEEP = 4     # working copies kept in memory (about 13 MB each at 2400 x 18
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".avi", ".mpg", ".mpeg", ".3gp", ".mts", ".m2ts",
                               ".wmv", ".mkv", ".webm"})
 
+VIDEO_MEDIA_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+                     ".mkv": "video/x-matroska", ".3gp": "video/3gpp", ".avi": "video/x-msvideo",
+                     ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg", ".mts": "video/mp2t",
+                     ".m2ts": "video/mp2t"}
+"""What a video file is sent as (CC-070). Chromium plays by what is inside, not by this name."""
+
+
+def video_media_type(name: str) -> str:
+    return VIDEO_MEDIA_TYPES.get(Path(name).suffix.lower(), "application/octet-stream")
+
+
 # EXIF orientation -> the Pillow transpose that shows it upright, and that turn as a matrix on (x, y), y down.
 _OPS: dict[int, Image.Transpose | None] = {
     1: None, 2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180,

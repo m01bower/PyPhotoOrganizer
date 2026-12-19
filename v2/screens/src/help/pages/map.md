@@ -1,6 +1,6 @@
 ## The map
 
-Press `M` (or click **Map** in the sidebar) to see where the photos in view were taken. Numbered bubbles split as you zoom in. Click a bubble to see its photos on the right; double-click it to zoom in; `Space` opens the large view. Click a year in the bar along the bottom to show only that year; **All** shows them all again. The map says how many photos have no position.
+Click **Map** in the sidebar to see where all your photos were taken. Press `M` to see only the photos shown now (a list, an album, a search): the top of the map says so, and **Show all photos** shows the whole library. Numbered bubbles split as you zoom in. Click a bubble to see its photos on the right; double-click it to zoom in; `Space` opens the large view. Click a year in the bar along the bottom to show only that year; **All** shows them all again. The map says how many photos have no position.
 
 The map works offline for the whole world down to town level. **Map storage** in the map window lists the street-level areas downloaded for the places in your photos, with Remove and **Add an area…**.
 

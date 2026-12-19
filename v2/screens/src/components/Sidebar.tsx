@@ -344,7 +344,7 @@ const reviewLoader =
       { id: "review:duplicates", label: "Duplicates", count: dup?.count, hasChildren: false, icon: <Copy size={ICON} aria-hidden="true" />, run: menu("actions.duplicates"), opens: true, activeKey: dup?.id },
     ];
     if (on("similar_photos")) {
-      items.push({ id: "review:similar", label: "Similar photos", count: similar?.count, hasChildren: false, icon: <Images size={ICON} aria-hidden="true" />, run: menu("review.similar"), opens: true });
+      items.push({ id: "review:similar", label: "Similar photos", count: similar?.count, hasChildren: false, icon: <Images size={ICON} aria-hidden="true" />, run: menu("review.similar"), opens: true, activeKey: "review:similar" });
     }
     if (on("map_places")) {
       items.push({ id: "review:location", label: "Location review", hasChildren: false, icon: <MapPin size={ICON} aria-hidden="true" />, run: menu("review.location"), opens: true });
@@ -670,7 +670,7 @@ export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged
       {mapOn && (
         <section className="box side-link">
           <div className="box-head">
-            <button className="box-toggle" onClick={menu("view.map")}>
+            <button className="box-toggle" onClick={menu("view.map.all")} title="Every photo with a position, on the map">
               <MapPin size={ICON} aria-hidden="true" />
               <span className="box-title">Map</span>
             </button>
