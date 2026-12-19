@@ -18,7 +18,8 @@ from typing import Any, Literal
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response,
+                               StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -30,8 +31,9 @@ import core.images.service as images
 import core.places.service as places
 from core.shared.runtime import NotBuilt
 
-from api.routes import (API_PREFIX, FILE_FUNCTIONS, IMAGE_FUNCTIONS, IMAGE_PATH, IMAGE_PREFIX, MAPS_PATH,
-                        VIDEO_FUNCTIONS, VIDEO_PATH, FunctionRoute, published_functions)
+from api.routes import (API_PREFIX, CONVERTED_VIDEO_FUNCTIONS, FILE_FUNCTIONS, IMAGE_FUNCTIONS, IMAGE_PATH,
+                        IMAGE_PREFIX, MAPS_PATH, VIDEO_FUNCTIONS, VIDEO_PATH, VIDEO_PLAY_PATH, FunctionRoute,
+                        published_functions)
 from api.security import KEY_COOKIE, KEY_HEADER, LAUNCH_PATH, Guard
 
 log = logging.getLogger("api")
@@ -71,6 +73,30 @@ def _run(ctx: RequestContext, call: Any) -> Response:
         log.exception("request %s failed", ctx.request_id)
         return _error(500, INTERNAL_ERROR, "the engine hit a problem; the details are in its log",
                       {"request_id": ctx.request_id})
+
+
+def _bytes_with_ranges(data: bytes, media_type: str, range_header: str | None, head: bool = False) -> Response:
+    """Bytes held in memory, whole or the one range asked for (bytes=a-b, a-, -n), so a player can seek."""
+    total = len(data)
+    headers = {"Cache-Control": "private, no-cache", "Accept-Ranges": "bytes"}
+    spec = (range_header or "").strip()
+    if spec.startswith("bytes=") and "," not in spec:
+        first, _, last = spec[6:].partition("-")
+        try:
+            if first == "":
+                start, end = max(total - int(last), 0), total - 1
+            else:
+                start, end = int(first), (int(last) if last else total - 1)
+        except ValueError:
+            start, end = 0, total - 1
+        end = min(end, total - 1)
+        if start > end or start >= total:
+            return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{total}"})
+        part = data[start:end + 1]
+        return Response(b"" if head else part, status_code=206, media_type=media_type,
+                        headers={**headers, "Content-Range": f"bytes {start}-{end}/{total}",
+                                 "Content-Length": str(len(part))})
+    return Response(b"" if head else data, media_type=media_type, headers={**headers, "Content-Length": str(total)})
 
 
 def _sign_in_page(status: int, title: str, text: str) -> HTMLResponse:
@@ -189,7 +215,7 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
         return response
 
     for route in app.state.routes:
-        if (route.module, route.name) in IMAGE_FUNCTIONS | FILE_FUNCTIONS | VIDEO_FUNCTIONS:
+        if (route.module, route.name) in IMAGE_FUNCTIONS | FILE_FUNCTIONS | VIDEO_FUNCTIONS | CONVERTED_VIDEO_FUNCTIONS:
             continue
         methods = ["POST", "GET"] if route.allows_get else ["POST"]
         app.add_api_route(route.path, _function_endpoint(route, source), methods=methods,
@@ -217,6 +243,26 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
             found = images.get_video(ctx, photo_id)
             return FileResponse(found["path"], media_type=found["media_type"],
                                 headers={"Cache-Control": "private, no-cache"})
+
+        return await run_in_threadpool(_run, ctx, call)
+
+    @app.api_route(VIDEO_PLAY_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+    async def converted_video(request: Request, photo_id: int, size: Literal["small", "full"]) -> Response:
+        """A video converted for playing (CC-075: images.get_converted_video): streamed while ffmpeg makes
+        it, so playback starts at once; once whole in memory, served with range requests so the player
+        can seek. Nothing is written to disk."""
+        ctx = RequestContext.new(source)
+
+        def call() -> Response:
+            found = images.get_converted_video(ctx, photo_id, size)
+            headers = {"Cache-Control": "private, no-cache", "Accept-Ranges": "none"}
+            if found["whole"] is not None:
+                return _bytes_with_ranges(found["whole"], found["media_type"], request.headers.get("range"),
+                                          head=request.method == "HEAD")
+            if request.method == "HEAD":
+                found["chunks"].close()
+                return Response(status_code=200, media_type=found["media_type"], headers=headers)
+            return StreamingResponse(found["chunks"], media_type=found["media_type"], headers=headers)
 
         return await run_in_threadpool(_run, ctx, call)
 

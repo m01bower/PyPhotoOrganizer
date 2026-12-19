@@ -37,6 +37,7 @@ from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import utc_now
 from core.shared import audit_route, runtime, storage
 from core.storage import _roots
+from core.shared.places import system_folder_reason
 
 if TYPE_CHECKING:
     from core.storage.service import SetupFolder, SetupFolderCheck, SetupState, StorageRoot
@@ -142,6 +143,8 @@ def _path_problem(text: Any) -> tuple[Path | None, str | None]:
     if not _roots._is_absolute(t):
         return None, "choose a folder: its full path is needed, such as /home/you/Pictures or D:\\Photos"
     path = Path(os.path.normpath(t))
+    if (why := system_folder_reason(str(path))) is not None:
+        return path, why
     if path.exists() and not path.is_dir():
         return path, "that is a file, not a folder"
     if _on_network(path):
@@ -434,4 +437,7 @@ def run(ctx: RequestContext, folders: Any, use_anyway: Any) -> list[StorageRoot]
     except BaseException:
         _remove(made)
         raise
+    from core.storage import _find
+    for rid, c in zip(ids, checks):
+        _find.mark(rid, Path(c["path"]))   # the library's mark, so a renamed base folder is found again (CC-083)
     return [_roots.get_root(i) for i in ids]

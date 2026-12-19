@@ -125,7 +125,7 @@ describe("Issues box", () => {
     expect(box).toHaveClass("red");
     expect(await within(box).findByText("The dates disagree")).toBeInTheDocument();
     expect(within(box).getByText("Which date is right?")).toBeInTheDocument();
-    expect(within(box).getByText("Clock never set")).toBeInTheDocument();
+    expect(within(box).getAllByText("Date/time never set").length).toBeGreaterThan(0);
     expect(within(box).getByRole("button", { name: "Use 15 June 2019, 10:08" })).toBeInTheDocument();
     fireEvent.click(within(box).getByRole("button", { name: "Next photo with an issue" }));
     expect(stepped).toBe(1);
@@ -184,7 +184,7 @@ describe("large view", () => {
     const large = await screen.findByRole("dialog", { name: "Large photo view" });
     expect(await within(large).findByText("Farmhouse at sunset")).toBeInTheDocument();
     expect(large).toHaveTextContent("Siena");
-    expect(within(large).getByRole("button", { name: /Camera clock never set/ })).toBeInTheDocument();
+    expect(within(large).getByRole("button", { name: /Date\/time never set/ })).toBeInTheDocument();
     // D opens the date choice in the details: this date question has nothing to choose from, so Enter the date
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
@@ -232,6 +232,8 @@ describe("several photos chosen", () => {
     fireEvent.click(within(pop).getByRole("button", { name: "Use June 2019 for 2 photos" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [1, 2], date: { value: "2019-06", precision: "month" } }]));
     const details = screen.getByRole("complementary", { name: "Details" });
-    expect(within(details).getByRole("button", { name: /Underwater fix/ })).toBeInTheDocument();
+    // CC-081: the edits are in the tool bar under the photos now, not in the details panel
+    expect(within(details).queryByRole("button", { name: /Underwater fix/ })).toBeNull();
+    expect(within(screen.getByRole("toolbar", { name: "Tool bar" })).getByRole("button", { name: /Underwater fix/ })).toBeInTheDocument();
   });
 });

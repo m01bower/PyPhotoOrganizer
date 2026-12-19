@@ -31,6 +31,7 @@ export type CropShape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" |
 export type CropSuggestionKind = "corners" | "border" | "framing";
 export type DateFlag = "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier";
 export type DateSource = "camera" | "iptc" | "xmp" | "video" | "gps" | "sidecar" | "filename" | "folder" | "neighbours" | "os" | "operator";
+export type DateUnknown = "before_1900" | "before_1950" | "no_idea";
 export type Decision = "keep" | "reject" | "linked_edit" | "separate";
 export type DraftChangeType = "create" | "rename" | "move" | "delete" | "convert" | "merge" | "set_settings" | "add_photos" | "remove_photos" | "reorder";
 export type DuplicateListKind = "nothing_to_choose" | "needs_operator";
@@ -41,6 +42,7 @@ export type ExportPicture = "edited" | "original";
 export type ExportedKind = "exported_copy" | "edited_elsewhere" | "new_version";
 export type Feature = "review_before_archive" | "date_names" | "similar_photos" | "map_places" | "holidays" | "ratings_labels" | "tags" | "underwater_fix" | "write_into_files" | "google_photos_export";
 export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKept" | "Queued" | "Approved" | "Archived" | "Rejected";
+export type FoundBy = "marker" | "files" | "name";
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
 export type GroupLevel = "year" | "month" | "day" | "holiday" | "country" | "region" | "city" | "original_folder" | "folder" | "camera" | "import_session" | "album" | "tag" | "rating" | "colour_label" | "date_level" | "issue" | "review_status" | "duplicate_group" | "camera_batch" | "time_cluster";
 export type GroupStatus = "open" | "settled" | "kept_all";
@@ -89,6 +91,10 @@ export type TreeName = "library" | "needs_review" | "archive_folders" | "places"
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup" | "Advanced";
 export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
+export type VideoConverterState = "ready" | "not_found" | "no_hevc" | "no_h264" | "no_aac";
+export type VideoSize = "small" | "full";
+export type WatchedAlbumMode = "none" | "album" | "folder_tree";
+export type WatchedWhen = "schedule" | "manual";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
 
@@ -186,6 +192,7 @@ export interface AlbumExport {
   last_refresh: string | null;
   last_rebuild: string | null;
   no_rules: AllPhotos | null;
+  upright: boolean;
 }
 
 /** Any subset; keys left out are not changed. */
@@ -198,6 +205,7 @@ export interface AlbumExportChange {
   copy_name_mode?: CopyNameMode;
   copy_name_template?: string;
   sync_deletions?: boolean;
+  upright?: boolean;
 }
 
 /** One folder of a folder-tree album (CC-067), as the album shows it. */
@@ -357,6 +365,29 @@ export interface BackupEstimate {
   words: string;
 }
 
+/** The suggestion of "Where should your backup go?" (CC-077). */
+export interface BackupPlace {
+  folder: string | null;
+  name: string;
+  disk: string | null;
+  other_disk: boolean;
+  free_bytes: number | null;
+  words: string;
+  why: string;
+}
+
+/** Whether a place can hold the backup, before it is chosen. */
+export interface BackupPlaceCheck {
+  folder: string;
+  exists: boolean;
+  same_disk: boolean;
+  warning: string | null;
+  problem: string | null;
+  free_bytes: number | null;
+  backup_here: boolean;
+  whole_disk: boolean;
+}
+
 /** One thing that is wrong, in plain words, with what to do. */
 export interface BackupProblem {
   kind: ProblemKind;
@@ -437,6 +468,7 @@ export interface BackupStatus {
   problem_count: number;
   refusal: BackupRefusal | null;
   warnings: string[];
+  folder_asked: boolean;
 }
 
 /** Result of every batch change: how many changed, plus any that failed and why. Items that already had the value count as neither changed nor failed. */
@@ -508,6 +540,13 @@ export interface ClockShiftBatch {
   reference: "gps" | "folder";
   photo_count: number;
   sample_photo_ids: number[];
+}
+
+/** A video converted to H.264/AAC MP4 for playing (CC-075), for the web layer only: whole is the finished clip from memory (served with range requests), else chunks streams it as it is made (a fragmented MP4, so playback starts at once). */
+export interface ConvertedVideo {
+  media_type: string;
+  whole: Blob | null;
+  chunks: unknown | null;
 }
 
 export interface CopiesSimilarMember {
@@ -710,7 +749,7 @@ export interface DateReview {
 
 /** The newest decision on a photo. */
 export interface DecisionInfo {
-  kind: "date" | "suggestion" | "evidence" | "no_date" | "time_shift";
+  kind: "date" | "suggestion" | "evidence" | "no_date" | "time_shift" | "date_unknown";
   user_id: number;
   decided: string;
   replaced: string;
@@ -1072,6 +1111,17 @@ export interface FiltersAlbumEffect {
   after: number;
 }
 
+/** A missing folder and what a search below the chosen folder found for it (CC-083). */
+export interface FolderFound {
+  root_id: number;
+  kind: SetupKind;
+  name: string;
+  last_path: string | null;
+  found_path: string | null;
+  found_by: FoundBy | null;
+  problem: string | null;
+}
+
 /** Move to folder: how many photos moved or joined (photos already there count as neither moved nor failed). */
 export interface FolderMoveResult {
   changed: number;
@@ -1088,6 +1138,13 @@ export interface FolderReliabilityInfo {
   dated: number;
   reliability: number;
   summary: string;
+}
+
+export interface FolderSearch {
+  folder: string;
+  folders: FolderFound[];
+  found: number;
+  still_missing: number;
 }
 
 export interface FoundPhotos {
@@ -1520,6 +1577,14 @@ export interface MigrationReport {
   archive_read: ArchiveRead | null;
 }
 
+/** One of the four folders in use that this computer cannot find now (CC-083). */
+export interface MissingFolder {
+  root_id: number;
+  kind: SetupKind;
+  name: string;
+  last_path: string | null;
+}
+
 export interface NamePreview {
   photo_id: number;
   old_name: string;
@@ -1748,6 +1813,10 @@ export interface PhotoSummary {
   stack_id: number | null;
   title?: string | null;
   caption?: string | null;
+  date_unknown?: DateUnknown | null;
+  live_motion_id?: number | null;
+  duration_seconds?: number | null;
+  motion_without_photo?: boolean;
 }
 
 export interface PhotoTag {
@@ -2490,11 +2559,31 @@ export interface VaultPurgePreview {
   oldest_deleted: string | null;
 }
 
+/** The video converter: the computer's own ffmpeg (nothing is bundled). platform says which computer the engine runs on ("linux", "windows", "mac", "other"), so the screen gives the right way to get it. */
+export interface VideoConverter {
+  state: VideoConverterState;
+  platform: "linux" | "windows" | "mac" | "other";
+}
+
 /** A video's own file, for the web layer to stream with range requests (CC-070). */
 export interface VideoFile {
   path: string;
   size: number;
   media_type: string;
+}
+
+/** How a video can play (CC-075). media_type is the file's type with its codecs ('video/mp4; codecs="hvc1.1.6.L120.90, mp4a.40.2"'), for the screen to ask its browser (canPlayType, MediaCapabilities); plays_in_app says whether the desktop app's own Chromium plays it (never HEVC, AVI or WMV); can_convert whether a playable copy can be made here (the computer's ffmpeg can), served at videoPlayPath(photo_id, size) with converted_media_type. Codecs are ffmpeg's names ("hevc", "h264"); None when unknown (no ffmpeg). */
+export interface VideoPlayback {
+  photo_id: number;
+  media_type: string;
+  video_codec: string | null;
+  audio_codec: string | null;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  plays_in_app: boolean;
+  can_convert: boolean;
+  converted_media_type: string;
 }
 
 export interface ViewerTab {
@@ -2544,6 +2633,48 @@ export interface WaitingPhoto {
 export interface WaitingWork {
   utility: UtilityKey;
   count: number;
+}
+
+/** A folder chosen under Utilities › Watched folders, with its own settings (CC-077). */
+export interface WatchedFolder {
+  watch_id: number;
+  root_id: number;
+  name: string;
+  folder: string | null;
+  is_reachable: boolean;
+  new_photo_count: number | null;
+  album_mode: WatchedAlbumMode;
+  album_id: number | null;
+  album_name: string | null;
+  album_clash: AlbumClash | null;
+  originals: OriginalsMode;
+  owner_id: number;
+  review_first: boolean;
+  run_when: WatchedWhen;
+  enabled: boolean;
+  last_run: string | null;
+  last_run_words: string | null;
+}
+
+/** Any of a watched folder's settings; keys left out are not changed. */
+export interface WatchedFolderChanges {
+  name?: string;
+  album_mode?: WatchedAlbumMode;
+  album_id?: number | null;
+  originals?: OriginalsMode;
+  owner_id?: number;
+  review_first?: boolean;
+  run_when?: WatchedWhen;
+  enabled?: boolean;
+}
+
+/** The Watched folders utility's list and its last run. */
+export interface WatchedFolders {
+  folders: WatchedFolder[];
+  review_available: boolean;
+  last_job_id: number | null;
+  last_run: string | null;
+  last_run_words: string[];
 }
 
 /** What new weights would do, before anything changes. */
@@ -2768,12 +2899,16 @@ export interface ApiFunctions {
   "audit/start_export_audit": { params: { cutoff: string }; result: number };
   /** Remove audit entries and import log rows before a cutoff day, after they were exported. */
   "audit/start_purge_audit": { params: { cutoff: string; export_job_id: number }; result: number };
+  /** Whether a place can hold the backup, and whether it is on the library's own disk. Never writes. */
+  "backup/check_backup_place": { params: { location: string }; result: BackupPlaceCheck };
   /** After a refusal (older or different database): keep everything in the backup folder and back this database up as a separate line of snapshots from now on. */
   "backup/create_backup_line": { params: {  }; result: BackupStatus };
   /** This computer's backup settings (the folder, schedule, speed and history). */
   "backup/get_backup_settings": { params: {  }; result: BackupSettings };
   /** How the backup stands, in plain words. */
   "backup/get_backup_status": { params: {  }; result: BackupStatus };
+  /** Where the backup could go: a folder PyPhotoOrganizer-Backup at the top of the connected disk with the most room that is not a disk the library is on (CC-077); made by set_backup_place(disk, make_folder=True) (CC-078). Never writes. */
+  "backup/get_backup_suggestion": { params: {  }; result: BackupPlace };
   /** The snapshots in the backup folder, newest first (every line), for Restore…. */
   "backup/list_backup_snapshots": { params: { cursor?: string | null; page_size?: number | null }; result: Page<BackupSnapshot> };
   /** What the next backup would copy, and how long it may take (the first backup's estimate). */
@@ -2782,6 +2917,10 @@ export interface ApiFunctions {
   "backup/restore_file_from_backup": { params: { root_id: number; relative_path: string }; result: RestoredFile };
   /** Choose the backup folder (a mounted share of the home server, or a disk). */
   "backup/set_backup_folder": { params: { location: string }; result: BackupStatus };
+  /** Later, in "Where should your backup go?": the window is not shown again at start, and the main window's reminder shows (status remind) until a folder is chosen. */
+  "backup/set_backup_later": { params: {  }; result: BackupStatus };
+  /** Answer "Which folder should the backup be in?": the folder check_backup_place names becomes the backup folder, used exactly as it is (CC-078). The app makes a folder only for a whole disk with make_folder (exactly one: <disk>/PyPhotoOrganizer-Backup), or the one folder typed whose parent is there. Nothing is backed up by this call. */
+  "backup/set_backup_place": { params: { location: string; same_disk_ok?: boolean; make_folder?: boolean }; result: BackupStatus };
   /** Change the schedule, speed, history kept, deleted-file grace, check interval or reminder. */
   "backup/set_backup_settings": { params: { changes: BackupSettingsChanges }; result: BackupSettings };
   /** Check the whole backup now: read every file in the backup folder and compare its SHA-256 (job backup_check; resumable). A damaged or missing file is copied again from this computer when it still has it, and reported. */
@@ -2817,7 +2956,7 @@ export interface ApiFunctions {
   /** Check photos back in from where they were checked out. */
   "checkout/start_check_in": { params: { check_out_ids: number[] }; result: number };
   /** Export photos with their sidecars to a folder; with check_out, check each one out. */
-  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture; upright?: boolean }; result: number };
+  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture; motion?: boolean; upright?: boolean }; result: number };
   /** Every copy of one photo ever found, kept first (details panel, Copies view). */
   "copies/get_copy_group": { params: { photo_id: number }; result: CopyGroup };
   /** The photo filter's settings, with the camera override (Settings, Import page). */
@@ -2970,6 +3109,8 @@ export interface ApiFunctions {
   "filters/update_saved_filter": { params: { filter_id: number; name?: string | null; filter?: Filter | null; description?: string | null; group_by?: GroupLevel[] | null; sort?: SortKey[] | null }; result: SavedFilterSaved };
   /** Keep a tab's filter, grouping, sort, selection, scroll position, pin or place. */
   "filters/update_viewer_tab": { params: { tab_id: number; changes: ViewerTabChange }; result: ViewerTab };
+  /** A video, or a Live Photo's motion, converted on play to H.264/AAC MP4 (CC-075). */
+  "images/get_converted_video": { params: { photo_id: number; size?: VideoSize }; result: ConvertedVideo };
   /** Every metadata field in a photo's or video's file: All file information (Ctrl+I, CC-072). */
   "images/get_file_info": { params: { photo_id: number }; result: FileInfo };
   /** A photo drawn at screen size for the large view, or at full size when zooming in. */
@@ -2982,12 +3123,18 @@ export interface ApiFunctions {
   "images/get_thumbnail_cache": { params: {  }; result: ThumbnailCacheInfo };
   /** A video's current file, to play in the large view and in its own window (CC-070). */
   "images/get_video": { params: { photo_id: number }; result: VideoFile };
+  /** Whether this computer's own ffmpeg can convert videos for playing (CC-075): Settings › General. */
+  "images/get_video_converter": { params: {  }; result: VideoConverter };
+  /** What a video's file holds and how it can play (CC-075). */
+  "images/get_video_playback": { params: { photo_id: number }; result: VideoPlayback };
   /** Set this machine's thumbnail cache limit in megabytes (100 to 1,000,000). */
   "images/set_thumbnail_cache_limit": { params: { limit_mb: number }; result: ThumbnailCacheInfo };
   /** Rebuild thumbnails for some photos, or for the whole archive when photo_ids is None. */
   "images/start_rebuild_thumbnails": { params: { photo_ids?: number[] | null }; result: number };
   /** Add a folder, card or phone to import from, as chosen in the folder picker. */
   "imports/add_import_source": { params: { folder: string; name?: string | null; kind?: SourceKind }; result: ImportSource };
+  /** Watch a folder chosen in the folder picker (Add a watched folder), with its settings. */
+  "imports/add_watched_folder": { params: { folder: string; changes?: WatchedFolderChanges | null }; result: WatchedFolder };
   /** One import: its choices, state, totals and the "Safe to delete the originals" line. */
   "imports/get_import_session": { params: { session_id: string }; result: ImportSession };
   /** The import settings: media file endings, sidecar endings, speed and folder names to skip. */
@@ -3004,10 +3151,14 @@ export interface ApiFunctions {
   "imports/list_metadata_evidence": { params: { photo_id: number; origin?: EvidenceOrigin | null; sidecar_id?: number | null; text?: string | null; cursor?: string | null; page_size?: number | null }; result: Page<EvidenceLine> };
   /** Every sidecar of a photo with its link strength and stale flag, and each version written on export or read on check-in (never more than a few dozen). */
   "imports/list_sidecars": { params: { photo_id: number }; result: SidecarInfo[] };
+  /** The watched folders, in name order, with their settings and the last run's result (CC-077). */
+  "imports/list_watched_folders": { params: {  }; result: WatchedFolders };
   /** What an import with these choices would find, without importing (Ready to import). */
   "imports/preview_import": { params: { request: ImportRequest }; result: ImportPreview };
   /** Take a source off the list. Its past imports and their history stay. */
   "imports/remove_import_source": { params: { root_id: number }; result: null };
+  /** Stop watching a folder. Its import source, past imports and history stay. */
+  "imports/remove_watched_folder": { params: { watch_id: number }; result: null };
   /** Which file endings are media (D-21). Endings are stored lower case with the dot. */
   "imports/set_file_endings": { params: { endings: string[] }; result: string[] };
   /** The default speed: Background, Normal or Full. */
@@ -3022,8 +3173,10 @@ export interface ApiFunctions {
   "imports/start_import": { params: { request: ImportRequest }; result: number };
   /** Run the import again for failed files of a session (Try again in Import history). */
   "imports/start_retry_import_files": { params: { session_id: string; file_ids: number[]; which?: "failed" | "filtered" }; result: number };
-  /** Import what is new in every enabled source that can be reached now (Watched folders utility). */
-  "imports/start_watched_folders": { params: {  }; result: number };
+  /** Import what is new in each watched folder that is on and can be reached now (Watched folders utility). */
+  "imports/start_watched_folders": { params: { scheduled?: boolean }; result: number };
+  /** Change a watched folder's settings; each change is recorded through the audit route. */
+  "imports/update_watched_folder": { params: { watch_id: number; changes: WatchedFolderChanges }; result: WatchedFolder };
   /** Stop a job. A queued or paused job stops at once; a running one after its current batch, keeping everything already saved. */
   "jobs/cancel_job": { params: { job_id: number }; result: JobStatus };
   /** One job's state, progress and result. */
@@ -3164,6 +3317,8 @@ export interface ApiFunctions {
   "review/preview_time_shift": { params: { photo_ids: number[]; shift: TimeShift; cursor?: string | null; page_size?: number | null }; result: TimeShiftPreview };
   /** Dismiss photos from the spot-check queue without changing their date; None dismisses the whole queue. */
   "review/remove_from_spot_check": { params: { photo_ids?: number[] | null }; result: BatchResult };
+  /** Say the date is not known, on purpose (CC-082): "before_1900" (Before 1900), "before_1950" (Old photo, before 1950) or "no_idea" (No idea at all). */
+  "review/set_date_unknown": { params: { photo_ids: number[]; about: DateUnknown }; result: BatchResult };
   /** Say there is no date to find (a scan with nothing written on it, a web image, a graphic). */
   "review/set_no_date": { params: { photo_ids: number[] }; result: BatchResult };
   /** Set the spot-check rate (1 in N; 0 switches it off). Photos already in the queue stay. */
@@ -3214,12 +3369,16 @@ export interface ApiFunctions {
   "storage/get_storage_root": { params: { root_id: number }; result: StorageRoot };
   /** Whether videos are stored on their own video disks (off by default). */
   "storage/get_videos_on_own_disks": { params: {  }; result: boolean };
+  /** The photo archive, videos, prior revisions and delete vault folders in use that this computer cannot find now (CC-083): no place known here, or the place is not there (a renamed or moved base folder, a disk not connected). Empty when all are there. */
+  "storage/list_missing_folders": { params: {  }; result: MissingFolder[] };
   /** The roots in use (not retired) that this machine has no location for. */
   "storage/list_missing_root_locations": { params: { cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
   /** Every storage root, or only one kind, archive and video disks in fill order. */
   "storage/list_storage_roots": { params: { kind?: RootKind | null; cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
   /** Look at a folder chosen for the database without changing anything (CC-059). */
   "storage/preview_database_place": { params: { folder: string; photo_folders?: string[] | null }; result: DatabaseCheck };
+  /** Look for every missing folder below the one folder the operator points to, without changing anything (CC-083). */
+  "storage/preview_find_folders": { params: { folder: string }; result: FolderSearch };
   /** How many files Move into standard layout would move, with a sample. */
   "storage/preview_move_into_standard_layout": { params: {  }; result: LayoutPreview };
   /** The full folder set_root_place would use, to show before saving (CC-026). */
@@ -3230,6 +3389,8 @@ export interface ApiFunctions {
   "storage/preview_vault_own_folder": { params: { root_id: number }; result: TidyPreview };
   /** Move the library's database into a folder, by a checked copy, then switch (CC-059). */
   "storage/set_database_place": { params: { folder: string }; result: DatabaseMove };
+  /** Search as preview_find_folders does and use every folder found from now on (CC-083). */
+  "storage/set_found_folders": { params: { folder: string }; result: FolderSearch };
   /** Say where a storage root is on this machine (D-30: the one path this module takes). */
   "storage/set_root_location": { params: { root_id: number; location: string }; result: StorageRoot };
   /** Use a place chosen by hand for the delete vault or prior revisions from now on (CC-026). */
@@ -3339,6 +3500,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "audit/list_import_log",
   "backup/get_backup_settings",
   "backup/get_backup_status",
+  "backup/get_backup_suggestion",
   "backup/list_backup_snapshots",
   "checkout/get_check_out",
   "checkout/get_last_export",
@@ -3381,6 +3543,8 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "images/get_file_info",
   "images/get_thumbnail_address",
   "images/get_thumbnail_cache",
+  "images/get_video_converter",
+  "images/get_video_playback",
   "imports/get_import_session",
   "imports/get_import_settings",
   "imports/list_event_clues",
@@ -3389,6 +3553,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "imports/list_import_sources",
   "imports/list_metadata_evidence",
   "imports/list_sidecars",
+  "imports/list_watched_folders",
   "jobs/get_job",
   "jobs/list_jobs",
   "merge/get_duplicate_rules",
@@ -3427,6 +3592,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "storage/get_setup",
   "storage/get_storage_root",
   "storage/get_videos_on_own_disks",
+  "storage/list_missing_folders",
   "storage/list_missing_root_locations",
   "storage/list_storage_roots",
   "underwater/get_depth_map",
@@ -3460,4 +3626,10 @@ export function imagePath(photoId: number, fileHash: string, thumbnailVersion: n
 /** Where a video's own file streams from, with range requests (CC-070): the <video> element's src. */
 export function videoPath(photoId: number): string {
   return `${VIDEO_BASE}/${photoId}`;
+}
+
+/** A video converted for playing (CC-075): H.264/AAC MP4, small (at most 720 pixels on its shorter
+ * side) or full size; it streams as it is made. */
+export function videoPlayPath(photoId: number, size: VideoSize): string {
+  return `${VIDEO_BASE}/${photoId}/play/${size}`;
 }

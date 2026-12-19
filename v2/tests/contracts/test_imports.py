@@ -207,11 +207,45 @@ def test_set_source_owner(impl, ctx):
     assert _code(imports.set_source_owner, ctx, 999, 1) is ErrorCode.NOT_FOUND
 
 
-def test_watched_folders_import_every_reachable_source(impl, ctx):
+def test_nothing_is_watched_until_chosen(impl, ctx):                  # CC-077: Import is one-time
+    assert imports.list_watched_folders(ctx)["folders"] == []
     job = _finish(ctx, imports.start_watched_folders(ctx))
-    assert job["type"] == "auto_import"
-    names = {imports.get_import_session(ctx, sid)["source_name"] for sid in job["result"]["session_ids"]}
-    assert "Old laptop" not in names and names                 # not connected: skipped
+    assert job["type"] == "auto_import" and job["result"]["session_ids"] == []
+
+
+def test_a_watched_folder_runs_with_its_own_settings(impl, ctx, tmp_path):      # CC-077
+    from tests.photo_factory import make_photo
+    folder = tmp_path / "Scanner"
+    make_photo(folder / "Xmas" / "a.jpg", taken="2021-12-24 10:00:00")
+    wait = imports.list_watched_folders(ctx)["review_available"]
+    w = imports.add_watched_folder(ctx, str(folder), {"run_when": "manual", "review_first": wait})
+    assert (w["name"], w["album_mode"], w["originals"], w["enabled"], w["run_when"]) == \
+        ("Scanner", "none", "copy", True, "manual")
+    assert w["review_first"] is wait and w["folder"] and w["is_reachable"]
+    assert _code(imports.add_watched_folder, ctx, str(folder)) is ErrorCode.CONFLICT
+    assert w["root_id"] in [s["root_id"] for s in imports.list_import_sources(ctx)["items"]]
+
+    scheduled = _finish(ctx, imports.start_watched_folders(ctx, scheduled=True))   # only when run: not scheduled
+    assert scheduled["result"]["session_ids"] == []
+    job = _finish(ctx, imports.start_watched_folders(ctx))
+    [sid] = job["result"]["session_ids"]
+    session = imports.get_import_session(ctx, sid)
+    assert session["source_root_id"] == w["root_id"]
+    if wait:                                                       # wait for approval is honoured
+        assert session["totals"]["waiting"] >= 1 and session["totals"]["added"] == 0
+    assert len(job["result"]["words"]) == 1 and "Scanner" in job["result"]["words"][0]
+    listed = imports.list_watched_folders(ctx)
+    assert listed["folders"][0]["last_run_words"] == job["result"]["words"][0]
+
+    off = imports.update_watched_folder(ctx, w["watch_id"], {"enabled": False, "originals": "move"})
+    assert off["enabled"] is False and off["originals"] == "move"
+    assert _code(imports.update_watched_folder, ctx, w["watch_id"], {"album_mode": "album"}) is ErrorCode.INVALID_INPUT
+    assert _code(imports.update_watched_folder, ctx, w["watch_id"], {"when": "now"}) is ErrorCode.INVALID_INPUT
+    assert _code(imports.update_watched_folder, ctx, 999, {"enabled": True}) is ErrorCode.NOT_FOUND
+    imports.remove_watched_folder(ctx, w["watch_id"])
+    assert imports.list_watched_folders(ctx)["folders"] == []
+    assert w["root_id"] in [s["root_id"] for s in imports.list_import_sources(ctx)["items"]]   # the source stays
+    assert _code(imports.remove_watched_folder, ctx, w["watch_id"]) is ErrorCode.NOT_FOUND
 
 
 def test_preview_says_how_much_it_copies_and_how_many_album_folders(impl, ctx):    # CC-008

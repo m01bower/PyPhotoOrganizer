@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { EnsuredRoot, SpecialKind } from "../api/types";
-import { desktopFolderPicker } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import "./place.css";
 
 const plain = (e: unknown): string => (e instanceof ApiCallError ? e.plain : e instanceof Error ? e.message : String(e));
@@ -26,7 +26,7 @@ export function PlaceChooser({ kind, label, onDone }: {
   /** Saved: the root now in use and the full folder it uses. */
   onDone: (r: EnsuredRoot, place: string) => void;
 }) {
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const [typed, setTyped] = useState("");
   const [chosen, setChosen] = useState<{ folder: string; place: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export function PlaceChooser({ kind, label, onDone }: {
       return;
     }
     try {
-      const folder = await pick({ title: PLACE_WORDS[kind].title });
+      const folder = await chooseFolderPath({ lead: "This folder will be used:", title: PLACE_WORDS[kind].title });
       if (folder) await show(folder);
     } catch (e) {
       setError(`The folder picker did not open: ${plain(e)}.`);

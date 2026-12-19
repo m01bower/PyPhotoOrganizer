@@ -28,6 +28,7 @@ from core.db.connection import utc_now
 from core.imports import _scan
 from core.imports.service import ImportPreview, ImportRequest, ImportSource, SourcePreview
 from core.shared import audit_route, exiftool, features, runtime, storage
+from core.shared.places import system_folder_reason
 
 REQUEST_KEYS = frozenset({"sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names",
                           "min_file_size", "speed"})
@@ -117,12 +118,12 @@ def list_sources(ctx: RequestContext, cursor: str | None, page_size: int | None)
            "JOIN StorageRoots r ON r.id = d.root_id")
     args: list[Any] = []
     if pos:
-        sql += " WHERE (lower(r.name), d.root_id) > (?, ?)"
+        sql += " WHERE (casefold(r.name), d.root_id) > (?, ?)"
         args += [pos["name"], pos["id"]]
-    sql += " ORDER BY lower(r.name), d.root_id LIMIT ?"
+    sql += " ORDER BY casefold(r.name), d.root_id LIMIT ?"
     rows = runtime.db().query(sql, (*args, size + 1))
     items = [_source_shape(r) for r in rows[:size]]
-    nxt = encode_cursor({"name": rows[size - 1]["name"].lower(), "id": rows[size - 1]["root_id"]}) \
+    nxt = encode_cursor({"name": rows[size - 1]["name"].casefold(), "id": rows[size - 1]["root_id"]}) \
         if len(rows) > size else ""
     return {"items": items, "next_cursor": nxt}
 
@@ -135,6 +136,8 @@ def _inside(a: Path, b: Path) -> bool:
 def add_source(ctx: RequestContext, folder: str, name: str | None, kind: str) -> ImportSource:
     if not isinstance(folder, str) or not os.path.isabs(folder):
         raise invalid("folder", "must be a full path chosen in the folder picker")
+    if (why := system_folder_reason(folder)) is not None:
+        raise invalid("folder", why)
     if not os.path.isdir(folder):
         raise invalid("folder", "is not a folder on this machine")
     if kind not in SOURCE_KINDS:
@@ -254,7 +257,7 @@ def album_for(root_id: int, name: str) -> dict[str, Any]:
                           "AND rules_json LIKE '%original_folder%' ORDER BY is_folder_tree DESC, id"):
             if any(f.replace("\\", "/").rstrip("/").lower() == folder for f in _folders_in_rules(r["rules_json"])):
                 return {"name": r["album_name"], "album_id": r["id"], "clash": None}
-    same = db.query_one("SELECT id, album_name, membership FROM Albums WHERE album_name = ? COLLATE NOCASE",
+    same = db.query_one("SELECT id, album_name, membership FROM Albums WHERE casefold(album_name) = casefold(?)",
                         (name.strip(),))
     clash = {"album_id": same["id"], "name": same["album_name"],
              "kind": "filter" if same["membership"] == "filter" else "hand_picked"} if same else None

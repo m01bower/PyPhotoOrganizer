@@ -1,12 +1,14 @@
 /**
  * Settings › Appearance (board SettingsAppearance): the theme with a small picture of each, what
- * Match the system follows now, the accent colour, marks on photos and the text size. All of it
+ * Match the system follows now, the accent colour, marks on photos, the tool bar under the photos (CC-081) and
+ * the text size. All of it
  * belongs to this device. Behind photos follows the theme (D-42), so there is no choice for it.
  */
 import { useState } from "react";
 import { resolveTheme, type ThemeChoice } from "../theme/useTheme";
 import { useShowCheckedOut } from "../components/Thumb";
-import { ACCENTS, readAccent, readTextSize, saveAccent, saveShowCheckedOut, saveTextSize, type Accent, type TextSize } from "./appearance";
+import { TOOL_BAR_KEY, useShowToolBar } from "../components/ToolBar";
+import { ACCENTS, readAccent, readTextSize, saveAccent, saveShowCheckedOut, saveShowToolBar, saveTextSize, type Accent, type TextSize } from "./appearance";
 import { Radios, Row, Section, SwitchLine } from "./parts";
 
 const THEMES: [ThemeChoice, string, string][] = [
@@ -50,6 +52,7 @@ export function AppearancePage({ choice, onChoose, marks }: {
   const [accent, setAccent] = useState<Accent>(readAccent);
   const [size, setSize] = useState<TextSize>(readTextSize);
   const showCheckedOut = useShowCheckedOut();
+  const showToolBar = useShowToolBar();
   const now = resolveTheme("system");
   return (
     <div className="st-pad st-doc">
@@ -103,6 +106,12 @@ export function AppearancePage({ choice, onChoose, marks }: {
           label="Show a Checked out badge on photos out for editing"
           note="Photos you checked out from Export to edit in another app, until you check them back in."
           onToggle={() => saveShowCheckedOut(!showCheckedOut)}
+        />
+        <SwitchLine
+          on={showToolBar}
+          label="Show the tool bar under the photos"
+          note={`Big buttons for Quick Fix, Rotate, Edit, Title, Tags, Dates and more, on the photos you chose. ${TOOL_BAR_KEY} shows or hides it too.`}
+          onToggle={() => saveShowToolBar(!showToolBar)}
         />
         <Row label="Text size">
           <Radios<TextSize>

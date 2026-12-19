@@ -25,6 +25,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import BatchResult, Failure
 from core.db.connection import utc_now
+from core.shared import live as live_photo
 from core.ratings import _common
 from core.shared import audit_route, runtime
 
@@ -87,8 +88,11 @@ def _current(conn: sqlite3.Connection, pid: int, field: str, tag: str | None = N
 # -- apply ---------------------------------------------------------------------------------
 def apply(ctx: RequestContext, kind: str, photo_ids: list[Any], plan: Plan) -> BatchResult:
     ids = _common.check_ids(photo_ids)
+    clips: set[int] = set()
 
     def tx(conn: sqlite3.Connection) -> tuple[dict[int, list[Change]], list[Failure]]:
+        nonlocal ids, clips
+        ids, clips = live_photo.with_motion(conn, ids)   # a Live Photo's motion clip changes with it (CC-075)
         live = _common.live_photos(conn, ids)
         plans: dict[int, list[Change]] = {}
         failed: list[Failure] = []
@@ -116,7 +120,8 @@ def apply(ctx: RequestContext, kind: str, photo_ids: list[Any], plan: Plan) -> B
     plans, failed = runtime.db().write(tx)
     if plans:
         _common.queue_writes(ctx, list(plans), sorted({WRITE_FIELD[c[0]] for cs in plans.values() for c in cs}))
-    return {"changed": len(plans), "failed": failed}
+    return {"changed": len([p for p in plans if p not in clips]),
+            "failed": [f for f in failed if f.get("id") not in clips]}
 
 
 def mark_plan(field: str, value: Any) -> Plan:

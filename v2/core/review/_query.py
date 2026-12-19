@@ -27,7 +27,7 @@ import core.dates.service as dates
 import core.filters.service as filters
 from core.review import _common as c
 from core.review import _state
-from core.shared import date_queue, runtime
+from core.shared import date_queue, date_unknown, live, runtime
 
 _CAMERA = ("CASE WHEN camera_model IS NULL OR camera_model = '' THEN NULL "
            "WHEN camera_make IS NULL OR lower(substr(camera_model, 1, length(camera_make))) = lower(camera_make) "
@@ -50,6 +50,7 @@ LEFT JOIN FolderReliability fr ON fr.folder_path = pf.folder_path
 WHERE ud.photo_id IS NOT NULL
   AND {date_queue.newest('ud')}
   AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = ud.photo_id AND COALESCE(d.is_restored, 0) = 0)
+  AND ud.photo_id NOT IN ({live.PAIRED_CLIPS})
 """
 _ROWS = f"SELECT b.*, {_CAMERA.replace('camera_', 'b.camera_')} AS camera FROM ({BASE}) b"
 
@@ -168,10 +169,10 @@ def where(ctx: RequestContext, f: Any) -> tuple[str, list[Any]]:
         sql.append("(date_source = ? OR ud_source = ? OR flag_reason = ?)")
         args += [f["accepted_by"]] * 3
     if f.get("status_keywords"):
-        words = [w.strip().lower() for w in _list_of(f, "status_keywords", str)]
+        words = [w.strip().casefold() for w in _list_of(f, "status_keywords", str)]
         marks = ",".join("?" * len(words))
         sql.append(f"EXISTS (SELECT 1 FROM PhotoTags t WHERE t.photo_id = pid AND t.removed_timestamp IS NULL "
-                   f"AND (lower(t.tag) IN ({marks}) OR lower(t.tag_path) IN ({marks})))")
+                   f"AND (casefold(t.tag) IN ({marks}) OR casefold(t.tag_path) IN ({marks})))")
         args += words * 2
     if "filter_id" in f:
         sql.append("pid IN (SELECT value FROM json_each(?))")
@@ -434,7 +435,7 @@ def _replaced(old: dict[str, Any]) -> str:
     if not old.get("taken"):
         return f"no date ({status})" if status else "no date"
     when = c.pretty(old["taken"], old.get("precision"))
-    if old.get("source") == "operator":
+    if old.get("source") in date_unknown.PERSON_SOURCES:
         return f"{when} (your earlier decision)"
     return f"{when} ({status or 'accepted at import'})"
 

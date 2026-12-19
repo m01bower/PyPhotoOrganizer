@@ -32,6 +32,15 @@ If a folder cannot be made, nothing is set up and the screen says why. Nothing g
 
 > Afterwards, Settings › Archive and disks lists the four folders with their places. See [Settings › Archive and disks](#archive-disks). If a folder is missing (a disk not plugged in), an import does not start: it says which folder is not there, so you can connect the disk or choose its place.
 
+### If you rename or move the base folder
+
+When the app starts and a folder is not where it was (you renamed `PyPhotoOrganizer`, moved it to another disk, or the disk is not connected), it shows **We can't find your folders** before the photos, with where each folder was.
+
+- Press **Find it…** and choose the folder that holds them now (or the folder above it). All four are found at once and listed with where they are; press **Use these folders**.
+- Each folder is recognised by a small note the app keeps in it (`.pyphotoorganizer-folder.json`) or by your photos in it, so a different folder with the same name is never taken by mistake.
+- A folder you had put somewhere else on its own is found too when it is inside the folder you chose. If not, it is the only one still listed: press **Find it…** beside it.
+- Nothing is moved, made or changed on your disk. **Try again** looks once more (after you plug in a disk); **Not now** goes to the photos.
+
 ## 2. Your first import
 
 1. Click the **Import** tab at the top, or press `Ctrl+I`.

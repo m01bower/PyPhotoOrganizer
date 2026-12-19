@@ -6,7 +6,8 @@ is a plain NOT: an undated photo fails every date rule and passes it negated.
 Which photos exist:
 - archived: a UniquePhotos row has the photo ID;
 - waiting for approval: an ImportStaging row with status Queued has it;
-- in the delete vault: a DeletedFiles row not restored has it; never listed.
+- in the delete vault: a DeletedFiles row not restored has it; never listed;
+- a Live Photo's motion clip (LivePhotos, CC-075) is never listed: its still stands for both.
 A photo is "still in review" when it is waiting for approval or an
 UnreliableDates row of it is Pending; such photos are left out unless the
 filter's include_in_review is on.
@@ -21,7 +22,7 @@ from typing import Any
 from core.filters._check import COLOURS, moment
 from core.filters._foldertree import folder_rules
 from core.filters.service import Filter
-from core.shared import date_queue, runtime
+from core.shared import date_queue, date_unknown, live, runtime
 
 Sql = tuple[str, list[Any]]
 
@@ -56,12 +57,16 @@ _SETS = {ARCHIVED: among("SELECT photo_id FROM UniquePhotos WHERE 1"),
          IN_VAULT: among("SELECT photo_id FROM DeletedFiles WHERE IFNULL(is_restored, 0) = 0")}
 
 
+# A Live Photo's motion clip is never a photo of its own (CC-075): its still stands for both.
+NOT_MOTION = live.not_paired_clip("p.photo_id")
+
+
 def _shown(form: dict[str, str]) -> str:
-    return f"({form[ARCHIVED]} OR {form[WAITING]}) AND NOT {form[IN_VAULT]}"
+    return f"({form[ARCHIVED]} OR {form[WAITING]}) AND NOT {form[IN_VAULT]} AND {NOT_MOTION}"
 
 
 def _not_in_review(form: dict[str, str]) -> str:
-    return f"{form[ARCHIVED]} AND NOT {form[PENDING]} AND NOT {form[IN_VAULT]}"
+    return f"{form[ARCHIVED]} AND NOT {form[PENDING]} AND NOT {form[IN_VAULT]} AND {NOT_MOTION}"
 
 
 _LOOKUPS = {k: k for k in _SETS}
@@ -149,8 +154,8 @@ def album_place(album_id: int, tops: list[str]) -> str:
     neither. Same rule as core.filters._foldertree.relative."""
     whens = []
     for t in tops:
-        whens.append(f"WHEN lower(o) = lower({_text(t)}) THEN ''")
-        whens.append(f"WHEN lower(substr(o, 1, {len(t) + 1})) = lower({_text(t + '/')}) THEN substr(o, {len(t) + 2})")
+        whens.append(f"WHEN casefold(o) = casefold({_text(t)}) THEN ''")
+        whens.append(f"WHEN casefold(substr(o, 1, {len(t) + 1})) = casefold({_text(t + '/')}) THEN substr(o, {len(t) + 2})")
     found = (f"(SELECT CASE {' '.join(whens)} END FROM (SELECT rtrim(replace(f.folder_path, '\\', '/'), '/') AS o "
              "FROM PhotoFolders f WHERE f.photo_id = p.photo_id AND f.is_original = 1))") if whens else "NULL"
     return (f"COALESCE((SELECT afp.folder FROM AlbumFolderPlaces afp WHERE afp.album_id = {int(album_id)} "
@@ -297,9 +302,9 @@ class Compiler:
         if not folder:
             where: Sql = (f"({rel} IS NOT NULL)", []) if below else (f"({rel} = '')", [])
         elif not below:
-            where = f"(lower({rel}) = lower(?))", [folder]
+            where = f"(casefold({rel}) = casefold(?))", [folder]
         else:
-            where = (f"(lower({rel}) = lower(?) OR lower(substr({rel}, 1, ?)) = lower(?))",
+            where = (f"(casefold({rel}) = casefold(?) OR casefold(substr({rel}, 1, ?)) = casefold(?))",
                      [folder, len(folder) + 1, folder + "/"])
         # Only the album's own photos (CC-069): a folder shows exactly what its count says, whatever else the
         # filter holds (the album's rules, or nothing else in the Photos sidebar).
@@ -364,7 +369,7 @@ class Compiler:
                 cond, params = under("f.folder_path", clean_folder(r["folder"]), "/")
             else:
                 words = [w.strip() for w in r["words"] if w.strip()]
-                cond = "(" + " OR ".join("f.folder_path LIKE ? ESCAPE '\\'" for _ in words) + ")"
+                cond = "(" + " OR ".join("casefold(f.folder_path) LIKE casefold(?) ESCAPE '\\'" for _ in words) + ")"
                 params = [_like(w) for w in words]
             return among(f"SELECT photo_id FROM PhotoFolders f WHERE {cond}"), params
         if k == "album_folder":
@@ -427,9 +432,10 @@ class Compiler:
         if k == "text":
             parts, params = [], []
             for w in r["text"].split():
-                parts.append("(IFNULL(p.title, '') LIKE ? ESCAPE '\\' OR IFNULL(p.caption, '') LIKE ? ESCAPE '\\' "
+                parts.append("(casefold(IFNULL(p.title, '')) LIKE casefold(?) ESCAPE '\\' "
+                             "OR casefold(IFNULL(p.caption, '')) LIKE casefold(?) ESCAPE '\\' "
                              "OR EXISTS (SELECT 1 FROM PhotoTags tx WHERE tx.photo_id = p.photo_id "
-                             "AND tx.removed_timestamp IS NULL AND tx.tag_path LIKE ? ESCAPE '\\'))")
+                             "AND tx.removed_timestamp IS NULL AND casefold(tx.tag_path) LIKE casefold(?) ESCAPE '\\'))")
                 params += [_like(w)] * 3
             return "(" + " AND ".join(parts) + ")", params
         if k in DATE_QUALITY_SQL:
@@ -522,10 +528,10 @@ def _accepted_by(r: dict[str, Any]) -> Sql:
 
 
 def _status_keyword(r: dict[str, Any]) -> Sql:
-    words = [w.strip().lower() for w in r["words"]]
+    words = [w.strip().casefold() for w in r["words"]]
     ms = _marks(len(words))
     return among(f"SELECT photo_id FROM PhotoTags WHERE removed_timestamp IS NULL "
-                 f"AND (lower(tag) IN ({ms}) OR lower(tag_path) IN ({ms}))"), words * 2
+                 f"AND (casefold(tag) IN ({ms}) OR casefold(tag_path) IN ({ms}))"), words * 2
 
 
 DATE_QUALITY_SQL = {"library": _library, "date_conflict": _date_conflict, "date_flag": _date_flag,
@@ -596,9 +602,12 @@ DATE_LEVELS = frozenset({"year", "month", "day", "time_cluster", "camera_batch"}
 def level(name: str, compiler: Compiler) -> Level:
     gps = "(SELECT g.{c} FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND g.status = 'approved')"
     single = {
-        "year": f"substr({T}, 1, 4)",
-        "month": f"CASE WHEN length({T}) = 4 THEN {T} ELSE substr({T}, 1, 7) END",
-        "day": f"CASE WHEN length({T}) <= 7 THEN {T} ELSE substr({T}, 1, 10) END",
+        # a date a person decided is not known has its own group, first (eras) or last (CC-082)
+        "year": date_unknown.group_key_sql(T, current("date_source"), f"substr({T}, 1, 4)"),
+        "month": date_unknown.group_key_sql(T, current("date_source"),
+                                            f"CASE WHEN length({T}) = 4 THEN {T} ELSE substr({T}, 1, 7) END"),
+        "day": date_unknown.group_key_sql(T, current("date_source"),
+                                          f"CASE WHEN length({T}) <= 7 THEN {T} ELSE substr({T}, 1, 10) END"),
         "time_cluster": f"CASE WHEN length({T}) >= 10 THEN substr({T}, 1, 10) END",
         "camera_batch": f"CASE WHEN length({T}) >= 10 AND {CAMERA} IS NOT NULL THEN substr({T}, 1, 10) || ' ' || {CAMERA} END",
         "country": gps.format(c="country"), "region": gps.format(c="region"), "city": gps.format(c="city"),

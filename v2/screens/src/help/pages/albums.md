@@ -32,6 +32,7 @@ Browsing and editing photos is easiest in **Photos** (**Open in Photos** shows t
 - **Right-click** a photo for what you can do with it: stars, Favourite, Edit, Add to album…, Tag…, Rotate and, in a hand-picked album, **Remove from album**, and in an album made from a folder tree **Move to album folder…** (a tree like the one on the left: open a folder with its arrow). In an album made from a folder tree, **Remove from album** takes out photos you put in; photos that came from its folders on the drive stay (move them to another folder instead).
 - In an album made from a folder tree, the **Folders** view shows the folders inside this one first, then the photos in this folder, in one list you scroll, as in a file manager.
 - Choose two or more photos and right-click one of them: what you pick there acts on all of them.
+- On the right, an album made from a folder tree says **Shown as its folders**: it opens as the folders it came from on your drive, every level, and its photos carry the folder names as tags (Xmas|2025).
 - In the **List** view of an album made from a folder tree, **Expand all** and **Collapse all** open or close every folder heading; **When opened** chooses whether this album's headings start expanded or collapsed.
 - To see a photo's details, right-click it and choose **Details**, or press `D` to go straight to its date. They show on the right under **Photo details**. Press **Back to album** (or `Esc`) to see the album again.
 
@@ -51,6 +52,10 @@ On the **Albums** tab, **Export to a photo frame…** keeps copies of an album s
 3. Press **Refresh** to copy what is new or changed. **Rebuild** makes them all again; it deletes only the files this album made.
 
 Copies change only when you press Refresh or Rebuild. **Refresh all exports** at the top does every album.
+
+### Turn photos upright for old photo frames
+
+Some older frames show a photo on its side when the camera saved it lying down and only noted which way up it was held. Tick **Turn photos upright for old photo frames** and those photos are turned in the copy itself; the next **Refresh** replaces their copies. Photos you edited or turned in the app are always copied upright anyway. It is off unless you tick it, it is kept for each album, and your archive is never changed.
 
 ### Keep the folder exactly like the album
 

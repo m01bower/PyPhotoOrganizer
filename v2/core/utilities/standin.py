@@ -28,7 +28,8 @@ CATALOGUE: dict[str, tuple[str, str, str, str, str | None, bool, bool, tuple[str
                "Imports from the sources chosen in the Import window; Run overnight schedules it.",
                None, True, False, ("sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names", "min_file_size", "speed"), None),
     "watched_folders": ("Watched folders", "Import", "C1 Import",
-                        "Imports new files from watched folders, as today's auto-import does.",
+                        "Brings in new photos from the folders you choose to watch, each with its own album, owner "
+                        "and approval choice.",
                         None, True, False, (), "auto_import"),
     "import_logs": ("Import logs", "Import", "C1 Import", "Every import's log and totals.",
                     None, False, False, (), None),

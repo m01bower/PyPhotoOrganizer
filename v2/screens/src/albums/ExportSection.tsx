@@ -11,8 +11,9 @@ import { Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { AlbumExport, AlbumExportChange, CopyNamePreview, ExportPlan, JobStatus } from "../api/types";
-import { GoogleBox, MIRROR_WORDS, NoRulesWarning, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords } from "../albumexport/ExportWindow";
-import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
+import { GoogleBox, MIRROR_WORDS, NoRulesWarning, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords, UPRIGHT_WORDS } from "../albumexport/ExportWindow";
+import { jobFailures, waitForJob } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 
 const TARGET_WORDS = { folder: "Folder", meural: "Meural card", google_photos: "Google Photos album" } as const;
@@ -86,13 +87,13 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   };
 
   const chooseFolder = async (target: Target) => {
-    const pick = desktopFolderPicker();
+    const pick = hasFolderPicker();
     if (!pick) {
       setTyping(target);
       return;
     }
     try {
-      const f = await pick({ title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
+      const f = await chooseFolderPath({ lead: "The copies will go into this folder:", title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
       if (f) await save({ target_type: target, folder: f, enabled: true });
     } catch (e) {
       fail(e, "Choosing a folder");
@@ -281,6 +282,10 @@ export function ExportSection({ albumId, albumName, onChanged }: {
             <input type="checkbox" checked={exp.sync_deletions} onChange={(e) => void save({ sync_deletions: e.target.checked })} /> {MIRROR_WORDS.label}
           </label>
           <span className="muted small">{exp.sync_deletions ? MIRROR_WORDS.on : MIRROR_WORDS.off}</span>
+          <label className="al-row-gap">
+            <input type="checkbox" checked={!!exp.upright} onChange={(e) => void save({ upright: e.target.checked })} /> {UPRIGHT_WORDS.label}
+          </label>
+          <span className="muted small">{UPRIGHT_WORDS.note}</span>
         </div>
       )}
       {preview && exp && <RefreshPreview plan={preview} target={exp.target_type} onCancel={() => setPreview(null)} onConfirm={(files) => void doRefresh(files)} />}

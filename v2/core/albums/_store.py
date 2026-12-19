@@ -19,7 +19,7 @@ from typing import Any
 
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import PhotoSummary
-from core.shared import runtime
+from core.shared import live, runtime
 
 MAX_IDS = 10_000
 MAX_NAME = 100
@@ -28,7 +28,8 @@ DATE_SOURCES = {"camera", "iptc", "xmp", "video", "gps", "sidecar", "filename", 
                 "operator"}
 CLOSED_REVIEW = (None, "Approved", "Archived")
 """Review statuses of photos no longer in Needs review: PhotoSummary.review_status is None for them."""
-IN_VAULT = "SELECT photo_id FROM DeletedFiles WHERE is_restored = 0 AND photo_id IS NOT NULL"
+IN_VAULT = ("SELECT photo_id FROM DeletedFiles WHERE is_restored = 0 AND photo_id IS NOT NULL "
+            f"UNION {live.PAIRED_CLIPS}")   # and a Live Photo's motion clip, which its still stands for (CC-075)
 
 
 def conn() -> sqlite3.Connection:
@@ -135,7 +136,7 @@ def clean_name(name: Any) -> str:
 def check_name(name: Any, other_than: int | None = None) -> str:
     """D-23: a good name that no other album has, ignoring case (CONFLICT)."""
     clean = clean_name(name)
-    taken = q1("SELECT id FROM Albums WHERE album_name = ? COLLATE NOCASE AND id IS NOT ?", (clean, other_than))
+    taken = q1("SELECT id FROM Albums WHERE casefold(album_name) = casefold(?) AND id IS NOT ?", (clean, other_than))
     if taken is not None:
         raise conflict(f"another album is already named {clean}", album_id=taken[0])
     return clean
@@ -313,7 +314,7 @@ def summary(r: sqlite3.Row) -> PhotoSummary:
 
 def summaries(ids: list[int]) -> list[PhotoSummary]:
     rows = photo_rows(ids)
-    return [summary(rows[i]) for i in ids if i in rows]
+    return live.decorate(runtime.db().connection(), [summary(rows[i]) for i in ids if i in rows])
 
 
 _SORT_VALUE = {

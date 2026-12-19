@@ -1,6 +1,7 @@
 """The backup folder's layout, and how a reader finds the newest checked snapshot (D-45).
 
-    <chosen folder>/PyPhotoOrganizer Backup/
+    <chosen folder>/                   the folder chosen IS the backup folder (CC-078); a backup made
+                                       before in "<chosen>/PyPhotoOrganizer Backup/" is still found
       BACKUP.json                      which library this folder belongs to (written once)
       README.txt                       what this is, in plain words
       restore_without_the_app.py       a stand-alone restore (Python 3, nothing else needed)
@@ -45,10 +46,12 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def backup_folder(chosen: Path, fs: FS) -> Path:
-    """The app's own folder for a chosen folder: the chosen folder itself when it already is one."""
-    if fs.exists(chosen / "BACKUP.json"):
-        return chosen
-    return chosen / FOLDER_NAME
+    """The backup's folder for a chosen folder: the chosen folder itself (CC-078). Only a backup made
+    before, in the old layout "<chosen>/PyPhotoOrganizer Backup", is still found there; that folder is
+    never made again."""
+    if not fs.exists(chosen / "BACKUP.json") and fs.exists(chosen / FOLDER_NAME / "BACKUP.json"):
+        return chosen / FOLDER_NAME
+    return chosen
 
 
 def objects(root: Path) -> Path:

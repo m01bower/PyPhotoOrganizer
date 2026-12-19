@@ -451,6 +451,35 @@ def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     return {"changed": changed, "failed": failed}
 
 
+def set_date_unknown(ctx: RequestContext, photo_ids: list[PhotoId], about: str) -> BatchResult:
+    ids = _check_ids(photo_ids)
+    if about not in ("before_1900", "before_1950", "no_idea"):
+        raise invalid("about", "before_1900, before_1950 or no_idea")
+    lib = fakes.library()
+    changed, failed, undo = 0, [], []
+    with fakes.lock():
+        for pid in ids:
+            p = lib.photos.get(pid)
+            if p is None:
+                failed.append(_fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
+                continue
+            undo.append(_snapshot(pid))
+            value = None if about == "no_idea" else (p.taken if (p.taken or "")[:4] == "1900" else "1900")
+            precision = None if value is None else (p.precision if value == p.taken else "year")
+            status = "NoDate" if value is None else "Corrected"
+            p.taken, p.precision, p.date_score, p.date_level, p.review_status = value, precision, 100, 1, status
+            e = _st["entries"].get(pid)
+            if e is not None:
+                e.update(status=status, before_1900=False)
+            _st["spot"].discard(pid)
+            _st["decisions"][pid] = {"kind": "date_unknown", "user_id": ctx.user_id, "decided": utc_now(),
+                                     "replaced": "Pending", "fix": ("date_unknown", about)}
+            changed += 1
+        if undo:
+            _st["undo"].append({"user_id": ctx.user_id, "entries": undo})
+    return {"changed": changed, "failed": failed}
+
+
 def _check_shift(shift: TimeShift) -> dict:
     if not isinstance(shift, dict) or set(shift) - set(SHIFT_PARTS):
         raise invalid("shift", "parts are years, months, days, hours, minutes and seconds")

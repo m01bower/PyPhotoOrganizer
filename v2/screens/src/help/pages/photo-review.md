@@ -4,6 +4,12 @@ Photo Review is the main window: the sidebar on the left, the photos in the midd
 
 - Click a photo to choose it; `Ctrl`+click adds or removes one; `Shift`+click chooses a range. `Ctrl+A` chooses every loaded photo, `Esc` clears the choice.
 - The arrow keys move between photos. `Space` or a double-click opens the [large view](#large-view).
+
+## Live Photos and videos
+
+- A photo with a small **LIVE** badge is a Live Photo from an iPhone: the photo and its few seconds of movement are kept together as one photo. **Press and hold** the mouse on it to see it move (let go to stop), or **hold** `Space` on it. A quick `Space` still opens the large view, where the **LIVE** button plays it.
+- Whatever you do to a Live Photo is done to its movement too: deleting and bringing back, albums, tags, title and whose photo it is. When you export, you choose **Photo only** or **Photo and motion**.
+- A video shows ▶ and its length, such as **▶ 0:42**, in its corner.
 - The tick box on a group heading chooses the whole group, such as a day or a place.
 
 ## Mark photos
@@ -29,10 +35,16 @@ The right side follows the chosen photo, in this order, so you rarely need to sc
 - Its **Title** and **Caption**: click (or press `Enter` in the grid), type, and press `Enter` to keep it (`Esc` puts it back). The title is kept in the photo's file the way other programs read it (XMP title, IPTC object name and Windows' Title).
 - **Date**: open only while the date still needs checking; once it is settled it folds, with the date in its heading.
 - **Issues**, only when something needs a look. When "The photo and its notes file disagree", it shows each detail with what the photo says and what the notes file says, and you choose **Keep the photo's** or **Keep the notes file's** (a notes file is the small .xmp file beside the photo that programs such as Mylio keep).
-- Quick edits, then **Location**, **Tags**, **Albums**, **Copies** and **Information** (size, camera, lens, where it came from), each folded with a short summary in its heading. Click a heading to open it.
+- **Location**, **Tags**, **Albums**, **Copies** and **Information** (size, camera, lens, where it came from), each folded with a short summary in its heading. Click a heading to open it.
 - **All file information…** at the very bottom (or `I`, or right-click) shows every field in the photo's file: camera (EXIF), IPTC, XMP, GPS, maker notes, a video's details and its sidecar files. It only reads the file; **Copy all** copies the list, and the box at the top finds a field.
 
 With several photos chosen the panel shows the same order for all of them: their marks, one **Title** for all ("3 of 10 already have a title", and it asks before replacing), **One date for all…** (`D`), and **+ Tag for all** to add a tag to every one.
+
+## The tool bar under the photos
+
+Under the photos is a row of big buttons for the photos you chose: **Quick Fix**, **Red-eye**, **Straighten**, **Rotate**, **Edit**, **Underwater fix**, **Title**, **Tags**, **Dates**, **Add to album** and **Delete mark**. They do the same as right-click and the keys (`E` Edit, `R` Rotate, `U` Underwater fix, `T` Tags, `D` Dates, `A` Add to album, `X` Delete mark). Red-eye, Straighten and Edit work on one photo at a time. With no photo chosen, a button says to choose one first.
+
+The tool bar is on to begin with. Its **×** hides it; turn it back on in **Settings › Appearance** (Show the tool bar under the photos), under **View** (Tool bar: Show tools), or with `Ctrl+E`, which shows and hides it.
 
 ## Groups
 

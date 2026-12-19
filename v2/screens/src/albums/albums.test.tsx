@@ -472,7 +472,7 @@ describe("export of a smart album with no rules (D-47, CC-042)", () => {
     let enabled = false;
     const exp = () => ({
       album_id: 5, enabled, target_type: enabled ? "folder" : null, target_name: enabled ? "Frame SD card" : null, shape: "one_folder", copy_name_mode: "archive",
-      copy_name_template: null, sync_deletions: true, new: enabled ? 80 : 0, changed: 0, gone: 0, exported_count: 0, last_refresh: null, last_rebuild: null, no_rules: all,
+      copy_name_template: null, sync_deletions: true, new: enabled ? 80 : 0, changed: 0, gone: 0, exported_count: 0, last_refresh: null, last_rebuild: null, no_rules: all, upright: false,
     });
     engine.on("albumexport/get_album_export", exp);
     engine.on("albumexport/update_album_export", () => {

@@ -15,7 +15,7 @@ from typing import Any, Callable, get_args
 from core.contracts.errors import ErrorCode, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import DateSource, Failure, Page, PhotoId, PhotoSummary
-from core.shared import runtime
+from core.shared import live, runtime
 from core.shared.features import require_feature
 
 MAX_IDS = 10_000
@@ -23,7 +23,8 @@ EARTH_M = 6_371_000.0
 _DATE_SOURCES = set(get_args(DateSource))
 
 IN_VAULT = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = {col} AND d.is_restored = 0)"
-LIVE = ("EXISTS (SELECT 1 FROM PhotoFields f WHERE f.photo_id = {col}) AND NOT " + IN_VAULT)
+LIVE = ("EXISTS (SELECT 1 FROM PhotoFields f WHERE f.photo_id = {col}) AND NOT " + IN_VAULT
+        + " AND {col} NOT IN (" + live.PAIRED_CLIPS + ")")   # a Live Photo's clip: its still is on the map (CC-075)
 # The photo a MetadataEvidence or EventClues row (alias e) belongs to. Import writes these rows at step 2, before
 # copies are grouped into photos, so their own photo_id stays empty; the staged file's photo_id (set when it
 # was grouped) names the photo. Use with "LEFT JOIN ImportStaging s ON s.id = e.staging_id".
@@ -123,7 +124,7 @@ def live_photos(conn: sqlite3.Connection | None, ids: list[Any]) -> set[int]:
 def summaries(ids: list[int]) -> list[PhotoSummary]:
     """Grid cells for the photos, in the order given."""
     db = runtime.db()
-    return [_summary(db.connection(), pid) for pid in ids]
+    return live.decorate(db.connection(), [_summary(db.connection(), pid) for pid in ids])
 
 
 def _summary(conn: sqlite3.Connection, pid: PhotoId) -> PhotoSummary:

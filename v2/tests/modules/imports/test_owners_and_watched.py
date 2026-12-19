@@ -32,26 +32,31 @@ def test_source_owner_is_audited_once(engine, source, ctx):
     assert engine.query_one("SELECT owner_id FROM SourceDirectories WHERE root_id = ?", (source,))[0] == anna
 
 
-def test_watched_folders_imports_only_sources_with_new_files(engine, source, ctx, tmp_path):
+def test_watched_folders_imports_only_watched_folders_with_new_files(engine, source, ctx, tmp_path):
     empty = tmp_path / "Empty phone"
     empty.mkdir()
-    idle = imports.add_import_source(ctx, str(empty), name="Empty phone")["root_id"]
+    idle = imports.add_watched_folder(ctx, str(empty), {"name": "Empty phone"})["root_id"]
     gone = tmp_path / "Old laptop"
     make_photo(gone / "a.jpg")
-    laptop = imports.add_import_source(ctx, str(gone), name="Old laptop")["root_id"]
+    laptop = imports.add_watched_folder(ctx, str(gone), {"name": "Old laptop"})["root_id"]
     off = tmp_path / "Switched off"
     make_photo(off / "b.jpg")
-    disabled = imports.add_import_source(ctx, str(off), name="Switched off")["root_id"]
-    engine.write(lambda c: c.execute("UPDATE SourceDirectories SET enabled = 0 WHERE root_id = ?", (disabled,)))
+    paused = imports.add_watched_folder(ctx, str(off), {"name": "Switched off", "enabled": False})["root_id"]
     (gone / "a.jpg").unlink()
     gone.rmdir()
 
     job = _wait(ctx, imports.start_watched_folders(ctx))
     assert job["type"] == "auto_import"
-    roots = [imports.get_import_session(ctx, sid)["source_root_id"] for sid in job["result"]["session_ids"]]
-    assert roots == [source]                                          # not the empty, gone or disabled ones
+    assert job["result"]["session_ids"] == []          # the Import source is not watched (CC-077)
     assert [(f["id"], f["code"]) for f in job["result"]["failed"]] == [(laptop, "PRECONDITION_FAILED")]
-    assert idle not in roots
+    assert job["result"]["words"] == ["Nothing new in 'Empty phone'.",
+                                      "'Old laptop' can't be reached now (is the disk connected?). It is looked at "
+                                      "again next time."]
+
+    imports.add_watched_folder(ctx, str(tmp_path / "Canon card"))       # an Import source becomes watched
+    job = _wait(ctx, imports.start_watched_folders(ctx))
+    roots = [imports.get_import_session(ctx, sid)["source_root_id"] for sid in job["result"]["session_ids"]]
+    assert roots == [source] and idle not in roots and paused not in roots
 
     again = _wait(ctx, imports.start_watched_folders(ctx))            # nothing new now
     assert again["result"]["session_ids"] == []

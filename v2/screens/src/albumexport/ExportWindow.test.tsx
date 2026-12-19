@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AlbumExport, AlbumNode, ExportPlan, GoogleAccount } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
-import { COPIES_ONLY, ExportWindow, MIRROR_WORDS, noRulesWords, NUMBERED_TEMPLATE, planWords, refreshLines, sinceWords } from "./ExportWindow";
+import { COPIES_ONLY, ExportWindow, MIRROR_WORDS, UPRIGHT_WORDS, noRulesWords, NUMBERED_TEMPLATE, planWords, refreshLines, sinceWords } from "./ExportWindow";
 
 const plan = (p: Partial<ExportPlan> = {}): ExportPlan => ({ add: 0, replace: 0, remove: 0, missing: 0, extra_files: [], left_alone: [], mirror: true, no_rules: null, ...p });
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
@@ -24,7 +24,7 @@ beforeEach(() => {
   state = {
     album_id: 2, enabled: true, target_type: "folder", target_name: "Frame SD card", shape: "one_folder", copy_name_mode: "archive",
     copy_name_template: null, sync_deletions: true, new: 2, changed: 1, gone: 0, exported_count: 4,
-    last_refresh: "2026-12-02T20:14:00Z", last_rebuild: null, no_rules: null,
+    last_refresh: "2026-12-02T20:14:00Z", last_rebuild: null, no_rules: null, upright: false,
   };
   account = { signed_in: false, email: null, expires: null, needs_sign_in_again: false };
   engine = fakeEngine(3);
@@ -139,6 +139,16 @@ describe("Export to a photo frame", () => {
     expect(screen.getByText(MIRROR_WORDS.off)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(MIRROR_WORDS.label));
     await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toContainEqual({ album_id: 2, changes: { sync_deletions: false } }));
+  });
+
+  it("turns photos upright for old photo frames only when ticked (CC-080)", async () => {
+    open();
+    await screen.findByText("2 new, 1 changed");
+    const box = screen.getByLabelText(UPRIGHT_WORDS.label);
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toContainEqual({ album_id: 2, changes: { upright: true } }));
+    await waitFor(() => expect(screen.getByLabelText(UPRIGHT_WORDS.label)).toBeChecked());
   });
 
   it("for a Google Photos album, says missing photos are put back and others are left alone", async () => {

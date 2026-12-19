@@ -10,6 +10,7 @@ import { PeopleWindow } from "../people/PeopleWindow";
 import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
 import { NAME_TEMPLATES } from "../utilities/panes";
+import { ConverterHelp, converterWords, useVideoConverter } from "../components/VideoConverterHelp";
 import { Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
 
 export const FOLDER_TEMPLATES: [string, string][] = [
@@ -31,6 +32,7 @@ export function GeneralPage() {
   const names = useSetting<FilenameTemplate>(() => call("archive/get_filename_template", {}), "Reading the name template");
   const { people } = usePeople();
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const video = useVideoConverter();
 
   const folder = settings?.organization_template ?? "";
   const ownFolder = !!settings && !FOLDER_TEMPLATES.some(([t]) => t === folder);
@@ -74,6 +76,12 @@ export function GeneralPage() {
           note="When on, a quarter turn rewrites the picture losslessly instead of only setting its orientation flag, for apps that ignore the flag."
           onToggle={() => settings && void change({ rotate_pixels: !settings.rotate_pixels })}
         />
+      </Section>
+      <Section title="Videos" note="Newer iPhone videos (HEVC), AVI and WMV are converted while they play, by ffmpeg on this computer. Your video files are never changed.">
+        <Row label="Video converter">
+          <span data-state={video.converter?.state ?? "asking"}>{video.converter ? converterWords(video.converter) : "Checking…"}</span>
+          <ConverterHelp converter={video.converter} onRecheck={() => void video.recheck()} />
+        </Row>
       </Section>
       <Section title="People" note="Whose photos the archive keeps. Each import source says whose photos it holds, and filters can pick by person.">
         <Row label={people.map((p) => p.name).join(", ") || "Loading…"}>

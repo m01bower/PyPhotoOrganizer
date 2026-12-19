@@ -48,7 +48,7 @@ from core.checkout import _fields
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.db.connection import Database, utc_now
-from core.shared import audit_route, exiftool, image_hash, runtime, sidecars as sidecars_kept, storage
+from core.shared import audit_route, exiftool, image_hash, live, runtime, sidecars as sidecars_kept, storage
 from core.shared.jobs import JobHandle
 
 JOB_TYPE = "export_photos"
@@ -253,8 +253,15 @@ def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any
 # -- starting -------------------------------------------------------------------------------
 
 def start(ctx: RequestContext, photo_ids: Any, destination: Any, mode: Any, check_out: Any,
-          sidecar_formats: Any, picture: Any, upright: Any = False) -> int:
+          sidecar_formats: Any, picture: Any, motion: Any = False, upright: Any = False) -> int:
     ids = c.check_ids(photo_ids, "photo_ids")
+    if not isinstance(motion, bool):
+        raise invalid("motion", "true or false")
+    db = runtime.db()
+    clips = live.motion_of(db.connection(), ids) if motion else {}
+    if clips:                           # each Live Photo's motion right after its still, named like it (CC-075)
+        ids = [x for pid in ids for x in ([pid, clips[pid]] if pid in clips else [pid])]
+        ids = list(dict.fromkeys(ids))
     mode = c.check_mode(mode)
     picture = check_picture(picture)
     upright = check_upright(upright)
@@ -263,7 +270,8 @@ def start(ctx: RequestContext, photo_ids: Any, destination: Any, mode: Any, chec
     root_id = c.export_root(ctx, db, destination)
     return runtime.jobs().submit(ctx, JOB_TYPE, {"photo_ids": ids, "mode": mode, "check_out": bool(check_out),
                                                  "formats": formats, "root_id": root_id,
-                                                 "picture": picture, "upright": upright})
+                                                 "picture": picture, "upright": upright,
+                                                 "motion_of": {str(m): st for st, m in clips.items()}})
 
 
 # -- the job --------------------------------------------------------------------------------
@@ -283,9 +291,12 @@ def run(h: JobHandle) -> dict[str, Any]:
             h.save_checkpoint(cp)
             return {"changed": cp["changed"], "failed": cp["failed"], "files": cp["files"]}
         pid = ids[cp["i"]]
+        still = p.get("motion_of", {}).get(str(pid))
         try:
-            cp["files"] += _export_one(h.ctx, db, h.job_id, folder, pid, p)
-            cp["changed"] += 1
+            named = cp.setdefault("names", {})
+            cp["files"] += _export_one(h.ctx, db, h.job_id, folder, pid, p, named.get(str(still)), named)
+            if still is None:
+                cp["changed"] += 1          # a Live Photo's motion is part of its photo, not one more photo
         except c.ItemFailed as e:
             cp["failed"].append(e.failure(pid))
         cp["i"] += 1
@@ -343,13 +354,20 @@ def _content_hash(image: Path) -> str | None:
         return None
 
 
-def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pid: int, p: dict[str, Any]) -> int:
+def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pid: int, p: dict[str, Any],
+                like: str | None = None, named: dict[str, str] | None = None) -> int:
+    """Export one photo; like: the stem its still went out under (a Live Photo's motion, CC-075), so the
+    two keep one name (IMG_1234.HEIC and IMG_1234.MOV); named gets this photo's stem."""
     upright = bool(p.get("upright", False))
     pl = plan(ctx, db, pid, p["mode"], p["formats"], p.get("picture", "edited"), upright)
+    if like:
+        pl.image_name = like + os.path.splitext(pl.image_name)[1]
     src = c.resolve(db, pl.root_id, pl.relative_path)
     if not src.is_file():
         raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, "the archive file is missing")
     _free_names(folder, pl)
+    if named is not None:
+        named[str(pid)] = _stem(pl.image_name)
     written: list[Path] = []
     document_id = f"xmp.did:pyphoto-{uuid.uuid4().hex}"
     now = utc_now()                              # the export time: in ExportLog and the birth certificate

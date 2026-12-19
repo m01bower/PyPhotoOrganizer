@@ -1,4 +1,5 @@
-"""C7 at engine start: the Rebuild thumbnails handler, and HEIC photos drawn by an older rule drawn again.
+"""C7 at engine start: the Rebuild thumbnails handler, Live Photos paired (CC-075), and HEIC photos drawn by an
+older rule drawn again.
 
 What: register() registers the rebuild_thumbnails handler (so an interrupted rebuild resumes, CC-002) and,
 when this machine's cache holds images of HEIC photos drawn with another edit state than they have now
@@ -25,6 +26,9 @@ def register(runner: Any) -> None:
     runner.register(_images.JOB_TYPE, _images._rebuild, resumable=True)
     if runtime.uses_standin("images"):
         return
+    from core.images import _live, _playback
+    _playback.check_soon()               # what the computer's ffmpeg can do, learnt in the background (CC-075)
+    _live.pair_at_start()                # Live Photos of a library imported before they were paired (CC-075)
     try:
         db = runtime.db()
         if db.query_one("SELECT 1 FROM Jobs WHERE type = ? AND state IN ('queued', 'running', 'paused', 'cancelling', "

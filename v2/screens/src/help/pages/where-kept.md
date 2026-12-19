@@ -10,7 +10,11 @@ The database is the app's record of every photo, date, place, album, mark and de
 - Windows: `%APPDATA%\PyPhotoOrganizer`
 - Mac: `~/Library/Application Support/PyPhotoOrganizer`
 
-Backups go to the `database` folder on your backup disk. See [Backups and Utilities](#utilities).
+Backups go to the backup folder chosen under **Settings › Backup**. See [Backups and Utilities](#utilities).
+
+## Choosing a folder
+
+Whenever you choose a folder (for your photos, the database, a backup, an export, an import or a watched folder), the app shows **Is this the right folder?** with the full path in large letters before anything is made or saved: **Yes, use this folder**, **Up one level** (the folder above, in case the folder picker chose a folder you only had highlighted), **Choose again** or **Cancel**. Hidden and system folders, such as `$Windows.~WS`, `$Recycle.Bin`, `.Trash-1000`, `Windows` or `Program Files`, are never used: the app says why and offers the folder above.
 
 Thumbnails are kept in the `thumbnails` folder in the same place; they can always be made again.
 

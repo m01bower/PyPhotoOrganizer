@@ -10,6 +10,7 @@ import { afterTiming } from "../engine";
 import { paceWords } from "../Running";
 import { similarWhen } from "../Waiting";
 import { folderWords } from "../words";
+import { yesThisFolder } from "../../test/folderConfirm";
 
 let engine: FakeEngine;
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
@@ -248,6 +249,8 @@ describe("Start an import", () => {
     open();
     await screen.findByRole("button", { name: /Import 214 photos/ });
     fireEvent.click(screen.getByRole("button", { name: /Add folder/ }));
+    expect(engine.callsTo("imports/add_import_source")).toEqual([]);                 // nothing before Yes (CC-078)
+    await yesThisFolder();
     await waitFor(() => expect(engine.callsTo("imports/add_import_source")).toEqual([{ folder: "/media/card/DCIM", name: null, kind: "folder" }]));
     expect(pickFolder).toHaveBeenCalled();
     expect(screen.queryByRole("dialog", { name: "Add a source" })).toBeNull();

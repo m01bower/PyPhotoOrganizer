@@ -16,7 +16,8 @@ import { useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import type { ExportMode, ExportPicture, ExportPreview, PhotoSummary } from "../api/types";
 import { Modal } from "../components/Dialogs";
-import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
+import { jobFailures, waitForJob } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 import { PICTURE_WORDS, keepPicture, keepUpright, readPicture, readSelection, readUpright, type SelectionKinds } from "./picture";
 import { photoLines, summarise } from "./summary";
@@ -42,11 +43,12 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const [eachPhoto, setEachPhoto] = useState(false);
   // A plain copy unless the operator ticks the check-out, every time the dialog opens (never kept).
   const [checkOut, setCheckOut] = useState(false);
+  const [motion, setMotion] = useState(false);          // Live Photos: "Photo only" unless asked (CC-075)
   const [formats, setFormats] = useState<string[] | null>(null);
   const [folder, setFolder] = useState("");
   const [preview, setPreview] = useState<ExportPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
 
   useEffect(() => {
     call("checkout/get_sidecar_formats", {}).then(setFormats).catch(() => setFormats(["xmp"]));
@@ -67,6 +69,8 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       live = false;
     };
   }, [photoIds]);
+
+  const livePhotos = photoIds.filter((id) => photos.get(id)?.live_motion_id).length;
 
   const setPicture = (p: ExportPicture) => {
     setPictureState(p);
@@ -103,7 +107,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       return;
     }
     try {
-      const f = await pick({ title: "Choose the folder to export to" });
+      const f = await chooseFolderPath({ lead: "The photos will be exported into this folder:", title: "Choose the folder to export to" });
       if (f) setFolder(f);
     } catch (e) {
       fail(e, "Choosing a folder");
@@ -145,6 +149,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
     try {
       const jobId = await call("checkout/start_export", {
         photo_ids: photoIds, destination: folder.trim(), mode, check_out: checkOut, sidecar_formats: formats, picture, upright,
+        ...(livePhotos ? { motion } : {}),
       });
       const end = await waitForJob(jobId);
       const done = Number(end.result?.changed ?? 0);
@@ -226,6 +231,23 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
                 : "Each photo goes out exactly as it is in the archive. Edits made in the app stay in the app."}
             </span>
           </div>
+
+          {livePhotos > 0 && (
+            <div className="col" role="radiogroup" aria-label="Live Photos">
+              {livePhotos === 1 ? "1 Live Photo" : `${livePhotos} Live Photos`}
+              {([false, true] as const).map((m) => (
+                <label key={String(m)} className="row-gap">
+                  <input type="radio" name="ex-motion" checked={motion === m} onChange={() => setMotion(m)} />
+                  {m ? "Photo and motion" : "Photo only"}
+                </label>
+              ))}
+              <span className="muted small">
+                {motion
+                  ? "Each Live Photo goes out as its photo and its short movie, with the same name, so a phone or Apple Photos shows it moving again."
+                  : "Each Live Photo goes out as its photo only."}
+              </span>
+            </div>
+          )}
 
           <div className="col">
             <label className="row-gap ex-upright">

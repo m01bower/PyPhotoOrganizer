@@ -12,6 +12,7 @@ import { FakeError, fakeEngine, type FakeEngine } from "../../test/fakeEngine";
 import { ImportWindow, type ImportView } from "../ImportWindow";
 import { JustImportedBanner } from "../JustImportedNote";
 import { endingsWords, importOutcome, justImportedWords, originalsNote } from "../result";
+import { yesThisFolder } from "../../test/folderConfirm";
 
 let engine: FakeEngine;
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
@@ -107,6 +108,7 @@ describe("an import reads only the folders picked", () => {
     open();
     fireEvent.click(await screen.findByLabelText("Import from Pictures")); // ticked by hand before picking
     fireEvent.click(await screen.findByRole("button", { name: /Add folder/ }));
+    await yesThisFolder();
     expect(await screen.findByLabelText("Import from Trip duplicates")).toBeChecked();
     expect(screen.getByLabelText("Import from Pictures")).not.toBeChecked();
     expect(screen.getByText(/Only it is ticked: tick a saved source as well/)).toBeInTheDocument();
@@ -134,6 +136,7 @@ describe("an import reads only the folders picked", () => {
     open();
     fireEvent.click(await screen.findByLabelText("Import from Pictures"));
     fireEvent.click(screen.getByRole("button", { name: /Add folder/ }));
+    await yesThisFolder();
     expect(await screen.findByText(/Old phone is already on the list. It is ticked on its own/)).toBeInTheDocument();
     expect(screen.getByLabelText("Import from Old phone")).toBeChecked();
     expect(screen.getByLabelText("Import from Pictures")).not.toBeChecked();

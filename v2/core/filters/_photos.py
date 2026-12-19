@@ -15,7 +15,7 @@ from core.filters import _query as q
 from core.filters._foldertree import album_tree_groups, folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
 from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, SortKey
-from core.shared import date_queue, runtime
+from core.shared import date_queue, date_unknown, live, runtime
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
@@ -31,11 +31,16 @@ ISSUE_NAMES = {"no_date": "No date", "partial_date": "Partial date", "dates_disa
                "places_disagree": "Places disagree", "midnight": "Midnight time", "lone_date": "Lone date",
                "batch_stamped_time": "Batch-stamped time", "stale_sidecar": "Stale notes file",
                "sidecar_date_from_modified": "Notes-file date from file modified time",
-               "unset_clock": "Camera clock not set", "impossible_date": "Impossible date", "outlier": "Outlier",
+               "unset_clock": "Date/time never set", "impossible_date": "Impossible date", "outlier": "Outlier",
                "metadata_conflict": "Metadata conflict", "underwater_check": "Underwater check",
                "iphone_edits": "iPhone edits to check"}
 DATE_SOURCES = frozenset(get_args(DateSource))
 TAKEN_NULL, TAKEN = "taken_null", "taken"
+UNKNOWN_FIRST = (f"(CASE WHEN {q.T} = '{date_unknown.ERA_YEAR}' THEN (CASE {q.current('date_source')} "
+                 f"WHEN '{date_unknown.SOURCE['before_1900']}' THEN 0 "
+                 f"WHEN '{date_unknown.SOURCE['before_1950']}' THEN 1 ELSE 2 END) ELSE 2 END)")
+"""Among photos dated 1900 (year only): Before 1900 · date unknown first, then Old photos · date unknown, then a
+real 1900 (CC-082). A real date before 1900 sorts before them all."""
 
 
 def precision_of(value: str) -> str:
@@ -68,7 +73,7 @@ def summaries(ctx: RequestContext, ids: list[int]) -> list[PhotoSummary]:
         chunk = ids[start:start + 500]
         for r in runtime.db().query(_SUMMARY.format(ids=", ".join("?" * len(chunk))), chunk):
             rows[r["photo_id"]] = r
-    return [_summary(rows[i], _edited(ctx, rows[i])) for i in ids if i in rows]
+    return live.decorate(runtime.db().connection(), [_summary(rows[i], _edited(ctx, rows[i])) for i in ids if i in rows])
 
 
 EDITED_BATCH = 500
@@ -107,8 +112,9 @@ def _edited(ctx: RequestContext, r: Any) -> bool:
 
 def _summary(r: Any, edited: bool) -> PhotoSummary:
     taken = None
+    unknown = date_unknown.kind_of(r["date_source"])
     if r["taken_local"]:
-        source = r["date_source"] if r["date_source"] in DATE_SOURCES else "camera"
+        source = r["date_source"] if r["date_source"] in DATE_SOURCES else "operator" if unknown else "camera"
         taken = {"value": r["taken_local"], "precision": precision_of(r["taken_local"]), "source": source}
         if r["taken_utc_offset"]:
             taken["utc_offset"] = r["taken_utc_offset"]
@@ -117,7 +123,7 @@ def _summary(r: Any, edited: bool) -> PhotoSummary:
             "red_x": bool(r["red_x"]), "review_status": r["review"], "date_level": r["date_level"],
             "stage": "archived" if r["archived"] else "queued", "thumbnail_version": r["thumbnail_version"] or 1,
             "file_hash": r["file_hash"], "has_issue": bool(r["has_issue"]), "is_edited": edited,
-            "stack_id": r["stack_id"], "title": r["title"], "caption": r["caption"]}
+            "stack_id": r["stack_id"], "title": r["title"], "caption": r["caption"], "date_unknown": unknown}
 
 
 def find_next_issue(ctx: RequestContext, after_photo_id: Any) -> PhotoSummary | None:
@@ -141,7 +147,7 @@ def _atoms(sort: list[SortKey]) -> list[tuple[str, bool]]:
         d = bool(k.get("descending", False))
         f = k["field"]
         if f == "date_taken":
-            atoms += [(TAKEN_NULL, False), (TAKEN, d)]
+            atoms += [(TAKEN_NULL, False), (TAKEN, d), (UNKNOWN_FIRST, d)]
         else:
             atoms.append(({"date_added": "p.photo_id", "file_name": f"lower({q.FILE_NAME})", "rating": q.RATING,
                            "colour_label": q.colour_order(), "date_score": f"IFNULL({q.DATE_SCORE}, 0)",
@@ -272,6 +278,8 @@ class Labels:
     def __call__(self, level: str, key: str) -> str:
         if key == "none":
             return MISSING[level]
+        if key in date_unknown.GROUP_LABELS:
+            return date_unknown.GROUP_LABELS[key]
         if level in ("year", "month", "day", "time_cluster"):
             return date_label(key)
         if level == "camera_batch":

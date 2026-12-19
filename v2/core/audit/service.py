@@ -143,10 +143,12 @@ def start_export_audit(ctx: RequestContext, cutoff: str) -> JobId:
 
     Why: entries are exported before they are purged, so nothing is lost for good.
     Outcome: a job that writes one JSON Lines file into the backup storage
-    root; its result holds cutoff, changes, import_log_rows and file_name. Its
-    job ID is what start_purge_audit needs.
+    root, or else into "PyPhotoOrganizer Audit exports" in the backup folder
+    chosen under Settings › Backup (CC-077); its result holds cutoff, changes,
+    import_log_rows and file_name. Its job ID is what start_purge_audit needs.
     Errors: INVALID_INPUT (not an ISO date, or after today), PRECONDITION_FAILED
-    (no backup root located on this machine); the job fails with
+    (no backup root located on this machine and no backup folder: details reason
+    no_backup_folder, or backup_unreachable); the job fails with
     EXTERNAL_FAILED when the file cannot be written.
     """
     return _purge.start_export(ctx, cutoff)

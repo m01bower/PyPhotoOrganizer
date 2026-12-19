@@ -35,7 +35,7 @@ def test_backup_disk_becomes_the_backup_folder(engine, ctx, tmp_path):
     assert runtime.jobs().wait(job_id) == "succeeded"
     result = runtime.jobs().get_job(ctx, job_id)["result"]
     assert result["outcome"] == "checked" and result["snapshot_id"]
-    latest = _layout.find_latest(FS(), tmp_path / "backup" / _layout.FOLDER_NAME)
+    latest = _layout.find_latest(FS(), tmp_path / "backup")
     assert latest is not None and latest.snapshot_id == result["snapshot_id"]
     con = sqlite3.connect(latest.folder / "library.db")
     assert con.execute("SELECT name FROM People WHERE person_id = 1").fetchone() == ("Me",)

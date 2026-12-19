@@ -1,5 +1,5 @@
 /**
- * The Import window's ways to the engine beyond single calls: the desktop folder picker, waiting
+ * The Import window's ways to the engine beyond single calls (the folder picker is components/FolderChooser), waiting
  * for a job to end, and loading photo summaries for thumbnails.
  */
 import { useEffect, useState } from "react";
@@ -7,16 +7,6 @@ import { ApiCallError, call } from "../api/client";
 import type { Filter, ImportFile, ImportSession, JobState, JobStatus, Page } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import { alreadyFilter, importOutcome, lookedFor } from "./result";
-
-interface DesktopBridge {
-  pickFolder?: (options?: { title?: string; defaultPath?: string }) => Promise<string | null>;
-}
-
-/** The desktop wrapper's folder picker (v2/desktop preload), or null in a browser. */
-export function desktopFolderPicker(): DesktopBridge["pickFolder"] | null {
-  const bridge = (window as unknown as { pyphotoDesktop?: DesktopBridge }).pyphotoDesktop;
-  return bridge && typeof bridge.pickFolder === "function" ? bridge.pickFolder : null;
-}
 
 /** A job that will not move on by itself any more. */
 export const ENDED: readonly JobState[] = ["succeeded", "failed", "cancelled", "interrupted", "paused"];

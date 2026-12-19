@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { DatabaseCheck, DatabasePlace, SetupFolderCheck } from "../api/types";
-import { desktopFolderPicker } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { sizeWords } from "../import/words";
 import { DATABASE_WORDS, FOLDER_WORDS } from "./SetupScreen";
 
@@ -68,7 +68,7 @@ export function YourFolders() {
 
 /** Where the database is, and moving it: a checked copy made when the app opens again (CC-059). */
 function DatabaseSection({ db }: { db: DatabasePlace }) {
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const [typed, setTyped] = useState("");
   const [chosen, setChosen] = useState<DatabaseCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +97,7 @@ function DatabaseSection({ db }: { db: DatabasePlace }) {
       return;
     }
     try {
-      const folder = await pick({ title: "Choose the folder for the database: not inside a photo folder" });
+      const folder = await chooseFolderPath({ lead: "The database will be kept in this folder:", title: "Choose the folder for the database: not inside a photo folder" });
       if (folder) await show(folder);
     } catch (e) {
       setError(`The folder picker did not open: ${plain(e)}.`);

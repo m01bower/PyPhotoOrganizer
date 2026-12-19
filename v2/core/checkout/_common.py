@@ -28,6 +28,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.db.connection import Database, utc_now
 from core.shared import audit_route, storage
+from core.shared.places import system_folder_reason
 
 FORMATS = ("xmp", "aae", "dop", "cos", "on1", "pp3")
 NEVER_EXPORTED = ("json", "picasa.ini")
@@ -175,6 +176,8 @@ def export_root(ctx: RequestContext, db: Database, destination: Any) -> int:
     for this machine. The folder itself never comes back out; only the root's name does."""
     if not _absolute(destination):
         raise invalid("destination", "choose a folder (an absolute place on disk)")
+    if (why := system_folder_reason(destination)) is not None:
+        raise invalid("destination", why)
     folder = Path(os.path.normpath(destination))
     try:
         folder.mkdir(parents=True, exist_ok=True)

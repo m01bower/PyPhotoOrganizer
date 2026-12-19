@@ -33,6 +33,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.shared import audit_route, runtime, storage
 from core.storage import _roots, _setup
+from core.shared.places import system_folder_reason
 
 if TYPE_CHECKING:
     from core.storage.service import DatabaseCheck, DatabaseMove, DatabasePlace
@@ -177,6 +178,8 @@ def can_move() -> tuple[bool, str | None]:
 
 def problem(folder: Path, photo_folders: list[str] | None = None) -> str | None:
     text = str(folder)
+    if (why := system_folder_reason(text)) is not None:
+        return why
     if _roots._is_network_share(text) or _setup._on_network(folder):
         return ON_NETWORK
     for _name, p in _photo_folders(photo_folders or []):

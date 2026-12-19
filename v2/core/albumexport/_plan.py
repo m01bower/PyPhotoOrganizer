@@ -68,6 +68,7 @@ class Settings:
     copy_name_template: str | None
     sync_deletions: bool
     last_refresh_column: str | None
+    upright: bool = False                   # CC-080: Turn photos upright for old photo frames
 
     @property
     def bucket(self) -> str | None:
@@ -120,6 +121,16 @@ class Plan:
     same: list[tuple[Want, Copy]]           # copies at the current target already holding their member's revision
 
 
+UPRIGHT_FIELD = "export_upright"
+"""The album's upright setting (CC-080) is its newest audit entry of this field: the schema has no column."""
+
+
+def upright(album_id: int) -> bool:
+    row = runtime.db().query_one("SELECT new_value FROM ChangeLog WHERE target_type = 'album' AND target_id = ? "
+                                 "AND field = ? ORDER BY id DESC LIMIT 1", (str(album_id), UPRIGHT_FIELD))
+    return bool(row and row[0] and json.loads(row[0]) is True)
+
+
 def settings(ctx: RequestContext, album_id: int) -> Settings:
     a = albums.get_album(ctx, album_id)                    # NOT_FOUND
     row = runtime.db().query_one("SELECT last_refresh FROM Albums WHERE id = ?", (album_id,))
@@ -127,7 +138,7 @@ def settings(ctx: RequestContext, album_id: int) -> Settings:
                     target_type=a["target_type"], root_id=a["export_root_id"], target_ref=a["target_ref"],
                     shape=a["export_shape"], copy_name_mode=a["copy_name_mode"],
                     copy_name_template=a["copy_name_template"], sync_deletions=bool(a["sync_deletions"]),
-                    last_refresh_column=row[0] if row else None)
+                    last_refresh_column=row[0] if row else None, upright=upright(album_id))
 
 
 # --- what the album should hold ---------------------------------------------------------------
@@ -200,14 +211,15 @@ def wants(ctx: RequestContext, s: Settings) -> list[Want]:
             out.append(Want(folder=folder, photo_id=pid, file_hash=row["file_hash"], root_id=row["root_id"],
                             rel=row["relative_path"], order=orders[folder],
                             original_name=os.path.basename(row["file_name"].replace("\\", "/")),
-                            taken=row["create_datetime"], edit_state=_edit_state(ctx, pid)))
+                            taken=row["create_datetime"], edit_state=_edit_state(ctx, pid, s.upright)))
     return out
 
 
-def _edit_state(ctx: RequestContext, photo_id: int) -> str:
-    """The member's edit state (CC-029); "" when it cannot be read now (copying it reports why)."""
+def _edit_state(ctx: RequestContext, photo_id: int, upright: bool = False) -> str:
+    """The member's edit state (CC-029; "upright:<flag>" for the upright setting, CC-080); "" when it cannot
+    be read now (copying it reports why)."""
     try:
-        return images.run_get_edit_state(ctx, photo_id)
+        return images.run_get_edit_state(ctx, photo_id, upright)
     except ServiceError:
         return ""
 

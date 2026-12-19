@@ -28,7 +28,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary
 from core.db.connection import utc_now
 import core.ratings.service as ratings
-from core.shared import audit_route, runtime
+from core.shared import audit_route, live, runtime
 from core.shared.jobs import JobHandle
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ def list_imports(cursor: str | None, page_size: int | None) -> Page[WaitingImpor
     pos = decode_cursor(cursor)
     sql = ("SELECT i.session_id, i.start_timestamp, COALESCE(i.source_device, i.source_volume_label) AS name, "
            "COUNT(*) AS n FROM ImportStaging s JOIN ImportSession i ON i.session_id = s.session_id "
-           "WHERE s.status = 'Queued' AND s.is_kept = 1")
+           f"WHERE s.status = 'Queued' AND s.is_kept = 1 AND {live.not_paired_clip('s.photo_id')}")
     args: list[Any] = []
     if pos:
         sql += " AND (i.start_timestamp, i.session_id) > (?, ?)"
@@ -93,8 +93,8 @@ def list_photos(session_id: str, cursor: str | None, page_size: int | None) -> P
     _filing.session_row(session_id)
     db = runtime.db()
     s = _store.settings(db)
-    rows = db.query("SELECT * FROM ImportStaging WHERE session_id = ? AND status = 'Queued' AND is_kept = 1",
-                    (session_id,))
+    rows = db.query("SELECT * FROM ImportStaging WHERE session_id = ? AND status = 'Queued' AND is_kept = 1 "
+                    f"AND {live.not_paired_clip('photo_id')}", (session_id,))   # a Live Photo's clip goes with it
     keyed = sorted(((_target(r, s), r) for r in rows), key=lambda t: (t[0][0], t[1]["photo_id"]))
     if pos:
         keyed = [t for t in keyed if (t[0][0], t[1]["photo_id"]) > (pos["f"], pos["p"])]
@@ -107,6 +107,7 @@ def list_photos(session_id: str, cursor: str | None, page_size: int | None) -> P
          "has_similar": r["photo_id"] in similar,
          "staged_in": posixpath.dirname(r["staging_relative_path"].replace("\\", "/")),
          "album": albums(r["source_relative_path"])} for (folder, stem, ext), r in keyed[:size]]
+    live.decorate(db.connection(), [i["photo"] for i in items])
     nxt = ""
     if len(keyed) > size:
         last = keyed[size - 1]

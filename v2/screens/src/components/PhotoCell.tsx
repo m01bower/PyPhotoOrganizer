@@ -4,13 +4,17 @@
  * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X sits over the
  * photo and fades in the grid when pointed at. Badges keep a dark backing in both themes.
  */
-import { Check, Heart, Play, Star, TriangleAlert } from "lucide-react";
-import { memo, useSyncExternalStore, type MouseEvent } from "react";
+import { Check, Heart, Star, TriangleAlert } from "lucide-react";
+import { memo, useEffect, useSyncExternalStore, type MouseEvent } from "react";
 import { readShowTitles, subscribeShowTitles } from "../settings/appearance";
 import { photoImage } from "../api/client";
 import type { ImageSize, PhotoSummary } from "../api/types";
 import { StackBadge } from "../similar/StackBadge";
 import { CheckedOutBadge, EditedBadge } from "./Thumb";
+import { LiveBadge, LiveMotion, VideoBadge, rememberLive, stopLive, useHoldToPlay, usePlayingLive } from "./livePhoto";
+
+/** The note on a Live Photo's motion whose photo was never found (CC-075). */
+export const MOTION_WITHOUT_PHOTO = "Live Photo motion, photo not found";
 
 export const COLOUR_HEX: Record<string, string> = {
   Red: "#e5534b",
@@ -105,11 +109,17 @@ export function useShowTitles(): boolean {
 
 function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = true, onClick, onDoubleClick, onContextMenu, draggable = false }: Props) {
   const showTitles = useShowTitles();
+  const clip = photo?.live_motion_id ?? null;
+  const hold = useHoldToPlay(photoId, clip !== null);       // press and hold a Live Photo: it moves (CC-075)
+  const moving = usePlayingLive(photoId) && clip !== null;
+  useEffect(() => {
+    if (photo) rememberLive(photo);
+  }, [photo]);
   if (!photo) {
     return <div className="cell loading" aria-label="Loading photo" />;
   }
   const title = showTitles && photo.title ? photo.title : null;
-  const label = `${photo.title ? `${photo.title}, ` : ""}${photo.file_name}${photo.rating ? `, ${photo.rating} stars` : ""}${photo.favourite ? ", favourite" : ""}${photo.red_x ? ", red X" : ""}`;
+  const label = `${photo.title ? `${photo.title}, ` : ""}${photo.file_name}${clip ? ", Live Photo" : ""}${photo.motion_without_photo ? `, ${MOTION_WITHOUT_PHOTO}` : ""}${photo.rating ? `, ${photo.rating} stars` : ""}${photo.favourite ? ", favourite" : ""}${photo.red_x ? ", red X" : ""}`;
   return (
     <div
       className={`cell${selected ? " selected" : ""}${focused ? " focused" : ""}${photo.red_x ? " crossed" : ""}${title ? " titled" : ""}`}
@@ -121,8 +131,11 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
       onClick={(e) => onClick?.(photoId, e)}
       onDoubleClick={() => onDoubleClick?.(photoId)}
       onContextMenu={(e) => onContextMenu?.(photoId, e)}
+      title={photo.motion_without_photo ? MOTION_WITHOUT_PHOTO : undefined}
+      {...hold}
     >
       <img src={photoImage(photo, size)} alt="" loading="lazy" draggable={false} />
+      {moving && clip !== null && <LiveMotion clipId={clip} size="small" onEnded={() => stopLive(photoId)} />}
       {photo.red_x && <RedX />}
       {title && (
         <div className="cell-title" title={title}>
@@ -138,11 +151,8 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
               </span>
             )}
             {photo.has_issue ? <IssueBadge /> : <LevelBadge level={waitingLevel(photo)} />}
-            {photo.media_kind === "video" && (
-              <span className="badge" title="Video">
-                <Play size={11} fill="currentColor" aria-hidden="true" />
-              </span>
-            )}
+            {photo.media_kind === "video" && <VideoBadge seconds={photo.duration_seconds} />}
+            {clip !== null && <LiveBadge />}
           </div>
           <div className="corner tr">
             {photo.favourite && (

@@ -1993,6 +1993,15 @@ the engine-only `run_set_review_status`. Owners to build:
   photo with edits under picture "original" still goes out as its file. Off: as before. images
   `run_get_edit_state(ctx, photo_id, upright=False)` gives "upright:<flag>" for such a photo, and
   `run_write_edited_copy(ctx, photo_id, destination, upright=False)` draws it (engine-only). Stand-ins follow.
+  checkout start_export now takes `motion` (CC-075) and `upright` in that order (merged with integration-r3).
+- Album and photo-frame exports (albumexport, L1; asked by the orchestrator: the main photo-frame case): AlbumExport
+  gains `upright: bool` and AlbumExportChange `upright` (INVALID_INPUT unless true or false). No column holds it: the
+  setting is the album's newest audit entry `export_upright` (as copies' edit states already are). On, a member with
+  no edits whose file has a camera flag other than 1 gets edit state "upright:<flag>": its copy is drawn upright with
+  flag 1, and changing the setting counts those copies as changed, replaced at the next Refresh. Screens: the tick box
+  in Export to a photo frame and the album editor's export section; Help albums.md; Spec 7 Export to a photo frame.
+  Test: tests/modules/albumexport/test_edited_copies.py (off: bytes; on: drawn upright after Refresh; off again:
+  bytes), Vitest ExportWindow.test.tsx.
 - Screens: Export dialog tick box "Turn photos upright for old photo frames" (off, remembered in this browser like the
   picture choice); Import history reads "Your exported copy", "Edited elsewhere" (with **Keep as a new version of this
   photo**) and "Kept as a new version"; Waiting for approval › Copies › Already in the archive shows the same with the
@@ -2006,4 +2015,290 @@ the engine-only `run_set_review_status`. Owners to build:
   remembered), ImportWindow.test.tsx (Import history words and Keep as a new version).
 - Who is affected: checkout (L5), copies (C2), imports (C1 shapes), images (C7), backup (D-45), the Export dialog,
   Import history, Waiting for approval.
+
+
+### CC-083 · A renamed base folder found from one folder; folder-tree albums' wording and gaps; names compared without case in every language
+- Asked by: the operator through the orchestrator, 2026-12-19 (approved small items). Built by a builder acting for
+  the architect.
+- Change:
+  - storage, new and published: `list_missing_folders() -> list[MissingFolder]` {root_id, kind, name, last_path}: the
+    photo archive, videos, prior revisions and delete vault roots (not retired) this computer cannot find now (no
+    place here, or the place is not there); `preview_find_folders(folder) -> FolderSearch` and
+    `set_found_folders(folder) -> FolderSearch` {folder, folders: [FolderFound {root_id, kind, name, last_path,
+    found_path, found_by: FoundBy, problem}], found, still_missing}; FoundBy "marker" | "files" | "name". The search
+    looks at the chosen folder and three levels below it (hidden folders and links left out, at most 20,000
+    folders). Each missing root is recognised by the library's mark in a folder (`.pyphotoorganizer-folder.json`:
+    app, kind, root_id, the root's created time), else by its recorded files (a spread sample of up to 24 of its
+    UniquePhotos or DeletedFiles paths, each there with its recorded size; at least half), else, a root with no
+    recorded file, by its name (the folder name it had, or the root's name) on the same disk. A mark of another
+    root or another library rules a folder out; two equal candidates, or one folder for two roots, are not chosen
+    (problem in plain words). set_found_folders stores RootLocations for this machine through the audit route (one
+    transaction; new_value carries found_by); a root recognised by mark or files on another disk takes that disk's
+    label and serial. Nothing is made, moved or written on disk. Places are shown, as Setup shows them (the CC-059
+    exception to D-30). Errors: INVALID_INPUT (not a full path), EXTERNAL_FAILED (not there).
+  - storage.set_up_folders writes the mark into each of the four folders it makes (best effort). Folders set up
+    before this have no mark: they are recognised by their files or, while empty, their name.
+  - albums: deleting an album keeps its AlbumFolderPlaces and AlbumFolders rows in the whole-album record (snapshot
+    keys folder_places, album_folders), and undo_album_change puts them back (photos still known only).
+  - merge: approving or settling a merge gives the kept photo the AlbumFolderPlaces of the photos merged into it
+    for folder-tree albums it is not in yet (by its own place or its original folder), the lowest photo ID first;
+    one ChangeLog detail `album_places` ({album_id: folder}, old and new), so undo_merge takes it back.
+  - Every database connection (core/db/connection._configure) has the SQL function `casefold(x)` (Python
+    str.casefold) and the collation CASEFOLD. SQLite's lower() and NOCASE fold A to Z only, so "Åre" and "åre"
+    were two album names. Now casefold is used for: album names (D-23: albums check_name, the tree maker, the
+    Import window's name clash), saved filter and people names, original folders (folder-tree album lookup,
+    album_folder rule, folder words, the album's folder places), tag words (text rule on title, caption and tag
+    paths; status keywords in filters and review), import search (path, evidence) and the paging order of saved
+    filters, import sources and the tag tree. The schema is unchanged (the Albums UNIQUE NOCASE stays as it is;
+    the app's own check is the one that counts).
+- Screens: setup/FindFolders.tsx "We can't find your folders", shown by SetupGate at start (after get_setup, when
+  set up) while list_missing_folders is not empty: each folder with what it holds and where it was; Find it… (one
+  folder picker; a typed path without the desktop app), the folders found with how they were recognised, Use these
+  folders; a folder still missing gets its own Find it…; Try again; Not now. Album settings: a folder-tree album
+  shows "Shown as its folders" (opens as the folders it came from on the drive; Folders or List at the top) in
+  place of "Group into sub-albums", whose levels it no longer offers (removing Folder would have turned the tree
+  off), and "Write its folder names into the photo files". Help: getting-started.md, albums.md.
+- Tests: contract test `test_missing_folders_are_found_again_below_one_folder` (stand-in and real);
+  tests/modules/storage/test_find_folders.py (renamed base found whole by marks, from the folder above too, nothing
+  written; marks gone: found by files, look-alikes with another library's mark or the same name never taken; a
+  folder set elsewhere asked for by itself; refusals); tests/modules/storage/test_setup.py (the mark);
+  tests/modules/albums/test_folder_undo_delete.py; tests/modules/merge/test_album_places.py; tests/db/
+  test_casefold.py (Swedish and French names: album names, tag and folder searches); Vitest
+  setup/findFolders.test.tsx, albums/folderTree.test.tsx.
+- Who is affected: storage (L7), albums (C9), merge (C4), every module's SQL through the connection, the start of
+  the app, the album settings panel. A folder scan that lists the four folders' files (Check my library, backup)
+  should leave `.pyphotoorganizer-folder.json` out, as it leaves out .DS_Store and the like.
+### CC-081 · Doubts lower a date's score; "Date/time never set"; a date a person set survives a new import; the tool bar
+- Asked by: the operator through the orchestrator, 2026-12-19: a 2006 scan date beside 1973 typed fields sat in Quick
+  review; a notes file with another date was never doubted; "Clock never set" was unclear; dates set by hand came back
+  as 1 January stand-ins after a new import; Quick edits took room in the right panel. Built by a builder acting for
+  the architect.
+- Change (dates, C3; RULES_VERSION 2 → 3, so every Pending photo is scored again at the next engine start):
+  - Rule 7, doubts: a notes file (.xmp sidecar) whose date differs from the photo's own dates never leaves the photo
+    at Level 2 (Quick review); a year or more apart is a conflict (Problems). Dates inside the file that disagree
+    lower the score in proportion to how many disagree and how strong they are; ten years or more apart is a
+    conflict. When an older typed date is in the file, every modern date in the file (scanner, program) is a limit
+    — the copy date — and never the taken date. Dates are compared as written, before rule 6 widens them. Title,
+    caption and tag differences never touch the date (they stay in the CC-074 notes-file issue). A file system date
+    later than the others is never a disagreement (it stays a limit). A waiting photo is never placed at Level 1.
+  - File-name dates (YYYY-MM-DD-HHMMSS, YYYYMMDDHHMMSS and the older forms) are read as local time.
+  - 1 January 1900, between midnight and 1 a.m., is a stand-in (unset_clock) from any source, unless a person set
+    it in this app (CC-082).
+  - Rule 8, a person's date: a date a person gives, corrects or accepts is written with a private marker
+    (XMP-pyphoto:DateDecided, DateDecidedPrecision, DateDecidedAt; exiftool.config). At a new import, a marker
+    that matches the file's date fields makes the photo settled (Level 1, family operator), never a stand-in,
+    with year-only and month-only dates kept at their precision. A marker that no longer matches is ignored, with
+    the note "decided by a person in this app, but the file's dates were changed since: not used".
+  - Words: the issue unset_clock is called "Date/time never set" everywhere, with one line under it in the Issues
+    box ("The camera wrote 1 January 2005, 00:01 — a stand-in, not the real date."). No contract shape changes.
+  - Photos already at Level 1 are not scored again; a notes-file date that differs on one of them stays listed in
+    its notes-file issue (CC-074).
+- Screens: DetailsPanel loses Quick edits. New components/ToolBar.tsx under the Photos grid and an album's photos:
+  Quick Fix, Red-eye, Straighten, Rotate, Edit, Underwater fix, Title, Tags, Dates, Add to album, Delete mark, using
+  the right-click menu's handlers. On by default (localStorage pyphoto.toolBar); its × hides it with the notice
+  "Tool bar hidden…" and Undo; View › Tool bar "Show tools"; Ctrl+E (help/keys.ts tool_bar) shows and hides it.
+  No new IPC in the desktop wrapper.
+- Tests: tests/modules/dates/test_doubts.py; tests/modules/review/test_date_decided.py (a person's 1990-01-01,
+  2005-01-01, 1957 and 1957-07 come back settled after a new import; a marker the file no longer matches is
+  ignored); Vitest __tests__/dateNeverSet.test.tsx, __tests__/toolBar.test.tsx and the updated parity, edit and
+  album tests.
+- Who is affected: dates (C3), review (C8), filewriter (C14), the Issues box, the details panel, Photo Review and
+  the album view. Spec 3's date rules (docx) still say rules 1–6; this entry and Spec 7 carry rules 7 and 8 until
+  the architect folds them in.
+- Status: done (this commit).
+
+### CC-082 · Date unknown, decided: Before 1900, Old photo (before 1950), No idea at all
+- Asked by: the operator through the orchestrator, 2026-12-19: old photos were dated 1900 by hand so they sit
+  together; that should be said on purpose, not look like a stand-in. Built by a builder acting for the architect.
+- Change:
+  - review, new and published: `set_date_unknown(photo_ids, about: DateUnknown) -> BatchResult`, DateUnknown =
+    "before_1900" | "before_1950" | "no_idea". One logged decision (DecisionInfo kind "date_unknown"; Undo works).
+    The eras keep the year 1900 (an existing 1900 date is kept as it is); No idea at all has no taken date. The
+    photo is settled (score 100, Level 1, date_source unknown_before_1900 / unknown_before_1950 / unknown) and is
+    never counted as a date to check (date_queue). Errors as set_taken_date.
+  - filters: PhotoSummary gains `date_unknown: DateUnknown | None`. Year, month and day groups use the keys
+    "!before_1900" ("Before 1900 · date unknown"), "!before_1950" ("Old photos · date unknown (before 1950)") and
+    "~unknown" ("Date unknown"): oldest first they come first, second and last; newest first reverses it. Sort by
+    date puts the eras among photos dated 1900 (Before 1900 first, then Old photo, then a real 1900), after any
+    real date before 1900; No idea at all sorts with the undated photos, last. The system filter "Before 1900"
+    also takes Before 1900 · date unknown.
+  - filewriter: the eras write the year 1900 and XMP-pyphoto:DateUnknown; No idea at all leaves the date fields
+    alone and writes DateUnknown with DateDecidedFields (the date fields as read at import), so a later change by
+    another program is seen. At a new import the marker brings the decision back when the date fields still match.
+  - At engine start, a 1900 date a person gave (1900, 1900-01 or 1900-01-01) becomes Old photo (before 1950), once,
+    as a logged decision. It queues no file write by itself: the marker goes into the file the next time that
+    file is written for any reason (filewriter build adds it whenever the photo has a person's date decision).
+  - No schema change: the sources are values of UniquePhotos.date_source. Stand-in: set_date_unknown.
+- Screens: DatePicker gains **Date unknown** with "About when?" (three answers); the Issues box, Correct date and
+  the details panel use it; the Date section says "Date unknown — old photo (before 1950), decided" and "You said so
+  on purpose: it is never asked about again".
+- Tests: tests/modules/review/test_date_decided.py (settled, grouped and sorted, round trip through a new import,
+  Undo, the 1900 change that queues no write and rides along with the next write); Vitest
+  __tests__/dateUnknown.test.tsx (the fourth choice, About when?, the words).
+- Who is affected: review (C8), filters, dates (C3), filewriter (C14), the date choice everywhere.
+### CC-075 · Live Photos are one item; every video plays (converted on play); a video's length; schema 9
+- Asked by: the operator through the orchestrator, 2026-12-19 ("Live Photos and all moving pictures"). Built by a
+  builder acting for the architect.
+- Why: a Live Photo is two files (Apple's still and a short .MOV sharing a content identifier); the library showed
+  the clip as a video of its own, in counts, Duplicates and Needs a date. The app's Chromium cannot play HEVC
+  (newer iPhones), AVI or WMV, so those videos only offered "Open in my video player".
+- Change:
+  - Schema 9 (`core/db/upgrade_v9.py`, one transaction, behind the checked safety copy): new table `LivePhotos`
+    (motion_id PK = the clip, photo_id = the still or NULL when not found, content_identifier, how
+    'identifier' | 'name_and_time', paired_timestamp); a still has at most one clip (partial unique index).
+  - Pairing (`core/images/_live.py`): by Apple's ContentIdentifier read at import (MetadataEvidence, the still's
+    maker notes and the clip's QuickTime keys); several stills or clips under one identifier are narrowed by the
+    same name and folder, else left alone (ambiguous). Without an identifier, only a clip of at most 4 s with the
+    same original folder and name as exactly one still taken within 2 s of it (neither carrying a different
+    identifier). A clip with an identifier and no still is kept as "Live Photo motion, photo not found" until the
+    still arrives. Run by the import's new last stage "live" ("Pairing Live Photos") through the new engine-only
+    `images.run_pair_live_photos(ctx) -> LivePairing{identifier, name_and_time, not_found, ambiguous}`, and once
+    at engine start (images/jobs.py) for libraries imported before. Rows are only added; safe to run again.
+  - `core/shared/live.py` (new shared part): PAIRED_CLIPS / not_paired_clip (what every list leaves out),
+    motion_of, with_motion, only_stills, follow, decorate.
+  - Left out (the still stands for both): filters' base (every grid, count, tree, Needs a date), albums' lists and
+    counts, the map and places, tag counts, Similar photos, Duplicates (groups holding a clip), the review queue,
+    Waiting for approval and its counts, the delete vault list.
+  - The clip follows its still in the same call (one Undo): ratings' apply (stars, colours, flags, tags, title and
+    caption), archive.set_photo_owner, approve/reject_waiting_photos, vault.run_send_to_vault,
+    restore_deleted_photos, start_purge_deleted_photos, start_forget_deleted_photos (forgetting clears the row),
+    albums.add_to_album, remove_from_album, set_album_folder. Results count the photos chosen (clips' failures
+    are left out; counts are capped at the number chosen).
+  - PhotoSummary gains `live_motion_id: NotRequired[PhotoId | None]` (the LIVE badge), `duration_seconds:
+    NotRequired[float | None]` (videos), `motion_without_photo: NotRequired[bool]`; given by filters', albums',
+    places' and Waiting for approval's cells.
+  - checkout.start_export gains `motion: bool = False` ("Photo and motion": the clip right after its still,
+    under the still's name; changed counts the Live Photo once). Stand-in takes it.
+  - images, new and published: `get_video_playback(photo_id) -> VideoPlayback` {photo_id, media_type with codecs
+    (for canPlayType / MediaCapabilities), video_codec, audio_codec, width, height, duration_seconds,
+    plays_in_app, can_convert, converted_media_type}, read by ffmpeg (`ffmpeg -i`, read only); and
+    `get_converted_video(photo_id, size: VideoSize = "small") -> ConvertedVideo` {media_type, whole, chunks},
+    served only at GET/HEAD `/video/<photo_id>/play/<size>` (`api.routes.CONVERTED_VIDEO_FUNCTIONS`,
+    `videoPlayPath` in types.ts): H.264/AAC fragmented MP4 streamed while ffmpeg converts (small: at most 720 px
+    on the shorter side, full: its own size), kept IN MEMORY ONLY (LRU, about 300 MB; videos over 180 s stream
+    without being kept); once whole, served from memory with range requests. Nothing is written to disk; the
+    original is never changed. Errors as get_video, plus NOT_AVAILABLE (the computer's ffmpeg is missing
+    or cannot convert) and EXTERNAL_FAILED (ffmpeg could not read it).
+  - images, new and published: `get_video_converter() -> VideoConverter` {state: "ready" | "not_found" |
+    "no_hevc" | "no_h264" | "no_aac", platform: "linux" | "windows" | "mac" | "other"}. ffmpeg is the
+    computer's own, never bundled: on the PATH (or PYPHOTO_FFMPEG). Judged at engine start (in the background)
+    and when first needed by what it lists, not its version: an HEVC decoder (`-decoders`), an H.264 encoder
+    (`-encoders`: libx264 ultrafast, else libopenh264, else a hardware one that encodes a test frame:
+    videotoolbox, mf, nvenc, qsv, amf) and AAC. Kept per program file and its time; a missing ffmpeg is looked
+    for again on every call, so one installed while the app runs is used without a restart. Stand-in:
+    not_found.
+  - Packaging: nothing of ffmpeg is bundled (so no ffmpeg licence duties for this project); the .deb
+    recommends the ffmpeg package. The packaged smoke test checks no conversion is left running and can play
+    the converted copy (PYPHOTO_SMOKE_PLAY_CONVERTED=1) when the computer has ffmpeg.
+- Screens: components/livePhoto.tsx: LIVE badge, "▶ 0:42", press and hold (0.3 s) plays the motion in place
+  (720p), Space held on a Live Photo plays it (a quick Space still opens the large view), the large view's LIVE
+  button (full size); VideoPlayer chooses the original or the converted copy (engine's answer, canPlayType and
+  MediaCapabilities in a browser) and tries the converted copy when the original fails before saying it cannot
+  play, then offers Open in my video player and "Play it inside the app" (what ffmpeg is, how to get it on
+  Linux, Windows or Mac, Check again); Settings › General: Videos, "Video converter: found / not found"; Export asks Photo only / Photo and motion; "Live Photo motion, photo not found" on a lone clip. Help
+  (Photo Review, Large view, Export, the keys list) and Spec 7 updated.
+- Tests: tests/modules/images/test_live_photos.py (real engine, made-up files: pairing by name and time and by
+  identifier, ambiguity, orphans, the grid, the follow rules with one Undo, export with and without motion,
+  originals unchanged, HEVC converted in memory with nothing on disk, the LRU, no ffmpeg); tests/db/test_schema.py
+  (8 to 9); tests/api/test_api.py (the converted video's address, streaming, ranges, key); Vitest
+  src/components/livePhoto.test.tsx (also the converter help and Check again, Settings).
+- Who is affected: images (C7), filters (C8/C9), albums, places, ratings, similar, merge, review, archive, vault,
+  checkout, imports (one stage), the web layer, the desktop wrapper and packaging, every grid, the large view,
+  the video player, Export.
+### CC-077 · Import is one-time; watched folders are chosen one by one with their own settings (schema 10); "Where should your backup go?" instead of a missing-folder error
+- Asked by: the operator through the orchestrator, 2026-12-19 ("Import… one time"; "in the Utility watched folder and
+  define part at top"; "it must also follow the wait for Approval"; backup never an error for a folder not chosen
+  yet). Built by the watched-folders and backup-place builder, acting for the architect.
+- Change:
+  - Schema 10 (follows schema 9, owned by another builder): new table `WatchedFolders` (root_id unique → its import
+    source; album_mode none | album | folder_tree; album_id; originals copy | move; review_first; run_when
+    schedule | manual; enabled; added/last_run timestamps; last_run_words). `core/db/upgrade_v10.py`, one
+    transaction after the checked safety copy, adds the table only: every source imported before stays an Import
+    source and is NOT watched. `connection._UPGRADES[9]` is the step; until schema 9's step is merged,
+    `_UPGRADES[8]` is a bridge to 10 (used only when no 8 → 9 step is registered; it does nothing once it is).
+  - imports: `start_watched_folders(ctx, scheduled=False)` no longer picks every enabled source: it looks only at
+    watched folders that are on (scheduled: those with run_when schedule; the utilities scheduler passes
+    scheduled=True), one session each with that folder's album, Copy or Move, owner and review choice. A folder
+    that cannot be reached, waits for approval while Waiting for approval is off (NOT_AVAILABLE, never sent
+    straight in) or has an album name clash is skipped and listed in failed. The result gains `words`, one plain
+    line per folder ("12 new photos from 'Xmas/2026' added to Old Bower Pictures › Xmas › 2026.", "… are waiting for
+    approval (Waiting for approval); once approved they go to …", "Nothing new in 'X'."), also kept as the
+    folder's last_run_words. New: `list_watched_folders`, `add_watched_folder(folder, changes=None)` (an existing
+    Import source is reused), `update_watched_folder(watch_id, changes)`, `remove_watched_folder(watch_id)` (the
+    source and its history stay); shapes `WatchedFolder`, `WatchedFolderChanges`, `WatchedFolders`, Literals
+    `WatchedAlbumMode`, `WatchedWhen`. Each change goes through the audit route (fields watched_<column>).
+    folder_tree is CC-064's ticked make_album (one album, new subfolders become its folders with path tags; a
+    clash is CONFLICT with details album_id/name when set; album_id names the clash album to add to). album:
+    the session's photos (waiting ones too) go into the picked album through albums.add_to_album. Move is the
+    import's Move: deleted only after read-back verify and after the whole run; photos waiting for approval
+    keep their originals in the folder.
+  - backup: `get_backup_suggestion` (BackupPlace: a PyPhotoOrganizer-Backup folder at the top of the connected disk
+    with the most room that the library is not on), `check_backup_place(location)` (BackupPlaceCheck: same_disk,
+    warning, problem), `set_backup_place(location, same_disk_ok=False)` (changed by CC-078; makes the folder, PRECONDITION_FAILED
+    needs confirm_same_disk on the library's own disk, then as set_backup_folder; starts nothing),
+    `set_backup_later`. BackupStatus gains `folder_asked`; `remind` is also true with no folder once asked
+    (Later). The watcher's first backup waits until something is archived and no import is running.
+  - Words: every "no backup folder" message says "Choose where your backup goes under Settings › Backup"
+    (core.shared.backup, core.backup, audit's export, which now also writes to the backup folder of Settings ›
+    Backup, in "PyPhotoOrganizer Audit exports", when no backup disk is located here).
+  - Screens: Utilities › Watched folders (src/utilities/WatchedFolders.tsx, a full pane: the folders and Add at the
+    top, Run now and the last run below); "Where should your backup go?" (src/settings/BackupWhere.tsx) opened by
+    Utilities' Back up the database, Settings › Backup's Back up now and the reminder, as Setup's last step (with
+    Later), and once at start for a library without a backup folder.
+- Tests: tests/db/test_schema.py (8 or 9 → 10 keeps every source unwatched; the step is one transaction),
+  tests/modules/imports/test_watched_folders.py (every module real: a folder dropped into a watched folder-tree
+  folder waits for approval, then joins Old Bower Pictures › Xmas › 2026 with path tags once approved; Move
+  deletes verified originals; a picked album and owner; scheduled vs manual, paused, unreachable and Import
+  sources not looked at; waiting never skipped when Waiting for approval is off; a tree name clash),
+  tests/modules/imports/test_owners_and_watched.py, tests/contracts/test_imports.py, tests/modules/backup/
+  test_place.py, tests/contracts/test_backup.py, tests/modules/audit/test_audit.py; Vitest
+  utilities/watchedFolders.test.tsx, setup/setup.test.tsx, settings/backup.test.tsx. A scratch copy of the real
+  library upgraded 8 → 10 with its two sources unwatched.
+- Who is affected: imports (C1), utilities (L2, the scheduler's hand-over), backup, audit (export place), the
+  Utilities window, Setup, Settings › Backup, the main window's reminder. Help: utilities.md, importing.md,
+  where-kept.md; Spec 7.
+- Status: done (this commit).
+
+### CC-078 · One folder chooser; the folder chosen is the place (never two levels); system and hidden folders refused
+- Asked by: the operator through the orchestrator, 2026-12-19, after the same mistake three times (Setup's
+  PhotoVault; a backup chosen at the top of a Windows disk written into "$Windows.~WS/PyPhotoOrganizer Backup";
+  a name typed on top of a picked folder making a second level). Built by the watched-folders and backup-place
+  builder, acting for the architect.
+- Cause: the Linux (GTK) folder picker returns the highlighted subfolder instead of the folder the operator is
+  in; set_backup_folder always made its own "PyPhotoOrganizer Backup" inside the folder chosen; the final path
+  was never shown before it was used.
+- Change:
+  - core/shared/places.py: system_folder_reason(path) (a part starting with "$" or ".", System Volume
+    Information; Windows, Program Files…, ProgramData, Recovery at the top of a disk; /, /usr, /etc, /proc,
+    /sys, /boot, /var…, exactly /home, /media, /mnt, /run) and is_whole_disk(path) (a mount point, a drive's
+    top, the home folder). Refused, INVALID_INPUT or the check's problem, in: backup (set_backup_folder,
+    check/set_backup_place), storage (preview_setup/set_up_folders, preview_database_place/move,
+    set_root_location), imports (add_import_source, add_watched_folder), albumexport (folder), checkout
+    (export destination).
+  - backup: the folder chosen IS the backup folder: BACKUP.json goes straight into it (_layout.backup_folder);
+    "<chosen>/PyPhotoOrganizer Backup" is never made again, and a backup already there in that old layout is
+    still found and used (restore, restore_without_the_app.py, root_of all read both). set_backup_folder
+    refuses a whole disk. check_backup_place(location) gains backup_here and whole_disk (folder is then
+    <disk>/PyPhotoOrganizer-Backup); set_backup_place(location, same_disk_ok=False, make_folder=False) makes a
+    folder only for a whole disk with make_folder (exactly one), or the one typed folder whose parent is there.
+    get_backup_suggestion gains name and disk.
+  - Screens: src/components/FolderChooser.tsx is the only code that reaches the desktop picker (an
+    architecture test fails otherwise); every choice shows "Is this the right folder?" with the exact full path
+    in large text and Yes, use this folder / Up one level / Choose again / Cancel; nothing is made or saved
+    before Yes; system and hidden folders are refused there too (folderRules.ts, the engine's rule); a whole
+    disk offers one button, "Make the folder PyPhotoOrganizer-Backup here". The 11 places moved onto it:
+    Setup (base, each folder, database), Your folders (database), Settings › Archive and disks, the place
+    chooser, Settings › Backup (now set_backup_place, the folder in large text), Restore, Import (two),
+    Watched folders, album export (two), Export.
+  - Desktop: main.js pickFolder unchanged (it passes defaultPath); the GTK portal was not used: the
+    confirmation makes the result right whatever the picker hands back.
+- Tests: tests/shared/test_places.py; tests/modules/test_system_folders.py (setup, database place, root
+  location, import source, watched folder, album export, checkout export, backup: refused, nothing made);
+  tests/modules/backup/test_place.py (BACKUP.json straight in the folder, no second level anywhere; a whole
+  disk gets exactly one folder, only with make_folder; a typed folder one level only; the old layout kept);
+  the backup suites now use the one-level layout; Vitest components/folderChooser.test.tsx (the architecture
+  rule; a GTK-style picker returning "$Windows.~WS"; Up one level; Choose again; a whole disk; nothing before
+  Yes) and the confirm step in setup, backup, settings, import, outcome and watched-folder tests.
+- Who is affected: backup, storage, imports, albumexport, checkout; every screen that chooses a folder.
+  Help: utilities.md, where-kept.md; Spec 7.
 - Status: done (this commit).

@@ -10,7 +10,7 @@ import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiCallError, call, photoImage } from "../api/client";
 import type { PhotoDetail } from "../api/types";
-import { takenWords } from "../components/IssuesBox";
+import { photoDateWords } from "../components/IssuesBox";
 import { VideoPlayer } from "../components/VideoPlayer";
 import "./viewer.css";
 
@@ -50,7 +50,7 @@ export function PhotoWindow({ photoId }: { photoId: number }) {
         <strong className="pw-name" title={photo?.file_name}>
           {detail?.title || photo?.file_name || "Loading…"}
         </strong>
-        {photo && <span className="muted">{takenWords(photo.taken)}</span>}
+        {photo && <span className="muted">{photoDateWords(photo)}</span>}
         <span className="spacer" />
         {photo && !video && (
           <button className="btn" onClick={() => setFull((f) => !f)} aria-pressed={full} title={full ? "Fit the photo to the window" : "See it at full size"}>

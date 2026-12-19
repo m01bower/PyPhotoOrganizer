@@ -33,7 +33,7 @@ def _start() -> dict[str, Any]:
     return {
         "exports": {2: {"enabled": True, "target_type": "folder", "target_name": "Frame SD card", "shape": "one_folder",
                         "copy_name_mode": "archive", "copy_name_template": None, "sync_deletions": True,
-                        "last_refresh": "2026-11-02T20:14:00Z", "last_rebuild": None,
+                        "upright": False, "last_refresh": "2026-11-02T20:14:00Z", "last_rebuild": None,
                         "copies": {pid: f"{pid:064x}" for pid in (1, 2, 3, 4)}}},
         "google": {"signed_in": False, "email": None, "expires": None, "needs_sign_in_again": False},
         "sign_ins": {},
@@ -80,7 +80,7 @@ def _settings(album_id: AlbumId) -> dict[str, Any]:
     _album(album_id)
     return _state["exports"].setdefault(album_id, {
         "enabled": False, "target_type": None, "target_name": None, "shape": "one_folder",
-        "copy_name_mode": "archive", "copy_name_template": None, "sync_deletions": True,
+        "copy_name_mode": "archive", "copy_name_template": None, "sync_deletions": True, "upright": False,
         "last_refresh": None, "last_rebuild": None, "copies": {}})
 
 
@@ -146,6 +146,8 @@ def update_album_export(ctx: RequestContext, album_id: AlbumId, changes: AlbumEx
             raise invalid("shape", "must be one_folder or tree")
         if new["copy_name_mode"] not in ("archive", "template"):
             raise invalid("copy_name_mode", "must be archive or template")
+        if not isinstance(new.get("upright", False), bool):
+            raise invalid("upright", "must be true or false")
         if new["copy_name_mode"] == "template" or "copy_name_template" in changes:
             _check_template(new["copy_name_template"])
         if new["target_type"] == "google_photos":

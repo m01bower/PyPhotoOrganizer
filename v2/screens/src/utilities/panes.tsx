@@ -23,6 +23,7 @@ import type {
 import { LastExportLine } from "../export/LastExport";
 import { CheckLibraryPane } from "./CheckLibrary";
 import { RotationWarning } from "./RotationWarning";
+import { WatchedFoldersPane } from "./WatchedFolders";
 import { useNotices } from "../state/notices";
 
 export type Options = Record<string, unknown>;
@@ -38,6 +39,12 @@ export interface FullPaneProps {
   openImportHistory: () => void;
   /** Close Utilities and open the Import window. */
   openImport?: () => void;
+  /** The window's Run now (a full pane shows its own button). */
+  runNow?: () => void;
+  /** The utility's latest run. */
+  job?: JobStatus | null;
+  /** Read the utilities list again (after a change in the pane). */
+  onChanged?: () => void;
 }
 
 export interface ReportPaneProps extends PaneProps {
@@ -489,6 +496,9 @@ export const UTILITY_PANES: Partial<Record<UtilityKey, UtilityPane>> = {
       </div>
     ),
     check: (o) => ((o.sources as unknown[] | undefined)?.length ? null : IMPORT_HERE_WORDS),
+  },
+  watched_folders: {
+    full: (p) => <WatchedFoldersPane runNow={p.runNow} job={p.job ?? null} openImportHistory={p.openImportHistory} />,
   },
   import_logs: {
     full: ({ openImportHistory }) => (

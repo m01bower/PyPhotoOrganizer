@@ -124,3 +124,38 @@ def test_google_photos_copy_is_drawn_with_the_edits(engine, ctx, edited, keyring
     edits.add_edit(ctx, [pid], {"kind": "brightness", "params": {"amount": 30}})
     assert _run(ctx, albumexport.start_refresh_export(ctx, 2))["replaced"] == 1
     assert g.names("Kitchen TV").count(NAME) == 1          # the old copy was taken out of the Google album
+
+
+def test_upright_for_old_photo_frames_draws_the_cameras_flag(engine, ctx):
+    """CC-080: off by default the copy keeps the camera's flag (the file's bytes); ticked, Refresh replaces it with
+    the photo drawn upright, flag 1; unticked again, the bytes come back. The archive file is never changed."""
+    from PIL import Image
+    db = engine
+    path = write_photo(storage.root_location(db, 1) / "2019" / "07" / NAME, flag=6)   # stored turned, flag 6
+    digest = _sha(path)
+
+    def file(c):  # type: ignore[no-untyped-def]
+        pid = c.execute("INSERT INTO PhotoIds (first_hash, created_timestamp) VALUES (?, ?)", (digest, utc_now())).lastrowid
+        c.execute("INSERT INTO UniquePhotos (file_hash, file_size, file_name, relative_path, photo_id, root_id, "
+                  "create_datetime, revision_timestamp) VALUES (?, ?, ?, ?, ?, 1, '2019-07-14T15:30:12', ?)",
+                  (digest, path.stat().st_size, NAME, f"2019/07/{NAME}", pid, utc_now()))
+        c.execute("INSERT INTO PhotoFields (photo_id, media_kind, orientation) VALUES (?, 'photo', 6)", (pid,))
+        return pid
+    pid = int(db.write(file))
+    albums.add_to_album(ctx, 2, [pid])
+    frame = storage.root_location(db, 15)
+    assert albumexport.get_album_export(ctx, 2)["upright"] is False
+    _run(ctx, albumexport.start_refresh_export(ctx, 2))
+    assert _sha(frame / NAME) == digest                                  # off: the file's own bytes
+
+    assert albumexport.update_album_export(ctx, 2, {"upright": True})["upright"] is True
+    assert albumexport.get_album_export(ctx, 2)["changed"] == 1
+    _run(ctx, albumexport.start_refresh_export(ctx, 2))
+    with Image.open(frame / NAME) as img:
+        assert img.size == (400, 300) and int(img.getexif().get(0x0112) or 1) == 1
+
+    albumexport.update_album_export(ctx, 2, {"upright": False})
+    _run(ctx, albumexport.start_refresh_export(ctx, 2))
+    assert _sha(frame / NAME) == digest == _sha(path)
+    with pytest.raises(Exception):
+        albumexport.update_album_export(ctx, 2, {"upright": "yes"})

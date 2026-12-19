@@ -139,9 +139,9 @@ def list_saved_filters(ctx: RequestContext, cursor: str | None, page_size: int |
     if pos is not None:
         if not isinstance(pos.get("s"), int) or not isinstance(pos.get("n"), str) or not isinstance(pos.get("i"), int):
             raise invalid("cursor", "the page cursor is not valid")
-        sql += " WHERE (CASE WHEN is_system = 1 THEN 0 ELSE 1 END, lower(name), id) > (?, ?, ?)"
+        sql += " WHERE (CASE WHEN is_system = 1 THEN 0 ELSE 1 END, casefold(name), id) > (?, ?, ?)"
         params = [pos["s"], pos["n"], pos["i"]]
-    rows = _db().query(sql + " ORDER BY CASE WHEN is_system = 1 THEN 0 ELSE 1 END, lower(name), id LIMIT ?",
+    rows = _db().query(sql + " ORDER BY CASE WHEN is_system = 1 THEN 0 ELSE 1 END, casefold(name), id LIMIT ?",
                        params + [size + 1])
     total = int(_db().query_one("SELECT COUNT(*) FROM SavedQueries")[0])
     comp = q.Compiler()
@@ -149,7 +149,7 @@ def list_saved_filters(ctx: RequestContext, cursor: str | None, page_size: int |
     nxt = ""
     if len(rows) > size:
         last = rows[size - 1]
-        nxt = encode_cursor({"s": 0 if last["is_system"] else 1, "n": last["name"].lower(), "i": last["id"]})
+        nxt = encode_cursor({"s": 0 if last["is_system"] else 1, "n": last["name"].casefold(), "i": last["id"]})
     return {"items": items, "next_cursor": nxt, "total": total}
 
 
@@ -174,7 +174,7 @@ def _clean_name(name: Any) -> str:
 
 
 def _name_free(conn: sqlite3.Connection, name: str, other_than: int | None = None) -> None:
-    r = conn.execute("SELECT id FROM SavedQueries WHERE name = ? COLLATE NOCASE AND id IS NOT ?",
+    r = conn.execute("SELECT id FROM SavedQueries WHERE casefold(name) = casefold(?) AND id IS NOT ?",
                      (name, other_than)).fetchone()
     if r is not None:
         raise ServiceError(ErrorCode.CONFLICT, f"a saved filter is already named {name}", {"filter_id": r[0]})

@@ -7,10 +7,13 @@
  * - the thumbnail sizes (the size buttons, Ctrl +, Ctrl − and Ctrl 0), kept on this device;
  * - the grid keys: arrows, Space, 0–5, F, X (red X), D (dates), T (tags), Enter (title, CC-073), I (all file
  *   information, CC-073), E, U, R, C, A, N, Esc, Delete, Ctrl+A, Ctrl+P (print, CC-073), Ctrl+Z.
+ * - the tool bar under the photos (CC-081, components/ToolBar.tsx): the same actions as the menu and keys, as
+ *   big buttons on the chosen photos; `toolBar` for the grid to place under itself.
  * The photo screens themselves (Edit, Compare, Add to album, Delete marked, Set owner, Export) belong
  * to Photo Review; they act on the selection of the grid in front (PhotoActions).
  * A grid can add its own actions (an album's Remove from album) and its own meaning for Delete and Esc.
  */
+import { spaceDown } from "./livePhoto";
 import { useCallback, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { tookPrintKey } from "../state/keyScope";
 import { call } from "../api/client";
@@ -27,6 +30,8 @@ import { TagDialog } from "./TagDialog";
 import { TitleDialog } from "./TitleCaption";
 import { FileInfoWindow } from "./FileInfoWindow";
 import { PrintWindow } from "./PrintWindow";
+import { PhotoToolBar } from "./ToolBar";
+import { useQuickEdits } from "./DetailsPanel";
 
 /** Every issue a photo can have: N goes to the next photo with one. */
 export const ALL_ISSUES = [
@@ -246,7 +251,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       if (e.shiftKey || t?.closest?.("button, a, [role=button], [role=menuitem], [role=checkbox], [role=radio], [role=tab]")) return false;
       st.title(ids);
     }
-    else if (e.key === " ") st.openLarge();
+    // Space: the large view; held on a Live Photo it plays the movement in place (CC-075)
+    else if (e.key === " ") spaceDown(st.selection.focus ?? [...st.selection.ids][0], e, () => st.openLarge());
     else if (/^[0-5]$/.test(e.key)) void a.marks.setRating(ids, Number(e.key)); // every chosen photo at once, with Undo
     else if (e.key === "f" || e.key === "F") void a.marks.toggleFavourite(ids);
     else if (e.key === "x" || e.key === "X") void a.marks.toggleRedX(ids);
@@ -265,6 +271,23 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   }, []);
 
   const ctxIds = targetIds(selection);
+  const quickEdit = useQuickEdits(actions.refresh);
+  const toolBar = (
+    <PhotoToolBar
+      ids={ctxIds}
+      actions={{
+        quickFix: (ids) => void quickEdit("Quick Fix", ids),
+        edit: () => actions.openEdit(),
+        rotate: (ids) => void quickEdit("Rotate", ids), // with Undo, as Quick edits had
+        underwater: () => actions.openUnderwater(),
+        title: (ids) => title(ids),
+        tags: (ids) => setTagging(ids),
+        dates: (ids) => dates(ids),
+        addToAlbum: () => actions.addToAlbum(),
+        deleteMark: (ids) => void actions.marks.toggleRedX(ids),
+      }}
+    />
+  );
 
   const menuElement = (
     <>
@@ -338,6 +361,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     areaProps: { onContextMenu: onAreaContextMenu },
     menu: menuElement || correctDates ? <>{menuElement}{correctDates}</>: null,
     sizeButtons,
+    /** The tool bar under the photos (shown unless turned off), for the grid to place under itself. */
+    toolBar,
   };
 }
 

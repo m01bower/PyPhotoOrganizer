@@ -49,7 +49,7 @@ def small(tmp_path):
 
 def test_round_trip_of_two_snapshots(big, tmp_path):
     lib, server = big
-    root = server / _layout.FOLDER_NAME
+    root = server
     first = _run.run(lib.env(server))
     assert first["outcome"] == "checked"
     truth_one = lib.truth()
@@ -91,7 +91,7 @@ def test_restore_without_the_app(small, tmp_path):
     lib, server = small
     assert _run.run(lib.env(server))["outcome"] == "checked"
     dest = tmp_path / "by-script"
-    script = server / _layout.FOLDER_NAME / "restore_without_the_app.py"
+    script = server / "restore_without_the_app.py"
     done = subprocess.run([sys.executable, "-I", str(script), str(server), str(dest)], capture_output=True, text=True,
                           timeout=300)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -116,20 +116,20 @@ def test_names_this_disk_cannot_hold(tmp_path, monkeypatch):
         real_init(self, fs, folder)
         self.fold_case = True                                  # restoring onto a Windows or Mac disk
     monkeypatch.setattr(_restore._Names, "__init__", case_folding)
-    out = _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(), *NOTHING)
+    out = _restore.restore(FS(), server, sid, tmp_path / "r", storage.machine_id(), *NOTHING)
     assert out["hashes_match"] and out["files_failed"] == 0
     assert len(out["renamed"]) == 1 and "(2)" in out["renamed"][0]["to"]
-    assert (ARCHIVE, "2012/07/Café.jpg") in manifest_of(_layout.find_latest(FS(), server / _layout.FOLDER_NAME))
+    assert (ARCHIVE, "2012/07/Café.jpg") in manifest_of(_layout.find_latest(FS(), server))
     lib.close()
 
 
 def test_restore_refuses_a_damaged_snapshot_file_list(small, tmp_path):
     lib, server = small
     sid = _run.run(lib.env(server))["snapshot_id"]
-    ref = _layout.find_latest(FS(), server / _layout.FOLDER_NAME)
+    ref = _layout.find_latest(FS(), server)
     data = bytearray((ref.folder / "files.json.gz").read_bytes())
     data[10] ^= 1
     (ref.folder / "files.json.gz").write_bytes(bytes(data))
     from core.contracts.errors import ServiceError
     with pytest.raises(ServiceError):
-        _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(), *NOTHING)
+        _restore.restore(FS(), server, sid, tmp_path / "r", storage.machine_id(), *NOTHING)

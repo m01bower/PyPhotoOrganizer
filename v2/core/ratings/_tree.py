@@ -12,9 +12,10 @@ from core.contracts.errors import invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page, PhotoId
 from core.ratings import _common
-from core.shared import runtime
+from core.shared import live, runtime
 
-_ACTIVE = f"t.removed_timestamp IS NULL AND NOT {_common.IN_VAULT.format(col='t.photo_id')}"
+_ACTIVE = (f"t.removed_timestamp IS NULL AND NOT {_common.IN_VAULT.format(col='t.photo_id')} "
+           f"AND {live.not_paired_clip('t.photo_id')}")   # a Live Photo counts once (CC-075)
 MATCHES = ("name", "path", "branch")
 
 
@@ -42,7 +43,7 @@ def list_level(parent_path: str | None, cursor: str | None, page_size: int | Non
         "SELECT name, COUNT(DISTINCT photo_id) AS n, MAX(more) AS kids FROM ("
         "  SELECT photo_id, substr(rest, 1, instr(rest || '|', '|') - 1) AS name, instr(rest, '|') > 0 AS more"
         f"  FROM (SELECT t.photo_id, substr(t.tag_path, ?) AS rest FROM PhotoTags t WHERE {_ACTIVE} {where})"
-        ") GROUP BY name ORDER BY lower(name), name", [len(prefix) + 1, *args])
+        ") GROUP BY name ORDER BY casefold(name), name", [len(prefix) + 1, *args])
     items = [{"tag_path": prefix + r["name"], "name": r["name"], "count": r["n"], "has_children": bool(r["kids"])}
              for r in rows]
     return _page(items, "tag_path", cursor, page_size)

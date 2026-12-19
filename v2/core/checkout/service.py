@@ -153,7 +153,7 @@ def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMo
 def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
                  mode: ExportMode = "enriched", check_out: bool = False,
                  sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited",
-                 upright: bool = False) -> JobId:
+                 motion: bool = False, upright: bool = False) -> JobId:
     """Export photos with their sidecars to a folder; with check_out, check each one out.
 
     Why: the way to edit a photo in another app, or to hand copies to someone.
@@ -169,10 +169,13 @@ def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str
     orientation flag other than 1 is drawn upright with flag 1; off, as before.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs, a destination
     that is empty or not absolute, unknown mode, picture or sidecar format,
-    upright not true or false), EXTERNAL_FAILED (the folder cannot be reached or written).
+    motion or upright not true or false), EXTERNAL_FAILED (the folder cannot be reached or written).
+    motion (CC-075): "Photo and motion": a Live Photo's motion clip goes out too, right after its photo
+    and under the same name (IMG_1234.HEIC, IMG_1234.MOV); False ("Photo only", the standard) exports
+    the still alone. changed counts photos, a Live Photo once.
     """
     from core.checkout import _export
-    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats, picture, upright)
+    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats, picture, motion, upright)
 
 
 @contract

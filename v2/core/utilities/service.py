@@ -19,7 +19,8 @@ Utilities, their groups, and the function start_utility hands over to
     (sources, originals, skip_videos, include_subfolders, skip_folder_names,
     min_file_size, speed) saved with the schedule.
   - watched_folders, Watched folders: core.imports.service.start_watched_folders
-    (job auto_import).
+    (job auto_import); a scheduled run passes scheduled=True, so only the folders
+    set to run on the schedule are looked at (CC-077).
   - import_logs, Import logs: a view only; there is nothing to run.
 - Archive maintenance
   - check_archive, Check my library (CC-079; it was Check the archive):

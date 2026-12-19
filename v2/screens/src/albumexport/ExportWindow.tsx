@@ -14,7 +14,8 @@ import { ApiCallError, call } from "../api/client";
 import type { AlbumExport, AlbumExportChange, AlbumNode, AllPhotos, CopyNamePreview, ExportPlan, GoogleAccount, JobStatus, LeftAlone, TargetType } from "../api/types";
 import { sizeWords } from "../import/words";
 import { Modal } from "../components/Dialogs";
-import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
+import { jobFailures, waitForJob } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 import "./albumexport.css";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -57,6 +58,11 @@ export const MIRROR_WORDS = {
   label: "Keep the folder exactly like the album",
   on: "On: Refresh puts back missing or damaged copies and removes photos that left the album and files this album didn't make. You see every file first.",
   off: "Off: Refresh only sends copies. Files already in the folder are left as they are.",
+};
+/** Turn photos upright for old photo frames (CC-080): off unless ticked; Refresh redraws the copies it changes. */
+export const UPRIGHT_WORDS = {
+  label: "Turn photos upright for old photo frames",
+  note: "Some older frames show a photo on its side when the camera only noted which way up it was held. Ticked, those photos are turned in the copy itself; the next Refresh replaces their copies. Your archive is not changed.",
 };
 export const COPIES_ONLY = "Copies only: files already in the folder are left as they are.";
 const WHY_LEFT: Record<LeftAlone["why"], string> = { system: "made by the computer", link: "a link, not followed", other_album: "another album's copy" };
@@ -258,10 +264,10 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
   };
 
   const chooseFolder = async (target: Target) => {
-    const pick = desktopFolderPicker();
+    const pick = hasFolderPicker();
     if (!pick) return setTyping(true);
     try {
-      const folder = await pick({ title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
+      const folder = await chooseFolderPath({ lead: "The copies will go into this folder:", title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
       if (folder) await save({ target_type: target, folder, enabled: true });
     } catch (e) {
       fail(e, "Choosing a folder");
@@ -555,6 +561,13 @@ function Settings({ album, exp, onSave, onChooseFolder, onTarget }: {
           </label>
           <span className={`ae-small${exp.sync_deletions ? "" : " muted"}`}>{MIRROR_WORDS.on}</span>
           <span className={`ae-small${exp.sync_deletions ? " muted" : ""}`}>{MIRROR_WORDS.off}</span>
+        </span>
+        <span className="ae-label">Sideways photos</span>
+        <span className="ae-col">
+          <label>
+            <input type="checkbox" checked={!!exp.upright} onChange={(e) => void onSave({ upright: e.target.checked })} /> {UPRIGHT_WORDS.label}
+          </label>
+          <span className="ae-small muted">{UPRIGHT_WORDS.note}</span>
         </span>
       </div>
     </div>

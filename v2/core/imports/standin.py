@@ -112,6 +112,9 @@ def _reset() -> None:
                      "import_speed": "normal", "skipped_folder_names": list(DEFAULT_SKIPPED_FOLDERS)},
         "next_root": 20,
         "next_session": 1,
+        "watched": {},                 # CC-077: nothing is watched until chosen
+        "next_watch": 1,
+        "watched_words": [],
     })
 
 
@@ -309,7 +312,8 @@ def _handle(job: JobHandle) -> dict[str, Any]:
             _state["next_session"] += 1
             _state["sessions"][sid] = {
                 "session_id": sid, "job_id": job.job_id, "source_root_id": rid, "source_name": src["name"],
-                "started": utc_now(), "finished": None, "state": "running", "originals": params["originals"],
+                "started": utc_now(), "finished": None, "state": "running",
+                "originals": choice.get("originals", params["originals"]),
                 "review_before_archive": review, "speed": params["speed"], "skip_videos": params["skip_videos"],
                 "originals_deleted": 0, "album_id": None}
             folder = src["name"]
@@ -330,12 +334,23 @@ def _handle(job: JobHandle) -> dict[str, Any]:
                 add("Thumbs.db", "Skipped", media_kind=None, size=18_432)
             s = _state["sessions"][sid]
             s.update(state="finished", finished=utc_now())
-            if params["originals"] == "move" and not review:
+            if choice.get("originals", params["originals"]) == "move" and not review:
                 s["originals_deleted"] = counts["photos"] + counts["videos"]
             src.update(last_imported=s["started"], new=0)
+            if choice.get("watch_id") is not None:
+                n = counts["photos"] + counts["videos"]
+                text = (f"{n} new photos from '{src['name']}' are waiting for approval (Waiting for approval)."
+                        if review else f"{n} new photos from '{src['name']}' added to your library.")
+                w = _state["watched"].get(choice["watch_id"])
+                if w is not None:
+                    w.update(last_run=utc_now(), last_run_words=text)
+                _state["watched_words"].append(text)
         session_ids.append(sid)
         job.progress(i + 1, len(params["sources"]))
-    return {"changed": changed, "failed": [], "session_ids": session_ids}
+    out: dict[str, Any] = {"changed": changed, "failed": [], "session_ids": session_ids}
+    if params.get("watched"):
+        out["words"] = list(_state["watched_words"])
+    return out
 
 
 def _handle_retry(job: JobHandle) -> dict[str, Any]:
@@ -484,16 +499,131 @@ def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) 
         return _source_shape(src)
 
 
-def start_watched_folders(ctx: RequestContext) -> JobId:
+def start_watched_folders(ctx: RequestContext, scheduled: bool = False) -> JobId:
+    if not isinstance(scheduled, bool):
+        raise invalid("scheduled", "must be true or false")
     if _import_running(ctx):
         raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
-    review = _review_on()
+    review_on = _review_on()
     with fakes.lock():
-        sources = [{"root_id": s["root_id"], "review_first": review, "make_album": bool(s.get("make_album", False))}
-                   for _, s in sorted(_state["sources"].items())
-                   if _source_shape(s)["is_reachable"]]
-    return _submit(ctx, {"kind": "import", "sources": sources, "originals": "copy", "skip_videos": False,
-                         "speed": _state["settings"]["import_speed"]}, "auto_import")
+        _state["watched_words"] = []
+        sources = []
+        for w in sorted(_state["watched"].values(), key=lambda w: w["watch_id"]):
+            src = _state["sources"][w["root_id"]]
+            if not w["enabled"] or (scheduled and w["run_when"] != "schedule"):
+                continue
+            if not _source_shape(src)["is_reachable"]:
+                _state["watched_words"].append(f"'{src['name']}' can't be reached now (is the disk connected?).")
+                continue
+            if w["review_first"] and not review_on:
+                _state["watched_words"].append(f"'{src['name']}' waits for approval, but Waiting for approval is off.")
+                continue
+            sources.append({"root_id": w["root_id"], "review_first": w["review_first"],
+                            "make_album": w["album_mode"] == "folder_tree", "originals": w["originals"],
+                            "watch_id": w["watch_id"]})
+    return _submit(ctx, {"kind": "import", "watched": True, "sources": sources, "originals": "copy",
+                         "skip_videos": False, "speed": _state["settings"]["import_speed"]}, "auto_import")
+
+
+WATCH_KEYS = {"name", "album_mode", "album_id", "originals", "owner_id", "review_first", "run_when", "enabled"}
+
+
+def _watched_shape(w: dict[str, Any]) -> dict[str, Any]:
+    src = _state["sources"][w["root_id"]]
+    shape = _source_shape(src)
+    album_name = None
+    if w["album_mode"] == "folder_tree":
+        album_name = src["name"]
+    elif w["album_mode"] == "album" and w["album_id"] is not None:
+        album_name = fakes.library().albums[w["album_id"]]["name"] if w["album_id"] in fakes.library().albums else None
+    return {"watch_id": w["watch_id"], "root_id": w["root_id"], "name": src["name"], "folder": src["path"],
+            "is_reachable": shape["is_reachable"], "new_photo_count": shape["new_photo_count"],
+            "album_mode": w["album_mode"], "album_id": w["album_id"], "album_name": album_name, "album_clash": None,
+            "originals": w["originals"], "owner_id": src["owner_id"], "review_first": w["review_first"],
+            "run_when": w["run_when"], "enabled": w["enabled"], "last_run": w.get("last_run"),
+            "last_run_words": w.get("last_run_words")}
+
+
+def _watch_changes(changes: Any) -> dict[str, Any]:
+    if changes is None:
+        return {}
+    if not isinstance(changes, dict) or set(changes) - WATCH_KEYS:
+        raise invalid("changes", "unknown keys")
+    c = dict(changes)
+    if "album_mode" in c and c["album_mode"] not in ("none", "album", "folder_tree"):
+        raise invalid("album_mode", "must be none, album or folder_tree")
+    if "originals" in c and c["originals"] not in ("copy", "move"):
+        raise invalid("originals", "must be copy or move")
+    if "run_when" in c and c["run_when"] not in ("schedule", "manual"):
+        raise invalid("run_when", "must be schedule or manual")
+    for key in ("review_first", "enabled"):
+        if key in c and not isinstance(c[key], bool):
+            raise invalid(key, "must be true or false")
+    if c.get("review_first") and not _review_on():
+        raise feature_off("review_before_archive")
+    return c
+
+
+def _watch_apply(w: dict[str, Any], c: dict[str, Any]) -> None:
+    mode = c.get("album_mode", w["album_mode"])
+    album_id = c.get("album_id", w["album_id"])
+    if mode == "album":
+        if album_id is None:
+            raise invalid("album_id", "choose the album the new photos go to")
+        if album_id not in fakes.library().albums:
+            raise not_found("album", album_id)
+    elif mode == "none":
+        album_id = None
+    if "owner_id" in c:
+        fakes.get_person(c["owner_id"])
+        _state["sources"][w["root_id"]]["owner_id"] = c["owner_id"]
+    if "name" in c:
+        _state["sources"][w["root_id"]]["name"] = str(c["name"]).strip()
+    w.update({k: v for k, v in c.items() if k in ("originals", "review_first", "run_when", "enabled")},
+             album_mode=mode, album_id=album_id)
+
+
+def list_watched_folders(ctx: RequestContext) -> Any:
+    with fakes.lock():
+        folders = sorted((_watched_shape(w) for w in _state["watched"].values()), key=lambda f: f["name"].lower())
+        return {"folders": folders, "review_available": _review_on(), "last_job_id": None, "last_run": None,
+                "last_run_words": list(_state["watched_words"])}
+
+
+def add_watched_folder(ctx: RequestContext, folder: str, changes: Any = None) -> Any:
+    c = _watch_changes(changes)
+    try:
+        rid = add_import_source(ctx, folder, c.get("name"))["root_id"]
+    except ServiceError as exc:
+        if exc.code is not ErrorCode.CONFLICT or "root_id" not in exc.details:
+            raise
+        rid = exc.details["root_id"]
+    with fakes.lock():
+        if any(w["root_id"] == rid for w in _state["watched"].values()):
+            raise ServiceError(ErrorCode.CONFLICT, "this folder is already watched", {"root_id": rid})
+        wid = _state["next_watch"]
+        w = {"watch_id": wid, "root_id": rid, "album_mode": "none", "album_id": None, "originals": "copy",
+             "review_first": _review_on(), "run_when": "schedule", "enabled": True}
+        _watch_apply(w, {k: v for k, v in c.items() if k != "name"})
+        _state["next_watch"] += 1
+        _state["watched"][wid] = w
+        return _watched_shape(w)
+
+
+def update_watched_folder(ctx: RequestContext, watch_id: int, changes: Any) -> Any:
+    c = _watch_changes(changes)
+    with fakes.lock():
+        w = _state["watched"].get(watch_id)
+        if w is None:
+            raise not_found("watched folder", watch_id)
+        _watch_apply(w, c)
+        return _watched_shape(w)
+
+
+def remove_watched_folder(ctx: RequestContext, watch_id: int) -> None:
+    with fakes.lock():
+        if _state["watched"].pop(watch_id, None) is None:
+            raise not_found("watched folder", watch_id)
 
 
 def remove_import_source(ctx: RequestContext, root_id: RootId) -> None:

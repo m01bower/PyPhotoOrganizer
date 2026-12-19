@@ -19,7 +19,7 @@ from core.contracts.shapes import JobId, Page, RootId
 from core.db.connection import utc_now
 from core.jobs.service import get_job
 from core.shared import fakes, runtime
-from core.storage.service import (DatabaseCheck, DatabaseMove, EnsuredRoot, LayoutPreview, RootKind, SetupFolder, SetupFolderCheck, SetupKind,
+from core.storage.service import (DatabaseCheck, DatabaseMove, EnsuredRoot, FolderSearch, MissingFolder, LayoutPreview, RootKind, SetupFolder, SetupFolderCheck, SetupKind,
                                   SetupState, SpecialKind, StorageRoot, StorageRootChanges, StorageRootSpec,
                                   TidyPreview)
 
@@ -443,3 +443,50 @@ def undo_move_into_standard_layout(ctx: RequestContext, job_id: JobId) -> JobId:
     if run["undone"]:
         raise ServiceError(ErrorCode.CONFLICT, "that layout move was already undone", {"job_id": job_id})
     return _submit(ctx, {"undo_of": job_id})
+
+
+# -- finding the four folders again (CC-083): the sample's roots with no place here are missing; a search finds
+# a folder of the root's name below the chosen folder, on the real disk, and nothing else ---------------------
+
+
+def _lost() -> list[dict[str, Any]]:
+    return [r for r in _ordered() if r["kind"] in SETUP_KINDS and r["status"] != "retired"
+            and r["root_id"] not in _locations]
+
+
+def list_missing_folders(ctx: RequestContext) -> list[MissingFolder]:
+    with fakes.lock():
+        return [{"root_id": r["root_id"], "kind": r["kind"], "name": r["name"], "last_path": None} for r in _lost()]
+
+
+def _search(folder: Any) -> FolderSearch:
+    if not isinstance(folder, str) or not _is_absolute(folder.strip()):
+        raise invalid("folder", "choose a folder: its full path is needed")
+    top = Path(os.path.normpath(folder.strip()))
+    if not top.is_dir():
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "that folder cannot be found on this computer", {"field": "folder"})
+    below = [top, *[p for p in top.glob("*") if p.is_dir()], *[p for p in top.glob("*/*") if p.is_dir()]]
+    items = []
+    for r in _lost():
+        hits = [p for p in below if p.name.casefold() == r["name"].casefold()]
+        one = hits[0] if len(hits) == 1 else None
+        items.append({"root_id": r["root_id"], "kind": r["kind"], "name": r["name"], "last_path": None,
+                      "found_path": str(one) if one else None, "found_by": "name" if one else None,
+                      "problem": "more than one folder could be it: point to the right one by itself"
+                      if len(hits) > 1 else None})
+    found = sum(1 for i in items if i["found_path"])
+    return {"folder": str(top), "folders": items, "found": found, "still_missing": len(items) - found}  # type: ignore[return-value,typeddict-item]
+
+
+def preview_find_folders(ctx: RequestContext, folder: str) -> FolderSearch:
+    with fakes.lock():
+        return _search(folder)
+
+
+def set_found_folders(ctx: RequestContext, folder: str) -> FolderSearch:
+    with fakes.lock():
+        out = _search(folder)
+        for i in out["folders"]:
+            if i["found_path"]:
+                _locations[i["root_id"]] = i["found_path"]
+        return out

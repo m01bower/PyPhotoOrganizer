@@ -28,3 +28,28 @@ A camera whose clock was never set says 1 January (often 1999 or 2000) just afte
 - **Other camera details too**: the 1 January date is kept as the taken date.
 
 Another real date always wins over a 1 January date: a date in the file name, a notes file, a copy beside the photo or the folder's name. Any other day, such as 2 January 1999, and any year from 2013 on, is an ordinary date.
+
+Such a photo shows the issue **Date/time never set**, with one line under it, such as "The camera wrote 1 January 2005, 00:01 — a stand-in, not the real date."
+
+**1 January 1900** just after midnight is a stand-in too, from any program, unless you set it yourself in this app.
+
+## Dates you set stay set
+
+A date you give, correct or accept is written into the photo's file with a small private note from this app. If the photo is imported again later, the date is settled at once and never asked about again, even 1 January. If another program has changed the file's dates since, the note is not used and the date is checked as usual.
+
+## Date unknown
+
+When nobody knows when a photo was taken, choose **Date unknown** in the date choice (`D`), then **About when?**:
+
+- **Before 1900**: the photo sits with "Before 1900 · date unknown", first of all when grouped by year.
+- **Old photo (before 1950)**: the photo sits with "Old photos · date unknown (before 1950)", next.
+- **No idea at all**: the photo sits with "Date unknown", last.
+
+The photo is settled: it is never counted as a date to check. In the file the two old choices keep the year 1900; **No idea at all** leaves the file's dates alone. Photos you dated 1900 yourself before this choice existed are now **Old photo (before 1950)**; **Undo** takes a change back.
+
+## Doubts about a date
+
+- When the small notes file beside a photo (.xmp) gives another date, the photo is never in **Quick review**; when they are years apart it is in **Problems**.
+- When dates inside the file disagree, the more they differ the lower the score; decades apart is a **Problem**. A recent date from a scanner or program beside older dates is taken as the day the photo was copied, not taken.
+- A file's own created or modified date later than the others is normal and never counts as a disagreement.
+- Dates in a file name are read as local time, the time on the camera's clock.

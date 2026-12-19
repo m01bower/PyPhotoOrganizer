@@ -50,6 +50,10 @@ Rules every function here follows:
   already has the name (D-23), preview says so (album_clash) and
   start_import refuses with CONFLICT until the operator renames the source
   or chooses add_to_album.
+- Import is one-time (CC-077): after an import a source is never looked at
+  again by itself. Watched folders are chosen one by one
+  (add_watched_folder), each with its own album, Copy or Move, owner, wait
+  for approval and schedule choice; start_watched_folders looks only at them.
 - Owners (CC-004, D-39): each source records whose photos it holds (a
   person from settings.list_people; the operator by default). The archive
   gives each photo it files its source's owner; changing a source's owner
@@ -149,6 +153,56 @@ class AlbumClash(TypedDict):
     album_id: int
     name: str
     kind: Literal["hand_picked", "filter"]   # its photos are added (hand-picked) or its rules widened (smart)
+
+
+WatchedAlbumMode = Literal["none", "album", "folder_tree"]
+"""none: no album. album: into the album picked (album_id). folder_tree: an album with the folder's name, its
+new subfolders becoming the album's folders with path tags (CC-064's rules)."""
+WatchedWhen = Literal["schedule", "manual"]
+"""schedule: looked at by the Watched folders schedules and by Run now. manual: only by Run now."""
+
+
+class WatchedFolder(TypedDict):
+    """A folder chosen under Utilities › Watched folders, with its own settings (CC-077)."""
+    watch_id: int
+    root_id: RootId                # its import source: its history is the import history
+    name: str
+    folder: str | None             # the folder chosen, as on this computer (D-30 exception: the operator chose it)
+    is_reachable: bool
+    new_photo_count: int | None    # files not seen before; None when not reachable
+    album_mode: WatchedAlbumMode
+    album_id: int | None           # album: the album picked; folder_tree: its album once made (or the clash album
+                                   # the operator chose to add to)
+    album_name: str | None         # the album new photos go to; folder_tree: the folder's name until it is made
+    album_clash: AlbumClash | None  # folder_tree: another album already has the name (D-23)
+    originals: OriginalsMode       # copy (default) or move
+    owner_id: PersonId             # the source's owner (set_source_owner)
+    review_first: bool             # True: new photos wait for approval
+    run_when: WatchedWhen
+    enabled: bool                  # False: paused, settings kept
+    last_run: str | None           # ISO 8601 UTC, when a run last looked at it
+    last_run_words: str | None     # "12 new photos from 'Xmas/2026' added to Old Bower Pictures › Xmas › 2026."
+
+
+class WatchedFolderChanges(TypedDict, total=False):
+    """Any of a watched folder's settings; keys left out are not changed."""
+    name: str
+    album_mode: WatchedAlbumMode
+    album_id: int | None
+    originals: OriginalsMode
+    owner_id: PersonId
+    review_first: bool             # True needs Waiting for approval on (NOT_AVAILABLE otherwise)
+    run_when: WatchedWhen
+    enabled: bool
+
+
+class WatchedFolders(TypedDict):
+    """The Watched folders utility's list and its last run."""
+    folders: list[WatchedFolder]
+    review_available: bool         # Waiting for approval is on (Settings › Features)
+    last_job_id: JobId | None      # the last auto_import job
+    last_run: str | None
+    last_run_words: list[str]      # one line per folder looked at, in plain words
 
 
 class ImportPreview(TypedDict):
@@ -436,19 +490,64 @@ def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) 
 
 
 @contract
-def start_watched_folders(ctx: RequestContext) -> JobId:
-    """Import what is new in every enabled source that can be reached now (Watched folders utility).
+def start_watched_folders(ctx: RequestContext, scheduled: bool = False) -> JobId:
+    """Import what is new in each watched folder that is on and can be reached now (Watched folders utility).
 
-    Why: today's auto-import, run now or on a schedule from the Utilities
-    window (CC-004 item 25).
-    Outcome: an auto_import job; like start_import it makes one session per
-    source that has new files, with the saved import settings and the
-    Features page's review choice. Unreachable sources are skipped and listed
-    in the job result. Its result is a BatchResult plus session_ids.
-    Errors: CONFLICT (an import is already running).
+    Why: Import is one-time (CC-077): a source is looked at again by itself only when it is a watched folder.
+    Outcome: an auto_import job; it makes one session per watched folder with new files, each with that
+    folder's settings (album, Copy or Move, owner, wait for approval). scheduled: only the folders set to run
+    on the schedule (the Utilities scheduler); otherwise every folder that is on. A folder that cannot be
+    reached, waits for approval while Waiting for approval is off, or whose album clashes is skipped and listed
+    in the result's failed. Its result is a BatchResult plus session_ids and words (one line per folder, in
+    plain words, also kept on each folder as last_run_words).
+    Errors: CONFLICT (an import is already running), INVALID_INPUT (scheduled not true or false).
     """
     from core.imports import _job
-    return _job.start_watched(ctx)
+    return _job.start_watched(ctx, scheduled)
+
+
+@contract
+def list_watched_folders(ctx: RequestContext) -> WatchedFolders:
+    """The watched folders, in name order, with their settings and the last run's result (CC-077)."""
+    from core.imports import _watched
+    return _watched.list_folders(ctx)  # type: ignore[return-value]
+
+
+@contract
+def add_watched_folder(ctx: RequestContext, folder: str, changes: WatchedFolderChanges | None = None) -> WatchedFolder:
+    """Watch a folder chosen in the folder picker (Add a watched folder), with its settings.
+
+    Outcome: the folder becomes an import source (or the source it already is) and is watched: Copy, no
+    album, the operator as owner, wait for approval when Waiting for approval is on, on the schedule, on;
+    changes set any of these at once. Nothing is imported until a run.
+    Errors: INVALID_INPUT (not a full path, not a folder, a bad change), CONFLICT (already watched, inside a
+    storage root, or a folder-tree album name clash: details root_id, album_id, name), NOT_FOUND (album or
+    person), NOT_AVAILABLE (wait for approval while Waiting for approval is off).
+    """
+    from core.imports import _watched
+    return _watched.add(ctx, folder, changes)  # type: ignore[return-value]
+
+
+@contract
+def update_watched_folder(ctx: RequestContext, watch_id: int, changes: WatchedFolderChanges) -> WatchedFolder:
+    """Change a watched folder's settings; each change is recorded through the audit route.
+
+    Errors: NOT_FOUND (watched folder, album or person), INVALID_INPUT, CONFLICT (folder-tree album name clash:
+    details root_id, album_id, name; give album_id to add to that album), NOT_AVAILABLE (wait for approval
+    while Waiting for approval is off).
+    """
+    from core.imports import _watched
+    return _watched.change(ctx, watch_id, changes)  # type: ignore[return-value]
+
+
+@contract
+def remove_watched_folder(ctx: RequestContext, watch_id: int) -> None:
+    """Stop watching a folder. Its import source, past imports and history stay.
+
+    Errors: NOT_FOUND.
+    """
+    from core.imports import _watched
+    _watched.remove(ctx, watch_id)
 
 
 # -- settings (Settings, Import page) -----------------------------------------

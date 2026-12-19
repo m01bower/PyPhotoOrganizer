@@ -24,9 +24,10 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.db.connection import utc_now
 from core.shared import audit_route, features, runtime, storage
+from core.shared.places import system_folder_reason
 
 KEYS = {"enabled", "target_type", "folder", "google_album_title", "shape", "copy_name_mode", "copy_name_template",
-        "sync_deletions"}
+        "sync_deletions", "upright"}
 TARGETS = ("folder", "meural", "google_photos")
 ARCHIVE_KINDS = ("archive", "video", "prior_revision", "delete_vault")
 
@@ -79,7 +80,8 @@ def shape(ctx: RequestContext, album_id: int) -> dict[str, Any]:
             "shape": s.shape, "copy_name_mode": s.copy_name_mode, "copy_name_template": s.copy_name_template,
             "sync_deletions": s.sync_deletions, "new": new, "changed": changed, "gone": gone,
             "exported_count": exported, "last_refresh": refreshed or s.last_refresh_column,
-            "last_rebuild": rebuilt or (column[0] if column else None), "no_rules": no_rules(ctx, album_id)}
+            "last_rebuild": rebuilt or (column[0] if column else None), "no_rules": no_rules(ctx, album_id),
+            "upright": s.upright}
 
 
 # --- export roots -----------------------------------------------------------------------------
@@ -96,6 +98,8 @@ def _check_folder(folder: Any) -> Path:
     if not isinstance(folder, str) or not folder.strip() or not _is_absolute(folder):
         raise invalid("folder", "choose a folder (an absolute place on disk) with the folder picker")
     path = Path(folder)
+    if (why := system_folder_reason(folder)) is not None:
+        raise invalid("folder", why)
     try:
         if not path.is_dir():
             path.mkdir()                                  # a new folder on a card or stick that is there
@@ -161,6 +165,7 @@ def update(ctx: RequestContext, album_id: int, changes: Any) -> dict[str, Any]:
     _check_choice(changes, "copy_name_mode", ("archive", "template"))
     _check_bool(changes, "enabled")
     _check_bool(changes, "sync_deletions")
+    _check_bool(changes, "upright")
     target = changes.get("target_type", s.target_type)
     mode = changes.get("copy_name_mode", s.copy_name_mode)
     template = changes.get("copy_name_template", s.copy_name_template)
@@ -195,6 +200,10 @@ def update(ctx: RequestContext, album_id: int, changes: Any) -> dict[str, Any]:
         change["copy_name_template"] = template
     if change:
         albums.update_album(ctx, album_id, change)       # C9 stores and records them
+    if "upright" in changes and bool(changes["upright"]) != s.upright:
+        new = bool(changes["upright"])                   # CC-080: no column; the audit entry is the setting
+        runtime.db().write(lambda conn: audit_route.record_change(ctx, conn, "album", album_id, _plan.UPRIGHT_FIELD,
+                                                                  s.upright, new))
     return shape(ctx, album_id)
 
 

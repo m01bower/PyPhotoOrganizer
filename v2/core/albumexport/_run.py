@@ -117,7 +117,7 @@ def _source(ctx: RequestContext, w: Want) -> Iterator[Path]:
     folder = Path(tempfile.mkdtemp(prefix="pyphoto-album-"))
     try:
         drawn = folder / f"copy{archive.suffix.lower()}"
-        images.run_write_edited_copy(ctx, w.photo_id, str(drawn))
+        images.run_write_edited_copy(ctx, w.photo_id, str(drawn), w.edit_state.startswith("upright:"))
         yield drawn
     finally:
         shutil.rmtree(folder, ignore_errors=True)

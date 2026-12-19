@@ -42,7 +42,12 @@ Rules every function here follows:
   fallback (PRECONDITION_FAILED when no keyring is available).
 - Each copy looks as the photo does in the app (CC-029): a photo with edits
   or a turn is drawn with them at full size, upright with orientation flag 1,
-  keeping its EXIF; any other is the archive file's bytes.
+  keeping its EXIF; any other is the archive file's bytes. With the album's
+  upright setting (CC-080, Turn photos upright for old photo frames, off unless
+  set), a photo without edits whose file has a camera orientation flag other
+  than 1 is drawn upright with flag 1 too; changing it makes those copies
+  changed, replaced at the next Refresh. Kept as the album's audit entry
+  export_upright (no column holds it).
 - Copy names use the archive name or a template with the archive filename
   template's placeholders plus {order}; clashes get _1, _2. A template
   change takes effect at the next Rebuild.
@@ -89,6 +94,7 @@ class AlbumExport(TypedDict):
     last_refresh: str | None
     last_rebuild: str | None
     no_rules: AllPhotos | None     # set for a smart album with no rules: it holds every photo; a warning, never a block (CC-042)
+    upright: bool                  # CC-080: Turn photos upright for old photo frames (off unless set)
 
 
 class AlbumExportChange(TypedDict, total=False):
@@ -101,6 +107,7 @@ class AlbumExportChange(TypedDict, total=False):
     copy_name_mode: CopyNameMode
     copy_name_template: str
     sync_deletions: bool
+    upright: bool                  # CC-080: draw the camera's own orientation flag into photos without edits
 
 
 class CopyName(TypedDict):

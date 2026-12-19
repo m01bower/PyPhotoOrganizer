@@ -2,6 +2,8 @@
 
 Select photos, right-click one and choose **Export…**. Export makes plain copies, for example to send to someone: choose the folder, the pictures (as you see them, or the original files) and what goes out: **Enriched** (the companion file as imported, plus the archive's approved dates, keywords, places and ratings) or **Original** (every companion file exactly as it was imported). The right side shows what will be written, with any warnings. When it is done, **Show folder** on the message opens the folder.
 
+With Live Photos among them, choose **Photo only** (the standard) or **Photo and motion**: the photo and its short movie go out with the same name, so a phone or Apple Photos shows it moving again.
+
 **Turn photos upright for old photo frames** is for frames and TVs that show a photo on its side. A camera often saves a photo lying down and only notes which way up it was held; most programs read that note, some older frames do not. With it ticked, such photos are turned in the copy itself. Photos you edited or turned in the app are always drawn upright anyway. It is off unless you tick it, and the app remembers your choice. Your archive is never changed.
 
 ## Your copies are recognised when they come back

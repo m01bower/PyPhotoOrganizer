@@ -32,6 +32,8 @@ PersonId = int
 Precision = Literal["year", "month", "day", "time"]
 DateSource = Literal["camera", "iptc", "xmp", "video", "gps", "sidecar", "filename", "folder",
                      "neighbours", "os", "operator"]
+DateUnknown = Literal["before_1900", "before_1950", "no_idea"]
+"""A date a person decided is not known (CC-082): Before 1900, Old photo (before 1950), No idea at all."""
 ColourLabel = Literal["Red", "Yellow", "Green", "Blue", "Purple"]
 ReviewStatus = Literal["Pending", "Corrected", "Reorganized", "Approved", "NoDate", "Archived"]
 PhotoStage = Literal["queued", "archived", "in_vault"]
@@ -106,6 +108,12 @@ class PhotoSummary(TypedDict):
     title: NotRequired[str | None]    # the photo's title (XMP-dc:Title, IPTC ObjectName), shown under the
                                       # thumbnail when asked for; given by every grid list (CC-071)
     caption: NotRequired[str | None]  # its caption (description), so several photos' captions compare (CC-071)
+    date_unknown: NotRequired[DateUnknown | None]  # a person decided the date is not known (CC-082); taken is
+                                                   # then 1900 (year) for the two eras, None for no_idea
+    live_motion_id: NotRequired[PhotoId | None]  # a Live Photo: its motion clip, played by holding the photo
+                                      # (videoPlayPath); the grid's LIVE badge (CC-075)
+    duration_seconds: NotRequired[float | None]  # a video's length, "▶ 0:42" on its thumbnail (CC-075)
+    motion_without_photo: NotRequired[bool]  # a Live Photo's motion whose photo was never found (CC-075)
 
 
 class DateFound(TypedDict):

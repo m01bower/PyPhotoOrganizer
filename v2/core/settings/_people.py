@@ -34,7 +34,7 @@ def _clean(conn: sqlite3.Connection, name: Any, person_id: int | None) -> str:
     clean = name.strip()
     if len(clean) > 100:
         raise invalid("name", "at most 100 characters")
-    other = conn.execute("SELECT person_id FROM People WHERE name = ? COLLATE NOCASE AND person_id IS NOT ?",
+    other = conn.execute("SELECT person_id FROM People WHERE casefold(name) = casefold(?) AND person_id IS NOT ?",
                          (clean, person_id)).fetchone()
     if other:
         raise ServiceError(ErrorCode.CONFLICT, "someone already has that name", {"person_id": other[0]})

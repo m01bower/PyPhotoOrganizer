@@ -3,7 +3,7 @@
  * buttons above the grid): one button, "View  By day, oldest first", opens a panel with Group by and
  * Then by (two levels at most) in the filter window's sections (When, Where, What, Marks, Date
  * quality), Order, Sub-albums, When opened (groups expanded or collapsed, CC-071), Marks on photos and
- * Titles under photos (CC-071).
+ * Titles under photos (CC-071), and the tool bar under the photos (Show tools, CC-081).
  */
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
@@ -11,7 +11,8 @@ import { GROUP_LEVEL_WORDS, GROUP_SECTIONS } from "../api/filters";
 import type { Filter, FilterRule, GroupLevel } from "../api/types";
 import { Popover } from "./Popover";
 import { useShowTitles } from "./PhotoCell";
-import { saveShowTitles } from "../settings/appearance";
+import { saveShowTitles, saveShowToolBar } from "../settings/appearance";
+import { useShowToolBar } from "./ToolBar";
 import type { GroupsOpen } from "../state/useGroupFolds";
 
 export interface ViewChoices {
@@ -62,6 +63,7 @@ function Seg<T extends string | boolean>({ label, value, options, onPick }: { la
 export function ViewPicker(p: Props) {
   const [level, setLevel] = useState<0 | 1>(0);
   const showTitles = useShowTitles();
+  const showTools = useShowToolBar();
   const current = p.groupBy[level];
 
   const choose = (lv: GroupLevel | null) => {
@@ -143,6 +145,7 @@ export function ViewPicker(p: Props) {
             />
             <Seg label="Marks" value={p.showMarks} options={[[true, "On photos"], [false, "Hidden"]]} onPick={p.onShowMarks} />
             <Seg label="Titles" value={showTitles} options={[[true, "Under photos"], [false, "Hidden"]]} onPick={saveShowTitles} />
+            <Seg label="Tool bar" value={showTools} options={[[true, "Show tools"], [false, "Hidden"]]} onPick={saveShowToolBar} />
           </div>
         </Popover>
       )}

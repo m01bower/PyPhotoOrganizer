@@ -12,6 +12,7 @@ import { useIssueNav } from "./state/useIssueNav";
 import { groupPhotoIds } from "./state/groupIds";
 import type { Filter, GroupLevel, SearchSuggestion, ViewerTab } from "./api/types";
 import { DetailsPanel } from "./components/DetailsPanel";
+import { useToolBarKey } from "./components/ToolBar";
 import { KeysHelp, TabsBar } from "./components/Dialogs";
 import { ALL_ISSUES, usePhotoGridControls, type PhotoActions } from "./components/usePhotoGridControls";
 import { FilterBar } from "./components/FilterBar";
@@ -51,6 +52,7 @@ import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
 import { BackupReminder } from "./settings/BackupReminder";
+import { BackupWhereAtStart } from "./settings/BackupWhere";
 import { JustImportedBanner } from "./import/JustImportedNote";
 import { printKeyTaken, topWindowOpen } from "./state/keyScope";
 
@@ -192,6 +194,7 @@ export function PhotoReview() {
   const [exportOpen, setExportOpen] = useState(false); // L1 Album export
   const [sideToken, setSideToken] = useState(0);
   const [showDetails, setShowDetails] = useState(true);
+  useToolBarKey(); // the key that shows and hides the tool bar under the photos (CC-081)
   const side = useSidebarLayout(); // width (draggable divider), hidden or shown (Ctrl+B), both kept
   const { shown: showSidebar, setShown: setShowSidebar } = side;
   const [groupPicker, setGroupPicker] = useState(false);
@@ -697,6 +700,7 @@ export function PhotoReview() {
           saveAs={albumScreens.saveAs}
         />
         <BackupReminder />
+        <BackupWhereAtStart />
         <div className="grid-head">
           <strong className="grid-title">{view.title}</strong>
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>
@@ -788,6 +792,7 @@ export function PhotoReview() {
             }
           />
         </div>
+        {grid.toolBar}
       </main>
       {showDetails && (
         <DetailsPanel

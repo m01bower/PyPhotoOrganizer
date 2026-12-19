@@ -5,7 +5,8 @@
  */
 import { useState } from "react";
 import { call } from "../api/client";
-import { plainDate } from "../api/filters";
+import { plainDate, UNKNOWN_CHOICES } from "../api/filters";
+import type { DateUnknown } from "../api/types";
 import { photoStore } from "../state/photoStore";
 import { useNotices } from "../state/notices";
 import { DatePicker, type DatePrecision } from "./DatePicker";
@@ -55,16 +56,45 @@ export function useCorrectDates(onChanged: (ids: number[]) => void) {
   };
 }
 
+/** Date unknown, decided (CC-082): one engine call for all the photos, the notice says how many, and Undo
+ * takes it back. */
+export function useDateUnknown(onChanged: (ids: number[]) => void) {
+  const { notify, fail } = useNotices();
+  return async (ids: number[], about: DateUnknown): Promise<boolean> => {
+    try {
+      const r = await call("review/set_date_unknown", { photo_ids: ids, about });
+      onChanged(ids);
+      const words = UNKNOWN_CHOICES.find((c) => c.about === about)?.words ?? "";
+      const said = [`Date unknown (${words.toLowerCase()}) for ${r.changed} photo${r.changed === 1 ? "" : "s"}.`];
+      if (r.failed.length) said.push(`${r.failed.length} could not be changed: ${r.failed[0].reason}.`);
+      notify(
+        said.join(" "),
+        r.changed ? "done" : "info",
+        r.changed
+          ? { label: "Undo", run: () => void call("review/undo_last_decision", {}).then(() => onChanged(ids), (e) => fail(e, "Undo")) }
+          : undefined,
+      );
+      return true;
+    } catch (e) {
+      fail(e, "Date unknown");
+      return false;
+    }
+  };
+}
+
 export function CorrectDatesDialog({ ids, onClose, onChanged }: { ids: number[]; onClose: () => void; onChanged: (ids: number[]) => void }) {
   const [start] = useState(() => sharedStart(ids));
   const [value, setValue] = useState(start.value);
   const [precision, setPrecision] = useState<DatePrecision>(start.precision);
+  const [unknown, setUnknown] = useState<DateUnknown | null>(null);
   const save = useCorrectDates(onChanged);
+  const saveUnknown = useDateUnknown(onChanged);
   const n = ids.length;
   const ready = enteredAnswer(precision, value) !== null;
   const run = async () => {
-    if (await save(ids, precision, value)) onClose();
+    if (await (unknown ? saveUnknown(ids, unknown) : save(ids, precision, value))) onClose();
   };
+  const forAll = n > 1 ? ` for ${n} photos` : "";
   return (
     <Modal
       title={n === 1 ? "Correct date" : `Correct date for ${n} photos`}
@@ -76,7 +106,7 @@ export function CorrectDatesDialog({ ids, onClose, onChanged }: { ids: number[];
             Cancel
           </button>
           <button className="btn primary" onClick={() => void run()}>
-            {ready ? `Use ${plainDate(value)}${n > 1 ? ` for ${n} photos` : ""}` : n > 1 ? `Use this date for ${n} photos` : "Use this date"}
+            {unknown ? `Date unknown${forAll}` : ready ? `Use ${plainDate(value)}${forAll}` : `Use this date${forAll}`}
           </button>
         </>
       }
@@ -94,6 +124,8 @@ export function CorrectDatesDialog({ ids, onClose, onChanged }: { ids: number[];
         }}
         onSubmit={() => void run()}
         onCancel={onClose}
+        unknown={unknown}
+        onUnknown={setUnknown}
       />
     </Modal>
   );

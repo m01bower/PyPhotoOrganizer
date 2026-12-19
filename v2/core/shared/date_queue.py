@@ -24,6 +24,8 @@ Rules:
 """
 from __future__ import annotations
 
+from core.shared import date_unknown
+
 DATE_QUESTIONS = ("no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date",
                   "batch_stamped_time", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier")
 """The date questions C3 puts in PhotoIssues (its own kinds); a decision answers them all (CC-065)."""
@@ -65,7 +67,8 @@ def waiting_level(pid: str) -> str:
 
 SETTLED_IDS = ("SELECT s.photo_id FROM UnreliableDates s WHERE s.photo_id IS NOT NULL AND " + newest("s")
                + " AND NOT " + waiting_row("s")
-               + " UNION SELECT u.photo_id FROM UniquePhotos u WHERE (u.date_level = 1 OR u.date_source = 'operator') "
+               + " UNION SELECT u.photo_id FROM UniquePhotos u WHERE (u.date_level = 1 OR "
+               + date_unknown.person_set("u.date_source") + ") "
                "AND NOT EXISTS (SELECT 1 FROM UnreliableDates s2 WHERE s2.photo_id = u.photo_id)")
 """The photo IDs whose date is settled: decided in review (or only picked for the spot-check), or accepted
 at import (Level 1, or a date the operator gave) without ever going to review."""

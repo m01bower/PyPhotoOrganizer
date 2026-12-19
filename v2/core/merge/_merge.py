@@ -47,6 +47,9 @@ def _apply_plan(ctx: RequestContext, conn: sqlite3.Connection, moves: _apply.Fil
         take(kept[0], "also_found_in", sorted(set(det[kept[0]].get("also_found_in") or []) | set(p["folders"])),
              "fill_blank", f"photo:{p['others'][0]}")
     _apply.set_detail(ctx, conn, kept[0], "metadata_resolutions", None, res_ids or None)
+    places = _apply.carried_album_places(ctx, conn, kept[0], p["others"]) if archived[kept[0]] else None
+    if places is not None:          # its places in folder-tree albums' folders come along (CC-083)
+        _apply.set_detail(ctx, conn, kept[0], "album_places", *places)
     for o in p["others"]:
         _apply.send_to_vault(ctx, conn, moves, o)
     if link:

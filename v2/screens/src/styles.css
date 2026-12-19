@@ -396,6 +396,15 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .badge.warn.red { background: #e5705a; }
 .badge.warn.yellow { background: #e3c45a; }
 .badge.check { padding: 2px 3px; }
+/* Live Photos and videos (CC-075): the LIVE badge, a video's length, and the motion playing in place. */
+.badge.live { gap: 3px; letter-spacing: 0.04em; font-size: 10px; }
+.badge.live.big { font-size: 13px; padding: 3px 8px; }
+.badge.video-length { gap: 3px; font-variant-numeric: tabular-nums; }
+.cell video.live-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; pointer-events: none; }
+.large-live-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.live-button { display: inline-flex; align-items: center; gap: 6px; }
+.live-button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.motion-note { font-size: 14px; color: var(--text-2, inherit); }
 /* The shared small photo (components/Thumb.tsx): it fills its box as the bare photo did; in a strip it keeps
    the photo's own size. Its Edited badge sits bottom right, the grid's corner. */
 .thumb { position: relative; display: block; width: 100%; height: 100%; }
@@ -481,6 +490,16 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .quick + .quick { border-left: 1px solid var(--line); border-radius: 0; }
 .quick-icon { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .quick:hover { background: var(--surface-3); }
+/* The tool bar under the photos (CC-081): the old Quick edits, big targets with their names under them */
+.photo-toolbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.photo-toolbar-count { font-size: 13px; min-width: 120px; }
+.photo-toolbar-tools { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; min-width: 0; }
+.photo-toolbar .quick.tool { min-width: 84px; min-height: 60px; padding: 6px 8px; font-size: 13px; gap: 5px; }
+.photo-toolbar .quick.tool + .quick.tool { border-left: 1px solid var(--line); }
+.photo-toolbar .quick.tool .quick-icon { color: var(--text); }
+.photo-toolbar .quick.tool .kbd { font-size: 11px; }
+.photo-toolbar .tool-delete .quick-icon svg { color: var(--red); }
+.photo-toolbar-close { flex-shrink: 0; }
 .dates-found { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; }
 .dates-found li { display: flex; justify-content: space-between; padding: 2px 0; }
 .dates-found li.conflict { color: var(--amber); }
@@ -920,3 +939,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .sidecar-label { font-weight: 700; }
 .sidecar-values { display: flex; flex-direction: column; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
 .sidecar-all { padding-top: 2px; }
+
+/* "Play it inside the app" (CC-075): how to get ffmpeg */
+.converter-help { margin-top: 12px; max-width: 34em; text-align: left; font-size: 14px; line-height: 1.45; }
+.converter-help p { margin: 4px 0; }
+.converter-help .btn { margin-top: 6px; min-height: 36px; }

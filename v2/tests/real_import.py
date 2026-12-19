@@ -35,5 +35,15 @@ def run(ctx: RequestContext, source: Path) -> dict[str, int]:
     job = imports.start_import(ctx, {"sources": [{"root_id": rid}]})
     state = runtime.jobs().wait(job, timeout=120)
     assert state == "succeeded", runtime.db().query_one("SELECT state, message, result FROM Jobs WHERE id = ?", (job,))
+    wait_for_background_jobs(job)
     return {r[0]: r[1] for r in runtime.db().query(
         "SELECT original_filename, photo_id FROM ImportStaging WHERE photo_id IS NOT NULL AND is_kept = 1")}
+
+
+def wait_for_background_jobs(after: int = 0, timeout: float = 120) -> None:
+    """Wait for the jobs an import started on its way (the file write job, placing photos...): they change
+    archive files (ExifTool writes through a temporary file beside the photo), so a test looks once they end."""
+    for (job_id,) in runtime.db().query("SELECT id FROM Jobs WHERE id > ? AND state IN ('queued', 'running', "
+                                        "'cancelling') ORDER BY id", (after,)):
+        state = runtime.jobs().wait(job_id, timeout=timeout)
+        assert state not in ("queued", "running", "cancelling"), f"job {job_id} still {state}"

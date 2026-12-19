@@ -7,6 +7,7 @@
 import { personName } from "../people/people";
 import type {
   ColourLabel,
+  DateUnknown,
   Filter,
   FilterGroup,
   FilterItem,
@@ -82,7 +83,7 @@ export const ISSUE_WORDS: Record<IssueKind, string> = {
   batch_stamped_time: "Many photos with one time",
   stale_sidecar: "Notes file older than the photo",
   sidecar_date_from_modified: "Notes file date is a save date",
-  unset_clock: "Camera clock never set",
+  unset_clock: "Date/time never set",
   impossible_date: "Impossible date",
   outlier: "Date far from the rest",
   metadata_conflict: "Details disagree",
@@ -345,3 +346,35 @@ export function filterSentence(f: Filter | null | undefined): string {
   if (!f || !f.root.items.length) return "Every photo";
   return nodeSentence(f.root);
 }
+
+/** The date a camera (or a file) wrote when its date and time were never set, as kept among the dates found. */
+interface FoundDate {
+  value: string;
+  precision: string;
+  family: string;
+  role: string;
+  note: string | null;
+}
+
+/** "Date/time never set" explained in one plain line, with the photo's own stand-in date (CC-081):
+ * "The camera wrote 1 January 2005, 00:01 — a stand-in, not the real date." null when there is none. */
+export function standInLine(found: FoundDate[] | null | undefined): string | null {
+  const row = found?.find((r) => r.role === "ignored" && /unknown date|clock at zero/.test(r.note ?? ""));
+  if (!row) return null;
+  const who: Record<string, string> = { camera: "The camera wrote", video: "The camera wrote", gps: "The GPS wrote", filename: "The file name says" };
+  const time = row.precision === "time" && row.value.length >= 16 ? `, ${row.value.slice(11, 16)}` : "";
+  return `${who[row.family] ?? "The file says"} ${plainDate(row.value.slice(0, 10))}${time} — a stand-in, not the real date.`;
+}
+
+/** "Date unknown" answers (CC-082): the picker's words, a hint, and what the right panel says. */
+export const UNKNOWN_CHOICES: { about: DateUnknown; words: string; hint: string }[] = [
+  { about: "before_1900", words: "Before 1900", hint: "Saved as 1900, so it sorts with the oldest" },
+  { about: "before_1950", words: "Old photo (before 1950)", hint: "Saved as 1900, so all old photos sit together" },
+  { about: "no_idea", words: "No idea at all", hint: "No date is saved; it sorts at the end" },
+];
+
+export const UNKNOWN_WORDS: Record<DateUnknown, string> = {
+  before_1900: "Date unknown — before 1900, decided",
+  before_1950: "Date unknown — old photo (before 1950), decided",
+  no_idea: "Date unknown — no idea at all, decided",
+};

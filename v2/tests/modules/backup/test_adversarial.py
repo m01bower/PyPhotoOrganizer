@@ -44,7 +44,7 @@ def setup(tmp_path):
     populate(lib, 25)
     server = tmp_path / "server"
     server.mkdir()
-    yield lib, server, Invariants(server / _layout.FOLDER_NAME)
+    yield lib, server, Invariants(server)
     lib.close()
 
 
@@ -73,7 +73,7 @@ def copy_db(src: Path, dest: Path) -> None:
 
 
 def script(server: Path, dest: Path, *extra: str) -> subprocess.CompletedProcess:  # type: ignore[type-arg]
-    path = server / _layout.FOLDER_NAME / "restore_without_the_app.py"
+    path = server / "restore_without_the_app.py"
     return subprocess.run([sys.executable, "-I", str(path), str(server), str(dest), *extra], capture_output=True,
                           text=True, timeout=300)
 
@@ -109,7 +109,7 @@ def test_the_grace_period_survives_a_wrong_clock(setup, wrong):
     for i in range(3):                                   # minutes of real time, three snapshots
         lib.import_photo()
         assert run_at(lib, server, later + timedelta(minutes=i), **settings)["outcome"] == "checked"
-    assert _layout.object_path(server / _layout.FOLDER_NAME, gone).exists(), \
+    assert _layout.object_path(server, gone).exists(), \
         "a purged photo's only backup copy was removed minutes (not 30 days) after the purge"
 
 
@@ -213,7 +213,7 @@ def test_a_hand_copied_folder_is_not_trusted_unread(tmp_path):
     try:
         assert run_at(lib, first)["outcome"] == "checked"
         shutil.copytree(first, copy)                     # the operator moves the backup to a bigger disk
-        root = copy / _layout.FOLDER_NAME
+        root = copy
         j = lib.journal()
         target = j.get("target_id")
         cursor = j.get(f"spot:{target}", "")
@@ -233,7 +233,7 @@ def test_a_hand_copied_folder_is_not_trusted_unread(tmp_path):
 
 def test_a_database_restored_from_an_old_snapshot_is_refused(setup, tmp_path):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     first = run_at(lib, server)["snapshot_id"]
     lib.import_photo()
     lib.edit(2)
@@ -253,7 +253,7 @@ def test_an_older_database_is_refused_even_when_the_newest_seal_is_damaged(setup
     copy_db(Path(lib.db.path), tmp_path / "old.db")
     lib.import_photo()
     newest = run_at(lib, server)["snapshot_id"]
-    flip_byte(server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / newest / "CHECKED.json")
+    flip_byte(server / "lines" / "main" / "snapshots" / newest / "CHECKED.json")
     swap_database(lib, tmp_path / "old.db")
     result = run_at(lib, server)
     assert result["outcome"] == "refused", result     # the folder name still says generation 2
@@ -274,7 +274,7 @@ def test_a_file_renamed_only_by_case(setup, tmp_path):
         fs = FaultyFS(server)
         fs.case_insensitive = ci
         assert run_at(lib, server, fs=fs)["outcome"] == "nothing_new"
-    out = _restore.restore(FS(), server / _layout.FOLDER_NAME, inv.latest().snapshot_id, tmp_path / "r",
+    out = _restore.restore(FS(), server, inv.latest().snapshot_id, tmp_path / "r",
                            storage.machine_id(), *NOTHING)
     assert out["hashes_match"] and not out["failed"]
     inv.check()
@@ -284,7 +284,7 @@ def test_a_file_renamed_only_by_case(setup, tmp_path):
 
 def test_a_wrong_file_in_seed_named_with_a_right_hash(setup):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     victim = lib.current(6)
     good = lib.path(ARCHIVE, victim["relative_path"]).read_bytes()
     lib.path(ARCHIVE, victim["relative_path"]).unlink()  # the laptop lost it before the first backup
@@ -316,7 +316,7 @@ def test_a_truncated_file_list_of_the_newest_snapshot_is_noticed(setup):
 
 def test_a_pointer_to_a_snapshot_that_is_gone(setup, tmp_path):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     first = run_at(lib, server)["snapshot_id"]
     lib.import_photo()
     second = run_at(lib, server)["snapshot_id"]
@@ -333,7 +333,7 @@ def test_a_pointer_to_a_snapshot_that_is_gone(setup, tmp_path):
 
 def test_the_whole_check_notices_a_missing_file_of_an_older_snapshot(setup):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     lib.sidecar("2004/04/only-in-the-old-snapshot.xmp", b"x" * 999)
     assert run_at(lib, server)["outcome"] == "checked"
     lib.path(ARCHIVE, "2004/04/only-in-the-old-snapshot.xmp").unlink()
@@ -368,7 +368,7 @@ def test_a_full_disk_while_pruning(setup):
     assert manifest_of(inv.latest()) == lib.truth()                  # the new snapshot was published first
     assert run_at(lib, server, day + timedelta(days=_prune.KEEP_NEWEST + 5, minutes=1),
                   **settings)["outcome"] == "nothing_new"
-    assert not list((server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots").glob(".pruning-*"))
+    assert not list((server / "lines" / "main" / "snapshots").glob(".pruning-*"))
     inv.check(lost_ok=True)
 
 
@@ -376,7 +376,7 @@ def test_a_full_disk_while_pruning(setup):
 
 def test_a_restore_while_a_backup_prunes_its_snapshot(setup, tmp_path):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     day = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
     old = run_at(lib, server, day)["snapshot_id"]
     for i in range(1, _prune.KEEP_NEWEST + 1):           # the newest ten are always kept: make old the eleventh
@@ -407,7 +407,7 @@ def test_the_standalone_restore_restores_the_main_line(setup, tmp_path):
     twin = Lib(lib.folder, seed=55, db=open_database(tmp_path / "copy.db"))   # an old copy on another laptop
     try:
         tj = twin.journal()
-        target = json.loads((server / _layout.FOLDER_NAME / "BACKUP.json").read_text())["target_id"]
+        target = json.loads((server / "BACKUP.json").read_text())["target_id"]
         tj.put("lines", {target: "line-old-copy"})
         for _ in range(4):
             twin.import_photo()
@@ -424,7 +424,7 @@ def test_the_standalone_restore_goes_on_past_a_missing_file(setup, tmp_path):
     assert run_at(lib, server)["outcome"] == "checked"
     m = manifest_of(inv.latest())
     first = sorted(m.items())[0]
-    _layout.object_path(server / _layout.FOLDER_NAME, first[1]).unlink()
+    _layout.object_path(server, first[1]).unlink()
     done = script(server, tmp_path / "s")
     restored = [p for p in (tmp_path / "s" / "files").rglob("*") if p.is_file()]
     assert done.returncode == 1
@@ -547,7 +547,7 @@ def test_a_real_loopback_mount(tmp_path, how):
     try:
         if not _wait_mounted(point):
             pytest.skip("the FUSE mount did not come up")
-        inv = Invariants(point / _layout.FOLDER_NAME)
+        inv = Invariants(point)
         first = run_at(lib, point)
         assert first["outcome"] == "checked", (first, [dict(p) for p in lib.journal().problems()])
         lib.edit(2)
@@ -559,7 +559,7 @@ def test_a_real_loopback_mount(tmp_path, how):
         assert _check.run(lib.env(point))["outcome"] == "checked"
         inv.check()
         assert manifest_of(inv.latest()) == lib.truth()
-        out = _restore.restore(FS(), point / _layout.FOLDER_NAME, inv.latest().snapshot_id, tmp_path / "r",
+        out = _restore.restore(FS(), point, inv.latest().snapshot_id, tmp_path / "r",
                                storage.machine_id(), *NOTHING)
         assert out["hashes_match"] and out["counts_match"] and not out["failed"], out
         done = script(point, tmp_path / "s")
@@ -567,7 +567,7 @@ def test_a_real_loopback_mount(tmp_path, how):
         # And what the mount wrote reaches the disk behind it. With a write-back cache it gets there only
         # later (rclone: about 5 s): every read-back above was answered from the laptop's own cache, so
         # "checked" means checked on this computer, not on the server (see the review report).
-        behind = store / _layout.FOLDER_NAME
+        behind = store
         # Read the mount once only: rclone sends a cached file after it was left alone for 5 s, and
         # reading latest.json through the mount every 0.2 s (as this loop once did) counts as using it.
         want = inv.latest().snapshot_id
@@ -608,7 +608,7 @@ def test_a_safe_name_never_overwrites_another_restored_file(tmp_path, monkeypatc
             raise OSError(errno.EINVAL, "Invalid argument")
         return real(fs, src, dest, digest)
     monkeypatch.setattr(_restore, "_copy_checked", refuses_question_marks)
-    out = _restore.restore(FS(), server / _layout.FOLDER_NAME, sid, tmp_path / "r", storage.machine_id(), *NOTHING)
+    out = _restore.restore(FS(), server, sid, tmp_path / "r", storage.machine_id(), *NOTHING)
     lib.close()
     restored = sorted(p.name for p in (tmp_path / "r" / "files").rglob("*.jpg"))
     assert len(restored) == 2, (restored, out["renamed"], out["failed"])
@@ -634,7 +634,7 @@ def test_a_monthly_backup_keeps_bounded_history_and_ends_the_grace(setup):
     """Someone who backs up once a month: history does not grow for ever, and a purged photo's bytes do go
     (later than for a daily user, never sooner than the grace)."""
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     start = datetime(2026, 1, 3, 12, tzinfo=timezone.utc)
     gone = lib.current(3)["file_hash"]
     removed_at = None
@@ -673,7 +673,7 @@ def test_a_damaged_old_seal_does_not_silently_stop_removing_old_files(setup):
     for i in range(1, 3):
         lib.import_photo()
         assert run_at(lib, server, day + timedelta(days=i))["outcome"] == "checked"
-    flip_byte(server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / first / "CHECKED.json")
+    flip_byte(server / "lines" / "main" / "snapshots" / first / "CHECKED.json")
     lib.import_photo()
     assert run_at(lib, server, day + timedelta(days=3))["outcome"] == "checked"
     kinds = {p["kind"] for p in lib.journal().problems()}
@@ -712,7 +712,7 @@ def test_a_hand_copied_folder_behind_a_fuse_mount_is_read_again(tmp_path):
         unmount(proc)
         proc = None
         subprocess.run(["cp", "-a", str(store_a), str(store_b)], check=True)   # moved to a bigger disk, times kept
-        root = store_b / _layout.FOLDER_NAME
+        root = store_b
         j = lib.journal()
         cursor = j.get(f"spot:{j.get('target_id')}", "")
         hashes = sorted(p.name for p in (root / "objects").glob("*/*"))
@@ -750,7 +750,7 @@ def test_a_real_ntfs_3g_target(tmp_path):
         server.mkdir()
         assert mount_of(server)[0] == "fuseblk"
         assert write_back_cache(server) is None          # ntfs-3g writes through: not a caching share
-        inv = Invariants(server / _layout.FOLDER_NAME)
+        inv = Invariants(server)
         assert run_at(lib, server)["outcome"] == "checked"
         lib.edit(2)
         lib.delete(4)
@@ -763,7 +763,7 @@ def test_a_real_ntfs_3g_target(tmp_path):
         st = lib.journal().get("warnings") or []
         assert not any("cache" in w for w in st), st
         dest = base / "restored"                         # restored onto NTFS too: link-then-unlink, safe names
-        out = _restore.restore(FS(), server / _layout.FOLDER_NAME, inv.latest().snapshot_id, dest,
+        out = _restore.restore(FS(), server, inv.latest().snapshot_id, dest,
                                storage.machine_id(), *NOTHING)
         assert out["hashes_match"] and out["counts_match"] and not out["failed"], out
         names = {p.name for p in (dest / "files").rglob("*.jpg")} | {p.name for p in (dest / "files").rglob("*.JPG")}
@@ -828,7 +828,7 @@ def test_a_published_snapshot_the_share_shows_late_keeps_its_id(setup):
 
 def test_an_intact_snapshot_with_a_damaged_seal_is_kept_by_the_keep_rules(setup):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     lib.sidecar("2003/03/only-in-march.xmp", b"m" * 777)
     march = run_at(lib, server, datetime(2026, 3, 15, 12, tzinfo=timezone.utc))["snapshot_id"]
     lib.path(ARCHIVE, "2003/03/only-in-march.xmp").unlink()
@@ -906,7 +906,7 @@ def test_a_snapshot_the_share_shows_after_two_stopped_runs_keeps_its_id(setup):
     lib.import_photo()
     first = run_at(lib, server, fs=_StaleAfterPublish(server))
     assert first["outcome"] == "stopped"
-    names = _layout.snapshot_names(FS(), server / _layout.FOLDER_NAME, "main")
+    names = _layout.snapshot_names(FS(), server, "main")
     late = max(names, key=lambda n: _layout.parse_id(n)[1])  # renamed into place, the share not showing it yet
     for _ in range(2):                                    # two runs the user closed while the share still lagged
         _cancelled_after_settle(lib, server, _Hides(server, {late}))
@@ -916,7 +916,7 @@ def test_a_snapshot_the_share_shows_after_two_stopped_runs_keeps_its_id(setup):
 
 def test_reseal_refuses_a_snapshot_whose_database_or_list_also_changed(setup):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     olds = []
     for _ in range(3):
         lib.import_photo()
@@ -937,7 +937,7 @@ def test_reseal_refuses_a_snapshot_whose_database_or_list_also_changed(setup):
 
 def test_reseal_keeps_the_lineage_tail_it_had(setup):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     ids = []
     for _ in range(3):
         lib.import_photo()
@@ -954,7 +954,7 @@ def test_reseal_keeps_the_lineage_tail_it_had(setup):
 
 def test_a_destination_that_cannot_be_written_is_not_called_a_damaged_backup(setup, tmp_path):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     run_at(lib, server)
     lib.import_photo()
     newest = run_at(lib, server)["snapshot_id"]
@@ -978,7 +978,7 @@ def test_a_lagging_share_stopped_runs_and_a_target_switch_still_keep_the_laptops
     assert run_at(lib, server)["outcome"] == "checked"
     lib.import_photo()
     assert run_at(lib, server, fs=_StaleAfterPublish(server))["outcome"] == "stopped"
-    names = _layout.snapshot_names(FS(), server / _layout.FOLDER_NAME, "main")
+    names = _layout.snapshot_names(FS(), server, "main")
     late = max(names, key=lambda n: _layout.parse_id(n)[1])
     for _ in range(3):
         _cancelled_after_settle(lib, server, _Hides(server, {late}))
@@ -993,7 +993,7 @@ def test_a_lagging_share_stopped_runs_and_a_target_switch_still_keep_the_laptops
 
 def test_a_database_restored_beside_the_newer_journal_is_refused(setup, tmp_path):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     first = run_at(lib, server)["snapshot_id"]
     lib.import_photo()
     assert run_at(lib, server, fs=_StaleAfterPublish(server))["outcome"] == "stopped"   # renamed, journal pending
@@ -1033,7 +1033,7 @@ def test_a_backup_that_drops_away_is_not_called_damaged(setup, tmp_path, code):
     lib, server, inv = setup
     newest = _two_backups(lib, server)
     with pytest.raises(Exception) as caught:
-        _restore.restore(_SourceFails(code, at_open=True), server / _layout.FOLDER_NAME, newest, tmp_path / "r",
+        _restore.restore(_SourceFails(code, at_open=True), server, newest, tmp_path / "r",
                          storage.machine_id(), *NOTHING)
     assert caught.value.details.get("reason") != "database_damaged", caught.value.message
 
@@ -1042,7 +1042,7 @@ def test_eio_reading_the_backup_partway_names_the_previous_backup(setup, tmp_pat
     lib, server, inv = setup
     newest = _two_backups(lib, server)
     with pytest.raises(Exception) as caught:
-        _restore.restore(_SourceFails(errno.EIO, at_open=False), server / _layout.FOLDER_NAME, newest,
+        _restore.restore(_SourceFails(errno.EIO, at_open=False), server, newest,
                          tmp_path / "r", storage.machine_id(), *NOTHING)
     assert caught.value.details.get("reason") == "database_damaged"
     assert caught.value.details["previous"]["snapshot_id"] != newest
@@ -1059,7 +1059,7 @@ def test_a_destination_failing_partway_says_the_backup_is_fine(setup, tmp_path, 
     monkeypatch.setattr(_restore.os, "fsync", failing)
     try:
         with pytest.raises(Exception) as caught:
-            _restore.restore(FS(), server / _layout.FOLDER_NAME, newest, tmp_path / "r", storage.machine_id(),
+            _restore.restore(FS(), server, newest, tmp_path / "r", storage.machine_id(),
                              *NOTHING)
     finally:
         monkeypatch.setattr(_restore.os, "fsync", real)
@@ -1070,16 +1070,16 @@ def test_a_destination_failing_partway_says_the_backup_is_fine(setup, tmp_path, 
 def test_a_backup_database_that_vanished_is_called_damaged(setup, tmp_path):
     lib, server, inv = setup
     newest = _two_backups(lib, server)
-    (server / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / newest / "library.db").unlink()
+    (server / "lines" / "main" / "snapshots" / newest / "library.db").unlink()
     with pytest.raises(Exception) as caught:
-        _restore.restore(FS(), server / _layout.FOLDER_NAME, newest, tmp_path / "r", storage.machine_id(), *NOTHING)
+        _restore.restore(FS(), server, newest, tmp_path / "r", storage.machine_id(), *NOTHING)
     assert caught.value.details.get("reason") == "database_damaged"
 
 
 @pytest.mark.parametrize("foreign", ["library", "line"])
 def test_reseal_never_seals_a_folder_from_another_library_or_line(setup, tmp_path, foreign):
     lib, server, inv = setup
-    root = server / _layout.FOLDER_NAME
+    root = server
     for _ in range(2):
         lib.import_photo()
         run_at(lib, server)
@@ -1090,7 +1090,7 @@ def test_reseal_never_seals_a_folder_from_another_library_or_line(setup, tmp_pat
         other.mkdir()
         sid = run_at(stranger, other)["snapshot_id"]
         stranger.close()
-        src = other / _layout.FOLDER_NAME / "lines" / "main" / "snapshots" / sid
+        src = other / "lines" / "main" / "snapshots" / sid
         dest = root / "lines" / "main" / "snapshots" / sid
     else:                                                # this library's main-line snapshot, copied into "side"
         sid = inv.latest().snapshot_id

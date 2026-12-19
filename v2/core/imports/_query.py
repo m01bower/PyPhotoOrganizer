@@ -245,9 +245,9 @@ def list_files(ctx: RequestContext, session_id: str, status: str | None, text: s
         args.append(status)
     if failed_only:
         sql += " AND (s.problem IS NOT NULL OR s.step = 'failed')"
-    t = (text or "").strip().lower()
+    t = (text or "").strip().casefold()
     if t:
-        sql += " AND instr(lower(s.source_path), ?) > 0"
+        sql += " AND instr(casefold(s.source_path), ?) > 0"
         args.append(t)
     count = runtime.db().query_one(f"SELECT COUNT(*) FROM ({sql})", args)[0]
     if pos:
@@ -316,9 +316,9 @@ def list_evidence(ctx: RequestContext, photo_id: int, origin: str | None, sideca
         if value is not None:
             sql += f" AND {column} = ?"
             args.append(value)
-    t = (text or "").strip().lower()
+    t = (text or "").strip().casefold()
     if t:
-        sql += " AND (instr(lower(e.tag_name), ?) > 0 OR instr(lower(COALESCE(e.value, '')), ?) > 0)"
+        sql += " AND (instr(casefold(e.tag_name), ?) > 0 OR instr(casefold(COALESCE(e.value, '')), ?) > 0)"
         args += [t, t]
     if pos:
         sql += " AND (COALESCE(e.tag_group, ''), e.tag_name, e.id) > (?, ?, ?)"

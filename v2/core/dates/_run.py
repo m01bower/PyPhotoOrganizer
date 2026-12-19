@@ -21,7 +21,7 @@ import core.filters.service as filters
 from core.dates import _weights
 from core.dates._data import SCORED_STEPS, Loader, Scored, write_folders, write_scored
 from core.dates.service import ScoreWeights, WeightsPreview
-from core.shared import audit_route, runtime
+from core.shared import audit_route, date_unknown, runtime
 from core.shared.jobs import JobHandle
 
 _log = logging.getLogger(__name__)
@@ -96,7 +96,7 @@ def photo_state(db: Any, photo_id: int) -> str:
         return "missing"
     up = db.query("SELECT date_score, date_source FROM UniquePhotos WHERE photo_id = ?", (photo_id,))
     if up:
-        if any(r["date_score"] == 100 or r["date_source"] == "operator" for r in up):
+        if any(r["date_score"] == 100 or r["date_source"] in date_unknown.PERSON_SOURCES for r in up):
             return "approved"
         pending = db.query_one("SELECT 1 FROM UnreliableDates WHERE photo_id = ? AND review_status = 'Pending'",
                                (photo_id,))
@@ -153,18 +153,10 @@ def _write_rescored(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) ->
     _write_review(ctx, conn, s)
 
 
-def _filed_elsewhere(value: str | None, is_limit: bool, filed: str | None) -> bool:
-    """The suggestion (to the day) is not the date the archive copy is filed under."""
-    if not value or is_limit:
-        return False
-    n = min(10, len(value))
-    return not filed or value[:n] != filed[:n]
-
-
 def _write_review(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) -> None:
     """The photo's waiting Needs review row takes the new score and suggestion (CC-057), so the queue shows
-    what the evidence says now. A suggestion that is not the date the photo is filed under waits at Quick
-    review or worse, never at Level 1, which no queue shows."""
+    what the evidence says now. It waits at Quick review or worse, never at Level 1, which no queue shows
+    (CC-081; before, only a suggestion not the date the photo is filed under)."""
     ud = conn.execute("SELECT * FROM UnreliableDates WHERE photo_id = ? ORDER BY id DESC LIMIT 1",
                       (s.photo_id,)).fetchone()
     if ud is None or ud["review_status"] != "Pending":
@@ -172,11 +164,9 @@ def _write_review(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) -> N
     r = s.result
     sug = r.suggested
     value, limit = (sug["value"], bool(sug.get("is_limit"))) if sug else (None, False)
-    filed = conn.execute("SELECT create_datetime FROM UniquePhotos WHERE photo_id = ? ORDER BY rowid DESC LIMIT 1",
-                         (s.photo_id,)).fetchone()
-    level = r.level
-    if _filed_elsewhere(value, limit, filed[0] if filed else None):
-        level = max(level, 2)
+    # A photo waiting in review stays in a queue someone sees (Quick review or worse): a rescore never
+    # accepts it on its own (CC-081), and no queue shows Level 1.
+    level = max(r.level, 2)
     source = (sug or {}).get("source") if sug else None
     new = (r.score, level, value, r.precision if value else None, int(limit), source or ud["date_source"])
     cols = ("date_score", "date_level", "suggested_date", "suggested_precision", "suggested_is_limit", "date_source")
