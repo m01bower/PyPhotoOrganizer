@@ -149,8 +149,8 @@ def album_place(album_id: int, tops: list[str]) -> str:
     neither. Same rule as core.filters._foldertree.relative."""
     whens = []
     for t in tops:
-        whens.append(f"WHEN lower(o) = lower({_text(t)}) THEN ''")
-        whens.append(f"WHEN lower(substr(o, 1, {len(t) + 1})) = lower({_text(t + '/')}) THEN substr(o, {len(t) + 2})")
+        whens.append(f"WHEN casefold(o) = casefold({_text(t)}) THEN ''")
+        whens.append(f"WHEN casefold(substr(o, 1, {len(t) + 1})) = casefold({_text(t + '/')}) THEN substr(o, {len(t) + 2})")
     found = (f"(SELECT CASE {' '.join(whens)} END FROM (SELECT rtrim(replace(f.folder_path, '\\', '/'), '/') AS o "
              "FROM PhotoFolders f WHERE f.photo_id = p.photo_id AND f.is_original = 1))") if whens else "NULL"
     return (f"COALESCE((SELECT afp.folder FROM AlbumFolderPlaces afp WHERE afp.album_id = {int(album_id)} "
@@ -297,9 +297,9 @@ class Compiler:
         if not folder:
             where: Sql = (f"({rel} IS NOT NULL)", []) if below else (f"({rel} = '')", [])
         elif not below:
-            where = f"(lower({rel}) = lower(?))", [folder]
+            where = f"(casefold({rel}) = casefold(?))", [folder]
         else:
-            where = (f"(lower({rel}) = lower(?) OR lower(substr({rel}, 1, ?)) = lower(?))",
+            where = (f"(casefold({rel}) = casefold(?) OR casefold(substr({rel}, 1, ?)) = casefold(?))",
                      [folder, len(folder) + 1, folder + "/"])
         # Only the album's own photos (CC-069): a folder shows exactly what its count says, whatever else the
         # filter holds (the album's rules, or nothing else in the Photos sidebar).
@@ -364,7 +364,7 @@ class Compiler:
                 cond, params = under("f.folder_path", clean_folder(r["folder"]), "/")
             else:
                 words = [w.strip() for w in r["words"] if w.strip()]
-                cond = "(" + " OR ".join("f.folder_path LIKE ? ESCAPE '\\'" for _ in words) + ")"
+                cond = "(" + " OR ".join("casefold(f.folder_path) LIKE casefold(?) ESCAPE '\\'" for _ in words) + ")"
                 params = [_like(w) for w in words]
             return among(f"SELECT photo_id FROM PhotoFolders f WHERE {cond}"), params
         if k == "album_folder":
@@ -427,9 +427,10 @@ class Compiler:
         if k == "text":
             parts, params = [], []
             for w in r["text"].split():
-                parts.append("(IFNULL(p.title, '') LIKE ? ESCAPE '\\' OR IFNULL(p.caption, '') LIKE ? ESCAPE '\\' "
+                parts.append("(casefold(IFNULL(p.title, '')) LIKE casefold(?) ESCAPE '\\' "
+                             "OR casefold(IFNULL(p.caption, '')) LIKE casefold(?) ESCAPE '\\' "
                              "OR EXISTS (SELECT 1 FROM PhotoTags tx WHERE tx.photo_id = p.photo_id "
-                             "AND tx.removed_timestamp IS NULL AND tx.tag_path LIKE ? ESCAPE '\\'))")
+                             "AND tx.removed_timestamp IS NULL AND casefold(tx.tag_path) LIKE casefold(?) ESCAPE '\\'))")
                 params += [_like(w)] * 3
             return "(" + " AND ".join(parts) + ")", params
         if k in DATE_QUALITY_SQL:
@@ -522,10 +523,10 @@ def _accepted_by(r: dict[str, Any]) -> Sql:
 
 
 def _status_keyword(r: dict[str, Any]) -> Sql:
-    words = [w.strip().lower() for w in r["words"]]
+    words = [w.strip().casefold() for w in r["words"]]
     ms = _marks(len(words))
     return among(f"SELECT photo_id FROM PhotoTags WHERE removed_timestamp IS NULL "
-                 f"AND (lower(tag) IN ({ms}) OR lower(tag_path) IN ({ms}))"), words * 2
+                 f"AND (casefold(tag) IN ({ms}) OR casefold(tag_path) IN ({ms}))"), words * 2
 
 
 DATE_QUALITY_SQL = {"library": _library, "date_conflict": _date_conflict, "date_flag": _date_flag,

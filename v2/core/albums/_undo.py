@@ -40,8 +40,21 @@ def _restore(op: ops.Op, snap: dict[str, Any], undoes: int) -> int:
     st.conn().execute(f"INSERT INTO Albums ({', '.join(cols)}) VALUES ({st.marks(len(cols))})",
                       [row[k] for k in cols])
     _restore_members(aid, snap["members"])
+    _restore_folders(aid, snap)
     op.change(aid, "album", None, snap, undoes)
     return aid
+
+
+def _restore_folders(album_id: int, snap: dict[str, Any]) -> None:
+    """A folder-tree album's own folders (CC-067) come back with it (CC-083): each photo's place, for the photos
+    still known (in the vault too, as members are), and the folders made in it."""
+    places = {int(p): f for p, f in (snap.get("folder_places") or {}).items()}
+    known = st.known_photos(list(places), vault_too=True) if places else set()
+    c = st.conn()
+    c.executemany("INSERT OR IGNORE INTO AlbumFolderPlaces (album_id, photo_id, folder) VALUES (?, ?, ?)",
+                  [(album_id, p, f) for p, f in places.items() if p in known])
+    c.executemany("INSERT OR IGNORE INTO AlbumFolders (album_id, folder) VALUES (?, ?)",
+                  [(album_id, f) for f in snap.get("album_folders") or []])
 
 
 def _restore_members(album_id: int, rows: list[dict[str, Any]]) -> None:

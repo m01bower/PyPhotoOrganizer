@@ -187,6 +187,10 @@ class JobRunner:
         self._unfinished: dict[int, Callable[[Any], None]] = {}
         """Final writes that failed every try: job ID -> the write, tried again later."""
         self._unfinished_lock = threading.Lock()
+        self._job_locks: dict[int, threading.Lock] = {}
+        """One run of a job at a time: a run resumed just after a pause waits until the paused run has
+        written its end (otherwise the two could overlap, or the old end could finish the new run)."""
+        self._job_locks_lock = threading.Lock()
 
     # -- registration ------------------------------------------------------
     def register(self, job_type: str, handler: Handler, *, resumable: bool = False) -> None:
@@ -318,6 +322,12 @@ class JobRunner:
         self.db.write(lambda c: c.execute(f"UPDATE Jobs SET {sets} WHERE id = ?", (*cols.values(), job_id)))
 
     def _run(self, job_id: int) -> None:
+        with self._job_locks_lock:
+            lock = self._job_locks.setdefault(job_id, threading.Lock())
+        with lock:
+            self._run_once(job_id)
+
+    def _run_once(self, job_id: int) -> None:
         self._write_unfinished()
         claimed = self.db.write(lambda c: c.execute(      # one runner only, even with two engines
             "UPDATE Jobs SET state = 'running', runner_id = ?, started_timestamp = COALESCE(started_timestamp, ?) "
@@ -346,15 +356,16 @@ class JobRunner:
         self._finish(job_id, None, result or {}, [])
 
     def _finish(self, job_id: int, state: str | None, result: dict[str, Any], errors: list[Failure]) -> None:
-        """Write the job's final state; state None: succeeded, or cancelled when it was asked to stop
-        (a paused job is left paused). Retried with growing waits; see the module text."""
+        """Write the job's final state; state None: succeeded when still running, cancelled when it was
+        asked to stop; any other state is left as it is (paused, or already queued again by Resume, or
+        marked otherwise meanwhile). Retried with growing waits; see the module text."""
         if errors:
             result = {**result, "errors": errors}
         text = json.dumps(result)
 
         def write(c: Any) -> None:
             now = c.execute("SELECT state FROM Jobs WHERE id = ?", (job_id,)).fetchone()
-            final = state or {"cancelling": "cancelled", "paused": None}.get(now[0] if now else "", "succeeded")
+            final = state or {"running": "succeeded", "cancelling": "cancelled"}.get(now[0] if now else "")
             if final is not None:
                 c.execute("UPDATE Jobs SET state = ?, result = ?, finished_timestamp = ? WHERE id = ?",
                           (final, text, utc_now(), job_id))

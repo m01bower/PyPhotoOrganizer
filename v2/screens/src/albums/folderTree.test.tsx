@@ -115,6 +115,16 @@ describe("a folder-tree album in the Albums tab", () => {
     expect(screen.queryByRole("tree", { name: `Folders of ${NAME}` })).toBeNull();
   });
 
+  it("the settings say it is shown as its folders, never Group into sub-albums (no grouping levels to change)", async () => {
+    await openTheAlbum();
+    const panel = screen.getByLabelText("Album settings");
+    expect(within(panel).getByText("Shown as its folders")).toBeInTheDocument();
+    expect(within(panel).getByText(/Opens as the folders it came from on your drive/)).toBeInTheDocument();
+    expect(within(panel).queryByText(/sub-albums/i)).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /Add a level/ })).toBeNull();
+    expect(within(panel).getByText("Write its folder names into the photo files")).toBeInTheDocument();
+  });
+
   it("Folders view: the path, a tile per folder, the photos directly here; a tile and the path go down and up", async () => {
     const region = await openTheAlbum();
     expect(await within(region).findByRole("button", { name: "Folders", pressed: true })).toBeInTheDocument();

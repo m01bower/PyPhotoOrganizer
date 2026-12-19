@@ -115,3 +115,6 @@
 .your-folders-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .your-folders-free { white-space: nowrap; }
 .setup-name-note { font-weight: 400; font-size: 15px; color: var(--text-2); }
+/* "We can't find your folders" (CC-083): the place found, or where it was, inside the folder's line. */
+.setup .setup-path-inline { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.setup .setup-typed { margin-top: 12px; }

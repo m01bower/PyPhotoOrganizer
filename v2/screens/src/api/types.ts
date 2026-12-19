@@ -40,6 +40,7 @@ export type ExportMode = "enriched" | "original";
 export type ExportPicture = "edited" | "original";
 export type Feature = "review_before_archive" | "date_names" | "similar_photos" | "map_places" | "holidays" | "ratings_labels" | "tags" | "underwater_fix" | "write_into_files" | "google_photos_export";
 export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKept" | "Queued" | "Approved" | "Archived" | "Rejected";
+export type FoundBy = "marker" | "files" | "name";
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
 export type GroupLevel = "year" | "month" | "day" | "holiday" | "country" | "region" | "city" | "original_folder" | "folder" | "camera" | "import_session" | "album" | "tag" | "rating" | "colour_label" | "date_level" | "issue" | "review_status" | "duplicate_group" | "camera_batch" | "time_cluster";
 export type GroupStatus = "open" | "settled" | "kept_all";
@@ -1069,6 +1070,17 @@ export interface FiltersAlbumEffect {
   after: number;
 }
 
+/** A missing folder and what a search below the chosen folder found for it (CC-083). */
+export interface FolderFound {
+  root_id: number;
+  kind: SetupKind;
+  name: string;
+  last_path: string | null;
+  found_path: string | null;
+  found_by: FoundBy | null;
+  problem: string | null;
+}
+
 /** Move to folder: how many photos moved or joined (photos already there count as neither moved nor failed). */
 export interface FolderMoveResult {
   changed: number;
@@ -1085,6 +1097,13 @@ export interface FolderReliabilityInfo {
   dated: number;
   reliability: number;
   summary: string;
+}
+
+export interface FolderSearch {
+  folder: string;
+  folders: FolderFound[];
+  found: number;
+  still_missing: number;
 }
 
 export interface FoundPhotos {
@@ -1507,6 +1526,14 @@ export interface MigrationReport {
   sample_files: SampleFile[];
   ok: boolean;
   archive_read: ArchiveRead | null;
+}
+
+/** One of the four folders in use that this computer cannot find now (CC-083). */
+export interface MissingFolder {
+  root_id: number;
+  kind: SetupKind;
+  name: string;
+  last_path: string | null;
 }
 
 export interface NamePreview {
@@ -3199,12 +3226,16 @@ export interface ApiFunctions {
   "storage/get_storage_root": { params: { root_id: number }; result: StorageRoot };
   /** Whether videos are stored on their own video disks (off by default). */
   "storage/get_videos_on_own_disks": { params: {  }; result: boolean };
+  /** The photo archive, videos, prior revisions and delete vault folders in use that this computer cannot find now (CC-083): no place known here, or the place is not there (a renamed or moved base folder, a disk not connected). Empty when all are there. */
+  "storage/list_missing_folders": { params: {  }; result: MissingFolder[] };
   /** The roots in use (not retired) that this machine has no location for. */
   "storage/list_missing_root_locations": { params: { cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
   /** Every storage root, or only one kind, archive and video disks in fill order. */
   "storage/list_storage_roots": { params: { kind?: RootKind | null; cursor?: string | null; page_size?: number | null }; result: Page<StorageRoot> };
   /** Look at a folder chosen for the database without changing anything (CC-059). */
   "storage/preview_database_place": { params: { folder: string; photo_folders?: string[] | null }; result: DatabaseCheck };
+  /** Look for every missing folder below the one folder the operator points to, without changing anything (CC-083). */
+  "storage/preview_find_folders": { params: { folder: string }; result: FolderSearch };
   /** How many files Move into standard layout would move, with a sample. */
   "storage/preview_move_into_standard_layout": { params: {  }; result: LayoutPreview };
   /** The full folder set_root_place would use, to show before saving (CC-026). */
@@ -3215,6 +3246,8 @@ export interface ApiFunctions {
   "storage/preview_vault_own_folder": { params: { root_id: number }; result: TidyPreview };
   /** Move the library's database into a folder, by a checked copy, then switch (CC-059). */
   "storage/set_database_place": { params: { folder: string }; result: DatabaseMove };
+  /** Search as preview_find_folders does and use every folder found from now on (CC-083). */
+  "storage/set_found_folders": { params: { folder: string }; result: FolderSearch };
   /** Say where a storage root is on this machine (D-30: the one path this module takes). */
   "storage/set_root_location": { params: { root_id: number; location: string }; result: StorageRoot };
   /** Use a place chosen by hand for the delete vault or prior revisions from now on (CC-026). */
@@ -3412,6 +3445,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "storage/get_setup",
   "storage/get_storage_root",
   "storage/get_videos_on_own_disks",
+  "storage/list_missing_folders",
   "storage/list_missing_root_locations",
   "storage/list_storage_roots",
   "underwater/get_depth_map",

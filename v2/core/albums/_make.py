@@ -196,7 +196,7 @@ def from_tag(ctx: RequestContext, tag_path: Any, membership: Any, parent_id: int
             parts = path.split("|")
             under = parent_id if len(parts) == depth0 else ids_for["|".join(parts[:-1])]
             name = st.clean_name(parts[-1])
-            same = st.q1("SELECT * FROM Albums WHERE album_name = ? COLLATE NOCASE", (name,))
+            same = st.q1("SELECT * FROM Albums WHERE casefold(album_name) = casefold(?)", (name,))
             if same is not None and same["parent_id"] != under:
                 raise st.conflict(f"another album is already named {name}", album_id=same["id"])
             if same is not None:
@@ -240,8 +240,8 @@ def folder_tree(ctx: RequestContext, session_id: Any, original_folder: Any, name
     if not folder:
         raise invalid("original_folder", "the imported top folder is needed")
     like = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
-    if st.q1("SELECT 1 FROM PhotoFolders WHERE import_session_id = ? AND (folder_path = ? COLLATE NOCASE "
-             "OR folder_path LIKE ? ESCAPE '\\')", (session_id, folder, like)) is None:
+    if st.q1("SELECT 1 FROM PhotoFolders WHERE import_session_id = ? AND (casefold(folder_path) = casefold(?) "
+             "OR casefold(folder_path) LIKE casefold(?) ESCAPE '\\')", (session_id, folder, like)) is None:
         raise not_found("original folder", folder)
     for r in st.q("SELECT * FROM Albums WHERE membership = 'filter' AND is_folder_tree = 1 ORDER BY id"):
         if any(f.lower() == folder.lower() for f in _folder_rules_of(dict(r))):
@@ -264,7 +264,7 @@ def folder_tree(ctx: RequestContext, session_id: Any, original_folder: Any, name
                 return int(a["id"])
             return ops.run(ctx, widen)
         ids = [r[0] for r in st.q("SELECT DISTINCT photo_id FROM PhotoFolders WHERE import_session_id = ? AND "
-                                  "(folder_path = ? COLLATE NOCASE OR folder_path LIKE ? ESCAPE '\\')",
+                                  "(casefold(folder_path) = casefold(?) OR casefold(folder_path) LIKE casefold(?) ESCAPE '\\')",
                                   (session_id, folder, like))]
 
         def add(op: ops.Op) -> int:

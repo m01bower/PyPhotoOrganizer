@@ -4,6 +4,7 @@ fails, and an import never files into an archive folder that is not there."""
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from core.contracts.errors import ErrorCode, ServiceError
 from core.db import create_database
 from core.shared import fakes, runtime
 from core.shared import storage as shared_storage
-from core.storage import _setup
+from core.storage import _find, _setup
 from core.storage import service as storage
 
 NAMES = {"archive": "PhotoVault", "video": "VideoVault", "prior_revision": "PhotoRevisions",
@@ -80,7 +81,7 @@ def test_fresh_setup_makes_the_folders_and_records_the_roots(empty, ctx, tmp_pat
         [(k, n, "active", True) for k, n in NAMES.items()]
     for r in made:
         where = shared_storage.root_location(empty, r["root_id"])
-        assert where == base / r["name"] and where.is_dir() and list(where.iterdir()) == []   # write check cleaned up
+        assert where == base / r["name"] and where.is_dir() and [x.name for x in where.iterdir()] == [_find.MARKER]   # write check cleaned up; the mark (CC-083)
     assert sorted(p.name for p in base.iterdir()) == sorted(NAMES.values())
     assert not any(p.name.endswith((" - Delete vault", " - Prior revisions")) for p in base.parent.iterdir())
     assert storage.get_videos_on_own_disks(ctx) is True
@@ -218,7 +219,7 @@ def test_import_refuses_when_the_archive_folder_is_not_there(empty, ctx, tmp_pat
     e = _sources._no_archive()
     assert e.details == {"needs": "setup"}
     storage.set_up_folders(ctx, _four(tmp_path / "Base"), [])
-    (tmp_path / "Base" / "PhotoVault").rmdir()
+    shutil.rmtree(tmp_path / "Base" / "PhotoVault")
     e = _sources._no_archive()
     assert e.code is ErrorCode.PRECONDITION_FAILED and e.details["needs"] == "archive_folder"
     assert e.message == (f"The PhotoVault folder {tmp_path / 'Base' / 'PhotoVault'} isn't there. Connect the disk "
@@ -235,9 +236,7 @@ def test_filing_into_a_missing_archive_folder_fails_loudly_and_makes_nothing(emp
     source.write_bytes(b"photo")
     tmp = _store.copy_to_part(empty, source, rid, "2019/06/14", None)          # there: works
     tmp.unlink()
-    for p in sorted(archive.rglob("*"), reverse=True):
-        p.rmdir()
-    archive.rmdir()
+    shutil.rmtree(archive)
     e = _error(_store.copy_to_part, empty, source, rid, "2019/06/14", None)
     assert e.code is ErrorCode.EXTERNAL_FAILED and "PhotoVault folder" in e.message and "isn't there" in e.message
     assert not archive.exists()                                                  # never made again silently

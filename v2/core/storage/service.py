@@ -48,7 +48,7 @@ from typing import Literal, NotRequired, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, RootId
 from core.shared.runtime import contract
-from core.storage import _dbplace, _defaults, _layout, _roots, _setup
+from core.storage import _dbplace, _defaults, _find, _layout, _roots, _setup
 
 RootKind = Literal["archive", "video", "prior_revision", "delete_vault", "album", "export", "source", "backup"]
 RootStatus = Literal["active", "full", "retired"]
@@ -168,6 +168,37 @@ class SetupState(TypedDict):
     base: str                      # the base folder suggested, or the one given
     folders: list[SetupFolderCheck]  # needed: the four defaults under base; else the four in use
     database: DatabasePlace
+
+
+FoundBy = Literal["marker", "files", "name"]
+"""How a folder was recognised (CC-083): the library's own mark in it, the files this library recorded in it,
+or (a folder with no recorded file yet, on the same disk as before) its name."""
+
+
+class MissingFolder(TypedDict):
+    """One of the four folders in use that this computer cannot find now (CC-083)."""
+    root_id: RootId
+    kind: SetupKind
+    name: str                      # PhotoVault, VideoVault, PhotoRevisions, DeletedVault, or as the operator named it
+    last_path: str | None          # where it was on this computer; None: never known here
+
+
+class FolderFound(TypedDict):
+    """A missing folder and what a search below the chosen folder found for it (CC-083)."""
+    root_id: RootId
+    kind: SetupKind
+    name: str
+    last_path: str | None
+    found_path: str | None         # None: not found below the chosen folder
+    found_by: FoundBy | None
+    problem: str | None            # found, but not chosen (two folders could be it, ...), in plain words
+
+
+class FolderSearch(TypedDict):
+    folder: str                    # the folder the operator pointed to
+    folders: list[FolderFound]     # every folder still missing before the search, in the order of the four
+    found: int
+    still_missing: int
 
 
 class LayoutMove(TypedDict):
@@ -458,3 +489,43 @@ def undo_move_into_standard_layout(ctx: RequestContext, job_id: JobId) -> JobId:
     already undone), PRECONDITION_FAILED (a disk has no location here).
     """
     return _layout.undo(ctx, job_id)
+
+
+@contract
+def list_missing_folders(ctx: RequestContext) -> list[MissingFolder]:
+    """The photo archive, videos, prior revisions and delete vault folders in use that this computer cannot
+    find now (CC-083): no place known here, or the place is not there (a renamed or moved base folder, a disk
+    not connected). Empty when all are there.
+
+    Why: at start the screens ask for them at once, with Find it.
+    Errors: none.
+    """
+    return _find.missing()
+
+
+@contract
+def preview_find_folders(ctx: RequestContext, folder: str) -> FolderSearch:
+    """Look for every missing folder below the one folder the operator points to, without changing anything
+    (CC-083).
+
+    Outcome: the folder itself and the folders inside it, three levels down, are looked at; each missing folder
+    is recognised by the library's mark in it (written by set_up_folders), else by the files this library
+    recorded in it, else (no recorded file yet, same disk) by its name; a folder that is another library's or
+    another root's is never taken. Places are shown, as Setup shows them (an exception to D-30 the operator
+    asked for).
+    Errors: INVALID_INPUT (not the full path of a folder), EXTERNAL_FAILED (the folder is not there).
+    """
+    return _find.search(folder)
+
+
+@contract
+def set_found_folders(ctx: RequestContext, folder: str) -> FolderSearch:
+    """Search as preview_find_folders does and use every folder found from now on (CC-083).
+
+    Outcome: the place of each folder found is stored for this computer (recorded through the audit route, one
+    transaction); a folder recognised by its mark or its files that is on another disk now takes that disk.
+    Nothing is made, moved or written on disk. The folders still missing stay in list_missing_folders, to be
+    pointed to one by one with the same call.
+    Errors: as preview_find_folders.
+    """
+    return _find.record(ctx, folder)

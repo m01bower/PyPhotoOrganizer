@@ -135,7 +135,7 @@ def clean_name(name: Any) -> str:
 def check_name(name: Any, other_than: int | None = None) -> str:
     """D-23: a good name that no other album has, ignoring case (CONFLICT)."""
     clean = clean_name(name)
-    taken = q1("SELECT id FROM Albums WHERE album_name = ? COLLATE NOCASE AND id IS NOT ?", (clean, other_than))
+    taken = q1("SELECT id FROM Albums WHERE casefold(album_name) = casefold(?) AND id IS NOT ?", (clean, other_than))
     if taken is not None:
         raise conflict(f"another album is already named {clean}", album_id=taken[0])
     return clean
