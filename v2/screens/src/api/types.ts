@@ -15,6 +15,7 @@ export interface ApiError {
   details: Record<string, unknown>;
 }
 
+export type AddBy = "photos" | "folder" | "tags" | "none";
 export type BackupSpeed = "background" | "full";
 export type BackupState = "not_set_up" | "never_run" | "running" | "ok" | "problem" | "unreachable" | "refused";
 export type CheckInOutcome = "unchanged" | "edit_settings_only" | "metadata_changed" | "pixels_changed" | "conflict";
@@ -252,6 +253,21 @@ export interface AlbumNode {
   has_children: boolean;
   path: string[];
   photo_count_with_sub_albums: number;
+}
+
+/** One album in the Add to album picker (CC-069). */
+export interface AlbumTarget {
+  album_id: number;
+  name: string;
+  parent_id: number | null;
+  path: string[];
+  depth: number;
+  membership: Membership;
+  is_folder_tree: boolean;
+  is_protected: boolean;
+  add_by: AddBy;
+  tags: string[];
+  reason: string | null;
 }
 
 /** What a change does to one album: "5 photos join (4 to 9)". */
@@ -1029,10 +1045,11 @@ export interface FiltersAlbumEffect {
   after: number;
 }
 
-/** Move to folder: how many photos moved (photos already there count as neither moved nor failed). */
+/** Move to folder: how many photos moved or joined (photos already there count as neither moved nor failed). */
 export interface FolderMoveResult {
   changed: number;
   failed: Failure[];
+  added: number;
   folder: string;
   name: string;
 }
@@ -2542,7 +2559,7 @@ export interface ApiFunctions {
   "albumexport/update_album_export": { params: { album_id: number; changes: AlbumExportChange }; result: AlbumExport };
   /** Add a change to the end of a draft. Nothing in the tree changes. */
   "albums/add_album_draft_change": { params: { draft_id: string; change: NewDraftChange }; result: AlbumDraft };
-  /** Add photos to a hand-picked album (key A, the preview window, Import History, the suggestions strip). */
+  /** Add photos to an album (key A, the preview window, Import History, the suggestions strip, a drop). */
   "albums/add_to_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
   /** Check changed or newly imported photos against every smart album, never the whole archive. */
   "albums/check_filter_albums_for_photos": { params: { photo_ids: number[] }; result: FilterAlbumCheck };
@@ -2590,6 +2607,8 @@ export interface ApiFunctions {
   "albums/list_album_photos": { params: { album_id: number; include_sub_albums?: boolean; sort?: SortKey[] | null; cursor?: string | null; page_size?: number | null }; result: Page<PhotoSummary> };
   /** The suggestions strip: photos that match the album's suggestion filter but are not in it yet. */
   "albums/list_album_suggestions": { params: { album_id: number; cursor?: string | null; page_size?: number | null }; result: Page<PhotoSummary> };
+  /** Every album, in the tree's order, with how it takes photos: for the Add to album picker (CC-069). */
+  "albums/list_album_targets": { params: {  }; result: AlbumTarget[] };
   /** One level of the album tree, in the operator's order: the top level when parent_id is None. */
   "albums/list_albums": { params: { parent_id?: number | null; include_filter_albums?: boolean; cursor?: string | null; page_size?: number | null }; result: Page<AlbumNode> };
   /** The generated sub-albums of a grouped smart album, one level at a time (keys None is the first). */
@@ -2614,11 +2633,11 @@ export interface ApiFunctions {
   "albums/preview_refresh_filter_album": { params: { album_id: number }; result: RefreshPreview };
   /** Take one change back out of a draft. */
   "albums/remove_album_draft_change": { params: { draft_id: string; seq: number }; result: AlbumDraft };
-  /** Take photos out of a hand-picked album; they stay in the archive. */
+  /** Take photos out of a hand-picked album, or out of a folder-tree album they were put in (CC-069); they stay in the archive. */
   "albums/remove_from_album": { params: { album_id: number; photo_ids: number[] }; result: BatchResult };
   /** Set as album cover (CC-062): choose the photo the album shows, or None to go back to its first photo. */
   "albums/set_album_cover": { params: { album_id: number; photo_id: number | null }; result: PhotoSummary | null };
-  /** Move to folder (CC-067): put photos of a folder-tree album in another of its folders. */
+  /** Move to folder (CC-067), or put photos in a folder (CC-069): put photos in a folder of a folder-tree album. */
   "albums/set_album_folder": { params: { album_id: number; photo_ids: number[]; folder: string }; result: FolderMoveResult };
   /** Change kind: hand-picked to smart (with its new rules) or smart to hand-picked. */
   "albums/set_album_membership": { params: { album_id: number; membership: Membership; rules?: Filter | null }; result: AlbumDetail };
@@ -3226,6 +3245,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "albums/list_album_folders",
   "albums/list_album_history",
   "albums/list_album_suggestions",
+  "albums/list_album_targets",
   "albums/list_albums",
   "albums/list_photo_albums",
   "albums/list_pinned_albums",

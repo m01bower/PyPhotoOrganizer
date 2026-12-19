@@ -212,3 +212,9 @@
 
 /* A small X that takes one thing off: 16px icon, 28px target (styles.css, --mini-x-size). */
 .al-level-x { align-items: center; justify-content: center; min-width: var(--mini-x-size); min-height: var(--mini-x-size); margin: -6px -4px -6px 0; border-radius: 4px; }
+/* Add to album (CC-069): an arrow opens a folder-tree album's folders; an album that can't take photos says so. */
+.al-pick-line { display: flex; align-items: center; }
+.al-pick-arrow { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 32px; background: none; border: none; color: var(--text); padding: 0; }
+.al-pick-line .al-pick { flex: 1; min-width: 0; min-height: 32px; }
+.al-pick.cannot .al-pick-name { color: var(--muted); }
+.al-pick-folders { max-height: none; margin: 0; }

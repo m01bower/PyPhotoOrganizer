@@ -9,6 +9,7 @@ import { combineFilters, makeFilter } from "./api/filters";
 import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { useIssueNav } from "./state/useIssueNav";
+import { groupPhotoIds } from "./state/groupIds";
 import type { Filter, GroupLevel, SearchSuggestion, ViewerTab } from "./api/types";
 import { DetailsPanel } from "./components/DetailsPanel";
 import { KeysHelp, TabsBar } from "./components/Dialogs";
@@ -379,7 +380,7 @@ export function PhotoReview() {
           return;
         }
       } else {
-        next = { ...view, title: p.label, nodeRef: null, nodeFilter: null, barFilter: makeFilter([p.rule]), activeKey: pickKey(p) };
+        next = { ...view, title: p.label, nodeRef: null, nodeFilter: null, barFilter: { ...makeFilter([p.rule]), include_in_review: !!p.inReview }, activeKey: pickKey(p) };
       }
       if (inNewTab) await newTab(next);
       else {
@@ -396,13 +397,7 @@ export function PhotoReview() {
   const onSelectGroup = useCallback(
     async (g: GridGroup, on: boolean) => {
       try {
-        const ids: number[] = [];
-        let cursor: string | null = null;
-        do {
-          const page: { items: number[]; next_cursor: string } = await call("filters/list_group_photo_ids", { filter, group_by: view.groupBy, groups: [g.keys], cursor, page_size: 2000 });
-          ids.push(...page.items);
-          cursor = page.next_cursor || null;
-        } while (cursor && ids.length < 10000);
+        const ids = await groupPhotoIds(filter, view.groupBy, g.keys);
         setSelection((s) => {
           if (on) return selectMany(ids, s);
           const left = new Set(s.ids);

@@ -82,7 +82,7 @@ class _Tree:
 
 def node(ctx: RequestContext, a: dict[str, Any], *, live: bool = False, tree: _Tree | None = None) -> dict[str, Any]:
     if a["membership"] == "filter":
-        count = len(mem.members(ctx, a)) if live else _sync.cached_count(ctx, a)
+        count = len(mem.members(ctx, a)) if live else _sync.shown_count(ctx, a)
     else:
         count = tree.counts.get(a["id"], 0) if tree else st.stored_count(a["id"])
     out = {

@@ -648,6 +648,11 @@ def add(op: Op, album_id: int, photo_ids: Any) -> BatchResult:
     return {"changed": len(new), "failed": failed}
 
 
+def touch_recent(op: Op, album_id: int) -> None:
+    """The album goes to the top of the recent albums (photos were added to it)."""
+    st.conn().execute("UPDATE Albums SET updated_timestamp = ? WHERE id = ?", (recent_stamp(), album_id))
+
+
 def remove(op: Op, album_id: int, photo_ids: Any) -> BatchResult:
     hand_picked(album_id)
     st.check_not_protected(album_id)

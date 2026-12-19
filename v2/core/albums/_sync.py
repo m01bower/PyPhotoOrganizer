@@ -49,6 +49,34 @@ def cached_count(ctx: RequestContext, a: dict[str, Any]) -> int:
     return n
 
 
+_shown: dict[tuple[str, int], tuple[tuple[int, int], int]] = {}
+"""Counts the album list showed: (database, album) -> (the library's change mark, count)."""
+
+
+def _mark() -> tuple[int, int]:
+    """Changes whenever anything a smart album's photos can depend on changes: every change goes through the
+    audit route (ChangeLog), and every new photo gets a PhotoIds row."""
+    r = runtime.db().query_one("SELECT (SELECT IFNULL(MAX(id), 0) FROM ChangeLog), "
+                               "(SELECT IFNULL(MAX(photo_id), 0) FROM PhotoIds)")
+    return (int(r[0]), int(r[1])) if r is not None else (0, 0)
+
+
+def shown_count(ctx: RequestContext, a: dict[str, Any]) -> int:
+    """A smart album's count as its view shows it now (CC-069): worked out again once anything changed since
+    it was last worked out (a date, a tag, a delete, an import), else reused, so a list of albums costs no
+    more than before while nothing changes. The stored cached_count stays the baseline Refresh compares with."""
+    if a["cached_count"] is None:          # never worked out: that count is the baseline too
+        return cached_count(ctx, a)
+    key = (str(runtime.db().path), a["id"])
+    mark = _mark()
+    kept = _shown.get(key)
+    if kept is not None and kept[0] == mark:
+        return kept[1]
+    n = len(mem.members(ctx, a))
+    _shown[key] = (mark, n)
+    return n
+
+
 def _counted(before: int, after: int) -> tuple[int, int]:
     return max(after - before, 0), max(before - after, 0)
 

@@ -40,8 +40,13 @@ Rules every function here follows:
   until Protect is switched off. Adding photos, Pin and Protect itself are
   allowed. Pin only shows the album in the Pinned section and first on the
   phone.
-- Add to album refuses smart albums (CONFLICT); manual order exists only for
-  hand-picked albums.
+- Add to album (CC-069) takes photos into every album that can hold them: a
+  hand-picked album stores them; a folder-tree album puts them in a folder
+  (its top, or the folder chosen with set_album_folder); a smart album whose
+  rules tags can meet gives the photos those tags. Any other smart album
+  refuses them (CONFLICT, with the reason in plain words);
+  list_album_targets says beforehand how each album takes photos. Manual
+  order exists only for hand-picked albums.
 - Who can see it (CC-019): each album keeps the people it is shared with
   (shared_with); the operator always sees every album and is never listed.
   Stored only: sharing to other computers and phones starts with 4.0.
@@ -67,7 +72,8 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-from core.albums import _drafts, _folders, _make, _ops, _preview, _read, _refresh, _undo
+from core.albums import _drafts, _folders, _make, _ops, _preview, _read, _refresh, _targets, _undo
+from core.albums import _store as _st
 from core.contracts.context import RequestContext
 from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PersonId, PhotoId,
                                    PhotoSummary, RootId, SessionId)
@@ -235,9 +241,30 @@ class AlbumFolder(TypedDict):
 
 
 class FolderMoveResult(BatchResult):
-    """Move to folder: how many photos moved (photos already there count as neither moved nor failed)."""
+    """Move to folder: how many photos moved or joined (photos already there count as neither moved nor failed)."""
+    added: int                             # of changed, the photos that were not in the album and joined it (CC-069)
     folder: str                            # the folder, as the album spells it
     name: str                              # its own name, for "Moved 12 photos to 1958"
+
+
+AddBy = Literal["photos", "folder", "tags", "none"]
+"""How an album takes photos (CC-069): photos (hand-picked: it stores them), folder (a folder-tree album: into
+one of its folders), tags (a smart album: the photos get its tags), none (its rules decide; reason says why)."""
+
+
+class AlbumTarget(TypedDict):
+    """One album in the Add to album picker (CC-069)."""
+    album_id: AlbumId
+    name: str
+    parent_id: AlbumId | None
+    path: list[str]                        # names from the top, ending with this album
+    depth: int                             # 0 at the top
+    membership: Membership
+    is_folder_tree: bool
+    is_protected: bool
+    add_by: AddBy
+    tags: list[str]                        # add_by tags: the tag paths the photos get ("Family|Anna")
+    reason: str | None                     # add_by none: why, in plain words
 
 
 class AlbumHistoryEntry(TypedDict):
@@ -540,15 +567,19 @@ def list_album_folder_photos(ctx: RequestContext, album_id: AlbumId, folder: str
 
 @contract
 def set_album_folder(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId], folder: str) -> FolderMoveResult:
-    """Move to folder (CC-067): put photos of a folder-tree album in another of its folders.
+    """Move to folder (CC-067), or put photos in a folder (CC-069): put photos in a folder of a folder-tree album.
 
     Why: the operator reorganises an imported tree ("1957 › (07) July" was really 1958) inside the album.
     Outcome: the photos' place IN THIS ALBUM changes; where each was found at import (its original folder)
     never changes. Their album tag follows the folder ("Old Bower Pictures|1958"), through the album's tags,
     and the write job updates the files. One step in the album's history (folders), so Undo album change
     takes the whole move back. A later import of the same tree keeps the moves.
+    A photo not yet in the album joins it in that folder (CC-069), as a file dropped in a folder: its place
+    makes it a member, it gets the album's tag of that folder like the photos that came from there, and its
+    original folder still never changes; added counts those. Undo album change takes them out again.
     Errors: NOT_FOUND (album, or a folder it does not have), INVALID_INPUT (not a folder-tree album; empty
-    list, more than 10,000 IDs), CONFLICT (protected); per photo NOT_FOUND in failed (not in the album).
+    list, more than 10,000 IDs), CONFLICT (protected); per photo NOT_FOUND in failed (no such photo, or in
+    the delete vault).
     """
     return _ops.run(ctx, lambda op: _folders.move(op, album_id, photo_ids, folder))  # type: ignore[return-value]
 
@@ -778,24 +809,56 @@ def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
 
 @contract
 def add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId]) -> BatchResult:
-    """Add photos to a hand-picked album (key A, the preview window, Import History, the suggestions strip).
+    """Add photos to an album (key A, the preview window, Import History, the suggestions strip, a drop).
 
-    Outcome: each photo is in the album (at the end of a manual order) and gets
-    the album's tags; the album goes to the top of the recent albums.
-    Errors: NOT_FOUND (album), CONFLICT (a smart album), INVALID_INPUT
-    (empty list, more than 10,000 IDs); per photo NOT_FOUND in failed.
+    Outcome (CC-069, by list_album_targets' add_by): a hand-picked album holds each photo (at the end of a
+    manual order) and gives it the album's tags; a folder-tree album holds the photos not in it yet in its
+    top folder (album_history "folders": undo_album_change takes them out again); a smart album whose rules
+    tags can meet gives the photos those tags (ratings.add_tags: ratings.undo_last_apply takes them back),
+    and changed counts the photos that joined. The album goes to the top of the recent albums.
+    Errors: NOT_FOUND (album), CONFLICT (a smart album whose rules tags cannot meet, or that holds every
+    photo; a protected folder-tree album; the message says why), INVALID_INPUT (empty list, more than
+    10,000 IDs), NOT_AVAILABLE (tags off, for a tag-driven album); per photo NOT_FOUND in failed, and for a
+    tag-driven album CONFLICT for a photo that got the tags but is still waiting in review.
     """
-    return _ops.run(ctx, lambda op: _ops.add(op, album_id, photo_ids))
+    a = _st.album(album_id)
+    if a["membership"] == "hand_picked":
+        return _ops.run(ctx, lambda op: _ops.add(op, album_id, photo_ids))
+    if a["is_folder_tree"]:
+        r = _ops.run(ctx, lambda op: _folders.move(op, album_id, photo_ids, "", only_new=True))
+        _ops.run(ctx, lambda op: _ops.touch_recent(op, album_id))
+        return {"changed": r["added"], "failed": r["failed"]}
+    r = _targets.add_by_tags(ctx, a, photo_ids)
+    if r["changed"]:
+        _ops.run(ctx, lambda op: _ops.touch_recent(op, album_id))
+    return r  # type: ignore[return-value]
+
+
+@contract
+def list_album_targets(ctx: RequestContext) -> list[AlbumTarget]:
+    """Every album, in the tree's order, with how it takes photos: for the Add to album picker (CC-069).
+
+    Why: the picker lists every album, both kinds, and greys none out: an album that cannot take photos
+    says why in plain words (its rules decide by dates or places; it holds every photo; it is protected).
+    Outcome: each album once, its albums right after it (depth first, the operator's order).
+    """
+    return _targets.targets(ctx)  # type: ignore[return-value]
 
 
 @contract
 def remove_from_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId]) -> BatchResult:
-    """Take photos out of a hand-picked album; they stay in the archive.
+    """Take photos out of a hand-picked album, or out of a folder-tree album they were put in (CC-069);
+    they stay in the archive.
 
-    Outcome: the album's tags are removed from those photos (pending for the write job).
-    Errors: NOT_FOUND (album), CONFLICT (a smart album; protected),
+    Outcome: the album's tags are removed from those photos (pending for the write job). A folder-tree
+    album lets go only of photos put in by hand (one album_history "folders" step: undo_album_change puts
+    them back); a photo that came from its folders on the drive stays (CONFLICT in failed).
+    Errors: NOT_FOUND (album), CONFLICT (any other smart album; protected),
     INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
     """
+    a = _st.album(album_id)
+    if a["membership"] == "filter" and a["is_folder_tree"]:
+        return _ops.run(ctx, lambda op: _folders.take_out(op, a, photo_ids))  # type: ignore[return-value]
     return _ops.run(ctx, lambda op: _ops.remove(op, album_id, photo_ids))
 
 

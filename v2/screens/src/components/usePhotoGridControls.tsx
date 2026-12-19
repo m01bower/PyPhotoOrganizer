@@ -21,6 +21,7 @@ import type { Staged } from "./DetailsPanel";
 import { PhotoMenu, type MenuExtra } from "./Dialogs";
 import { GRID_SIZES, type GridSize } from "./PhotoGrid";
 import { SelectionBar } from "./SelectionBar";
+import { TagDialog } from "./TagDialog";
 
 /** Every issue a photo can have: N goes to the next photo with one. */
 export const ALL_ISSUES = [
@@ -88,6 +89,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   const [size, setSize] = useState<GridSize>(() => readSize(sizeKey, defaultSize));
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Tag… is open for these photos. */
+  const [tagging, setTagging] = useState<number[] | null>(null);
   const cols = useRef(4);
 
   /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
@@ -258,7 +261,9 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       />
     ) : null;
 
-  const menuElement = menu ? (
+  const menuElement = (
+    <>
+      {menu && (
     <PhotoMenu
       x={menu.x}
       y={menu.y}
@@ -278,12 +283,16 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         underwater: actions.openUnderwater,
         compare: actions.compare,
         rotate: () => actions.rotate(ctxIds),
+        tag: () => setTagging(ctxIds),
         setOwner: actions.setOwner,
         exportPhotos: actions.exportPhotos,
         more: extras,
       }}
     />
-  ) : null;
+      )}
+      {tagging && <TagDialog ids={tagging} onClose={() => setTagging(null)} onDone={(ids) => actions.refresh(ids)} />}
+    </>
+  );
 
   const sizeButtons = (
     <div className="seg sizes" role="group" aria-label="Thumbnail size">

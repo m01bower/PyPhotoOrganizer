@@ -21,7 +21,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import AlbumId, BatchResult, Failure, JobId, Page, PersonId, PhotoId, PhotoSummary, SessionId
 from core.albums.service import (AlbumChange, AlbumDeletePreview, AlbumDeleteResult, AlbumDetail, AlbumDraft,
-                                 AlbumEffect, AlbumFolder, AlbumHistoryEntry, AlbumMergeResult, AlbumMoveImpact, AlbumNode,
+                                 AlbumEffect, AlbumFolder, AlbumHistoryEntry, AlbumTarget, AlbumMergeResult, AlbumMoveImpact, AlbumNode,
                                  AlbumsMade, DraftPreview, DraftWriteResult, FilterAlbumCheck, FolderMoveResult, GeneratedAlbum,
                                  MAX_SHARED_WITH, Membership, NewAlbum, NewDraftChange, PhotoAlbum, RefreshPreview,
                                  TagAlbumsPreview, DraftChangeType)
@@ -161,7 +161,11 @@ def _members(ctx: RequestContext, album_id: AlbumId) -> list[int]:
         rules = a["rules"]
         if not (rules and rules["root"].get("items")):     # no rules yet: every photo, as All photos (D-47)
             rules = filters.get_node_filter(ctx, "library:all")
-        return _filter_ids(ctx, rules)
+        ids = _filter_ids(ctx, rules)
+        if a.get("is_folder_tree"):       # and the photos put in its folders by hand (CC-069)
+            have = set(ids)
+            ids += [p for p in _state["places"].get(album_id, {}) if p not in have and p in photos]
+        return ids
     finally:
         _busy.ids = busy
 
@@ -1065,7 +1069,70 @@ def _hand_picked(album_id: AlbumId) -> dict[str, Any]:
     return a
 
 
+def _tag_recipe(node: dict[str, Any]) -> list[str] | None:
+    from core.albums._targets import tag_recipe
+    return tag_recipe(node)
+
+
+def _how(a: dict[str, Any]) -> tuple[str, list[str], str | None]:
+    from core.albums import _targets as t
+    from core.shared import features
+    if _membership(a) == "hand_picked":
+        return "photos", [], None
+    if a.get("is_folder_tree"):
+        return ("none", [], t.PROTECTED) if _protected(a["album_id"]) else ("folder", [], None)
+    rules = a.get("rules")
+    if not (rules and rules["root"].get("items")):
+        return "none", [], t.EVERY_PHOTO
+    tags = _tag_recipe(rules["root"])
+    if tags is None:
+        return "none", [], t.RULES_WORDS
+    if not tags:
+        return "none", [], t.EVERY_PHOTO
+    if not features.is_on(runtime.db(), "tags"):
+        return "none", tags, t.TAGS_OFF
+    return "tags", tags, None
+
+
+def list_album_targets(ctx: RequestContext) -> list[AlbumTarget]:
+    with fakes.lock():
+        out: list[AlbumTarget] = []
+
+        def walk(parent: int | None, path: list[str]) -> None:
+            for a in _children(parent):
+                here = [*path, a["name"]]
+                add_by, tags, reason = _how(a)
+                out.append({"album_id": a["album_id"], "name": a["name"], "parent_id": a.get("parent_id"),
+                            "path": here, "depth": len(path), "membership": _membership(a),  # type: ignore[typeddict-item]
+                            "is_folder_tree": bool(a.get("is_folder_tree")), "is_protected": bool(a.get("is_protected")),
+                            "add_by": add_by, "tags": tags, "reason": reason})  # type: ignore[typeddict-item]
+                walk(a["album_id"], here)
+        walk(None, [])
+        return out
+
+
 def add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId]) -> BatchResult:
+    a = _album(album_id)
+    if _membership(a) == "filter":
+        add_by, tags, reason = _how(a)
+        if add_by == "folder":
+            r = _put_in_folder(ctx, album_id, photo_ids, "", only_new=True)
+            return {"changed": r["added"], "failed": r["failed"]}
+        if add_by != "tags":
+            raise _conflict(reason or "its rules decide what it holds", album_id=album_id)
+        _check_ids(photo_ids)
+        import core.ratings.service as ratings
+        lib = fakes.library()
+        before = set(_members(ctx, album_id))
+        want = [p for p in dict.fromkeys(photo_ids) if p in lib.photos and p not in before]
+        if want:
+            ratings.add_tags(ctx, want, tags)
+        now = set(_members(ctx, album_id))
+        failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="photo not found")
+                  for p in dict.fromkeys(photo_ids) if p not in lib.photos]
+        failed += [Failure(id=p, code=str(ErrorCode.CONFLICT), reason="it got the tags but is still waiting in "
+                           "Needs review: it shows in the album once reviewed") for p in want if p not in now]
+        return {"changed": sum(1 for p in want if p in now), "failed": failed}
     _hand_picked(album_id)
     _check_ids(photo_ids)
     changed, failed = 0, []
@@ -1083,6 +1150,27 @@ def add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId
 
 
 def remove_from_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId]) -> BatchResult:
+    a = _album(album_id)
+    if _membership(a) == "filter" and a.get("is_folder_tree"):
+        _check_not_protected(album_id)
+        _check_ids(photo_ids)
+        with fakes.lock():
+            lib = fakes.library()
+            placed = _state["places"].get(album_id, {})
+            rules = a["rules"] if a["rules"] and a["rules"]["root"].get("items") else filters.get_node_filter(ctx, "library:all")
+            by_rules = set(_filter_ids(ctx, rules))
+            failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="photo not found")
+                      for p in dict.fromkeys(photo_ids) if p not in lib.photos]
+            failed += [Failure(id=p, code=str(ErrorCode.CONFLICT), reason="it came from the album's folders on the "
+                               "drive: move it to another folder instead") for p in dict.fromkeys(photo_ids) if p in by_rules]
+            out = [p for p in dict.fromkeys(photo_ids) if p in placed and p not in by_rules]
+            if out:
+                before = _snapshot()
+                for p in out:
+                    del placed[p]
+                _record(ctx, album_id, "folders", before, old_name=a["name"],
+                        new_name=f"took {len(out)} photo{'' if len(out) == 1 else 's'} out")
+            return {"changed": len(out), "failed": failed}
     _hand_picked(album_id)
     _check_not_protected(album_id)
     _check_ids(photo_ids)
@@ -1500,22 +1588,30 @@ def list_album_folder_photos(ctx: RequestContext, album_id: AlbumId, folder: str
 
 
 def set_album_folder(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId], folder: str) -> FolderMoveResult:
+    return _put_in_folder(ctx, album_id, photo_ids, folder)
+
+
+def _put_in_folder(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId], folder: str,
+                   only_new: bool = False) -> FolderMoveResult:
     with fakes.lock():
         _check_ids(photo_ids)
         a, where, folders = _tree(ctx, album_id)
         _check_not_protected(album_id)
         target = _find_folder(folders, _clean_folder(folder))
         before = _snapshot()
-        failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="the photo is not in this album")
-                  for p in photo_ids if p not in where]
-        moved = [p for p in dict.fromkeys(photo_ids) if p in where and where[p] != target]
-        for p in moved:
+        photos = fakes.library().photos
+        failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="photo not found")
+                  for p in dict.fromkeys(photo_ids) if p not in photos]
+        joining = [p for p in dict.fromkeys(photo_ids) if p in photos and p not in where]
+        moved = [] if only_new else [p for p in dict.fromkeys(photo_ids) if p in where and where[p] != target]
+        for p in [*moved, *joining]:
             _state["places"].setdefault(album_id, {})[p] = target
         name = target.split("/")[-1] if target else a["name"]
-        if moved:
+        if moved or joining:
             _record(ctx, album_id, "folders", before, old_name=a["name"],
-                    new_name=f"moved {len(moved)} photo{'' if len(moved) == 1 else 's'} to {name}")
-        return {"changed": len(moved), "failed": failed, "folder": target, "name": name}
+                    new_name=f"put {len(moved) + len(joining)} photos in {name}")
+        return {"changed": len(moved) + len(joining), "added": len(joining), "failed": failed, "folder": target,
+                "name": name}
 
 
 def create_album_folder(ctx: RequestContext, album_id: AlbumId, parent: str, name: str) -> AlbumFolder:

@@ -97,7 +97,9 @@ export interface ContextActions {
   underwater?: () => void;
   compare?: () => void;
   /** Rotate (R) a quarter turn. */
-  rotate?: () => void;
+  rotate: () => void;
+  /** Tag…: add tags to these photos (TagDialog). */
+  tag: () => void;
   /** Set owner… and Export… for these photos. */
   setOwner?: () => void;
   exportPhotos?: () => void;
@@ -169,8 +171,8 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {item("Mark for delete (red X)", actions.redX, "D")}
         {item("Correct date", () => actions.notBuilt("Correct date for several photos"))}
         {item("Add to album…", actions.addToAlbum, "A")}
-        {item("Tag…", () => actions.notBuilt("Tagging several photos"))}
-        {item("Rotate", actions.rotate ?? (() => actions.notBuilt("Rotate")), "R")}
+        {item("Tag…", actions.tag)}
+        {item("Rotate", actions.rotate, "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
         {actions.more?.length ? <li className="sep" role="separator" /> : null}
