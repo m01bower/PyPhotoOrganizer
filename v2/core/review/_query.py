@@ -27,7 +27,7 @@ import core.dates.service as dates
 import core.filters.service as filters
 from core.review import _common as c
 from core.review import _state
-from core.shared import date_queue, runtime
+from core.shared import date_queue, live, runtime
 
 _CAMERA = ("CASE WHEN camera_model IS NULL OR camera_model = '' THEN NULL "
            "WHEN camera_make IS NULL OR lower(substr(camera_model, 1, length(camera_make))) = lower(camera_make) "
@@ -50,6 +50,7 @@ LEFT JOIN FolderReliability fr ON fr.folder_path = pf.folder_path
 WHERE ud.photo_id IS NOT NULL
   AND {date_queue.newest('ud')}
   AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = ud.photo_id AND COALESCE(d.is_restored, 0) = 0)
+  AND ud.photo_id NOT IN ({live.PAIRED_CLIPS})
 """
 _ROWS = f"SELECT b.*, {_CAMERA.replace('camera_', 'b.camera_')} AS camera FROM ({BASE}) b"
 

@@ -15,7 +15,7 @@ from core.filters import _query as q
 from core.filters._foldertree import album_tree_groups, folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
 from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, SortKey
-from core.shared import date_queue, runtime
+from core.shared import date_queue, live, runtime
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
@@ -68,7 +68,7 @@ def summaries(ctx: RequestContext, ids: list[int]) -> list[PhotoSummary]:
         chunk = ids[start:start + 500]
         for r in runtime.db().query(_SUMMARY.format(ids=", ".join("?" * len(chunk))), chunk):
             rows[r["photo_id"]] = r
-    return [_summary(rows[i], _edited(ctx, rows[i])) for i in ids if i in rows]
+    return live.decorate(runtime.db().connection(), [_summary(rows[i], _edited(ctx, rows[i])) for i in ids if i in rows])
 
 
 EDITED_BATCH = 500

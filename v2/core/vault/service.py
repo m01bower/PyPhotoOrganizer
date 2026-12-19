@@ -33,6 +33,7 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
+from core.shared import live, runtime
 from core.shared.runtime import contract
 from core.vault import _purge, _vault
 
@@ -80,7 +81,8 @@ def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> Bat
     NOT_FOUND (not in the vault), CONFLICT (its file was erased), EXTERNAL_FAILED
     (the disk failed) in failed.
     """
-    return _vault.restore(ctx, photo_ids)
+    return live.follow(runtime.db().connection(), photo_ids,     # a Live Photo's clip comes back too (CC-075)
+                       lambda ids: _vault.restore(ctx, ids))
 
 
 @contract
@@ -116,7 +118,7 @@ def start_purge_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) ->
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs), CONFLICT (a vault
     purge is already running).
     """
-    return _purge.start_selected(ctx, photo_ids)
+    return _purge.start_selected(ctx, live.with_motion(runtime.db().connection(), photo_ids)[0])
 
 
 @contract
@@ -135,7 +137,7 @@ def start_forget_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -
     failed with NOT_FOUND.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs), CONFLICT (a vault purge is already running).
     """
-    return _purge.start_forget(ctx, photo_ids)
+    return _purge.start_forget(ctx, live.with_motion(runtime.db().connection(), photo_ids)[0])
 
 
 VaultReason = Literal["deleted", "red_x", "rejected", "duplicate", "other"]
@@ -154,5 +156,6 @@ def run_send_to_vault(ctx: RequestContext, photo_ids: list[PhotoId], reason: Vau
     beside the archive, CC-026: details needs choose_folder or locate); per photo NOT_FOUND (not in
     the archive) or EXTERNAL_FAILED (the move failed) in failed.
     """
-    return _vault.send(ctx, photo_ids, reason)
+    return live.follow(runtime.db().connection(), photo_ids,     # a Live Photo's clip goes too (CC-075)
+                       lambda ids: _vault.send(ctx, ids, reason))
 

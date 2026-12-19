@@ -396,6 +396,15 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .badge.warn.red { background: #e5705a; }
 .badge.warn.yellow { background: #e3c45a; }
 .badge.check { padding: 2px 3px; }
+/* Live Photos and videos (CC-075): the LIVE badge, a video's length, and the motion playing in place. */
+.badge.live { gap: 3px; letter-spacing: 0.04em; font-size: 10px; }
+.badge.live.big { font-size: 13px; padding: 3px 8px; }
+.badge.video-length { gap: 3px; font-variant-numeric: tabular-nums; }
+.cell video.live-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; pointer-events: none; }
+.large-live-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.live-button { display: inline-flex; align-items: center; gap: 6px; }
+.live-button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.motion-note { font-size: 14px; color: var(--text-2, inherit); }
 /* The shared small photo (components/Thumb.tsx): it fills its box as the bare photo did; in a strip it keeps
    the photo's own size. Its Edited badge sits bottom right, the grid's corner. */
 .thumb { position: relative; display: block; width: 100%; height: 100%; }

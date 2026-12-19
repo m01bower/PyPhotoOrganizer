@@ -106,6 +106,10 @@ class PhotoSummary(TypedDict):
     title: NotRequired[str | None]    # the photo's title (XMP-dc:Title, IPTC ObjectName), shown under the
                                       # thumbnail when asked for; given by every grid list (CC-071)
     caption: NotRequired[str | None]  # its caption (description), so several photos' captions compare (CC-071)
+    live_motion_id: NotRequired[PhotoId | None]  # a Live Photo: its motion clip, played by holding the photo
+                                      # (videoPlayPath); the grid's LIVE badge (CC-075)
+    duration_seconds: NotRequired[float | None]  # a video's length, "▶ 0:42" on its thumbnail (CC-075)
+    motion_without_photo: NotRequired[bool]  # a Live Photo's motion whose photo was never found (CC-075)
 
 
 class DateFound(TypedDict):

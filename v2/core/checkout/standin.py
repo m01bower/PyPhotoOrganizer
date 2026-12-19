@@ -160,8 +160,11 @@ def _export_handler(h: JobHandle) -> dict[str, Any]:
 
 def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
                  mode: ExportMode = "enriched", check_out: bool = False,
-                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> JobId:
+                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited",
+                 motion: bool = False) -> JobId:
     _check_ids(photo_ids, "photo_ids")
+    if not isinstance(motion, bool):
+        raise invalid("motion", "true or false")
     _check_mode(mode)
     _check_picture(picture)
     if not isinstance(destination, str) or not (destination.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", destination)):

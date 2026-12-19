@@ -179,9 +179,19 @@ have perl. The wrapper puts `resources/exiftool` first on the engine's `PATH`, w
 `perl` package (imports and writing photo details do not work until then). The .deb depends on
 `perl`.
 
-**ffmpeg is not bundled.** The images module makes video thumbnails with ffmpeg when it is on the
-`PATH` and a plain placeholder otherwise; install the distribution's `ffmpeg` package (the .deb
-recommends it). The frozen engine hands its children the session's own `LD_LIBRARY_PATH`
+**ffmpeg: bundled (LGPL build), else the system's (CC-075).** `build_engine.py` fetches the pinned
+LGPL static build of ffmpeg for 64-bit Linux from the FFmpeg-Builds project (BtbN; SHA-256 pinned in
+`build_engine.py`) and puts only the `ffmpeg` program, its `LICENSE.txt` (LGPL 3) and a `README.txt`
+(what it is for, where it came from, where FFmpeg's source is) into `packaging/dist/ffmpeg/`, shipped as
+`resources/ffmpeg`. It has no GPL parts: no libx264 or libx265; H.264 is written with OpenH264 (BSD),
+sound with ffmpeg's own AAC encoder. About 136 MB unpacked (it compresses in the AppImage). The wrapper
+puts `resources/ffmpeg` first on the frozen engine's `PATH`; the engine also looks there itself
+(`core/images/_playback.py`, or `PYPHOTO_FFMPEG`). With `--skip-ffmpeg` (or `PYPHOTO_BUILD_SKIP_FFMPEG=1`)
+only the note is shipped and the computer's own ffmpeg is used, which converts faster (libx264
+ultrafast); with no ffmpeg at all, videos the app cannot play say "Open in my video player". The
+daily FFmpeg-Builds releases are kept for a few weeks only: when the pinned URL is gone, pin a newer
+`*-linux64-lgpl-8.1.tar.xz` with its checksum, or give a copy with `PYPHOTO_FFMPEG_TARBALL`. The images
+module also makes video thumbnails with whichever ffmpeg is on the `PATH`. The frozen engine hands its children the session's own `LD_LIBRARY_PATH`
 (`packaging/hooks/rthook_subprocess_env.py`), so the system perl and ffmpeg never load the
 bundled libraries.
 

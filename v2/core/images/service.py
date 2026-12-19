@@ -30,6 +30,7 @@ signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
@@ -69,6 +70,49 @@ class VideoFile(TypedDict):
     path: str
     size: int                # bytes
     media_type: str          # "video/mp4", "video/quicktime", "video/webm", ... from the file's type
+
+
+VideoSize = Literal["small", "full"]
+"""A converted video's size (CC-075): small is at most 720 pixels on its shorter side (hold-to-play, the
+grid); full keeps the video's own size (the large view)."""
+
+
+class VideoPlayback(TypedDict):
+    """How a video can play (CC-075). media_type is the file's type with its codecs
+    ('video/mp4; codecs="hvc1.1.6.L120.90, mp4a.40.2"'), for the screen to ask its browser (canPlayType,
+    MediaCapabilities); plays_in_app says whether the desktop app's own Chromium plays it (never HEVC, AVI
+    or WMV); can_convert whether a playable copy can be made here (ffmpeg found), served at
+    videoPlayPath(photo_id, size) with converted_media_type. Codecs are ffmpeg's names ("hevc", "h264");
+    None when unknown (no ffmpeg)."""
+    photo_id: PhotoId
+    media_type: str
+    video_codec: str | None
+    audio_codec: str | None
+    width: int | None
+    height: int | None
+    duration_seconds: float | None
+    plays_in_app: bool
+    can_convert: bool
+    converted_media_type: str
+
+
+class ConvertedVideo(TypedDict):
+    """A video converted to H.264/AAC MP4 for playing (CC-075), for the web layer only: whole is the
+    finished clip from memory (served with range requests), else chunks streams it as it is made
+    (a fragmented MP4, so playback starts at once)."""
+    media_type: str
+    whole: bytes | None
+    chunks: Iterator[bytes] | None
+
+
+class LivePairing(TypedDict):
+    """What pairing Live Photos found this time (CC-075): new pairs by Apple's content identifier and
+    by name and time, clips whose photo was not found (all of them), and identifiers or names that could
+    mean more than one pair, left unpaired."""
+    identifier: int
+    name_and_time: int
+    not_found: int
+    ambiguous: int
 
 
 class FileInfoRow(TypedDict):
@@ -167,6 +211,34 @@ def get_video(ctx: RequestContext, photo_id: PhotoId) -> VideoFile:
 
 
 @contract
+def get_video_playback(ctx: RequestContext, photo_id: PhotoId) -> VideoPlayback:
+    """What a video's file holds and how it can play (CC-075).
+
+    Why: the app's Chromium cannot play HEVC (newer iPhones), AVI or WMV; a browser such as Safari
+    can play some of them itself. The screen asks its browser with media_type and plays the original
+    when it can, else the converted copy.
+    Outcome: read only (ffmpeg reads the file's description); nothing is converted here.
+    Errors: as get_video (NOT_FOUND, INVALID_INPUT, PRECONDITION_FAILED, EXTERNAL_FAILED).
+    """
+    return _impl().get_video_playback(ctx, photo_id)
+
+
+@contract
+def get_converted_video(ctx: RequestContext, photo_id: PhotoId, size: VideoSize = "small") -> ConvertedVideo:
+    """A video, or a Live Photo's motion, converted on play to H.264/AAC MP4 (CC-075).
+
+    Why: so every video plays inside the app, and a Live Photo's motion plays on a press and hold.
+    Outcome: served by the web layer at GET videoPlayPath(photo_id, size), streaming while ffmpeg
+    converts (playback starts before the conversion ends). Converted clips are kept in memory only, the
+    most recently used first, up to about 300 MB, while the engine runs; nothing is written to disk; the
+    original is never changed.
+    Errors: as get_video; NOT_AVAILABLE (no ffmpeg that can convert here: "Open in my video player"),
+    EXTERNAL_FAILED (ffmpeg could not read the file).
+    """
+    return _impl().get_converted_video(ctx, photo_id, size)
+
+
+@contract
 def get_file_info(ctx: RequestContext, photo_id: PhotoId) -> FileInfo:
     """Every metadata field in a photo's or video's file: All file information (Ctrl+I, CC-072).
 
@@ -243,6 +315,17 @@ def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
     PRECONDITION_FAILED (its storage root has no location on this machine).
     """
     return _impl().run_get_edit_state(ctx, photo_id)
+
+
+@contract
+def run_pair_live_photos(ctx: RequestContext) -> LivePairing:
+    """Pair Live Photos not paired yet: a still and its motion clip become one item (CC-075).
+
+    Why: called by the import after filing (stage "Pairing Live Photos") and once at engine start for
+    photos imported before; safe to run again (only new pairs are added).
+    Engine-only. Errors: none of its own.
+    """
+    return _impl().run_pair_live_photos(ctx)
 
 
 @contract

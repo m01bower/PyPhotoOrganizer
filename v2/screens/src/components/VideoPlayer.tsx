@@ -3,9 +3,11 @@
  * volume, and full screen. The engine streams the video's own file (videoPath, with range requests,
  * so jumping is instant); nothing is converted.
  *
- * Not every video plays inside the app: Chromium on Linux often cannot decode HEVC (newer iPhone
- * videos), and AVI or WMV do not play at all. Such a video never shows a black box: the player says so
- * in plain words and offers "Open in my video player" (the desktop opens the archive copy with the
+ * Not every video plays inside the app as it is: Chromium on Linux often cannot decode HEVC (newer iPhone
+ * videos), and AVI or WMV do not play at all. Such a video plays from a copy the engine converts while it
+ * plays (CC-075: full size here, kept in the engine's memory only): chosen at once when the engine says
+ * the file will not play here, or after the original failed. Only when no copy can be made (no ffmpeg) does
+ * the player say so in plain words and offer "Open in my video player" (the desktop opens the archive copy with the
  * computer's own player, CC-056), or in a browser, "Download the video". A video whose disk is not
  * connected says that instead.
  */
@@ -13,6 +15,7 @@ import { Download, Film, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { photoImage } from "../api/client";
 import { videoPath, type PhotoSummary } from "../api/types";
+import { convertedInstead, playableSource } from "./livePhoto";
 import { useNotices } from "../state/notices";
 import { openPhotoFile, photoFileOpener } from "./OpenFiles";
 import "../viewer/viewer.css";
@@ -46,12 +49,34 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const ref = useRef<HTMLVideoElement>(null);
   const id = photo.photo_id;
+  const [src, setSrc] = useState(videoPath(id));
+  const converted = useRef(false);
 
-  useEffect(() => setProblem(null), [id]);
+  useEffect(() => {
+    setProblem(null);
+    setSrc(videoPath(id));
+    converted.current = false;
+    let live = true;
+    // What the file holds: a format this browser cannot play goes straight to the converted copy (CC-075)
+    void playableSource(id, "full").then((s) => {
+      if (!live || !("src" in s) || !s.converted) return;
+      converted.current = true;
+      setSrc(s.src);
+    });
+    return () => {
+      live = false;
+    };
+  }, [id]);
 
   const failed = useCallback(async () => {
     const words = await videoFileProblem(id);
-    setProblem(words ? { kind: "file", words } : { kind: "format" });
+    if (words) return setProblem({ kind: "file", words });
+    if (!converted.current) {
+      converted.current = true;
+      const other = await convertedInstead(id, "full");          // the original failed after all: try the copy
+      if (other) return setSrc(other);
+    }
+    setProblem({ kind: "format" });
   }, [id]);
 
   if (problem) {
@@ -85,7 +110,7 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
       key={id}
       className="video-player"
       data-state="video"
-      src={videoPath(id)}
+      src={src}
       poster={photoImage(photo, "screen")}
       controls
       autoPlay={autoPlay}

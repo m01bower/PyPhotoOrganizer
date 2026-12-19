@@ -1893,3 +1893,68 @@ the engine-only `run_set_review_status`. Owners to build:
   Vitest panelPrintSidecar.test.tsx.
 - Who is affected: merge (C4), the Issues box.
 - Status: done (this commit).
+
+### CC-075 · Live Photos are one item; every video plays (converted on play); a video's length; schema 9
+- Asked by: the operator through the orchestrator, 2026-12-19 ("Live Photos and all moving pictures"). Built by a
+  builder acting for the architect.
+- Why: a Live Photo is two files (Apple's still and a short .MOV sharing a content identifier); the library showed
+  the clip as a video of its own, in counts, Duplicates and Needs a date. The app's Chromium cannot play HEVC
+  (newer iPhones), AVI or WMV, so those videos only offered "Open in my video player".
+- Change:
+  - Schema 9 (`core/db/upgrade_v9.py`, one transaction, behind the checked safety copy): new table `LivePhotos`
+    (motion_id PK = the clip, photo_id = the still or NULL when not found, content_identifier, how
+    'identifier' | 'name_and_time', paired_timestamp); a still has at most one clip (partial unique index).
+  - Pairing (`core/images/_live.py`): by Apple's ContentIdentifier read at import (MetadataEvidence, the still's
+    maker notes and the clip's QuickTime keys); several stills or clips under one identifier are narrowed by the
+    same name and folder, else left alone (ambiguous). Without an identifier, only a clip of at most 4 s with the
+    same original folder and name as exactly one still taken within 2 s of it (neither carrying a different
+    identifier). A clip with an identifier and no still is kept as "Live Photo motion, photo not found" until the
+    still arrives. Run by the import's new last stage "live" ("Pairing Live Photos") through the new engine-only
+    `images.run_pair_live_photos(ctx) -> LivePairing{identifier, name_and_time, not_found, ambiguous}`, and once
+    at engine start (images/jobs.py) for libraries imported before. Rows are only added; safe to run again.
+  - `core/shared/live.py` (new shared part): PAIRED_CLIPS / not_paired_clip (what every list leaves out),
+    motion_of, with_motion, only_stills, follow, decorate.
+  - Left out (the still stands for both): filters' base (every grid, count, tree, Needs a date), albums' lists and
+    counts, the map and places, tag counts, Similar photos, Duplicates (groups holding a clip), the review queue,
+    Waiting for approval and its counts, the delete vault list.
+  - The clip follows its still in the same call (one Undo): ratings' apply (stars, colours, flags, tags, title and
+    caption), archive.set_photo_owner, approve/reject_waiting_photos, vault.run_send_to_vault,
+    restore_deleted_photos, start_purge_deleted_photos, start_forget_deleted_photos (forgetting clears the row),
+    albums.add_to_album, remove_from_album, set_album_folder. Results count the photos chosen (clips' failures
+    are left out; counts are capped at the number chosen).
+  - PhotoSummary gains `live_motion_id: NotRequired[PhotoId | None]` (the LIVE badge), `duration_seconds:
+    NotRequired[float | None]` (videos), `motion_without_photo: NotRequired[bool]`; given by filters', albums',
+    places' and Waiting for approval's cells.
+  - checkout.start_export gains `motion: bool = False` ("Photo and motion": the clip right after its still,
+    under the still's name; changed counts the Live Photo once). Stand-in takes it.
+  - images, new and published: `get_video_playback(photo_id) -> VideoPlayback` {photo_id, media_type with codecs
+    (for canPlayType / MediaCapabilities), video_codec, audio_codec, width, height, duration_seconds,
+    plays_in_app, can_convert, converted_media_type}, read by ffmpeg (`ffmpeg -i`, read only); and
+    `get_converted_video(photo_id, size: VideoSize = "small") -> ConvertedVideo` {media_type, whole, chunks},
+    served only at GET/HEAD `/video/<photo_id>/play/<size>` (`api.routes.CONVERTED_VIDEO_FUNCTIONS`,
+    `videoPlayPath` in types.ts): H.264/AAC fragmented MP4 streamed while ffmpeg converts (small: at most 720 px
+    on the shorter side, full: its own size), kept IN MEMORY ONLY (LRU, about 300 MB; videos over 180 s stream
+    without being kept); once whole, served from memory with range requests. Nothing is written to disk; the
+    original is never changed. Errors as get_video, plus NOT_AVAILABLE (no ffmpeg that writes H.264) and
+    EXTERNAL_FAILED (ffmpeg could not read it). ffmpeg: PYPHOTO_FFMPEG, the bundled copy beside the frozen
+    engine (resources/ffmpeg, first on its PATH from the desktop wrapper), else the system's; libx264 ultrafast
+    when present, else libopenh264. Stand-in: plays_in_app, no converter (NOT_AVAILABLE).
+  - Packaging: build_engine.py bundles the pinned LGPL static ffmpeg (FFmpeg-Builds, SHA-256 pinned; only the
+    ffmpeg program, LICENSE.txt and a README.txt); `--skip-ffmpeg` / PYPHOTO_BUILD_SKIP_FFMPEG=1 ships the note
+    only. Licence notes in desktop/README.md. The packaged smoke test can play the converted copy
+    (PYPHOTO_SMOKE_PLAY_CONVERTED=1) and checks no conversion is left running.
+- Screens: components/livePhoto.tsx: LIVE badge, "▶ 0:42", press and hold (0.3 s) plays the motion in place
+  (720p), Space held on a Live Photo plays it (a quick Space still opens the large view), the large view's LIVE
+  button (full size); VideoPlayer chooses the original or the converted copy (engine's answer, canPlayType and
+  MediaCapabilities in a browser) and tries the converted copy when the original fails before saying it cannot
+  play; Export asks Photo only / Photo and motion; "Live Photo motion, photo not found" on a lone clip. Help
+  (Photo Review, Large view, Export, the keys list) and Spec 7 updated.
+- Tests: tests/modules/images/test_live_photos.py (real engine, made-up files: pairing by name and time and by
+  identifier, ambiguity, orphans, the grid, the follow rules with one Undo, export with and without motion,
+  originals unchanged, HEVC converted in memory with nothing on disk, the LRU, no ffmpeg); tests/db/test_schema.py
+  (8 to 9); tests/api/test_api.py (the converted video's address, streaming, ranges, key); Vitest
+  src/components/livePhoto.test.tsx; desktop test/engine.test.js (bundled ffmpeg folder).
+- Who is affected: images (C7), filters (C8/C9), albums, places, ratings, similar, merge, review, archive, vault,
+  checkout, imports (one stage), the web layer, the desktop wrapper and packaging, every grid, the large view,
+  the video player, Export.
+- Status: done (this commit).

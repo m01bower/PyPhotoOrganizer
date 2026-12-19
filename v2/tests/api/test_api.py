@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import build_app, image_address
-from api.routes import FILE_FUNCTIONS, IMAGE_FUNCTIONS, VIDEO_FUNCTIONS, published_functions, service_modules
+from api.routes import (CONVERTED_VIDEO_FUNCTIONS, FILE_FUNCTIONS, IMAGE_FUNCTIONS, VIDEO_FUNCTIONS, published_functions,
+                        service_modules)
 from api.security import KEY_COOKIE, KEY_HEADER, Guard
 from core.contracts import HTTP_STATUS, ErrorCode, ServiceError
 from core.db import create_database
@@ -74,6 +75,8 @@ def test_every_contract_function_has_a_route_and_run_functions_have_none(app):
             assert {"GET", "HEAD"} <= paths["/maps/{relative:path}"]
         elif (module, name) in VIDEO_FUNCTIONS:
             assert {"GET", "HEAD"} <= paths["/video/{photo_id}"]
+        elif (module, name) in CONVERTED_VIDEO_FUNCTIONS:
+            assert {"GET", "HEAD"} <= paths["/video/{photo_id}/play/{size}"]
         else:
             assert "POST" in paths[f"/api/v1/{module}/{name}"], f"{module}.{name} has no address"
     assert len(published) == len([1 for _, n in _all_contracts() if not n.startswith("run_")])
@@ -336,6 +339,34 @@ def test_a_video_streams_with_ranges_so_the_player_can_seek(app, client, bare):
     assert client.get("/video/999999").json()["code"] == "NOT_FOUND"
     assert bare.get("/video/48").status_code == 403
     assert client.post("/api/v1/images/get_video", json={"photo_id": 48}).status_code == 404   # never under /api
+
+
+def test_a_converted_video_streams_then_seeks_from_memory(app, client, bare, monkeypatch):
+    """GET/HEAD /video/<photo_id>/play/<size> (CC-075): streamed while it is made; once whole, from memory with
+    range requests; NOT_AVAILABLE without a converter; never under /api; the key is needed."""
+    import core.images.service as images
+    made = bytes(range(256)) * 8
+    held: dict[str, bytes] = {}
+
+    def converted(ctx, photo_id, size="small"):  # type: ignore[no-untyped-def]
+        if photo_id != 48:
+            return images.get_converted_video.__wrapped__(ctx, photo_id, size)
+        if size in held:
+            return {"media_type": "video/mp4", "whole": held[size], "chunks": None}
+        held[size] = made
+        return {"media_type": "video/mp4", "whole": None, "chunks": iter([made[:1000], made[1000:]])}
+    monkeypatch.setattr(images, "get_converted_video", converted)
+    first = client.get("/video/48/play/small")
+    assert first.status_code == 200 and first.content == made and first.headers["content-type"] == "video/mp4"
+    part = client.get("/video/48/play/small", headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == made[10:20]
+    assert part.headers["content-range"] == f"bytes 10-19/{len(made)}"
+    assert client.get("/video/48/play/small", headers={"Range": "bytes=-5"}).content == made[-5:]
+    assert client.get("/video/48/play/huge").status_code in (400, 404, 422)
+    assert bare.get("/video/48/play/small").status_code == 403
+    assert client.post("/api/v1/images/get_converted_video", json={"photo_id": 48}).status_code == 404
+    monkeypatch.undo()
+    assert client.get("/video/48/play/small").json()["code"] == "NOT_AVAILABLE"   # the stand-in has no converter
 
 
 def test_map_files_are_served_with_ranges_from_the_maps_folder_only(app, client, tmp_path, monkeypatch):

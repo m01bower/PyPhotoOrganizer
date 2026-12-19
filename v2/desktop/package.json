@@ -74,6 +74,13 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "../packaging/dist/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "deb": {

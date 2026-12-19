@@ -215,3 +215,26 @@ def get_file_info(ctx: RequestContext, photo_id: PhotoId) -> FileInfo:
         {"name": "FileName", "value": p.file_name},
         {"name": "MIMEType", "value": "video/quicktime" if p.media_kind == "video" else "image/jpeg"}]})
     return {"photo_id": photo_id, "file_name": p.file_name, "from_file": True, "note": None, "groups": groups}
+
+
+def get_video_playback(ctx: RequestContext, photo_id: PhotoId) -> dict:
+    """Stand-in (CC-075): the sample's video is said to be H.264 that the app plays; no converter here."""
+    found = get_video(ctx, photo_id)
+    return {"photo_id": photo_id, "media_type": 'video/mp4; codecs="avc1.640028, mp4a.40.2"', "video_codec": "h264",
+            "audio_codec": "aac", "width": 1920, "height": 1080, "duration_seconds": 3.0,
+            "plays_in_app": found["size"] > 0, "can_convert": False,
+            "converted_media_type": 'video/mp4; codecs="avc1.42E01F, mp4a.40.2"'}
+
+
+def get_converted_video(ctx: RequestContext, photo_id: PhotoId, size: str = "small") -> dict:
+    """Stand-in (CC-075): nothing converts here, as on a computer without ffmpeg."""
+    if size not in ("small", "full"):
+        raise invalid("size", "small or full")
+    get_video(ctx, photo_id)
+    raise ServiceError(ErrorCode.NOT_AVAILABLE, "this video can't be converted here; open it in your video player",
+                       {"kind": "video", "id": photo_id})
+
+
+def run_pair_live_photos(ctx: RequestContext) -> dict:
+    """Stand-in (CC-075): the sample library has no Live Photos."""
+    return {"identifier": 0, "name_and_time": 0, "not_found": 0, "ambiguous": 0}
