@@ -36,11 +36,13 @@ interface Options {
   onLocationReview: () => void;
   /** The sidebar is shown: it chooses the list; without it Needs review shows a list picker. */
   sidebarShown?: boolean;
+  /** Changes when dates changed elsewhere (the details panel, a background job): counts and lists again. */
+  refreshToken?: number;
 }
 
 type Window = null | { kind: "review"; queue: ReviewQueue | null } | { kind: "sidecars" } | { kind: "duplicates"; rules: boolean } | { kind: "underwater"; ids: number[] };
 
-export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLocationReview, sidebarShown = true }: Options) {
+export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLocationReview, sidebarShown = true, refreshToken = 0 }: Options) {
   const { notify, fail } = useNotices();
   const [win, setWin] = useState<Window>(null);
   const [compare, setCompare] = useState<{ kind: MergeKind; id: number } | null>(null);
@@ -60,7 +62,7 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
     return () => {
       live = false;
     };
-  }, [open, token]);
+  }, [open, token, refreshToken]);
 
   // The Issues box's Compare side by side on a photo that looks like a duplicate.
   useEffect(() => {
@@ -119,7 +121,7 @@ export function useReviewScreens({ onChanged, onOpenLarge, onOpenSimilar, onLoca
           onCompareSidecar={(id) => setCompare({ kind: "sidecar_conflict", id })}
           onOpenLarge={onOpenLarge}
           onChanged={onChanged}
-          refreshToken={token}
+          refreshToken={token + refreshToken}
         />
       )}
       {win?.kind === "duplicates" && (

@@ -202,7 +202,9 @@ def test_sidebar_trees_and_node_filters(impl, ctx):
     f = filters.get_node_filter(ctx, italy["node_ref"])
     assert filters.list_photos(ctx, f)["total"] == italy["count"]
     review = filters.list_tree_nodes(ctx, "needs_review")["items"]
-    assert review[0]["label"] == "Needs a date" and review[0]["count"] == 15 + 2   # and 9105, 9106 waiting
+    # CC-068: Needs a date is the photos waiting in review with nothing that says when (No idea: 43-47), not every
+    # month or year date, and not the photos still waiting for import approval
+    assert review[0]["label"] == "Needs a date" and review[0]["count"] == 5
     with pytest.raises(ServiceError) as e:
         filters.list_tree_nodes(ctx, "places", "date:2019")
     assert e.value.code is ErrorCode.INVALID_INPUT

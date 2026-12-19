@@ -9,17 +9,17 @@ from typing import Any
 from core.contracts.errors import ErrorCode, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Failure, Page
+from core.shared import date_queue
 
 MAX_IDS = 10_000
 MAX_RELATED = 1_000
-QUEUE_LEVEL = {"quick_review": 2, "needs_review": 3, "problems": 4, "no_idea": 5}
+QUEUE_LEVEL = date_queue.QUEUE_LEVEL
 QUEUES = (*QUEUE_LEVEL, "before_1900", "spot_check")
 GROUP_BYS = ("folder", "camera_batch", "tag_or_album", "import_session", "duplicate_group", "time")
 SORTS = ("lowest_score", "most_reliable_folder")
 FLAGS = ("midnight", "lone_date", "batch_stamped_time", "stale_sidecar", "sidecar_date_from_modified",
          "unset_clock", "impossible_date", "outlier")
-DATE_ISSUES = ("no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date",
-               "batch_stamped_time", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier")
+DATE_ISSUES = date_queue.DATE_QUESTIONS
 """The date questions C3 puts in PhotoIssues; a decision answers them all, so it clears them and Undo
 puts them back (CC-065)."""
 CLUE_KINDS = ("tag_or_album", "gps_nearby", "folder", "copies", "prior_revision")

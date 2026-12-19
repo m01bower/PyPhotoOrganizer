@@ -154,3 +154,18 @@ def test_review_status_only_closes_decided_reviews(impl, ctx):
     r = review.run_set_review_status(ctx, [37, 38], "Archived")
     assert r["changed"] == 1 and [(f["id"], f["code"]) for f in r["failed"]] == [(38, "CONFLICT")]
     assert _err(review.run_set_review_status, ctx, [37], "Pending") is ErrorCode.INVALID_INPUT
+
+
+def test_one_definition_of_a_date_to_check(impl, ctx):
+    """CC-068: the sidebar's Needs review lines count what the Needs review window counts; Needs a date is
+    No idea (nothing usable says when), never a month-only date; a settled photo has no date question."""
+    from core.filters import service as filters
+    c = review.get_review_counts(ctx)
+    lines = {n["label"]: n["count"] for n in filters.list_tree_nodes(ctx, "needs_review", None, page_size=100)["items"]}
+    assert (lines["Level 2 dates"], lines["Level 3 dates"], lines["Level 4 dates"], lines["Level 5 dates"]) == \
+        (c["quick_review"], c["needs_review"], c["problems"], c["no_idea"])
+    assert lines["Needs a date"] == c["no_idea"]
+    settled = filters.get_photo(ctx, 19)                  # a camera date accepted at import
+    assert not set(settled["issues"]) & {"no_date", "partial_date", "dates_disagree", "midnight", "lone_date",
+                                         "batch_stamped_time", "impossible_date", "outlier"}
+    assert review.get_date_review(ctx, 19)["issue"] == "none"

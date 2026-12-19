@@ -27,7 +27,7 @@ import core.dates.service as dates
 import core.filters.service as filters
 from core.review import _common as c
 from core.review import _state
-from core.shared import runtime
+from core.shared import date_queue, runtime
 
 _CAMERA = ("CASE WHEN camera_model IS NULL OR camera_model = '' THEN NULL "
            "WHEN camera_make IS NULL OR lower(substr(camera_model, 1, length(camera_make))) = lower(camera_make) "
@@ -36,7 +36,7 @@ _CAMERA = ("CASE WHEN camera_model IS NULL OR camera_model = '' THEN NULL "
 BASE = f"""
 SELECT ud.photo_id AS pid, ud.review_status AS status, ud.flag_reason, ud.date_source AS ud_source,
        ud.suggested_date, ud.suggested_precision, ud.suggested_is_limit,
-       CASE WHEN ud.flag_reason = 'spot_check' AND ud.correction_timestamp IS NULL THEN 1 ELSE 0 END AS in_spot,
+       CASE WHEN {date_queue.in_spot('ud')} THEN 1 ELSE 0 END AS in_spot,
        CASE WHEN ud.review_status = 'Pending' THEN COALESCE(ud.date_score, u.date_score) ELSE u.date_score END AS score,
        CASE WHEN ud.review_status = 'Pending' THEN COALESCE(ud.date_level, u.date_level) ELSE u.date_level END AS level,
        u.import_session_id AS session_id, u.date_source, u.date_precision,
@@ -48,7 +48,7 @@ LEFT JOIN PhotoFields f ON f.photo_id = ud.photo_id
 LEFT JOIN PhotoFolders pf ON pf.photo_id = ud.photo_id AND pf.is_original = 1
 LEFT JOIN FolderReliability fr ON fr.folder_path = pf.folder_path
 WHERE ud.photo_id IS NOT NULL
-  AND ud.id = (SELECT MAX(x.id) FROM UnreliableDates x WHERE x.photo_id = ud.photo_id)
+  AND {date_queue.newest('ud')}
   AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = ud.photo_id AND COALESCE(d.is_restored, 0) = 0)
 """
 _ROWS = f"SELECT b.*, {_CAMERA.replace('camera_', 'b.camera_')} AS camera FROM ({BASE}) b"

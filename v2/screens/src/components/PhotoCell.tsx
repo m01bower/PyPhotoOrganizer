@@ -79,11 +79,20 @@ export function IssueBadge({ big = false }: { big?: boolean }) {
   );
 }
 
-/** A level waits for review only while the photo's date is Pending (or not yet reviewed). */
+/**
+ * The review list a photo's date waits in (2 Quick review to 5 No idea), or null when its date is settled.
+ * The engine's one definition (CC-068): an archived photo whose review is Pending, at level 2 to 5 (the
+ * engine gives a waiting photo the review list's level, and a spot-check pick stays at level 1). A photo
+ * accepted at import, or decided, waits nowhere, whatever its level; so does one waiting for import approval.
+ */
 export function waitingLevel(photo: PhotoSummary): number | null {
-  if (!photo.date_level || photo.date_level < 2) return null;
-  return photo.review_status === null || photo.review_status === "Pending" ? photo.date_level : null;
+  if (photo.stage !== "archived" || photo.review_status !== "Pending") return null;
+  const level = photo.date_level ?? 0;
+  return level >= 2 && level <= 5 ? level : null;
 }
+
+/** Needs a date (CC-068): waiting with nothing usable that says when (No idea, level 5). */
+export const NEEDS_A_DATE_LEVEL = 5;
 
 function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = true, onClick, onDoubleClick, onContextMenu }: Props) {
   if (!photo) {

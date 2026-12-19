@@ -15,7 +15,7 @@ from core.filters import _query as q
 from core.filters._foldertree import album_tree_groups, folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
 from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, SortKey
-from core.shared import runtime
+from core.shared import date_queue, runtime
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
@@ -49,11 +49,11 @@ STACK = ("(SELECT m.group_id FROM SimilarGroupMembers m JOIN SimilarGroups g ON 
          "AND IFNULL(m.decision, '') != 'separate' ORDER BY g.id LIMIT 1)")
 """The photo's open stack of similar photos (CC-004); a photo set apart from its stack is not in it."""
 _SUMMARY = (f"SELECT p.photo_id, p.media_kind, p.taken_local, p.taken_utc_offset, {q.RATING} AS rating, "
-            f"{q.LABEL} AS label, {q.FAVOURITE} AS favourite, {q.RED_X} AS red_x, {q.REVIEW_STATUS} AS review, "
+            f"{q.LABEL} AS label, {q.FAVOURITE} AS favourite, {q.RED_X} AS red_x, {q.SUMMARY_REVIEW_STATUS} AS review, "
             f"{q.DATE_LEVEL} AS date_level, {q.ARCHIVED} AS archived, {q.FILE_NAME} AS file_name, "
             f"{q.FILE_HASH} AS file_hash, {q.current('date_source')} AS date_source, "
             "(SELECT i.thumbnail_version FROM PhotoIds i WHERE i.photo_id = p.photo_id) AS thumbnail_version, "
-            "EXISTS (SELECT 1 FROM PhotoIssues pi WHERE pi.photo_id = p.photo_id) AS has_issue, "
+            f"p.photo_id IN ({q.open_issues()}) AS has_issue, "
             "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
             "EXISTS (SELECT 1 FROM ChangeLog c WHERE c.target_type = 'photo' AND c.target_id = CAST(p.photo_id AS TEXT) "
             "AND c.field IN ('orientation', 'applied_rotation')) AS turned, "
@@ -124,8 +124,8 @@ def find_next_issue(ctx: RequestContext, after_photo_id: Any) -> PhotoSummary | 
     """The first photo after after_photo_id, in photo ID order, with an issue; archived or waiting, not in the vault."""
     after = after_photo_id if isinstance(after_photo_id, int) and not isinstance(after_photo_id, bool) else 0
     row = runtime.db().query_one(
-        f"SELECT p.photo_id FROM PhotoFields p WHERE p.photo_id IN (SELECT photo_id FROM PhotoIssues "
-        f"WHERE photo_id > ?) AND {q.SHOWN} ORDER BY p.photo_id LIMIT 1", (after,))
+        f"SELECT p.photo_id FROM PhotoFields p WHERE p.photo_id IN ({q.open_issues('i.photo_id > ?')}) "
+        f"AND {q.SHOWN} ORDER BY p.photo_id LIMIT 1", (after,))
     return summaries(ctx, [row[0]])[0] if row else None
 
 
@@ -502,8 +502,9 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
             "edits": [r[0] for r in db.query("SELECT kind FROM PhotoEdits WHERE photo_id = ? AND state = 'active' "
                                              "ORDER BY position", (photo_id,))],
             "copies": copies,
-            "issues": [r[0] for r in db.query("SELECT issue FROM PhotoIssues WHERE photo_id = ? ORDER BY issue",
-                                              (photo_id,))]}
+            "issues": [r[0] for r in db.query(
+                "SELECT i.issue FROM PhotoIssues i WHERE i.photo_id = ? AND "
+                f"{date_queue.open_issue('i.issue', 'i.photo_id')} ORDER BY i.issue", (photo_id,))]}
 
 
 def photo_albums(photo_id: PhotoId) -> list[int]:

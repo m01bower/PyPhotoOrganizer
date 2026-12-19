@@ -131,7 +131,8 @@ def test_review_queue_and_vault(photos_db, ctx):
     (rule("red_x"), False, {5}),
     (rule("date_level", levels=[4, 5]), False, {4, 5}),
     (rule("date_score", number_ranges=[{"min": 0, "max": 50}]), False, {4, 5}),
-    (rule("review_status", statuses=["Pending"]), True, {3, 7}),
+    # CC-068: a photo waiting for import approval (7) has no review yet; Pending is the archive's review queue
+    (rule("review_status", statuses=["Pending"]), True, {3}),
     (rule("issue", issues=["partial_date"]), True, {3, 4}),
     (rule("in_album", album_ids=[1]), False, {1, 2}),
     (rule("in_album", album_ids=[1], include_sub_albums=True), False, {1, 2, 9}),

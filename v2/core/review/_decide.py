@@ -81,10 +81,16 @@ def _apply(ctx: RequestContext, ids: list[int], kind: str, plan: Plan, extra: di
     return changed, failed, moved
 
 
-def after_change(ctx: RequestContext, photo_ids: list[int]) -> None:
+def after_change(ctx: RequestContext, photo_ids: list[int], decided: list[int] | None = None) -> None:
     """Refile photos whose date folder or name changed, then queue their dates for writing into the files.
+    decided: photos given or confirmed a date whose value did not change (an accepted suggestion): their
+    date is written into the files too, so the file says what the operator approved (CC-068).
     A refile that fails leaves the photo marked as needing reorganisation (UnreliableDates)."""
+    to_write = list(dict.fromkeys([*photo_ids, *(decided or [])]))
+    if not to_write:
+        return
     if not photo_ids:
+        _queue_dates(ctx, to_write)
         return
     result = archive.run_refile_photos(ctx, photo_ids)
     stuck = [f["id"] for f in result["failed"] if f["code"] != str(ErrorCode.NOT_FOUND)]
@@ -96,6 +102,10 @@ def after_change(ctx: RequestContext, photo_ids: list[int]) -> None:
                     conn.execute("UPDATE UnreliableDates SET needs_reorganization = 1 WHERE id = ?", (ud["id"],))
                     audit_route.record_change(ctx, conn, "photo", pid, "needs_reorganization", 0, 1)
         runtime.db().write(flag)
+    _queue_dates(ctx, to_write)
+
+
+def _queue_dates(ctx: RequestContext, photo_ids: list[int]) -> None:
     with_date = [r[0] for r in runtime.db().query(
         "SELECT photo_id FROM PhotoFields WHERE taken_local IS NOT NULL AND photo_id IN (SELECT value FROM json_each(?))",
         (json.dumps(photo_ids),))]
@@ -131,7 +141,7 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: Any, use
     else:
         result = _apply(ctx, ids, "suggestion", _accept_suggestion)
     changed, failed, moved = result
-    after_change(ctx, moved)
+    after_change(ctx, moved, decided=changed)
     return {"changed": len(changed), "failed": failed}
 
 

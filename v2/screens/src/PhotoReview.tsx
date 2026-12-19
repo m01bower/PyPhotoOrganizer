@@ -14,6 +14,7 @@ import { DetailsPanel } from "./components/DetailsPanel";
 import { KeysHelp, TabsBar } from "./components/Dialogs";
 import { ALL_ISSUES, usePhotoGridControls, type PhotoActions } from "./components/usePhotoGridControls";
 import { FilterBar } from "./components/FilterBar";
+import { useDateJobsDone } from "./state/useDateJobsDone";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
 import { ImportWindow, type ImportView } from "./import/ImportWindow";
@@ -202,6 +203,8 @@ export function PhotoReview() {
     editedStore.clear();
     checkedOutStore.clear();
   }, [data]);
+  // A date job finishing in the background (the start-up rescore, a time shift): counts and lists again.
+  useDateJobsDone(changed);
   const issueNav = useIssueNav(filter, ALL_ISSUES, view.newestFirst, selection.focus, sideToken, (id) =>
     setSelection({ ids: new Set([id]), anchor: id, focus: id }),
   );
@@ -520,7 +523,7 @@ export function PhotoReview() {
   });
   const deleteScreens = useDeleteScreens({ onChanged: changed });
   // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
-  const reviewScreens = useReviewScreens({ onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
+  const reviewScreens = useReviewScreens({ refreshToken: sideToken, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
   // Help: the ? at the top right, F1 in any window (src/help).
   const help = useHelp();
 
