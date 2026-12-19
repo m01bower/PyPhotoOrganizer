@@ -318,6 +318,12 @@ def _check_rule(r: Any, node: str) -> None:
         words = r.get("words")
         if not isinstance(words, list) or not words or any(not isinstance(w, str) or not w.strip() for w in words):
             raise _bad(node, "give at least one word")
+    elif kind == "album_folder":
+        ids, folder = r.get("album_ids"), r.get("folder", "")
+        if not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], int) or isinstance(ids[0], bool):
+            raise _bad(node, "album_ids must name exactly one album")
+        if not isinstance(folder, str) or "|" in folder:
+            raise _bad(node, "folder must be a folder below the album's top folder")
     elif kind in ("owner", "photo_ids"):
         key = "person_ids" if kind == "owner" else "photo_ids"
         ids = r.get(key)
@@ -467,6 +473,28 @@ class _Eval:
         self.albums: dict[tuple[int, bool], set[int]] = {}
         self.any_album: set[int] | None = None
         self._waiting: list[fakes.FakePhoto] | None = None
+        self._places: dict[int, dict[int, str]] = {}
+        self.tree_album: int | None = None    # the album of the filter's first album_folder rule (CC-067)
+
+    def places(self, album_id: int) -> dict[int, str]:
+        """Each photo's folder in a folder-tree album (CC-067), as the albums module gives it."""
+        if album_id not in self._places:
+            import core.albums.service as albums
+            out: dict[int, str] = {}
+            try:
+                for f in albums.list_album_folders(self.ctx, album_id):
+                    cursor = None
+                    while True:
+                        page = albums.list_album_folder_photos(self.ctx, album_id, f["folder"], False, cursor, 1000)
+                        out.update(dict.fromkeys(page["items"], f["folder"]))
+                        cursor = page["next_cursor"]
+                        if not cursor:
+                            break
+            except ServiceError as e:
+                if e.code not in (ErrorCode.NOT_FOUND, ErrorCode.INVALID_INPUT):
+                    raise
+            self._places[album_id] = out
+        return self._places[album_id]
 
     def album_ids(self, album_id: int, below: bool) -> set[int]:
         key = (album_id, below)
@@ -595,6 +623,12 @@ class _Eval:
         if k == "accepted_by":
             return fakes.summary(p)["taken"] is not None and \
                 fakes.summary(p)["taken"]["source"] in {w.strip().lower() for w in r["words"]}  # type: ignore[index]
+        if k == "album_folder":
+            rel = self.places(r["album_ids"][0]).get(p.photo_id)
+            folder = "/".join(x.strip() for x in r.get("folder", "").replace("\\", "/").split("/") if x.strip()).lower()
+            if rel is None:
+                return False
+            return rel.lower() == folder or (bool(r.get("include_below")) and (not folder or rel.lower().startswith(folder + "/")))
         if k == "status_keyword":
             words = {w.strip().lower() for w in r["words"]}
             return any(t.lower() in words or t.split("|")[-1].lower() in words for t in p.tags)
@@ -616,6 +650,7 @@ class _Eval:
         return self.rule(n, p) != bool(n.get("negate"))
 
     def photos(self, f: Filter) -> list[fakes.FakePhoto]:
+        self.tree_album = _first_album_folder(f["root"])  # type: ignore[arg-type]
         if not f.get("include_in_review"):
             return [p for p in fakes.library().photos.values()
                     if not _in_review(p) and self.group(f["root"], p)]  # type: ignore[arg-type]
@@ -623,6 +658,16 @@ class _Eval:
             self._waiting = _waiting_photos(self.ctx)
         return [p for p in [*fakes.library().photos.values(), *self._waiting]
                 if self.group(f["root"], p)]  # type: ignore[arg-type]
+
+
+def _first_album_folder(node: dict[str, Any]) -> int | None:
+    if node.get("type") == "group":
+        for item in node.get("items", []):
+            found = _first_album_folder(item["node"])
+            if found is not None:
+                return found
+        return None
+    return node["album_ids"][0] if node.get("kind") == "album_folder" else None
 
 
 def _matching(ctx: RequestContext, f: Filter | None) -> list[fakes.FakePhoto]:
@@ -691,6 +736,9 @@ def _group_values(ev: _Eval, level: str, p: fakes.FakePhoto) -> list[tuple[str, 
             return []
         i = {"country": 0, "region": 1, "city": 2}[level]
         return [(p.place[i], p.place[i])]
+    if level == "folder" and ev.tree_album is not None:     # inside a folder-tree album (CC-067)
+        rel = ev.places(ev.tree_album).get(p.photo_id)
+        return [] if rel is None else [("/" + rel, rel.split("/")[-1])]
     if level in ("original_folder", "folder"):
         return [(p.folder, p.folder)]
     if level == "camera":
@@ -773,6 +821,17 @@ def list_photo_groups(ctx: RequestContext, filter: Filter | None, group_by: list
     ev = _Eval(ctx)
     photos = ev.photos(_check_filter(filter))
     by_id = {p.photo_id: p for p in photos}
+    if levels == ["folder"] and ev.tree_album is not None:   # a folder-tree album's own tree (CC-067)
+        import core.albums.service as albums
+        from core.filters._foldertree import album_tree_groups
+        places = ev.places(ev.tree_album)
+        by_folder: dict[str, int] = {}
+        for p in photos:
+            if p.photo_id in places:
+                by_folder[places[p.photo_id]] = by_folder.get(places[p.photo_id], 0) + 1
+        name = albums.get_album(ctx, ev.tree_album)["name"]
+        tree = album_tree_groups(by_folder, name, sum(1 for p in photos if p.photo_id not in places), MISSING["folder"])
+        return {"groups": _page(tree, cursor, page_size), "photo_count": len(photos)}
     if levels == ["folder"]:                   # the folder tree (CC-064)
         from core.filters._foldertree import folder_tree_groups
         counts: dict[str, int] = {}
@@ -873,6 +932,8 @@ def _describe_rule(r: dict[str, Any]) -> str:
         return f"{no}with {what} {' or '.join(i.replace('_', ' ') for i in r['issues'])}"
     if k == "date_conflict":
         return "Dates agree" if neg else "Dates disagree"
+    if k == "album_folder":
+        return f"{no}in the folder {r.get('folder') or 'at the top'} of album {r['album_ids'][0]}"
     if k == "in_album":
         return f"{no}in no album" if not r["album_ids"] else f"{no}in album {', '.join(map(str, r['album_ids']))}"
     if k == "owner":

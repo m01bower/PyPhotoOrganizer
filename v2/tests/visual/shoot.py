@@ -385,6 +385,17 @@ SCENES: dict[str, dict] = {
             ("TagSuggestionsNH", "PhotoReview", "Typing NH suggests My Homes › NH and Paintball › NH, each on its own line"),
         ],
     },
+    "album-folders": {
+        "library": "fresh",
+        "prepare": "scene_imports:album_folders",
+        "title": "A folder-tree album's own folders (CC-067): Folders view with tiles, the tree in the album list, List view",
+        "shots": [  # (script in boards/albumfolders.js, board compared, what the shot shows)
+            ("AlbumFoldersView", "AlbumsTab", "Family Pictures in the Folders view: the path, a tile per year, the photos directly in the top"),
+            ("AlbumFoldersInside", "AlbumsTab", "Inside 1957: the tree open in the album list at every depth, the month tiles"),
+            ("AlbumFoldersList", "AlbumsTab", "The List view: every photo with a bold heading per folder"),
+            ("AlbumFoldersSidebar", "PhotoReview", "The Photos sidebar: the album opened as its folder tree"),
+        ],
+    },
     "fresh-all": {
         "library": "fresh",
         "title": "Every area after the first import: made-up phone photos, nothing marked, reviewed or saved",

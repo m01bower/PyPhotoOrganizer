@@ -1,50 +1,47 @@
 /**
- * A folder-tree album's folders, as the tree on the drive (Spec 3, Imported folder trees become albums;
- * CC-064): under the album in the Albums tab's list, each folder by its own name only ("Xmas › 2025"),
- * opened and closed with its arrow; clicking a folder shows its photos and those of the folders inside it.
- * The engine gives the folders (filters.list_photo_groups grouped by "folder"); no album is made per folder.
+ * A folder-tree album's own folders (Spec 3, Imported folder trees; CC-064, CC-067), as a true tree at every
+ * depth: "Old Bower Pictures › 1957 › (07) July", each folder by its own name with its count, opened and
+ * closed with its arrow. The engine gives the folders (albums.list_album_folders): a photo's folder is
+ * where Move to folder put it in this album, else where its original folder sits. Photos dragged onto a
+ * folder move there (in this album only); right-click a folder for New folder here, Rename and Remove.
+ * The same rows serve the Albums tab's album list; the Photos sidebar has its own lines (Sidebar.tsx).
  */
 import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type MouseEvent } from "react";
 import { call } from "../api/client";
 import { FILTER_VERSION } from "../api/filters";
-import type { AlbumDetail, Filter, PhotoGroup } from "../api/types";
+import type { AlbumFolder, Filter, FilterRule } from "../api/types";
+import { targetIds, type Selection } from "../state/selection";
 
-export interface FolderNode {
-  /** The folder itself (the engine's group key): used only to ask for its photos. */
-  key: string;
-  name: string;
-  depth: number;
-  /** Photos in this folder and every folder inside it. */
-  count: number;
-  hasChildren: boolean;
-  /** The names from the album's top folder down to this one. */
-  path: string[];
+/** Drag data: photos being put into an album or moved to a folder. */
+export const DRAG_PHOTOS = "application/x-pyphoto-photos";
+
+/** The album's folders, loaded again when version changes; null while loading or for another kind of album. */
+export function useAlbumFolders(albumId: number | null, version: number | string): AlbumFolder[] | null {
+  const [folders, setFolders] = useState<AlbumFolder[] | null>(null);
+  useEffect(() => {
+    if (albumId === null) {
+      setFolders(null);
+      return;
+    }
+    let live = true;
+    call("albums/list_album_folders", { album_id: albumId })
+      .then((f) => live && setFolders(f))
+      .catch(() => live && setFolders([]));
+    return () => {
+      live = false;
+    };
+  }, [albumId, version]);
+  return folders;
 }
 
-/** The engine's folder headings as tree nodes. A top folder that holds photos itself comes back as one
- * heading above the rest: when it is the album's own folder (same name), its folders are shown directly
- * under the album instead. */
-export function folderNodes(groups: PhotoGroup[], albumName: string): FolderNode[] {
-  let gs = groups.filter((g) => g.keys[0] !== "none");
-  const roots = gs.filter((g) => g.level === 1);
-  if (roots.length === 1 && roots[0].label.toLocaleLowerCase() === albumName.toLocaleLowerCase() && gs.length > 1) {
-    gs = gs.slice(1).map((g) => ({ ...g, level: g.level - 1 }));
-  }
-  const out: FolderNode[] = [];
-  const trail: string[] = [];
-  gs.forEach((g, i) => {
-    trail.length = g.level - 1;
-    trail.push(g.label);
-    let count = g.count;
-    for (let j = i + 1; j < gs.length && gs[j].level > g.level; j++) count += gs[j].count;
-    out.push({ key: g.keys[0], name: g.label, depth: g.level, count, hasChildren: i + 1 < gs.length && gs[i + 1].level > g.level, path: [...trail] });
-  });
-  return out;
+/** The rule for one folder of the album: its own photos, or with those of every folder inside it. */
+export function folderRule(albumId: number, folder: string, below: boolean): FilterRule {
+  return { type: "rule", kind: "album_folder", album_ids: [albumId], folder, include_below: below };
 }
 
-/** The album's photos in one folder and the folders inside it. */
-export function folderFilter(base: Filter, node: FolderNode): Filter {
+/** The album's photos (base: its rules) in one folder, or in it and below it. */
+export function albumFolderFilter(base: Filter, albumId: number, folder: string, below: boolean): Filter {
   return {
     version: FILTER_VERSION,
     include_in_review: base.include_in_review,
@@ -53,52 +50,81 @@ export function folderFilter(base: Filter, node: FolderNode): Filter {
       negate: false,
       items: [
         { join: "and", node: base.root },
-        { join: "and", node: { type: "rule", kind: "original_folder", folder: node.key } },
+        { join: "and", node: folderRule(albumId, folder, below) },
       ],
     },
   } as Filter;
 }
 
-export function useFolderTree(album: AlbumDetail | null, version: number): FolderNode[] {
-  const [nodes, setNodes] = useState<FolderNode[]>([]);
-  const id = album?.is_folder_tree ? album.album_id : null;
-  const name = album?.name ?? "";
-  useEffect(() => {
-    setNodes([]);
-    if (id === null) return;
-    let live = true;
-    const filter = {
-      version: FILTER_VERSION,
-      include_in_review: true,
-      root: { type: "group", negate: false, items: [{ join: "and", node: { type: "rule", kind: "in_album", album_ids: [id] } }] },
-    } as Filter;
-    call("filters/list_photo_groups", { filter, group_by: ["folder"], page_size: 1000 })
-      .then((r) => live && setNodes(folderNodes(r.groups.items, name)))
-      .catch(() => live && setNodes([]));
-    return () => {
-      live = false;
-    };
-  }, [id, name, version]);
-  return nodes;
+/** "Old Bower Pictures › 1957 › (07) July". */
+export function folderWords(albumName: string, folder: string): string {
+  return [albumName, ...folder.split("/").filter(Boolean)].join(" › ");
 }
 
-/** The folder rows under the album's own row: nested, each opened and closed with its arrow. */
+/** The folders directly inside one folder. */
+export function subFolders(folders: AlbumFolder[], folder: string): AlbumFolder[] {
+  const depth = folder ? folder.split("/").length : 0;
+  const low = folder.toLocaleLowerCase();
+  return folders.filter((f) => f.depth === depth + 1 && (!folder || f.folder.toLocaleLowerCase().startsWith(low + "/")));
+}
+
+/** Photos dragged from a grid: the ones being dragged, or none. */
+export function draggedPhotos(e: DragEvent): number[] | null {
+  const raw = e.dataTransfer.getData(DRAG_PHOTOS);
+  if (!raw) return null;
+  try {
+    const ids = JSON.parse(raw) as unknown;
+    return Array.isArray(ids) ? ids.filter((x): x is number => typeof x === "number") : null;
+  } catch {
+    return null;
+  }
+}
+
+export const carriesPhotos = (e: DragEvent) => [...e.dataTransfer.types].includes(DRAG_PHOTOS);
+
+/** A grid's photos as a drag source: the photo pressed, or every chosen photo when it is one of them. */
+export function photoDragProps(selection: Selection, pressed: { current: number | null }) {
+  return {
+    draggable: true,
+    onMouseDown: (e: MouseEvent) => {
+      const cell = (e.target as HTMLElement).closest("[data-photo-id]");
+      pressed.current = cell ? Number(cell.getAttribute("data-photo-id")) : null;
+    },
+    onDragStart: (e: DragEvent) => {
+      const id = pressed.current;
+      if (id === null) return e.preventDefault();
+      const ids = selection.ids.has(id) ? targetIds(selection) : [id];
+      e.dataTransfer.setData(DRAG_PHOTOS, JSON.stringify(ids));
+      e.dataTransfer.effectAllowed = "copyMove";
+    },
+  };
+}
+
+/** The folder rows under the album's own row: nested at every depth, each opened and closed with its arrow. */
 export function FolderTreeRows(props: {
-  nodes: FolderNode[];
+  folders: AlbumFolder[];
+  albumName: string;
   indent: number;
   chosen: string | null;
-  onChoose: (node: FolderNode) => void;
+  onChoose: (folder: string) => void;
+  onDropPhotos: (folder: string, ids: number[]) => void;
+  onMenu: (folder: string, x: number, y: number) => void;
 }) {
-  const { nodes, indent, chosen, onChoose } = props;
+  const { folders, albumName, indent, chosen, onChoose, onDropPhotos, onMenu } = props;
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const rows: FolderNode[] = [];
-  let hiddenBelow: number | null = null;
-  for (const n of nodes) {
-    if (hiddenBelow !== null && n.depth > hiddenBelow) continue;
-    hiddenBelow = null;
-    rows.push(n);
-    if (closed.has(n.key)) hiddenBelow = n.depth;
-  }
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const rows = useMemo(() => {
+    const out: AlbumFolder[] = [];
+    let hiddenBelow: number | null = null;
+    for (const f of folders) {
+      if (f.depth === 0) continue;
+      if (hiddenBelow !== null && f.depth > hiddenBelow) continue;
+      hiddenBelow = null;
+      out.push(f);
+      if (closed.has(f.folder)) hiddenBelow = f.depth;
+    }
+    return out;
+  }, [folders, closed]);
   const toggle = (key: string) =>
     setClosed((old) => {
       const next = new Set(old);
@@ -106,24 +132,55 @@ export function FolderTreeRows(props: {
       else next.add(key);
       return next;
     });
+  if (!rows.length) return null;
   return (
-    <ul className="al-folders" role="tree" aria-label="Folders">
-      {rows.map((n) => {
-        const open = !closed.has(n.key);
-        const on = chosen === n.key;
+    <ul className="al-folders" role="tree" aria-label={`Folders of ${albumName}`}>
+      {rows.map((f) => {
+        const open = !closed.has(f.folder);
+        const on = chosen !== null && chosen.toLocaleLowerCase() === f.folder.toLocaleLowerCase();
+        const words = folderWords(albumName, f.folder);
         return (
-          <li key={n.key} role="treeitem" aria-expanded={n.hasChildren ? open : undefined} aria-selected={on} className="al-folder-row" style={{ paddingLeft: indent + (n.depth - 1) * 20 }}>
-            {n.hasChildren ? (
-              <button className="al-folder-arrow" aria-label={`${open ? "Close" : "Open"} ${n.path.join(" › ")}`} onClick={() => toggle(n.key)}>
-                {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+          <li
+            key={f.folder}
+            role="treeitem"
+            aria-level={f.depth}
+            aria-expanded={f.has_children ? open : undefined}
+            aria-selected={on}
+            className="al-folder-row"
+            style={{ paddingLeft: indent + (f.depth - 1) * 20 }}
+          >
+            {f.has_children ? (
+              <button className="al-folder-arrow" aria-label={`${open ? "Close" : "Open"} ${f.path.join(" › ")}`} onClick={() => toggle(f.folder)}>
+                {open ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
               </button>
             ) : (
               <span className="al-folder-arrow" aria-hidden="true" />
             )}
-            <button className={`al-folder${on ? " on" : ""}`} aria-current={on} title={n.path.join(" › ")} onClick={() => onChoose(n)}>
+            <button
+              className={`al-folder${on ? " on" : ""}${dropOn === f.folder ? " drop" : ""}`}
+              aria-current={on}
+              title={`${words}. Drag photos here to move them into this folder; right-click for more.`}
+              onClick={() => onChoose(f.folder)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onMenu(f.folder, e.clientX, e.clientY);
+              }}
+              onDragOver={(e) => {
+                if (!carriesPhotos(e)) return;
+                e.preventDefault();
+                setDropOn(f.folder);
+              }}
+              onDragLeave={() => setDropOn((d) => (d === f.folder ? null : d))}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropOn(null);
+                const ids = draggedPhotos(e);
+                if (ids?.length) onDropPhotos(f.folder, ids);
+              }}
+            >
               {on ? <FolderOpen size={16} aria-hidden="true" /> : <Folder size={16} aria-hidden="true" />}
-              <span className="al-folder-name">{n.name}</span>
-              <span className="al-li-count">{n.count.toLocaleString()}</span>
+              <span className="al-folder-name">{f.name}</span>
+              <span className="al-li-count">{f.total_count.toLocaleString()}</span>
             </button>
           </li>
         );

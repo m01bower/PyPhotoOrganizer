@@ -245,7 +245,10 @@ def folder_tree(ctx: RequestContext, session_id: Any, original_folder: Any, name
         raise not_found("original folder", folder)
     for r in st.q("SELECT * FROM Albums WHERE membership = 'filter' AND is_folder_tree = 1 ORDER BY id"):
         if any(f.lower() == folder.lower() for f in _folder_rules_of(dict(r))):
-            return r["id"]                 # the same tree again: the album it made before (by its folder)
+            # the same tree again: the album it made before (by its folder); its new photos get their tags,
+            # and the photos moved to other folders of the album keep their places (CC-067)
+            ops.run(ctx, lambda op: op.dirty.add(r["id"]))
+            return r["id"]
     rule = {"type": "rule", "kind": "original_folder", "folder": folder}
     if add_to is not None:                 # the operator chose to add these photos to an album of that name
         a = st.album(add_to)

@@ -160,6 +160,14 @@ def check_rule(r: dict[str, Any], node: str) -> None:
         ids = r.get("album_ids")
         if not isinstance(ids, list) or any(not isinstance(a, int) or isinstance(a, bool) for a in ids):
             raise bad(node, "album_ids must be a list of album IDs (empty for 'in no album')")
+    elif kind == "album_folder":
+        ids, folder = r.get("album_ids"), r.get("folder", "")
+        if not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], int) or isinstance(ids[0], bool):
+            raise bad(node, "album_ids must name exactly one album")
+        if not isinstance(folder, str) or "|" in folder:
+            raise bad(node, "folder must be a folder below the album's top folder")
+        if "include_below" in r and not isinstance(r["include_below"], bool):
+            raise bad(node, "include_below must be true or false")
     elif kind == "tag":
         _list_of(r.get("tag_paths"), node, "tag", of=str)
     elif kind == "camera":

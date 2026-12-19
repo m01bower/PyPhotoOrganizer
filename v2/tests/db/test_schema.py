@@ -113,8 +113,8 @@ def test_a_version_1_database_is_upgraded_for_large_sidecars(tmp_path):
     """)
     con.close()
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 7
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 7
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 8
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 8
     cols = _columns(db, "Sidecars")
     assert cols["content"]["notnull"] == 0 and {"root_id", "relative_path"} <= set(cols)
     assert tuple(db.query_one("SELECT source_path, content FROM Sidecars")) == ("a.xmp", b"\x01")
@@ -123,4 +123,38 @@ def test_a_version_1_database_is_upgraded_for_large_sidecars(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):          # no bytes and no file is refused
         db.write(lambda c: c.execute("INSERT INTO Sidecars (source_path, kind, link_strength, sha256, size, "
                                      "read_timestamp) VALUES ('b', 'myb', 'none', 'h', 9, 't')"))
+    db.close()
+
+
+def test_a_version_7_database_is_upgraded_for_album_folders(tmp_path):
+    """CC-067: schema 7 to 8 adds AlbumFolderPlaces and AlbumFolders and lets AlbumHistory say 'folders';
+    every history row is kept, and a safety copy is made first."""
+    from core.db import safety_copy
+    path = tmp_path / "old.db"
+    create_database(path).close()
+    con = sqlite3.connect(path)
+    con.executescript("""
+        PRAGMA foreign_keys = OFF;
+        DROP TABLE AlbumFolderPlaces;
+        DROP TABLE AlbumFolders;
+        DROP TABLE AlbumHistory;
+        CREATE TABLE AlbumHistory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, album_id INTEGER NOT NULL,
+            action TEXT NOT NULL CHECK (action IN ('create', 'rename', 'move', 'convert', 'delete', 'merge', 'protect', 'unprotect')),
+            old_name TEXT, new_name TEXT, old_parent INTEGER, new_parent INTEGER, request_id TEXT, timestamp TEXT NOT NULL);
+        CREATE INDEX idx_albumhistory_album ON AlbumHistory(album_id, timestamp);
+        INSERT INTO AlbumHistory (album_id, action, new_name, timestamp) VALUES (3, 'create', 'Xmas', 't');
+        PRAGMA user_version = 7;
+        UPDATE DatabaseMetadata SET schema_version = 7;
+    """)
+    con.close()
+    db = open_database(path)
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 8
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 8
+    assert [tuple(r) for r in db.query("SELECT album_id, action, new_name FROM AlbumHistory")] == [(3, "create", "Xmas")]
+    assert {"album_id", "photo_id", "folder"} <= set(_columns(db, "AlbumFolderPlaces"))
+    assert {"album_id", "folder"} <= set(_columns(db, "AlbumFolders"))
+    db.write(lambda c: c.execute("INSERT INTO AlbumHistory (album_id, action, old_name, new_name, timestamp) VALUES (3, 'folders', 'Xmas', 'moved', 't')"))
+    assert db.query("PRAGMA foreign_key_check") == []
+    assert [c.name for c in safety_copy.copies(path)][0].startswith("old.before-schema-8-")
     db.close()

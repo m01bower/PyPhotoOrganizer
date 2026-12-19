@@ -22,13 +22,15 @@
  * Album changes save at once (no Write step); what reaches the photo files is still decided by
  * Settings › Features › Write into files, as everywhere else.
  */
-import { ArrowLeft, Check, Filter as FilterIcon, ImagePlus, ImageUp, Info, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Filter as FilterIcon, FolderInput, ImagePlus, ImageUp, Info, Lock, PanelTop, Pin, Plus, SquareMinus, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
 import type { AlbumDetail, AlbumNode, Filter, GroupLevel, SortKey } from "../api/types";
+import type { GridGroup } from "../state/useGridData";
 import { DetailsPanel } from "../components/DetailsPanel";
-import { FolderTreeRows, folderFilter, useFolderTree, type FolderNode } from "./FolderTree";
+import { DRAG_PHOTOS, FolderTreeRows, albumFolderFilter, photoDragProps, useAlbumFolders } from "./FolderTree";
+import { FolderPath, FolderTiles, ViewSwitch, useFolderAlbum } from "./FolderView";
 import { Modal } from "../components/Dialogs";
 import { FilterBar } from "../components/FilterBar";
 import { FilterWindow } from "../components/FilterWindow";
@@ -53,7 +55,7 @@ export type AlbumsStart = { kind: "wall" } | { kind: "album"; id: number } | { k
 
 /** Drag data: an album being moved, or photos being put into an album. */
 export const DRAG_ALBUM = "application/x-pyphoto-album";
-export const DRAG_PHOTOS = "application/x-pyphoto-photos";
+export { DRAG_PHOTOS };
 
 /** A filter that matches no photo: the cover wall, and a new hand-picked album. */
 const NOTHING: Filter = makeFilter([{ type: "rule", kind: "photo_ids", photo_ids: [] }]);
@@ -105,8 +107,12 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const [asking, setAsking] = useState<number[] | null>(null);
   /** The chosen photos' details in the right panel, only when asked for (right-click › Details, or I). */
   const [showDetails, setShowDetails] = useState(false);
-  /** A folder chosen in a folder-tree album's tree (CC-064): the grid shows that folder's photos. */
-  const [folder, setFolder] = useState<FolderNode | null>(null);
+  /** Folder-tree albums whose folders show under them in the album list (CC-067); opening one opens it. */
+  const [treeOpen, setTreeOpen] = useState<Set<number>>(new Set());
+  /** A folder clicked in another album's tree: shown once that album is open. */
+  const pendingFolder = useRef<string | null>(null);
+  /** List view headings folded by the operator. */
+  const [folded, setFolded] = useState<Set<string>>(new Set());
   const pressed = useRef<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -140,7 +146,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     setShowDetails(false);
     setConverting(false);
     setSortKey(null);
-    setFolder(null);
+    setFolded(new Set());
     if (albumId === null) {
       setDetail(null);
       return;
@@ -169,10 +175,31 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     if (isNew || !detail) return NOTHING;
     return albumPhotosFilter(detail, null);
   }, [smart, draft, isNew, detail]);
-  const folders = useFolderTree(mode.kind === "album" ? detail : null, refreshToken);
-  const shownFilter = useMemo(() => (folder && gridFilter !== NOTHING ? folderFilter(gridFilter, folder) : gridFilter), [folder, gridFilter]);
+  // A folder-tree album (CC-067): its folders, where you are in them, and Folders or List.
+  const reloadGrid = useRef<() => void>(() => undefined);
+  const afterFolders = useCallback(() => {
+    reloadGrid.current();
+    onChanged();
+  }, [onChanged]);
+  const fa = useFolderAlbum({ detail: mode.kind === "album" && detail?.album_id === albumId ? detail : null, active: !converting, refreshToken, onMoved: afterFolders });
+  const { setFolder } = fa;
+  useEffect(() => {
+    if (fa.albumId === null) return;
+    setTreeOpen((s) => (s.has(fa.albumId!) ? s : new Set(s).add(fa.albumId!)));
+    if (pendingFolder.current !== null) {
+      setFolder(pendingFolder.current);
+      pendingFolder.current = null;
+    } else setFolder("");
+  }, [fa.albumId, setFolder]);
+  const listView = fa.isTree && fa.view === "list";
+  const shownFilter = useMemo(
+    () => (fa.isTree && fa.albumId !== null && gridFilter !== NOTHING ? albumFolderFilter(gridFilter, fa.albumId, fa.folder, listView) : gridFilter),
+    [fa.isTree, fa.albumId, fa.folder, listView, gridFilter],
+  );
+  const groupBy = useMemo<GroupLevel[]>(() => (listView ? ["folder"] : []), [listView]);
   // The cover wall and a new hand-picked album show no photos: nothing to ask the engine.
-  const data = useGridData(mode.kind === "wall" ? NOTHING : shownFilter, [], false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
+  const data = useGridData(mode.kind === "wall" ? NOTHING : shownFilter, groupBy, false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
+  reloadGrid.current = () => data.reload();
   // Photos removed from the album (or deleted) leave the selection when the grid loads again.
   useSelectionPrune(shownFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
   // Set as album cover (CC-062) loads the covers again.
@@ -219,7 +246,15 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   }, [changed, detail, notify]);
   const open = (id: number) => {
     if (changed) return notify(`The rules of ${detail?.name} are changed but not saved: Save rules or Cancel first.`);
-    setFolder(null);
+    if (id === albumId) setFolder("");
+    setFolded(new Set());   // every group open on entering an album, whatever was folded before
+    setMode({ kind: "album", id });
+  };
+  /** A folder clicked in an album's tree: that album, at that folder. */
+  const openFolder = (id: number, f: string) => {
+    if (id === albumId) return setFolder(f);
+    if (changed) return notify(`The rules of ${detail?.name} are changed but not saved: Save rules or Cancel first.`);
+    pendingFolder.current = f;
     setMode({ kind: "album", id });
   };
   const startNew = (isSmart: boolean) => {
@@ -317,6 +352,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const extras: GridExtra[] = [
     { label: "Details", run: openDetails, keys: "I", menuOnly: true },
     ...(inAlbum ? [{ label: "Set as album cover", run: () => void setCover(targetIds(selection)), icon: <ImageUp size={14} aria-hidden="true" /> }] : []),
+    ...(fa.isTree ? [{ label: "Move to folder…", run: () => fa.askMove(targetIds(selection)), icon: <FolderInput size={14} aria-hidden="true" /> }] : []),
     ...(handPicked ? [{ label: "Remove from album", run: () => void removeFromAlbum(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }] : []),
   ];
   const order = data.order;
@@ -491,19 +527,22 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   };
 
   // --- photos in the middle -----------------------------------------------------------------
-  const photoDrag = {
-    draggable: true,
-    onMouseDown: (e: MouseEvent) => {
-      const cell = (e.target as HTMLElement).closest("[data-photo-id]");
-      pressed.current = cell ? Number(cell.getAttribute("data-photo-id")) : null;
-    },
-    onDragStart: (e: DragEvent) => {
-      const id = pressed.current;
-      if (id === null) return e.preventDefault();
-      const ids = selection.ids.has(id) ? targetIds(selection) : [id];
-      e.dataTransfer.setData(DRAG_PHOTOS, JSON.stringify(ids));
-      e.dataTransfer.effectAllowed = "copy";
-    },
+  const photoDrag = photoDragProps(selection, pressed);
+  /** List view: a heading's tick box chooses every photo under it. */
+  const selectGroup = async (g: GridGroup, on: boolean) => {
+    try {
+      const page = await call("filters/list_group_photo_ids", { filter: shownFilter, group_by: groupBy, groups: [g.keys], page_size: 5000 });
+      setSelection((s) => {
+        const ids = new Set(s.ids);
+        for (const id of page.items) {
+          if (on) ids.add(id);
+          else ids.delete(id);
+        }
+        return { ...s, ids };
+      });
+    } catch (e) {
+      fail(e, "Choose the folder's photos");
+    }
   };
 
   if (albums === null) return <div className="al-window al-tab" aria-busy="true" />;
@@ -536,6 +575,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const inside = parentName(isNew ? form.parent : detail?.parent_id);
   const total = data.total;
   const was = detail?.photo_count ?? 0;
+  /** In a folder of a folder-tree album the head counts that folder's photos. */
+  const treeHere = fa.isTree && fa.folder ? fa.folders?.find((x) => x.folder === fa.folder) : undefined;
 
   const headWords = isNew
     ? smart
@@ -545,7 +586,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       ? total === null
         ? "…"
         : `${photoWords(total)} would match, was ${was.toLocaleString()}`
-      : `${total === null ? photoWords(was) : photoWords(total)}${inside ? ` · inside ${inside}` : ""}`;
+      : `${treeHere ? photoWords(treeHere.total_count) : total === null || fa.isTree ? photoWords(was) : photoWords(total)}${inside ? ` · inside ${inside}` : ""}`;
 
   let strip: ReactNode = null;
   if (isNew && smart) {
@@ -634,11 +675,29 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
 
   const listRow = (a: AlbumNode, key: string, depth: number) => {
     const on = !isNew && a.album_id === albumId;
+    const tree = isTreeAlbum(a) && key.startsWith("a");
+    const treeShown = treeOpen.has(a.album_id);
     return (
-      <li key={key}>
+      <li key={key} className={tree ? "al-li-tree" : undefined}>
+        {tree && (
+          <button
+            className="al-tree-arrow"
+            style={{ left: 2 + depth * 18 }}
+            aria-expanded={treeShown}
+            aria-label={`${treeShown ? "Close" : "Open"} the folders of ${a.name}`}
+            onClick={() => setTreeOpen((s) => {
+              const n = new Set(s);
+              if (n.has(a.album_id)) n.delete(a.album_id);
+              else n.add(a.album_id);
+              return n;
+            })}
+          >
+            {treeShown ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
+          </button>
+        )}
         <button
           className={`al-li${on ? " on" : ""}${dropOn === key ? " drop" : ""}`}
-          style={{ paddingLeft: 8 + depth * 18 }}
+          style={{ paddingLeft: (tree ? 28 : 8) + depth * 18 }}
           aria-current={on}
           onClick={() => open(a.album_id)}
           {...dragAlbum(a.album_id)}
@@ -658,8 +717,16 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           </span>
           <span className="al-li-count">{a.photo_count_with_sub_albums.toLocaleString()}</span>
         </button>
-        {on && key.startsWith("a") && detail?.album_id === a.album_id && detail.is_folder_tree && folders.length > 0 && (
-          <FolderTreeRows nodes={folders} indent={14 + depth * 18} chosen={folder?.key ?? null} onChoose={setFolder} />
+        {isTreeAlbum(a) && key.startsWith("a") && treeOpen.has(a.album_id) && (
+          <AlbumTreeRows
+            album={a}
+            current={on && fa.isTree ? fa : null}
+            indent={14 + depth * 18}
+            refreshToken={refreshToken}
+            onChoose={(f) => openFolder(a.album_id, f)}
+            onDropPhotos={(f, ids) => (on && fa.isTree ? void fa.move(ids, f) : notify(`Open ${a.name} first, then drag its photos onto its folders. Photos move only inside their own album.`))}
+            onMenu={(f, x, y) => (on && fa.isTree ? fa.openMenu(f, x, y) : openFolder(a.album_id, f))}
+          />
         )}
       </li>
     );
@@ -724,7 +791,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
         )}
         {strip}
         <div className="al-head">
-          <strong>{folder && detail ? [detail.name, ...folder.path].join(" › ") : title}</strong> <span className="muted">{headWords}</span>
+          <strong>{fa.isTree && fa.folder && detail ? [detail.name, ...fa.folder.split("/")].join(" › ") : title}</strong> <span className="muted">{headWords}</span>
           <span className="spacer" />
           {!isNew && detail && (
             <button className="btn ghost small" onClick={() => {
@@ -763,17 +830,48 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
             )}
           </div>
         </div>
+        {fa.isTree && detail && (
+          <div className="al-folderbar">
+            <ViewSwitch view={fa.view} onView={fa.setView} />
+            <FolderPath albumName={detail.name} folder={fa.folder} onGo={setFolder} onDropPhotos={(f, ids) => void fa.move(ids, f)} />
+          </div>
+        )}
+        {fa.isTree && detail && fa.view === "folders" && fa.folders && (
+          <FolderTiles
+            albumName={detail.name}
+            folders={fa.folders}
+            folder={fa.folder}
+            onGo={setFolder}
+            onDropPhotos={(f, ids) => void fa.move(ids, f)}
+            onMenu={fa.openMenu}
+            onNewFolder={fa.askNewFolder}
+          />
+        )}
         <div className="grid-area al-grid" {...photoDrag} {...grid.areaProps}>
           <PhotoGrid
             data={data}
             {...grid.gridProps}
             selection={selection}
-            folded={NO_FOLDS}
-            grouped={false}
+            folded={listView ? folded : NO_FOLDS}
+            grouped={listView}
             onOpen={(id) => grid.openLarge(id)}
-            onFold={() => undefined}
-            onSelectGroup={() => undefined}
-            emptyState={<AlbumEmpty smart={smart} isNew={isNew} rules={hasRules(draft)} />}
+            onFold={(k) => setFolded((s) => {
+              const n = new Set(s);
+              if (n.has(k)) n.delete(k);
+              else n.add(k);
+              return n;
+            })}
+            onSelectGroup={(g, on) => void selectGroup(g, on)}
+            emptyState={
+              fa.isTree && !changed ? (
+                <div className="al-empty">
+                  <strong>{fa.view === "folders" ? "No photos directly in this folder" : "No photos in this folder yet"}</strong>
+                  <p className="muted">Drag photos onto a folder in the list on the left, or right-click photos and choose Move to folder…</p>
+                </div>
+              ) : (
+                <AlbumEmpty smart={smart} isNew={isNew} rules={hasRules(draft)} />
+              )
+            }
           />
         </div>
         {grid.selectionBar}
@@ -830,6 +928,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       )}
       </div>
       {grid.menu}
+      {fa.overlays}
       {asking && detail && (
         <Modal
           title="Remove from album"
@@ -897,3 +996,34 @@ function AlbumEmpty({ smart, isNew, rules }: { smart: boolean; isNew: boolean; r
   );
 }
 
+
+/** A folder-tree album (CC-064): one smart album grouped by its folders. */
+function isTreeAlbum(a: AlbumNode): boolean {
+  return a.membership === "filter" && (a.group_by ?? []).includes("folder");
+}
+
+/** The folder rows under an album in the list: the open album's own folders, or loaded for another album. */
+function AlbumTreeRows({ album, current, indent, refreshToken, onChoose, onDropPhotos, onMenu }: {
+  album: AlbumNode;
+  current: ReturnType<typeof useFolderAlbum> | null;
+  indent: number;
+  refreshToken: number;
+  onChoose: (folder: string) => void;
+  onDropPhotos: (folder: string, ids: number[]) => void;
+  onMenu: (folder: string, x: number, y: number) => void;
+}) {
+  const loaded = useAlbumFolders(current ? null : album.album_id, refreshToken);
+  const folders = current ? current.folders : loaded;
+  if (!folders) return null;
+  return (
+    <FolderTreeRows
+      folders={folders}
+      albumName={album.name}
+      indent={indent}
+      chosen={current ? current.folder : null}
+      onChoose={onChoose}
+      onDropPhotos={onDropPhotos}
+      onMenu={onMenu}
+    />
+  );
+}

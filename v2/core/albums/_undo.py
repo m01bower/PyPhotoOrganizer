@@ -82,6 +82,9 @@ def _reverse(op: ops.Op, ch: Any) -> int:
     elif field == "photos" and old:
         _restore_members(aid, old)
         op.change(aid, "photos", None, [m["photo_id"] for m in old], ch["id"])
+    elif field in ("folder_places", "album_folders"):     # a folder-tree album's folders (CC-067)
+        from core.albums import _folders
+        _folders.reverse(op, aid, field, old, ch["id"])
     elif field in ops.UNDO_COLUMNS:
         value = ops.stored(field, old)
         if field == "parent_id" and value is not None:
@@ -104,8 +107,12 @@ def undo(ctx: RequestContext) -> dict[str, Any]:
             ch = st.q1("SELECT * FROM ChangeLog WHERE id = ?", (cid,))
             if ch is not None:
                 touched.add(_reverse(op, ch))
-        op.history(h["album_id"], h["action"], old_name=h["new_name"], new_name=h["old_name"],
-                   old_parent=h["new_parent"], new_parent=h["old_parent"], undoes=marker["id"])
+        if h["action"] == "folders":   # its names say what was done to the folders (CC-067)
+            op.history(h["album_id"], "folders", old_name=h["old_name"], new_name=f"took back: {h['new_name']}",
+                       undoes=marker["id"])
+        else:
+            op.history(h["album_id"], h["action"], old_name=h["new_name"], new_name=h["old_name"],
+                       old_parent=h["new_parent"], new_parent=h["old_parent"], undoes=marker["id"])
         alive = {a for a in touched if st.row(a) is not None}
         op.dirty |= alive | {d for a in alive for d in st.descendants(a)}
         op.reshaped |= touched

@@ -67,7 +67,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-from core.albums import _drafts, _make, _ops, _preview, _read, _refresh, _undo
+from core.albums import _drafts, _folders, _make, _ops, _preview, _read, _refresh, _undo
 from core.contracts.context import RequestContext
 from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PersonId, PhotoId,
                                    PhotoSummary, RootId, SessionId)
@@ -216,7 +216,28 @@ class TagAlbumsPreview(TypedDict):
     names: list[str]                       # the first 50 paths, for the message
 
 
-HistoryAction = Literal["create", "rename", "move", "convert", "delete", "merge", "protect", "unprotect"]
+HistoryAction = Literal["create", "rename", "move", "convert", "delete", "merge", "protect", "unprotect",
+                        "folders"]
+"""folders (CC-067): a folder-tree album's folders changed; new_name says how ("moved 12 photos to 1958")."""
+
+
+class AlbumFolder(TypedDict):
+    """One folder of a folder-tree album (CC-067), as the album shows it."""
+    folder: str                            # below the album's top folder, names joined with /; '' the top itself
+    name: str                              # its own name ("(07) July"); the album's name for the top
+    path: list[str]                        # the names from below the top down to it (["1957", "(07) July"])
+    depth: int                             # 0 for the top, 1 for its folders...
+    photo_count: int                       # photos directly in it
+    total_count: int                       # photos in it and in every folder inside it
+    cover_photo_id: PhotoId | None         # a photo in it or below it, for its tile; None when empty
+    has_children: bool
+    made_here: bool                        # made with New folder here (kept while empty)
+
+
+class FolderMoveResult(BatchResult):
+    """Move to folder: how many photos moved (photos already there count as neither moved nor failed)."""
+    folder: str                            # the folder, as the album spells it
+    name: str                              # its own name, for "Moved 12 photos to 1958"
 
 
 class AlbumHistoryEntry(TypedDict):
@@ -489,6 +510,84 @@ def create_folder_tree_album(ctx: RequestContext, session_id: SessionId, origina
     CONFLICT (name taken by another album, D-23).
     """
     return get_album(ctx, _make.folder_tree(ctx, session_id, original_folder, name, add_to))
+
+
+# --- A folder-tree album's own folders (CC-067) -----------------------------------------------
+
+@contract
+def list_album_folders(ctx: RequestContext, album_id: AlbumId) -> list[AlbumFolder]:
+    """A folder-tree album's folders, as a tree, for the album list's tree and the Folders view (CC-067).
+
+    Outcome: the top folder first (folder '', named after the album), then every folder depth first, each
+    folder's sub-folders by name (case ignored). A photo's folder is where Move to folder put it in this
+    album, else where its original folder sits below the album's top folder; a photo under none of them
+    sits in the top. Empty folders made with New folder here are listed too (photo_count 0).
+    Errors: NOT_FOUND, INVALID_INPUT (not an album made from an imported folder tree).
+    """
+    return _folders.list_folders(ctx, album_id)  # type: ignore[return-value]
+
+
+@contract
+def list_album_folder_photos(ctx: RequestContext, album_id: AlbumId, folder: str, include_below: bool = False,
+                             cursor: str | None = None, page_size: int | None = None) -> Page[PhotoId]:
+    """The photos in one folder of a folder-tree album (and in the folders inside it, with include_below),
+    in the album's order (CC-067). The grid itself uses the filter rule album_folder.
+
+    Errors: NOT_FOUND (album, or a folder it does not have), INVALID_INPUT (not a folder-tree album).
+    """
+    return _folders.folder_photos(ctx, album_id, folder, include_below, cursor, page_size)  # type: ignore[return-value]
+
+
+@contract
+def set_album_folder(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId], folder: str) -> FolderMoveResult:
+    """Move to folder (CC-067): put photos of a folder-tree album in another of its folders.
+
+    Why: the operator reorganises an imported tree ("1957 › (07) July" was really 1958) inside the album.
+    Outcome: the photos' place IN THIS ALBUM changes; where each was found at import (its original folder)
+    never changes. Their album tag follows the folder ("Old Bower Pictures|1958"), through the album's tags,
+    and the write job updates the files. One step in the album's history (folders), so Undo album change
+    takes the whole move back. A later import of the same tree keeps the moves.
+    Errors: NOT_FOUND (album, or a folder it does not have), INVALID_INPUT (not a folder-tree album; empty
+    list, more than 10,000 IDs), CONFLICT (protected); per photo NOT_FOUND in failed (not in the album).
+    """
+    return _ops.run(ctx, lambda op: _folders.move(op, album_id, photo_ids, folder))  # type: ignore[return-value]
+
+
+@contract
+def create_album_folder(ctx: RequestContext, album_id: AlbumId, parent: str, name: str) -> AlbumFolder:
+    """New folder here (CC-067): an empty folder inside a folder of a folder-tree album ('' the top).
+
+    Outcome: the folder is kept while empty (AlbumFolders) and photos can be moved into it. One step in
+    the album's history.
+    Errors: NOT_FOUND (album, parent folder), INVALID_INPUT (not a folder-tree album; a name that is empty,
+    holds / \\ or |, or is over 100 characters), CONFLICT (the parent has a folder of that name, case
+    ignored; protected).
+    """
+    made = _ops.run(ctx, lambda op: _folders.create(op, album_id, parent, name))
+    return next(f for f in list_album_folders(ctx, album_id) if f["folder"] == made)
+
+
+@contract
+def update_album_folder(ctx: RequestContext, album_id: AlbumId, folder: str, name: str) -> AlbumFolder:
+    """Rename folder (CC-067): a folder of a folder-tree album gets a new name.
+
+    Outcome: every photo in it and in the folders inside it moves with it (their album tags follow, as
+    with set_album_folder); original folders never change. One step in the album's history.
+    Errors: NOT_FOUND (album, folder), INVALID_INPUT (not a folder-tree album; the top folder, which the
+    album's name names; a bad name), CONFLICT (a folder beside it has that name; protected).
+    """
+    renamed = _ops.run(ctx, lambda op: _folders.rename(op, album_id, folder, name))
+    return next(f for f in list_album_folders(ctx, album_id) if f["folder"] == renamed)
+
+
+@contract
+def delete_album_folder(ctx: RequestContext, album_id: AlbumId, folder: str) -> None:
+    """Remove empty folder (CC-067): take away a folder that holds no photo, nor any folder inside it.
+
+    Errors: NOT_FOUND (album, folder), INVALID_INPUT (not a folder-tree album; the top folder), CONFLICT
+    (it still holds photos: move them out first; protected).
+    """
+    _ops.run(ctx, lambda op: _folders.remove(op, album_id, folder))
 
 
 @contract

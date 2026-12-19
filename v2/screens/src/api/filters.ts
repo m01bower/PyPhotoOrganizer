@@ -148,6 +148,7 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   folder_photos: "Photos in folder",
   accepted_by: "Accepted by",
   status_keyword: "Status keywords",
+  album_folder: "Album folder",
 };
 
 /** The issues a Date flags rule names (the engine's DATE_FLAGS, CC-011); the Issues line has the rest. */
@@ -240,6 +241,11 @@ export function ruleValue(r: FilterRule): string {
       const named = ids.every((id) => ALBUM_NAMES.has(id));
       const words = named ? ids.map((id) => ALBUM_NAMES.get(id)).join(" or ") : `${ids.length} album${ids.length > 1 ? "s" : ""}`;
       return r.include_sub_albums ? `${words}, and inside ${ids.length > 1 ? "them" : "it"}` : words;
+    }
+    case "album_folder": {
+      const id = r.album_ids?.[0];
+      const name = (id !== undefined && ALBUM_NAMES.get(id)) || "the album";
+      return [name, ...(r.folder ?? "").split("/").filter(Boolean)].join(" › ") + (r.include_below ? ", and inside it" : "");
     }
     case "camera":
       return (r.cameras ?? []).join(" or ");

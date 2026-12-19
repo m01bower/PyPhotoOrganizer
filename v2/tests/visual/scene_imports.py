@@ -101,3 +101,42 @@ def folder_trees(db_path: Path, folder: Path) -> None:
     finally:
         runtime.stop_engine()
         db.close()
+
+
+OLD_TREE = {   # folder below the top -> photos in it (made up, the shape of an old family archive)
+    "": 2,
+    "1957": 0,
+    "1957/(07) July": 4,
+    "1957/(08) August": 3,
+    "1958": 3,
+    "1961": 2,
+    "Disk 4 - 1961-1965": 3,
+    "Disk 4 - 1961-1965/(05) May": 2,
+}
+
+
+def album_folders(db_path: Path, folder: Path) -> None:
+    """The album-folders scene (CC-067), made up: one old archive tree "Family Pictures" › years › months,
+    imported with "Make an album from its folders" ticked through the real import service; the album shows
+    as Folders or List, and its tree opens in the album list and the Photos sidebar."""
+    from core.imports import service as imports
+    from tests.photo_factory import make_photo
+    top = folder / "drive" / "Family Pictures"
+    n = 0
+    for sub, count in OLD_TREE.items():
+        for k in range(count):
+            n += 1
+            colour = ((n * 53) % 200 + 40, (n * 97) % 200 + 40, (n * 31) % 200 + 40)
+            make_photo((top / sub if sub else top) / f"scan_{n:03d}.jpg", taken=f"2023-{(n % 12) + 1:02d}-{k + 3:02d} 10:00:00",
+                       seed=f"old{n}", colour=colour, size=(1200, 900))
+    fakes.reset()
+    db = open_database(db_path)
+    runtime.start_engine(db, standins=set())
+    try:
+        ctx = RequestContext.new("scene")
+        rid = imports.add_import_source(ctx, str(top), name="Family Pictures", kind="folder")["root_id"]
+        job = imports.start_import(ctx, {"sources": [{"root_id": rid, "make_album": True}]})
+        assert runtime.jobs().wait(job, timeout=300) == "succeeded"
+    finally:
+        runtime.stop_engine()
+        db.close()

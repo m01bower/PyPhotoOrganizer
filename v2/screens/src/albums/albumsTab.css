@@ -131,3 +131,42 @@ button.al-folder-arrow:hover { background: var(--surface-3); }
 .al-folder:hover { background: var(--surface-3); }
 .al-folder.on { background: var(--accent-soft); border-color: var(--line-strong); }
 .al-folder-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a folder-tree album's own folders (CC-067): the tree in the list, Folders or List, tiles, the path */
+.al-li-tree { position: relative; }
+.al-tree-arrow { position: absolute; top: 6px; z-index: 1; width: 28px; height: 36px; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; color: var(--text-2); border-radius: var(--radius); cursor: pointer; }
+.al-tree-arrow:hover { background: var(--surface-3); color: var(--text); }
+.al-folder.drop, .al-tile.drop, .al-path button.drop { outline: 2px dashed var(--accent); outline-offset: 1px; background: var(--accent-soft); }
+.al-folderbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.al-viewswitch { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; flex: none; }
+.al-viewswitch button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 20px; font-size: 15px; font-weight: 600; background: var(--surface); color: var(--text); border: none; cursor: pointer; }
+.al-viewswitch button + button { border-left: 1px solid var(--line-strong); }
+.al-viewswitch button:hover { background: var(--surface-3); }
+.al-viewswitch button.on { background: var(--accent); color: var(--accent-text); }
+.al-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; font-size: 16px; min-width: 0; }
+.al-path-step { display: inline-flex; align-items: center; gap: 2px; color: var(--text-2); }
+.al-path button { min-height: 36px; padding: 4px 10px; font-size: 16px; background: none; border: 1px solid transparent; border-radius: var(--radius); color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.al-path button:hover { background: var(--surface-3); }
+.al-path button.on { color: var(--text); font-weight: 700; text-decoration: none; }
+.al-tiles-wrap { flex: none; max-height: 46%; overflow: auto; padding: 12px 14px 4px; border-bottom: 1px solid var(--line); }
+.al-tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 14px; }
+.al-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 170px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-align: left; cursor: pointer; }
+.al-tile:hover { border-color: var(--accent); }
+.al-tile-cover { position: relative; width: 100%; height: 104px; display: flex; align-items: center; justify-content: center; border-radius: 5px; overflow: hidden; background: var(--photo-backdrop); color: var(--accent); }
+.al-tile-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.al-tile-badge { position: absolute; left: 6px; bottom: 6px; display: inline-flex; padding: 3px; border-radius: 4px; background: var(--surface); color: var(--accent); }
+.al-tile-name { font-size: 15px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-tile-count { font-size: 13px; color: var(--text-2); }
+.al-tile-new { border-style: dashed; }
+.al-tile-new .al-tile-cover { background: transparent; }
+.al-here { margin: 12px 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
+.popover.al-folder-menu { position: fixed; min-width: 230px; padding: 6px; display: flex; flex-direction: column; }
+.al-folder-menu .menu-item { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
+.al-move-tree { list-style: none; margin: 10px 0 0; padding: 0; max-height: 55vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.al-move-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px; font-size: 15px; background: none; border: none; border-bottom: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; }
+.al-move-row:hover { background: var(--surface-3); }
+.al-move-row.on { background: var(--accent-soft); font-weight: 700; }
+.al-name-field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.al-name-field input { font-size: 16px; min-height: 40px; padding: 6px 10px; }
+.al-tile-cover .thumb.al-tile-thumb { position: absolute; inset: 0; width: 100%; height: 100%; }
+.al-tile-cover .al-tile-thumb img { width: 100%; height: 100%; object-fit: cover; }

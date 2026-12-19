@@ -317,3 +317,48 @@ def test_album_cover_is_chosen_and_falls_back_to_the_first_photo(impl, ctx):  # 
     assert code_of(lambda: albums.set_album_cover(ctx, 2, "4")) is ErrorCode.INVALID_INPUT  # type: ignore[arg-type]
     assert code_of(lambda: albums.set_album_cover(ctx, 999, 1)) is ErrorCode.NOT_FOUND
     assert code_of(lambda: albums.get_album_cover(ctx, 999)) is ErrorCode.NOT_FOUND
+
+
+def test_a_folder_tree_albums_own_folders(impl, ctx):
+    """CC-067: New folder, Move to folder (the album only), the album_folder rule and the album's folder
+    headings, Rename, Remove empty folder and Undo, on the sample's 2019 Tuscany folder."""
+    card = "2019-06-20T18:00:00_card" if impl == "standin" else runtime.db().query_one(
+        "SELECT DISTINCT import_session_id FROM PhotoFolders WHERE folder_path = 'D:/Cards/2019 Tuscany'")[0]
+    tree = albums.create_folder_tree_album(ctx, card, "D:/Cards/2019 Tuscany", "Tuscany trip")
+    aid = tree["album_id"]
+    folders = albums.list_album_folders(ctx, aid)
+    assert [(f["folder"], f["name"], f["depth"]) for f in folders] == [("", "Tuscany trip", 0)]
+    every = folders[0]["total_count"]
+    assert every >= 3 and folders[0]["photo_count"] == every
+    ids = albums.list_album_folder_photos(ctx, aid, "", page_size=500)["items"]
+    assert len(ids) == every
+
+    made = albums.create_album_folder(ctx, aid, "", "Siena")
+    assert made == {**made, "folder": "Siena", "name": "Siena", "depth": 1, "photo_count": 0, "made_here": True}
+    assert code_of(lambda: albums.create_album_folder(ctx, aid, "", "siena")) is ErrorCode.CONFLICT
+    assert code_of(lambda: albums.create_album_folder(ctx, aid, "Nowhere", "x")) is ErrorCode.NOT_FOUND
+    moved = albums.set_album_folder(ctx, aid, ids[:2], "Siena")
+    assert moved["changed"] == 2 and moved["folder"] == "Siena" and moved["name"] == "Siena"
+    assert sorted(albums.list_album_folder_photos(ctx, aid, "siena")["items"]) == sorted(ids[:2])
+    assert albums.set_album_folder(ctx, aid, ids[:1], "Siena")["changed"] == 0
+    assert albums.set_album_folder(ctx, aid, [99_999], "Siena")["failed"][0]["code"] == "NOT_FOUND"
+
+    rule = {"type": "rule", "kind": "album_folder", "album_ids": [aid], "folder": "Siena"}
+    found = filters.list_photos(ctx, _rules(rule) | {"include_in_review": True}, page_size=100)["items"]
+    assert sorted(p["photo_id"] for p in found) == sorted(ids[:2])
+    whole = _rules({**rule, "folder": "", "include_below": True}) | {"include_in_review": True}
+    heads = filters.list_photo_groups(ctx, whole, ["folder"], page_size=50)["groups"]["items"]
+    assert [(g["keys"], g["label"], g["level"], g["count"]) for g in heads] == [
+        (["/"], "Tuscany trip", 1, every - 2), (["/Siena"], "Siena", 1, 2)]
+
+    renamed = albums.update_album_folder(ctx, aid, "Siena", "Siena day")
+    assert renamed["folder"] == "Siena day" and renamed["photo_count"] == 2
+    assert code_of(lambda: albums.delete_album_folder(ctx, aid, "Siena day")) is ErrorCode.CONFLICT
+    assert code_of(lambda: albums.update_album_folder(ctx, aid, "", "Top")) is ErrorCode.INVALID_INPUT
+    entry = albums.undo_album_change(ctx)
+    assert entry["action"] == "folders"
+    assert [f["folder"] for f in albums.list_album_folders(ctx, aid)] == ["", "Siena"]
+    albums.set_album_folder(ctx, aid, ids[:2], "")
+    albums.delete_album_folder(ctx, aid, "Siena")
+    assert [f["folder"] for f in albums.list_album_folders(ctx, aid)] == [""]
+    assert code_of(lambda: albums.list_album_folders(ctx, 2)) is ErrorCode.INVALID_INPUT

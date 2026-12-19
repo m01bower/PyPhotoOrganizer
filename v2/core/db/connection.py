@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES).
 
@@ -41,7 +41,10 @@ Upgrade notes, one step each, every step one transaction that leaves the databas
 - 4 to 5 (CC-030): the library's backup identity, DatabaseMetadata library_id, library_generation and
   backup_lineage (_upgrade_4_to_5).
 - 5 to 6 (CC-058): sidecars absorbed, never kept in the archive (Sidecars.dropped, kind iphone_render),
-  PhotoIssues 'iphone_edits' and the IPhoneEdits table (upgrade_v6.py)."""
+  PhotoIssues 'iphone_edits' and the IPhoneEdits table (upgrade_v6.py).
+- 6 to 7 (CC-062): Albums.cover_photo_id.
+- 7 to 8 (CC-067): a folder-tree album's own folders, AlbumFolderPlaces and AlbumFolders, and the
+  AlbumHistory action 'folders' (upgrade_v8.py)."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 
@@ -395,6 +398,13 @@ def _upgrade_6_to_7(conn: sqlite3.Connection) -> None:
         raise
 
 
+def _upgrade_7_to_8(conn: sqlite3.Connection) -> None:
+    """CC-067: a folder-tree album's own folders (moves inside the album, empty folders made by hand)."""
+    from core.db.upgrade_v8 import upgrade
+    upgrade(conn, _schema_sql())
+
+
 _UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3,
                                                               3: _upgrade_3_to_4, 4: _upgrade_4_to_5,
-                                                              5: _upgrade_5_to_6, 6: _upgrade_6_to_7}
+                                                              5: _upgrade_5_to_6, 6: _upgrade_6_to_7,
+                                                              7: _upgrade_7_to_8}

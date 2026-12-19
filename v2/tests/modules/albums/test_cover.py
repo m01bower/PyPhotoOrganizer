@@ -52,8 +52,8 @@ def test_schema_6_gains_the_cover_column(tmp_path):
     con.close()
     db = open_database(path)
     try:
-        assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 7
-        assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 7
+        assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION >= 7
+        assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == SCHEMA_VERSION
         assert "cover_photo_id" in {r[1] for r in db.query("PRAGMA table_info(Albums)")}
     finally:
         db.close()
