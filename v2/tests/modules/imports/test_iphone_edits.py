@@ -15,7 +15,7 @@ from core.db import create_database
 from core.db.connection import open_database, utc_now
 from core.edits import service as edits
 from core.imports import _absorb, service as imports
-from core.shared import fakes, runtime, sidecars
+from core.shared import fakes, runtime, sidecars, storage
 from tests import real_import
 from tests.modules.edits.iphone_kit import myb, record, save_jpeg, textured
 from tests.modules.imports.conftest import add_archive_root
@@ -60,7 +60,8 @@ def _crop(ctx, pid: int) -> tuple[float, ...]:
 
 
 def _archive_files(tmp: Path) -> list[str]:
-    return sorted(p.suffix.lower() for p in (tmp / "archive").rglob("*") if p.is_file())
+    return sorted(p.suffix.lower() for p in (tmp / "archive").rglob("*")           # the folder's mark aside
+                  if p.is_file() and p.name != storage.FOLDER_MARK)
 
 
 def _hashes(folder: Path) -> dict[str, str]:

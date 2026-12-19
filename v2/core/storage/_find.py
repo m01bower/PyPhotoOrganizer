@@ -39,7 +39,7 @@ from core.storage import _roots, _setup
 if TYPE_CHECKING:
     from core.storage.service import FolderFound, FolderSearch, MissingFolder
 
-MARKER = ".pyphotoorganizer-folder.json"
+MARKER = storage.FOLDER_MARK
 """The library's mark in each folder Setup makes: {"app", "kind", "root_id", "created"}."""
 MAX_DEPTH = 3
 MAX_FOLDERS = 20_000
@@ -66,6 +66,28 @@ def mark(root_id: int, folder: Path) -> None:
             part.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def mark_unmarked() -> list[int]:
+    """At engine start: each of the four folders in use that is where this computer has it and has no mark yet
+    (a folder set up before CC-083) gets its mark, once. A folder holding another mark is left as it is.
+    Returns the roots marked."""
+    done = []
+    here = _roots._here()
+    for r in _rows():
+        path = here.get(r["id"])
+        if not _there(path):
+            continue
+        folder = Path(path)            # type: ignore[arg-type]
+        try:
+            if (folder / MARKER).exists():
+                continue
+        except OSError:
+            continue
+        mark(r["id"], folder)
+        if _read_mark(folder) is not None:
+            done.append(r["id"])
+    return done
 
 
 def _read_mark(folder: Path) -> dict[str, Any] | None:

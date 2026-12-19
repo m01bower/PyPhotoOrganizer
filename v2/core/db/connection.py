@@ -279,6 +279,9 @@ def open_database(path: str | os.PathLike[str]) -> Database:
                            {"field": "path"})
     if not p.exists():
         raise ServiceError(ErrorCode.NOT_FOUND, "no database at that place", {"kind": "database"})
+    found = _version_read_only(p)
+    if found is None or found in _UPGRADES:     # unreadable without writing (a WAL file in a read-only folder)
+        _writable(p)          # before anything opens it for writing (WAL makes files beside it)
     db = Database(p)
     version = db.query_one("PRAGMA user_version")[0]
     if version in _UPGRADES:
@@ -300,6 +303,32 @@ def open_database(path: str | os.PathLike[str]) -> Database:
 
 SAFETY_COPY_FAILED = ("Your library needs a small update, but a safety copy could not be made first ({reason}). "
                       "Free some space and start again.")
+
+
+READ_ONLY = ("Your library's database cannot be changed, so it cannot be opened ({what} is read-only). "
+             "Make it writable (or copy it to a folder you can write to) and start again. Nothing was changed.")
+
+
+def _version_read_only(path: Path) -> int | None:
+    """The schema version, read without writing anything (None when it cannot be read this way)."""
+    try:
+        con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            return int(con.execute("PRAGMA user_version").fetchone()[0])
+        finally:
+            con.close()
+    except (sqlite3.Error, ValueError):
+        return None
+
+
+def _writable(path: Path) -> None:
+    """An upgrade must write the database and its folder (the safety copy and SQLite's own files go beside
+    it). A read-only file or folder is refused at once, in plain words, before any copy is made: before, the
+    copy was made and the upgrade then failed on its first write."""
+    for what, place in (("the file", path), ("its folder", path.parent)):
+        if not os.access(place, os.W_OK):
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, READ_ONLY.format(what=what),
+                               {"expected_version": SCHEMA_VERSION, "path": str(place)})
 
 
 def _safety_copy(db: Database, version: int) -> None:

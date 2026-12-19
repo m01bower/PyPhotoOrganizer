@@ -86,6 +86,11 @@ def _result(kind: str, rid: int, created: bool, folder_name: str | None, path: P
             "untidy": kind == "delete_vault" and not _tidy_name(path, kind, root["name"])}
 
 
+def _mark(root_id: int, folder: Path) -> None:
+    from core.storage import _find                   # here: _find imports this module's neighbours
+    _find.mark(root_id, folder)                      # best effort: the library's mark (CC-083)
+
+
 def _store(ctx: RequestContext, kind: str, path: Path, retire: list[int]) -> int:
     """A new active root of the kind, located at path on this machine; the roots in retire are retired."""
     label, serial = _roots.volume_of(path)
@@ -135,7 +140,9 @@ def _make_default(ctx: RequestContext, kind: str) -> EnsuredRoot:
     except OSError as exc:
         raise _needs(kind, f"the folder {target.name} could not be made beside the archive folder "
                            f"({exc.strerror or exc})", "choose_folder") from exc
-    return _result(kind, _store(ctx, kind, target, []), True, target.name, target)
+    rid = _store(ctx, kind, target, [])
+    _mark(rid, target)
+    return _result(kind, rid, True, target.name, target)
 
 
 # -- a place the operator chose ------------------------------------------------------------
@@ -163,7 +170,8 @@ def _place(location: Any) -> Path:
 def _target(kind: str, place: Path) -> Path:
     """The folder used for a chosen place: its own named folder inside it, or the place itself when it
     is empty and already has that name."""
-    own = place.name.casefold() == NAMES[kind].casefold() and not any(place.iterdir())
+    own = place.name.casefold() == NAMES[kind].casefold() and \
+        not any(not storage.is_app_file(p.name) for p in place.iterdir())      # its own mark does not count
     target = place if own else place / NAMES[kind]
     here = _roots._here()
     for r in runtime.db().query("SELECT id FROM StorageRoots WHERE kind IN ('archive', 'video')"):
@@ -197,7 +205,9 @@ def choose(ctx: RequestContext, kind: Any, location: Any) -> EnsuredRoot:
     except OSError as exc:
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"the folder {target.name} could not be made there "
                                                       f"({exc.strerror or exc})") from exc
-    return _result(kind, _store(ctx, kind, target, [r["id"] for r in _active(kind)]), True, None, target)
+    rid = _store(ctx, kind, target, [r["id"] for r in _active(kind)])
+    _mark(rid, target)
+    return _result(kind, rid, True, None, target)
 
 
 def ensure(ctx: RequestContext, kind: Any) -> EnsuredRoot:
@@ -318,4 +328,17 @@ def tidy(ctx: RequestContext, root_id: Any) -> TidyPreview:
                            {"root_id": root_id}) from exc
     for src, _ in done:
         _drop_empty(src.parent, place)
+    _move_mark(int(root_id), place, folder)
     return preview
+
+
+def _move_mark(root_id: int, place: Path, folder: Path) -> None:
+    """The vault's mark goes with it into its own folder (best effort; a mark of another root stays)."""
+    from core.storage import _find                   # here: _find imports this module's neighbours
+    old = _find._read_mark(place)
+    if old is not None and old.get("root_id") == root_id:
+        try:
+            (place / storage.FOLDER_MARK).unlink()
+        except OSError:
+            pass
+    _find.mark(root_id, folder)

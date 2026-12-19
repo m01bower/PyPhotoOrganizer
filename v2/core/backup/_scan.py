@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.backup._fs import FS
+from core.shared import storage
 
 KINDS = ("archive", "video", "prior_revision", "delete_vault")
 JUNK = {".DS_Store", "Thumbs.db", "desktop.ini", ".localized"}
@@ -114,7 +115,8 @@ def walk(fs: FS, scan: Scan, excluded: set[Path]) -> None:
                         continue
                     if not e.is_file(follow_symlinks=False):
                         continue
-                    if e.name in JUNK or (e.name.startswith(".") and e.name.endswith(".part")) or p in excluded:
+                    if e.name in JUNK or (e.name.startswith(".") and e.name.endswith(".part")) or p in excluded \
+                            or storage.is_app_file(e.name):       # the folder's mark, ExifTool's temporary file
                         continue
                     st = e.stat(follow_symlinks=False)
                 except OSError as exc:

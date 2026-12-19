@@ -31,7 +31,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page
 from core.db.connection import Database, utc_now
 from core.filewriter import _fields, _pending
-from core.shared import audit_route, exiftool, heif, runtime, storage
+from core.shared import audit_route, exiftool, heif, photo_files, runtime, storage
 
 JOB_TYPE = "write_to_files"
 BATCH = 100
@@ -126,6 +126,43 @@ def _current_file(db: Database, pid: int) -> Any:
         "AND NOT EXISTS (SELECT 1 FROM UniquePhotos r WHERE r.revised_photo = u.file_hash)", (pid,))
 
 
+def _leftover(path: Path, recorded_hash: str) -> bool:
+    """Remove ExifTool's temporary file beside path when path is there and still the file recorded (a write
+    stopped half way: the file was not replaced). True when one was removed. A temporary file beside a
+    missing or changed file is left for the operator (Check the archive names the file)."""
+    tmp = path.with_name(path.name + storage.EXIFTOOL_TMP)
+    try:
+        if not tmp.is_file() or tmp.is_symlink() or not path.is_file() or _sha256(path) != recorded_hash:
+            return False
+        tmp.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def tidy_leftovers() -> list[int]:
+    """At engine start, before any write job runs: the photos whose file write did not finish (their
+    changes still wait) get ExifTool's temporary file beside their archive file removed, when the
+    archive file is intact. Only "<name>_exiftool_tmp" beside a known archive file. Returns the photos."""
+    db = runtime.db()
+    rows = db.query(
+        "SELECT u.photo_id, u.file_hash, u.root_id, u.relative_path FROM UniquePhotos u "
+        "JOIN StorageRoots s ON s.id = u.root_id AND s.kind IN ('archive', 'video') "
+        "WHERE u.relative_path IS NOT NULL AND NOT EXISTS (SELECT 1 FROM UniquePhotos r WHERE r.revised_photo = "
+        "u.file_hash) AND u.photo_id IN (SELECT photo_id FROM PendingFileWrites UNION SELECT photo_id FROM "
+        "PhotoTags WHERE written_to_file = 0 UNION SELECT photo_id FROM PhotoMarks WHERE written_to_file = 0)")
+    done = []
+    for r in rows:
+        try:
+            path = storage.resolve(db, r["root_id"], r["relative_path"])
+        except ServiceError:
+            continue                                   # a disk not connected here
+        with photo_files.held([r["photo_id"]]):
+            if _leftover(path, r["file_hash"]):
+                done.append(r["photo_id"])
+    return done
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -135,7 +172,22 @@ def _sha256(path: Path) -> str:
 
 
 def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
-    """Write one photo's pending fields. False when nothing is pending any more."""
+    """Write one photo's pending fields. False when nothing is pending any more.
+    The photo's file lock is held throughout, so no refile, rename or new revision moves or replaces the
+    file while ExifTool writes it (core/shared/photo_files.py)."""
+    with photo_files.held([pid]):
+        return _write_locked(ctx, db, pid)
+
+
+_UNSTABLE = (f"{_fields.PRIVATE}:Written", f"{_fields.PRIVATE}:DateDecidedAt")
+"""Tags that say when they were written: left out when the tags written are compared with the database now."""
+
+
+def _same_tags(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return {k: v for k, v in a.items() if k not in _UNSTABLE} == {k: v for k, v in b.items() if k not in _UNSTABLE}
+
+
+def _write_locked(ctx: RequestContext, db: Database, pid: int) -> bool:
     fields = db.query("SELECT field, queued_timestamp FROM PendingFileWrites WHERE photo_id = ?", (pid,))
     tags = db.query("SELECT id, origin, removed_timestamp FROM PhotoTags WHERE photo_id = ? AND written_to_file = 0",
                     (pid,))
@@ -153,6 +205,7 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
     media = db.query_one("SELECT media_kind FROM PhotoFields WHERE photo_id = ?", (pid,))
     media_kind = media["media_kind"] if media else "photo"
     sidecar = _pending.is_sidecar_video(media_kind, row["relative_path"])
+    target_kind = _fields.Target(row["relative_path"], media_kind, sidecar)
     try:
         path = storage.resolve(db, row["root_id"], row["relative_path"])
         target = path.with_suffix(".xmp") if sidecar else path
@@ -162,12 +215,15 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
             raise _FileFailed(ErrorCode.EXTERNAL_FAILED, "the file is read-only")   # the operator locked it
         if sidecar and not target.exists():
             target.write_text(_EMPTY_XMP, encoding="utf-8")
+        if not sidecar:
+            _leftover(path, row["file_hash"])         # a write stopped half way left ExifTool's temporary file
         # a turn alone has nothing to write into a HEIC (its turn stays in the archive, _fields._orientation)
+        written: dict[str, Any] | None = None
         if not sidecar and heif.is_heif(row["relative_path"]) and set(kinds) <= {"orientation"}:
             new_hash = None
         else:
-            exiftool.write_tags(target, _fields.build(db, pid, sorted(set(kinds)),
-                                                      _fields.Target(row["relative_path"], media_kind, sidecar)))
+            written = _fields.build(db, pid, sorted(set(kinds)), target_kind)
+            exiftool.write_tags(target, written)
             new_hash = None if sidecar else _sha256(path)
     except ServiceError as e:
         raise _FileFailed(ErrorCode.EXTERNAL_FAILED, e.details.get("exiftool") or e.message) from e
@@ -175,6 +231,24 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
         raise _FileFailed(ErrorCode.EXTERNAL_FAILED, str(e)) from e
 
     def done(conn: Any) -> None:
+        # The record as it is now, inside this transaction: a decision made while ExifTool wrote (a date,
+        # a rating, a title...) changed the photo's rows after the file's tags were read. The revision is
+        # made from the row as it is now, so no decision is lost; and what was written is compared with
+        # the database now: when they differ, the pending rows stay, so the newer change is written later.
+        fresh = conn.execute("SELECT u.*, s.kind AS root_kind FROM UniquePhotos u JOIN StorageRoots s "
+                             "ON s.id = u.root_id WHERE u.file_hash = ?", (row["file_hash"],)).fetchone()
+        if fresh is None or fresh["root_id"] != row["root_id"] or fresh["relative_path"] != row["relative_path"] \
+                or conn.execute("SELECT 1 FROM UniquePhotos WHERE revised_photo = ?", (row["file_hash"],)).fetchone():
+            raise ServiceError(ErrorCode.CONFLICT, "the file was moved or replaced while it was written; "
+                                                   "its changes stay waiting")
+        if written is None or _same_tags(written, _fields.build(db, pid, sorted(set(kinds)), target_kind)):
+            _clear(conn)
+        if new_hash and new_hash != row["file_hash"]:
+            _record_revision(ctx, conn, fresh, new_hash, path.stat().st_size)
+        audit_route.record_change(ctx, conn, "photo", pid, "written_to_file", None,
+                                  {"kinds": sorted(set(kinds)), "sidecar": sidecar})
+
+    def _clear(conn: Any) -> None:
         conn.executemany("DELETE FROM PendingFileWrites WHERE photo_id = ? AND field = ? AND queued_timestamp = ?",
                          [(pid, r["field"], r["queued_timestamp"]) for r in fields])
         conn.executemany("UPDATE PhotoTags SET written_to_file = 1 WHERE id = ? AND removed_timestamp IS ?",
@@ -182,10 +256,6 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
         if marks is not None:
             conn.execute("UPDATE PhotoMarks SET written_to_file = 1 WHERE photo_id = ? AND changed_timestamp = ?",
                          (pid, marks["changed_timestamp"]))
-        if new_hash and new_hash != row["file_hash"]:
-            _record_revision(ctx, conn, row, new_hash, path.stat().st_size)
-        audit_route.record_change(ctx, conn, "photo", pid, "written_to_file", None,
-                                  {"kinds": sorted(set(kinds)), "sidecar": sidecar})
 
     try:
         db.write(done)
@@ -196,7 +266,8 @@ def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
 
 def _record_revision(ctx: RequestContext, conn: Any, old: Any, new_hash: str, size: int) -> None:
     """The written file is a new revision of the photo (reason tag_write). No prior copy is kept,
-    so the old row keeps its history but no longer has a file."""
+    so the old row keeps its history but no longer has a file. old is the row read inside this
+    transaction, so every column a decision changed while the file was written is carried over."""
     if conn.execute("SELECT 1 FROM UniquePhotos WHERE file_hash = ?", (new_hash,)).fetchone():
         raise ServiceError(ErrorCode.CONFLICT, "the written file matches another archive file")
     cols = [r[1] for r in conn.execute("PRAGMA table_info(UniquePhotos)")]

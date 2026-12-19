@@ -12,7 +12,8 @@ from core.db import create_database
 from core.db.connection import open_database
 from core.imports import _job, _workers, service as imports
 from core.jobs import service as jobs
-from core.shared import fakes, runtime
+from core.shared import fakes, runtime, storage
+from tests import real_import
 from tests.modules.imports.conftest import add_archive_root
 from tests.photo_factory import make_photo
 
@@ -68,6 +69,7 @@ def test_a_restart_in_the_middle_of_parallel_filing_resumes(tmp_path, ctx, monke
         runtime.start_engine(open_database(tmp_path / "p.db"), standins=set())
         assert runtime.jobs().resume_interrupted() == [job_id]
         assert runtime.jobs().wait(job_id, timeout=60) == "succeeded"
+        real_import.wait_for_background_jobs(job_id)         # its file writes go through a temporary file
 
         db = runtime.db()
         job = jobs.get_job(ctx, job_id)
@@ -78,7 +80,8 @@ def test_a_restart_in_the_middle_of_parallel_filing_resumes(tmp_path, ctx, monke
         for r in rows:                                                       # hashed in parallel, hashed right
             assert r["file_hash"] == hashlib.sha256(open(r["source_path"], "rb").read()).hexdigest()
         assert sorted(r["status"] for r in rows if r["step"] == "filed") == ["Archived"] * 9 + ["NotKept"]
-        files = [p for p in (tmp_path / "archive").rglob("*") if p.is_file()]
+        files = [p for p in (tmp_path / "archive").rglob("*") if p.is_file()
+                 and p.name != storage.FOLDER_MARK]                     # the folder's mark, written at the restart
         assert not [p for p in files if p.name.endswith(".part")]           # no temporary copy left behind
         assert sorted(p.suffix for p in files) == [".jpg"] * 9     # each filed once, no sidecar in the archive (CC-058)
         assert db.query_one("SELECT COUNT(DISTINCT photo_id) FROM UniquePhotos")[0] == 9

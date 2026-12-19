@@ -218,3 +218,52 @@ def test_progress_lines_are_written_for_a_long_copy(tmp_path, monkeypatch, capfd
     open_database(path).close()
     lines = [x for x in capfd.readouterr().err.splitlines() if x.startswith("progress: ")]
     assert lines and "%" in lines[0]
+
+
+@pytest.mark.parametrize("what", ["file", "folder"])
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX permissions, not as root")
+def test_a_read_only_database_is_refused_in_plain_words_before_any_copy(tmp_path, what, capfd):
+    folder = tmp_path / "lib"
+    folder.mkdir()
+    path = folder / "library.db"
+    _library_at_3(path)
+    before = path.read_bytes()
+    locked = path if what == "file" else folder
+    locked.chmod(0o444 if what == "file" else 0o555)
+    try:
+        with pytest.raises(ServiceError) as e:
+            open_database(path)
+    finally:
+        locked.chmod(0o644 if what == "file" else 0o755)
+    assert e.value.code is ErrorCode.EXTERNAL_FAILED and "read-only" in e.value.message
+    assert "Nothing was changed" in e.value.message
+    assert safety_copy.copies(path) == [] and not [p for p in folder.iterdir() if safety_copy.PARTIAL in p.name]
+    assert path.read_bytes() == before
+    assert "progress: " not in capfd.readouterr().err
+
+
+def test_a_database_written_while_it_is_copied_is_copied_once_as_it_was(tmp_path, monkeypatch):
+    """SQLite's backup starts again whenever the source changes between two of its steps: written to after
+    every step, the copy went round at its first percent for ever. One read transaction for the whole copy
+    copies the database as it was when the copy began, in one pass."""
+    path = tmp_path / "library.db"
+    _library_at_3(path)
+    source = sqlite3.connect(path, isolation_level=None)
+    source.execute("PRAGMA journal_mode = WAL")
+    writer = sqlite3.connect(path, isolation_level=None)
+    done: list[int] = []
+
+    def progress(self, detail: str) -> None:  # type: ignore[no-untyped-def]
+        done.append(int(detail.split("(")[1].split()[0]))
+        assert len(done) < 500, f"the copy keeps starting again: {done[:10]}"
+        writer.execute("INSERT INTO People (name, is_operator, created_timestamp) "
+                       "VALUES (?, 0, '2026-01-01T00:00:00Z')", (f"later {len(done)}",))
+    monkeypatch.setattr(safety_copy, "PAGES_PER_STEP", 2)
+    monkeypatch.setattr(safety_copy._Progress, "__call__", progress)
+    copy = safety_copy.make(source, path, 3, SCHEMA_VERSION)
+    assert done == sorted(done) and len(done) > 3                    # always forward, never from the start
+    assert _rows(copy) == PHOTOS + 1                                 # the database as the copy began
+    assert _rows(path) == PHOTOS + 1 + len(done)
+    assert not source.in_transaction
+    source.close()
+    writer.close()
