@@ -312,11 +312,20 @@ describe("every item of the old menus has a home", () => {
     for (const b of [BY_ITEM[name], /^Edit/, /^Compare/, /^Underwater fix/, /^Add to album/, /^Delete marked/]) expect(within(menu).getByRole("button", { name: b })).toBeInTheDocument();
   });
 
-  it("Ctrl+F still opens the filter window, M the map's command, Ctrl+Shift+I the Import tab", async () => {
+  it("Ctrl+F still opens the filter window; Ctrl+I the Import tab, Ctrl+L Albums, Ctrl+U Utilities, Ctrl+H Photos (CC-073)", async () => {
     await start();
     act(() => void fireEvent.keyDown(window, { key: "I", ctrlKey: true, shiftKey: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
+    act(() => void fireEvent.keyDown(window, { key: "i", ctrlKey: true }));
     expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
     expect(tab("Import")).toHaveAttribute("aria-current", "page");
+    act(() => void fireEvent.keyDown(window, { key: "h", ctrlKey: true }));
+    await waitFor(() => expect(tab("Photos")).toHaveAttribute("aria-current", "page"));
+    act(() => void fireEvent.keyDown(window, { key: "l", ctrlKey: true }));
+    await waitFor(() => expect(tab("Albums")).toHaveAttribute("aria-current", "page"));
+    act(() => void fireEvent.keyDown(window, { key: "u", ctrlKey: true }));
+    await waitFor(() => expect(tab("Utilities")).toHaveAttribute("aria-current", "page"));
     fireEvent.click(tab("Photos"));
     key("f", true);
     expect(await screen.findByRole("dialog", { name: /Filter/ })).toBeInTheDocument();

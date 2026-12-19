@@ -1,4 +1,4 @@
-The **Import** tab at the top (or `Ctrl+Shift+I`) has four parts down the left: **New import**, **Importing** while one runs, **Waiting for approval** and **Import history**. Below them are **Checked-out photos** and **Move over from PyPhotoOrganizer 2.x…**.
+The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New import**, **Importing** while one runs, **Waiting for approval** and **Import history**. Below them are **Checked-out photos** and **Move over from PyPhotoOrganizer 2.x…**.
 
 ## Start an import
 

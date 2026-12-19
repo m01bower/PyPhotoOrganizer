@@ -176,3 +176,28 @@ def test_metadata_upgrades(impl, ctx):
     res = jobs.get_job(ctx, job_id)["result"]
     assert res["changed"] == len(ids) and [f["code"] for f in res["failed"]] == ["NOT_FOUND"]
     assert merge.list_upgrade_candidates(ctx)["items"] == []
+
+
+def test_sidecar_conflict_says_what_differs_and_settles_detail_by_detail(impl, ctx):
+    """CC-074: the Issues box shows each detail on which the photo and its notes file disagree, with both
+    values; each is settled on its own (the photo's or the notes file's), one Undo takes a step back."""
+    c = merge.get_sidecar_conflict(ctx, 26)
+    assert c["photo_id"] == 26 and c["notes_file"].endswith(".xmp") and "/" not in c["notes_file"]
+    rows = {r["field"]: r for r in c["fields"]}
+    assert rows["caption"]["label"] == "Caption"
+    assert rows["caption"]["photo_value"] == "Rialto" and rows["caption"]["notes_value"] == "Ponte di Rialto"
+    assert _err(merge.set_sidecar_choice, ctx, 26, {"caption": "both"}) is ErrorCode.INVALID_INPUT
+    assert _err(merge.set_sidecar_choice, ctx, 26, {"size": "photo"}) is ErrorCode.INVALID_INPUT
+    assert _err(merge.set_sidecar_choice, ctx, 26, {}) is ErrorCode.INVALID_INPUT
+    r = merge.set_sidecar_choice(ctx, 26, {"caption": "notes_file"})
+    assert r["settled"] == ["caption"] and "caption" not in r["left"]
+    if not r["left"]:
+        assert _err(merge.get_sidecar_conflict, ctx, 26) is ErrorCode.CONFLICT
+    merge.undo_merge(ctx, r["merge_id"])
+    again = {x["field"]: x for x in merge.get_sidecar_conflict(ctx, 26)["fields"]}
+    assert again["caption"]["photo_value"] == "Rialto"
+    keep_all = {f: "photo" for f in again}
+    done = merge.set_sidecar_choice(ctx, 26, keep_all)
+    assert done["left"] == []
+    assert _err(merge.get_sidecar_conflict, ctx, 26) is ErrorCode.CONFLICT
+    assert _err(merge.get_sidecar_conflict, ctx, 999_999) is ErrorCode.NOT_FOUND

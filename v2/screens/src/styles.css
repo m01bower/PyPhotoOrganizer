@@ -847,3 +847,76 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .fi-rows th { text-align: left; font-weight: 600; width: 34%; padding: 4px 12px 4px 0; vertical-align: top; color: var(--text-2); word-break: break-word; }
 .fi-rows td { padding: 4px 0; word-break: break-word; white-space: pre-wrap; user-select: text; }
 .fi-rows tr:nth-child(even) { background: var(--surface-2); }
+
+/* CC-073: the picture under the pointer while several photos are dragged onto an album ("3 photos"). */
+.drag-badge {
+  position: fixed;
+  top: -100px;
+  left: -100px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent, #2f6fed);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Print… (CC-073): the window shows the pages small; the print itself is .print-sheets, one photo a page,
+   each page turned the way its photo is (CSS named pages), the photo fitted inside the margins. */
+.print-window { width: min(1000px, 94vw); }
+.print-preview { display: flex; flex-wrap: wrap; gap: 18px; max-height: 60vh; overflow: auto; padding: 6px 2px; }
+.print-thumb { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.print-paper { background: #fff; color: #222; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 10px; box-sizing: border-box; gap: 6px; }
+.print-thumb.portrait .print-paper { width: 170px; height: 220px; }
+.print-thumb.landscape .print-paper { width: 220px; height: 170px; }
+.print-paper img { max-width: 100%; max-height: calc(100% - 22px); object-fit: contain; min-height: 0; }
+.print-paper figcaption { font-size: 12px; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.big-check { font-size: 15px; gap: 8px; }
+.big-check input { width: 20px; height: 20px; }
+.print-sheets { display: none; }
+@page landscape { size: landscape; margin: 12mm; }
+@page portrait { size: portrait; margin: 12mm; }
+@media print {
+  body > *:not(.print-sheets) { display: none !important; }
+  html, body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  .print-sheets { display: block; }
+  .print-page { break-after: page; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    height: 100vh; width: 100%; box-sizing: border-box; overflow: hidden; }
+  .print-page:last-child { break-after: auto; }
+  .print-page.landscape { page: landscape; }
+  .print-page.portrait { page: portrait; }
+  .print-page img { max-width: 100%; max-height: 100%; object-fit: contain; min-height: 0; flex: 0 1 auto; }
+  .print-page.titled img { max-height: calc(100% - 16mm); }
+  .print-page .print-title { flex: none; margin-top: 4mm; font: 14pt/1.3 Georgia, "Times New Roman", serif; color: #000; text-align: center; }
+}
+
+/* The right panel in the operator's order (CC-073): the photo, its marks bar right under it, the Title, then
+   the Date and the folded sections; "All file information…" at the very bottom. */
+.marks-bar { display: flex; align-items: center; gap: 4px; padding: 6px 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.marks-bar .star { font-size: 20px; padding: 1px; }
+.marks-bar .colours { gap: 4px; }
+.marks-bar .spacer { flex: 1 1 0; min-width: 0; }
+.marks-bar .colour { width: 18px; height: 18px; }
+.mark-btn { background: none; border: 1px solid transparent; border-radius: var(--radius); color: var(--muted); padding: 4px; display: inline-flex; cursor: pointer; }
+.mark-btn:hover { border-color: var(--line); color: var(--text); }
+.mark-btn.on { color: var(--text); border-color: var(--line-strong); }
+.mark-btn.red.on { color: #fff; background: #d23a45; border-color: #d23a45; }
+.preview-count { position: absolute; left: 8px; bottom: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 13px; }
+.text-have { padding: 0 8px; }
+.date-summary { display: inline-flex; align-items: center; gap: 6px; }
+.date-summary .ok-mark { color: var(--green); }
+.file-info-foot { padding: 10px; border-top: 1px solid var(--line); margin-top: auto; }
+.file-info-foot .link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.replace-dialog .big-text { font-size: 16px; font-weight: 600; }
+
+/* The notes-file question (CC-074): each detail with both values and a choice per detail. */
+.sidecar-issue { display: flex; flex-direction: column; gap: 8px; }
+.sidecar-explain { font-size: 12px; }
+.sidecar-fields { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sidecar-field { background: rgba(255, 255, 255, 0.5); border-radius: var(--radius); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; color: #1a1a1a; }
+.sidecar-label { font-weight: 700; }
+.sidecar-values { display: flex; flex-direction: column; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.sidecar-all { padding-top: 2px; }

@@ -127,7 +127,10 @@ describe("a date set on an old photo", () => {
     await waitFor(() => expect(document.querySelector(".details .big")).not.toHaveTextContent("1967"));
     fireEvent.click(cell(1));
     await waitFor(() => expect(document.querySelector(".details .big")).toHaveTextContent("1967, month not known"));
-    expect(screen.getByText(/From the operator/)).toBeInTheDocument();
+    // the folded Date section (CC-073) opens to say where the date came from
+    const date = within(document.querySelector(".details") as HTMLElement).getByRole("button", { name: "Date" });
+    if (date.getAttribute("aria-expanded") === "false") fireEvent.click(date);
+    expect(await screen.findByText(/From the operator/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Issues" })).toBeNull();
   });
 });

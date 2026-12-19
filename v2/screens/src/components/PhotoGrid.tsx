@@ -53,6 +53,8 @@ interface Props {
   initialRect?: { width: number; height: number };
   /** What the grid shows when the view has no photo (a fresh start, a view with none). */
   emptyState?: ReactNode;
+  /** Photos can be dragged onto an album or a folder in the left panel (CC-073: each cell is the drag source). */
+  draggablePhotos?: boolean;
   /** Shown above the photos in the same scrolling area (an album's folder tiles, as in a file manager). */
   lead?: ReactNode;
 }
@@ -79,7 +81,7 @@ export function buildRows(groups: GridGroup[], folded: Set<string>, cols: number
 }
 
 export function PhotoGrid(props: Props) {
-  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true, emptyState, lead } = props;
+  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true, emptyState, lead, draggablePhotos = false } = props;
   usePhotoStoreVersion();
   const parentRef = useRef<HTMLDivElement>(null);
   const leadRef = useRef<HTMLDivElement>(null);
@@ -233,6 +235,7 @@ export function PhotoGrid(props: Props) {
                     onClick={onPhotoClick}
                     onDoubleClick={onOpen}
                     onContextMenu={onContextMenu}
+                    draggable={draggablePhotos}
                   />
                 </div>
               ),

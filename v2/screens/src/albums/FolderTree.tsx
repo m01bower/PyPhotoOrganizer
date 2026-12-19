@@ -77,22 +77,39 @@ export function draggedPhotos(e: DragEvent): number[] | null {
 
 export const carriesPhotos = (e: DragEvent) => [...e.dataTransfer.types].includes(DRAG_PHOTOS);
 
-/** A grid's photos as a drag source: the photo pressed, or every chosen photo when it is one of them. */
+/**
+ * A grid's photos as a drag source: the photo pressed, or every chosen photo when it is one of them.
+ * Spread on the element around the grid; the cells themselves are draggable (PhotoGrid draggablePhotos), so
+ * the browser drags the photo under the pointer. CC-073: the grid area itself was draggable, which dragged a
+ * picture of the whole screen in the Photos tab; it never is now. Several photos show as "N photos".
+ */
 export function photoDragProps(selection: Selection, pressed: { current: number | null }) {
   return {
-    draggable: true,
     onMouseDown: (e: MouseEvent) => {
       const cell = (e.target as HTMLElement).closest("[data-photo-id]");
       pressed.current = cell ? Number(cell.getAttribute("data-photo-id")) : null;
     },
     onDragStart: (e: DragEvent) => {
-      const id = pressed.current;
-      if (id === null) return e.preventDefault();
+      const cell = (e.target as HTMLElement).closest?.("[data-photo-id]");
+      const id = cell ? Number(cell.getAttribute("data-photo-id")) : pressed.current;
+      if (id === null || !cell) return e.preventDefault();
       const ids = selection.ids.has(id) ? targetIds(selection) : [id];
       e.dataTransfer.setData(DRAG_PHOTOS, JSON.stringify(ids));
       e.dataTransfer.effectAllowed = "copyMove";
+      if (ids.length > 1) dragBadge(e, `${ids.length.toLocaleString()} photos`);
     },
   };
+}
+
+/** The picture under the pointer while several photos are dragged: a badge that says how many. */
+function dragBadge(e: DragEvent, words: string): void {
+  if (typeof document === "undefined" || !e.dataTransfer.setDragImage) return;
+  const badge = document.createElement("div");
+  badge.className = "drag-badge";
+  badge.textContent = words;
+  document.body.appendChild(badge);
+  e.dataTransfer.setDragImage(badge, 12, 12);
+  setTimeout(() => badge.remove(), 0);
 }
 
 /** The folder rows under the album's own row: nested at every depth, each opened and closed with its arrow. */

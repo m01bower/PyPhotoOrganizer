@@ -1,6 +1,6 @@
 /**
  * Open a photo's files in the system viewer "just to check things" (operator, 2026-12-18; CC-056): the
- * right-click menu and the Details panel's File and camera section offer Open original, Show original in
+ * right-click menu and the Details panel's Information section offer Open original, Show original in
  * folder, Open archive copy and Show archive copy in folder in the desktop app; the page passes only the
  * photo, which file and how, never a path; a missing original is explained, naming its folder; in the
  * browser the items are not there.
@@ -45,8 +45,10 @@ async function start() {
   render(<App />);
   await screen.findByRole("gridcell", { name: /IMG_1001/ });
 }
+/** The file links are in the right panel's Information section, folded at first (CC-073). */
 async function details() {
   fireEvent.click(cell(1));
+  fireEvent.click(await screen.findByRole("button", { name: "Information" }));
   return screen.findByRole("group", { name: "Open the photo's files" });
 }
 
@@ -161,6 +163,7 @@ describe("the Details panel's file section", () => {
     delete (window as unknown as { pyphotoDesktop?: unknown }).pyphotoDesktop;
     await start();
     fireEvent.click(cell(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Information" }));
     expect(await screen.findByText("Camera")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Open the photo's files" })).toBeNull();
   });

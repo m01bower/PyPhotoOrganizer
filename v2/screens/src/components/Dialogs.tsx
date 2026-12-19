@@ -105,10 +105,12 @@ export interface ContextActions {
   rotate: () => void;
   /** Tag… (T): add tags to these photos (TagDialog). */
   tag: () => void;
-  /** Title & caption… (I): the title and caption of these photos (TitleCaption). */
+  /** Title… (Enter): the Title in the right panel, or the Title and caption window (TitleCaption). */
   titleCaption?: () => void;
-  /** All file information… (Ctrl+I): every field in the files (FileInfoWindow). */
+  /** All file information… (I): every field in the files (FileInfoWindow). */
   fileInfo?: () => void;
+  /** Print… (Ctrl+P): the chosen photos, one on each page (PrintWindow, CC-073). */
+  print?: () => void;
   /** Deselect (Esc), when several photos are chosen. */
   deselect?: () => void;
   /** Set owner… and Export… for these photos. */
@@ -181,15 +183,16 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {item("Favourite", actions.favourite, "F")}
         {item("Mark for delete (red X)", actions.redX, "X")}
         {item("Correct date…", actions.correctDate ?? (() => actions.notBuilt("Correct date")), "D")}
-        {actions.titleCaption && item("Title & caption…", actions.titleCaption, "I")}
+        {actions.titleCaption && item("Title…", actions.titleCaption, "Enter")}
         {item("Tag…", actions.tag, "T")}
         {item("Add to album…", actions.addToAlbum, "A")}
         {item("Rotate", actions.rotate, "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}
+        {actions.print && item("Print…", actions.print, "Ctrl+P")}
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
         {actions.more?.length ? <li className="sep" role="separator" /> : null}
         {actions.more?.map((m) => <Fragment key={m.label}>{item(m.label, m.run, m.keys)}</Fragment>)}
-        {actions.fileInfo && item("All file information…", actions.fileInfo, "Ctrl+I")}
+        {actions.fileInfo && item("All file information…", actions.fileInfo, "I")}
         {count === 1 && photoId != null && photoFileOpener() && <PhotoFileMenuItems photoId={photoId} onClose={onClose} />}
         <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}

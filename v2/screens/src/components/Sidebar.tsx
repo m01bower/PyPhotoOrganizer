@@ -20,8 +20,7 @@ import { ALBUM_NAMES } from "../api/filters";
 import type { AlbumFolder, Feature, FilterRule, TreeName } from "../api/types";
 import { FEATURES_CHANGED } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
-import { reasonsWords } from "../state/failureWords";
-import { folderPutWords } from "../albums/putIn";
+import { findTarget, putInAlbum } from "../albums/putIn";
 import { Section, readFolds, saveFold } from "./Section";
 
 const ICON = 14;
@@ -56,8 +55,9 @@ interface Item {
   activeKey?: string;
   /** Clicking the line also opens it (a folder-tree album opens its folders, CC-067). */
   openOnPick?: boolean;
-  /** Photos dropped here move to this folder of a folder-tree album (CC-067). */
-  dropTo?: { albumId: number; folder: string; words: string };
+  /** Photos dropped here go into this album, or this folder of a folder-tree album, by the put-in rules
+   * (CC-067, CC-069; CC-073: every album line, as in the Albums tab). folder null: the album itself. */
+  dropTo?: { albumId: number; folder: string | null; words: string };
 }
 
 /** What dropping photos on a folder line does (the Sidebar's own handler). */
@@ -149,7 +149,7 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded, em
               style={{ paddingLeft: 6 + depth * 14 }}
               {...(it.dropTo && onDropPhotos
                 ? {
-                    title: `Drag photos here to move them into ${it.dropTo.words}`,
+                    title: `Drag photos here to put them in ${it.dropTo.words}`,
                     onDragOver: (e: React.DragEvent) => {
                       if (![...e.dataTransfer.types].includes(DRAG_PHOTOS)) return;
                       e.preventDefault();
@@ -431,6 +431,7 @@ const LOADERS: Record<string, Loader> = {
       count: a.photo_count_with_sub_albums,
       hasChildren: a.has_children || isTreeAlbum(a, true),
       openOnPick: isTreeAlbum(a),
+      dropTo: { albumId: a.album_id, folder: null, words: a.name },
       icon: albumIcon(a.membership, parent === null ? 0 : 1),
       extra: (
         <>
@@ -458,6 +459,7 @@ const LOADERS: Record<string, Loader> = {
       label: a.name,
       count: a.photo_count_with_sub_albums,
       hasChildren: false,
+      dropTo: { albumId: a.album_id, folder: null, words: a.name },
       icon: albumIcon(a.membership, 0),
       extra: a.is_protected ? lockMark : undefined,
       pick: { kind: "rule", label: a.name, inReview: true, rule: { type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: true } },
@@ -562,7 +564,8 @@ export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged
   const { notify, fail } = useNotices();
   const [moves, setMoves] = useState(0);
   const refreshToken = outerToken + moves * 100_000;
-  /** Photos dropped on a folder of a folder-tree album move there, in that album only (CC-067). */
+  /** Photos dropped on an album, or on a folder of a folder-tree album, go in by the put-in rules, as a
+   * drop in the Albums tab does (CC-069, CC-073). */
   const dropPhotos = useCallback(
     async (to: NonNullable<Item["dropTo"]>, ids: number[]) => {
       const done = () => {
@@ -570,16 +573,11 @@ export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged
         onChanged?.();
       };
       try {
-        const r = await call("albums/set_album_folder", { album_id: to.albumId, photo_ids: ids, folder: to.folder });
-        if (!r.changed && r.failed.length) return notify(`Those photos could not be put in ${to.words}: ${reasonsWords(r.failed)}`, "warn");
-        if (!r.changed) return notify(`${ids.length === 1 ? "That photo is" : "Those photos are"} in ${r.name} already.`);
-        notify(`${folderPutWords(r, to.words)}${r.failed.length ? ` ${r.failed.length.toLocaleString()} could not be put there: ${reasonsWords(r.failed)}` : ""}`, r.failed.length ? "warn" : "done", {
-          label: "Undo",
-          run: () => void call("albums/undo_album_change", {}).then(done, (e) => fail(e, "Undo")),
-        });
-        done();
+        const target = await findTarget(to.albumId);
+        if (!target) return notify(`${to.words} could not be found. It may have been removed.`, "warn");
+        await putInAlbum(target, target.add_by === "folder" ? (to.folder ?? "") : null, ids, notify, fail, done);
       } catch (e) {
-        fail(e, "Move to album folder");
+        fail(e, "Add to album");
       }
     },
     [notify, fail, onChanged],

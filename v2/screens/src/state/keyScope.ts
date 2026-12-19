@@ -40,3 +40,15 @@ export const OWN_UNDO = ".compare-view, .iw-waiting, .ed-view";
 export function ownsUndo(): boolean {
   return document.querySelector(OWN_UNDO) !== null;
 }
+
+/**
+ * Ctrl+P (CC-073): the grids, the map's strip and the large view mark the key press they answered, so the
+ * app-wide fallback ("choose photos first") speaks only when none of them did, whichever heard it first.
+ */
+const printKeys = new WeakSet<Event>();
+export function tookPrintKey(e: Event): void {
+  printKeys.add(e);
+}
+export function printKeyTaken(e: Event): boolean {
+  return printKeys.has(e);
+}

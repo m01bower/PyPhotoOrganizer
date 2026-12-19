@@ -51,6 +51,9 @@ beforeEach(() => {
   engine.on("albums/get_album_cover", () => photo(1));
   engine.on("albums/list_recent_albums", () => page([]));
   engine.on("albums/list_album_folders", () => FOLDERS);
+  engine.on("albums/list_album_targets", () => [
+    { album_id: 4, name: NAME, parent_id: null, path: [NAME], depth: 0, membership: "filter", is_folder_tree: true, is_protected: false, add_by: "folder", tags: [], reason: null },
+  ]);
   engine.on("albums/set_album_folder", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [], folder: p.folder, name: String(p.folder).split("/").pop() || NAME }));
   engine.on("albums/undo_album_change", () => ({ album_id: 4, action: "folders", old_name: NAME, new_name: "moved", old_parent: null, new_parent: null, when: "", description: "" }));
   engine.on("settings/list_people", () => []);
@@ -213,6 +216,22 @@ describe("a folder-tree album in the Photos sidebar", () => {
     await waitFor(() => expect(lastFilter("filters/list_photos")).toContain('"kind":"album_folder"'));
     drop(within(side).getByText("Lake").closest(".node")!, [5]);
     await waitFor(() => expect(engine.callsTo("albums/set_album_folder")).toEqual([{ album_id: 4, photo_ids: [5], folder: "1957/(07) July/Lake" }]));
+    // the album's own line takes photos too: they go to its top folder (CC-069's put-in rules, CC-073)
+    drop(within(side).getByText(NAME).closest(".node")!, [6, 7]);
+    await waitFor(() => expect(engine.callsTo("albums/set_album_folder")[1]).toEqual({ album_id: 4, photo_ids: [6, 7], folder: "" }));
+  });
+
+  it("in the Photos grid a photo is what drags, not the whole grid; several chosen go together (CC-073)", async () => {
+    render(<App />);
+    const one = await screen.findByRole("gridcell", { name: /IMG_1001/ });
+    expect(one).toHaveAttribute("draggable", "true");
+    expect(document.querySelector(".grid-area")?.getAttribute("draggable")).not.toBe("true");
+    fireEvent.click(one);
+    fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1003/ }), { shiftKey: true });
+    const data: Record<string, string> = {};
+    const dataTransfer = { setData: (k: string, v: string) => (data[k] = v), setDragImage: () => undefined, effectAllowed: "" };
+    fireEvent.dragStart(screen.getByRole("gridcell", { name: /IMG_1002/ }), { dataTransfer });
+    expect(JSON.parse(data[DRAG_PHOTOS])).toEqual([1, 2, 3]);
   });
 });
 

@@ -75,6 +75,7 @@ export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_
 export type SameStep = "exact" | "normal" | "loose";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
 export type SetupKind = "archive" | "video" | "prior_revision" | "delete_vault";
+export type SidecarKeep = "photo" | "notes_file";
 export type SidecarKind = "xmp" | "aae" | "dop" | "cos" | "on1" | "pp3" | "takeout_json" | "picasa_ini" | "myb" | "iphone_render" | "other";
 export type SortField = "date_taken" | "date_added" | "file_name" | "rating" | "colour_label" | "date_score" | "file_size" | "original_folder";
 export type Source = "screen" | "job" | "import" | "web" | "mcp" | "migration" | "test";
@@ -2102,6 +2103,21 @@ export interface SidecarAction {
   action: "updated" | "copied_unchanged" | "companion_xmp" | "not_exported";
 }
 
+/** CC-074: what a photo and its notes file disagree on. notes_file is the file's name only (no folder). */
+export interface SidecarConflict {
+  photo_id: number;
+  notes_file: string | null;
+  fields: SidecarField[];
+}
+
+/** CC-074: one detail on which a photo and its notes file (sidecar) disagree, both values as display text. */
+export interface SidecarField {
+  field: string;
+  label: string;
+  photo_value: string | null;
+  notes_value: string | null;
+}
+
 export interface SidecarInfo {
   sidecar_id: number;
   kind: SidecarKind;
@@ -2121,6 +2137,13 @@ export interface SidecarLink {
   kind: string;
   strength: "locked" | "probable" | "weak";
   stale: boolean;
+}
+
+/** CC-074: a settled sidecar conflict. Pass merge_id to undo_merge; left are the details still open. */
+export interface SidecarSettled {
+  merge_id: number;
+  settled: string[];
+  left: string[];
 }
 
 /** One stack, as the grid's badge and the stack list show it. */
@@ -3002,6 +3025,8 @@ export interface ApiFunctions {
   "merge/get_duplicate_rules": { params: {  }; result: DuplicateRules };
   /** Open the compare view on a duplicate group, a similar group or a sidecar conflict. With kept photos given, it shows what the merge will do to them; with None, only the photos and their details. */
   "merge/get_merge_view": { params: { kind: MergeKind; target_id: number; kept_photo_ids?: number[] | null }; result: MergeView };
+  /** CC-074: what a photo and its notes file (the .xmp file beside it, made by programs such as Mylio or Lightroom) disagree on: each detail with the photo's value and the notes file's value, as read at import. */
+  "merge/get_sidecar_conflict": { params: { photo_id: number }; result: SidecarConflict };
   /** Every copy of a photo found at import, the kept one first, with why it was kept (never more than a few dozen). */
   "merge/list_copies": { params: { photo_id: number }; result: CopyChoice[] };
   /** Open duplicate groups (copies of the same picture) under the current duplicate rules, split into those with nothing to choose and those that need the operator; None gives both. */
@@ -3020,6 +3045,8 @@ export interface ApiFunctions {
   "merge/set_duplicate_rules": { params: { rules: DuplicateRules }; result: DuplicateRulesSaved };
   /** Keep another copy of a photo (Copies view: "the operator can keep another"). */
   "merge/set_kept_copy": { params: { photo_id: number; copy_id: number }; result: CopyChoice[] };
+  /** CC-074: settle some or all of a sidecar conflict, detail by detail (keep: field -> "photo" or "notes_file"). The photo's value keeps the photo as it is; the notes file's value goes on the photo and is queued for writing into its file. Nothing else is filled in (unlike approve_merge). When every detail that disagrees is settled the issue is cleared; {} clears an issue with nothing left to choose. */
+  "merge/set_sidecar_choice": { params: { photo_id: number; keep: Record<string, SidecarKeep> }; result: SidecarSettled };
   /** Replace archived photos with their better copies (today's upgrade path): the old file goes to the Prior Revision Archive, the photo ID stays, and the change is in MetadataUpgradeHistory. Photos whose date the operator corrected are never replaced. */
   "merge/start_metadata_upgrades": { params: { candidate_ids: number[] }; result: number };
   /** Settle every ticked group with nothing to choose: keep the copy the rules choose, fill in the blanks, add the folders and send the other copies to the delete vault. */
@@ -3350,6 +3377,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "jobs/get_job",
   "jobs/list_jobs",
   "merge/get_duplicate_rules",
+  "merge/get_sidecar_conflict",
   "merge/list_copies",
   "merge/list_duplicate_groups",
   "merge/list_metadata_resolutions",

@@ -52,7 +52,7 @@ import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
 import { BackupReminder } from "./settings/BackupReminder";
 import { JustImportedBanner } from "./import/JustImportedNote";
-import { topWindowOpen } from "./state/keyScope";
+import { printKeyTaken, topWindowOpen } from "./state/keyScope";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: the album screen's Export to a photo frame…
@@ -129,12 +129,12 @@ export const COMMAND_HOMES: Record<string, string> = {
  * now: [old menu, old item, new home]. Nothing is left without a home (a test opens each one).
  */
 export const OLD_MENU_HOMES: [string, string, string][] = [
-  ["Import", "Import…", "the Import tab (Ctrl+Shift+I)"],
+  ["Import", "Import…", "the Import tab (Ctrl+I)"],
   ["Import", "Waiting for approval", "the Import tab › Waiting for approval"],
   ["Import", "Import history", "the Import tab › Import history"],
-  ["Import", "Utilities…", "the Utilities tab"],
+  ["Import", "Utilities…", "the Utilities tab (Ctrl+U)"],
   ["Import", "Migrate from 2.x…", "the Import tab › Move over from PyPhotoOrganizer 2.x…"],
-  ["Review", "Photo grid", "the Photos tab"],
+  ["Review", "Photo grid", "the Photos tab (Ctrl+H)"],
   ["Review", "Large photo", "Space, double-click, or right-click a photo › Open large"],
   ["Review", "Needs review", "the sidebar's Review › Needs review"],
   ["Review", "Duplicates", "the sidebar's Review › Duplicates"],
@@ -150,7 +150,7 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Review", "Map", "the sidebar's Map, or M"],
   ["Review", "Delete marked photos…", "Trash: right-click a photo (one or several), Del or Ctrl+Del"],
   ["Review", "Delete vault", "Trash: the sidebar's Review › Trash › Delete vault"],
-  ["Albums", "Album editor…", "the Albums tab"],
+  ["Albums", "Album editor…", "the Albums tab (Ctrl+L)"],
   ["Albums", "New album…", "the Albums tab's New album and New smart album"],
   ["Albums", "Add to album…", "right-click a photo (one or several), or A"],
   ["Albums", "Save as album…", "the filter bar's Save as smart album"],
@@ -174,6 +174,8 @@ export function PhotoReview() {
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   /** D (Dates) with one photo: the details panel opens the date choice. */
   const [datesToken, setDatesToken] = useState(0);
+  /** Enter (Title, CC-073): the details panel puts the cursor in the Title field. */
+  const [titleToken, setTitleToken] = useState(0);
   const [large, setLarge] = useState<{ ids: number[]; start: number; back?: (last: number) => void } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dialog, setDialog] = useState<null | "keys">(null);
@@ -512,6 +514,11 @@ export function PhotoReview() {
       setShowDetails(true);
       setDatesToken((t) => t + 1);
     },
+    // Enter: the details panel (shown if it was hidden) puts the cursor in the Title (CC-073)
+    askTitle: () => {
+      setShowDetails(true);
+      setTitleToken((t) => t + 1);
+    },
   };
   const albumScreens = useAlbumScreens({
     selectedIds: targetIds(act),
@@ -561,7 +568,6 @@ export function PhotoReview() {
       let handled = true;
       if (ctrl && (e.key === "f" || e.key === "F")) setFilterWindow(true);
       else if (ctrl && (e.key === "k" || e.key === "K")) document.getElementById("search-box")?.focus();
-      else if (ctrl && e.shiftKey && (e.key === "i" || e.key === "I")) setImportView("start");
       else if (st.albumTab) return; // the Albums tab's grid has its own keys: none reach the Photos grid behind it
       else if (!ctrl && e.key === "?") setDialog("keys");
       else if (!ctrl && (e.key === "m" || e.key === "M")) openMap(false);
@@ -571,6 +577,35 @@ export function PhotoReview() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [grid.handleKey]);
+
+  // The tabs' keys (CC-073), from any tab: Ctrl+H Photos ("Home"), Ctrl+L Albums, Ctrl+I Import, Ctrl+U Utilities.
+  // Not while typing, while a window over the screen has the keyboard, or in the large view, editor or compare.
+  // Ctrl+P (Print) is the grids' own; anywhere else it says where to print from.
+  const goToRef = useRef<(p: Place) => void>(() => undefined);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      if (isTyping(e.target) || topWindowOpen() || keyState.current.large) return;
+      if (document.querySelector(".popover, .modal-back, .al-pop-back, .compare-view, .ed-view, .uw-view, .similar-back")) return;
+      const k = e.key.toLowerCase();
+      const to: Place | null = k === "h" ? "photos" : k === "l" ? "albums" : k === "i" ? "import" : k === "u" ? "utilities" : null;
+      if (to && e.shiftKey) return; // Ctrl+Shift+I is no longer Import (CC-073): the plain Ctrl keys only
+      if (to) {
+        e.preventDefault();
+        goToRef.current(to);
+      } else if (k === "p" && !e.shiftKey) {
+        // Said only when no grid, strip or large view took Ctrl+P (they may hear the key after this listener):
+        // the Import and Utilities tabs, the album wall, nothing chosen. The browser's own print never opens.
+        e.preventDefault();
+        const ev = e;
+        setTimeout(() => {
+          if (!printKeyTaken(ev)) notify("Choose photos in Photos or in an album first, then press Ctrl+P to print them.");
+        }, 0);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notify]);
 
 
   const rotate = (ids: number[]) => {
@@ -591,6 +626,7 @@ export function PhotoReview() {
     else if (p === "utilities") utilitiesScreens.open();
   };
 
+  goToRef.current = goTo;
   commandsRef.current = {
     "view.grid": () => goTo("photos"),
     "albums.editor": () => goTo("albums"),
@@ -732,6 +768,7 @@ export function PhotoReview() {
             selection={selection}
             folded={folds.folded}
             grouped={view.groupBy.length > 0}
+            draggablePhotos
             {...grid.gridProps}
             onOpen={(id) => openLarge(id)}
             onFold={folds.toggle}
@@ -762,6 +799,7 @@ export function PhotoReview() {
           onChanged={(ids) => void refreshPhotos(ids)}
           issueNav={issueNav}
           datesToken={datesToken}
+          titleToken={titleToken}
         />
       )}
       {large && (
@@ -771,8 +809,8 @@ export function PhotoReview() {
           marks={marks}
           onChanged={(ids) => void refreshPhotos(ids)}
           onDelete={(id) => deleteScreens.openDeleteMarked([id])}
-          onTitle={(id) => grid.openTitle([id])}
           onFileInfo={(id) => grid.openFileInfo([id])}
+          onPrint={(id) => grid.openPrint([id])}
           onClose={(last) => {
             setLarge(null);
             if (large.back) return large.back(last); // opened from the map: back to the map as it was

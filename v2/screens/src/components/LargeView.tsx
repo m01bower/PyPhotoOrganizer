@@ -3,15 +3,15 @@
  * it, Esc or Space goes back. Arrow keys, the side arrows or the strip step through the photos (only
  * the selected ones when several are selected). Ctrl + / Ctrl − zoom, Ctrl 0 fits, double-click
  * jumps to 300%, drag moves. 1–5, 0, F, X mark the photo shown; D opens its date choice in the details;
- * I its title and caption; Ctrl+I all its file information; R turns it; E edits it; Del offers it for
- * deleting (CC-071). The photo's title, when it has one, is the top bar's name.
+ * Enter puts the cursor in its Title in the details; I shows all its file information; Ctrl+P prints it;
+ * R turns it; E edits it; Del offers it for deleting (CC-071, CC-073). The photo's title, when it has one, is the top bar's name.
  * The thin top bar: Back to photos, the photo's name, date and place, its issue as a coloured
  * button, n of m, zoom, Details and Open in its own window. The marks sit on the photo in the
  * grid's corners. Behind the photo follows the theme (D-42).
  */
 import {
   Calendar, ChevronLeft, ChevronRight, ExternalLink, Heart, Info, Pencil, RotateCw, SquarePlus, Trash2, TriangleAlert, Wand2,
-  Type, X, ZoomIn, ZoomOut,
+  Printer, Type, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { call, photoImage } from "../api/client";
@@ -23,7 +23,7 @@ import type { Marks } from "../state/useMarks";
 import { Colours, DetailsPanel, Stars, runMenu, useQuickEdits } from "./DetailsPanel";
 import { takenWords } from "./IssuesBox";
 import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
-import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, tookPrintKey, topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "./CloseButton";
 import { VideoPlayer } from "./VideoPlayer";
 import { openOwnWindow } from "../viewer/ownWindow";
@@ -50,19 +50,21 @@ interface Props {
   onChanged: (ids: number[]) => void;
   /** Del: go back to the photos and offer this one in Delete marked photos. */
   onDelete?: (id: number) => void;
-  /** I: Title & caption… for this photo. */
-  onTitle?: (id: number) => void;
-  /** Ctrl+I: All file information for this photo. */
+  /** I: All file information for this photo. */
   onFileInfo?: (id: number) => void;
+  /** Ctrl+P: Print… this photo (CC-073). */
+  onPrint?: (id: number) => void;
 }
 
-export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, onTitle, onFileInfo }: Props) {
+export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, onFileInfo, onPrint }: Props) {
   usePhotoStoreVersion();
   const [current, setCurrent] = useState(startId);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [details, setDetails] = useState(false);
   const [datesToken, setDatesToken] = useState(0);
+  /** Enter: the details open with the cursor in the Title (CC-073). */
+  const [titleToken, setTitleToken] = useState(0);
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -129,6 +131,12 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
     [current, onClose],
   );
 
+  /** Enter: the details open with the cursor in the Title. */
+  const askTitle = useCallback(() => {
+    setDetails(true);
+    setTitleToken((t) => t + 1);
+  }, []);
+
   /** D: the details open on the date choice (Another date in the Issues box, or Correct date). */
   const correctDate = useCallback(() => {
     setDetails(true);
@@ -144,7 +152,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      // A window over the view (Title & caption…, All file information) has the keyboard.
+      // A window over the view (All file information, Print) has the keyboard.
       if (topWindowOpen() || keepsOwnKeys(e) || document.querySelector(".modal-back") || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
       // A playing video keeps Space (play and pause) and the arrows (jump back and on) for itself; Esc still goes back.
       if (target?.tagName === "VIDEO" && (e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
@@ -154,7 +162,10 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
       if (ctrl && (e.key === "+" || e.key === "=")) setZoomStep(1);
       else if (ctrl && (e.key === "-" || e.key === "_")) setZoomStep(-1);
       else if (ctrl && e.key === "0") setZoomStep(0);
-      else if (ctrl && !e.shiftKey && (e.key === "i" || e.key === "I") && onFileInfo) onFileInfo(current);
+      else if (ctrl && !e.shiftKey && (e.key === "p" || e.key === "P") && onPrint) {
+        tookPrintKey(e);
+        onPrint(current);
+      }
       else if (ctrl) handled = false;
       else if (e.key === "Escape" || e.key === " ") onClose(current);
       else if (e.key === "ArrowRight" || e.key === "ArrowDown") go(1);
@@ -165,7 +176,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
       else if (e.key === "f" || e.key === "F") void marks.toggleFavourite(one);
       else if (e.key === "x" || e.key === "X") void marks.toggleRedX(one);
       else if (e.key === "d" || e.key === "D") correctDate();
-      else if ((e.key === "i" || e.key === "I") && onTitle) onTitle(current);
+      else if ((e.key === "i" || e.key === "I") && onFileInfo) onFileInfo(current);
+      else if (e.key === "Enter" && !e.shiftKey && !(target?.closest?.("button, a"))) askTitle();
       else if (e.key === "r" || e.key === "R") void quickEdit("Rotate", one);
       else if (e.key === "e" || e.key === "E") thenMenu("review.edit");
       else if (e.key === "Delete") del();
@@ -177,7 +189,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [current, go, ids.length, marks, onClose, setZoomStep, correctDate, quickEdit, thenMenu, del, onTitle, onFileInfo]);
+  }, [current, go, ids.length, marks, onClose, setZoomStep, correctDate, quickEdit, thenMenu, del, askTitle, onFileInfo, onPrint]);
 
   const stripStart = Math.max(0, at - STRIP_EACH_SIDE);
   const strip = ids.slice(stripStart, at + STRIP_EACH_SIDE + 1);
@@ -340,6 +352,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
             issueNav={issueNav}
             inLarge
             datesToken={datesToken}
+            titleToken={titleToken}
           />
         )}
       </div>
@@ -377,9 +390,17 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
           <Pencil size={14} aria-hidden="true" /> Edit <span className="kbd">E</span>
         </button>
         <span className="spacer" />
-        {onTitle && (
-          <button className="btn ghost" onClick={() => onTitle(current)}>
-            <Type size={14} aria-hidden="true" /> Title <span className="kbd">I</span>
+        <button className="btn ghost" onClick={askTitle}>
+          <Type size={14} aria-hidden="true" /> Title <span className="kbd">Enter</span>
+        </button>
+        {onFileInfo && (
+          <button className="btn ghost" onClick={() => onFileInfo(current)} title="All file information: every field in the photo's file">
+            <Info size={14} aria-hidden="true" /> Information <span className="kbd">I</span>
+          </button>
+        )}
+        {onPrint && (
+          <button className="btn ghost" onClick={() => onPrint(current)}>
+            <Printer size={14} aria-hidden="true" /> Print <span className="kbd">Ctrl+P</span>
           </button>
         )}
         <button className="btn ghost" onClick={correctDate}>

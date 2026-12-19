@@ -158,9 +158,13 @@ def _gps(db: Database, pid: int, t: Target) -> dict[str, Any]:
 def _title_caption(db: Database, pid: int, t: Target) -> dict[str, Any]:
     row = db.query_one("SELECT title, caption FROM PhotoFields WHERE photo_id = ?", (pid,))
     title, caption = (row["title"], row["caption"]) if row else (None, None)
+    # CC-073: XMP-dc:Title is the master; the same text goes to IPTC Object Name and Windows' XPTitle (Explorer's
+    # Title box), so every program reads one title. Written only when the operator edits the title or caption.
     out = {"XMP-dc:Title": title, "XMP-dc:Description": caption}
     if t.iptc:
         out.update({"IPTC:ObjectName": title, "IPTC:Caption-Abstract": caption})
+    if t.exif and not t.heif:
+        out["EXIF:XPTitle"] = title
     return out
 
 

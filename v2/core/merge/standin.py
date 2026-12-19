@@ -22,7 +22,8 @@ from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId
 from core.db.connection import utc_now
 from core.merge.service import (CopyChoice, DuplicateGroupSummary, DuplicateListKind, DuplicateRules,
                                 DuplicateRulesSaved, MergeKind, MergeResult, MergeView, MetadataResolution,
-                                SettlePreview, UpgradeCandidate)
+                                SettlePreview, SidecarConflict, SidecarKeep, SidecarSettled,
+                                UpgradeCandidate)
 from core.shared import fakes, features, runtime
 from core.contracts.shapes import StepProgress  # CC-001
 
@@ -459,10 +460,59 @@ def undo_merge(ctx: RequestContext, merge_id: int) -> BatchResult:
             _st["groups"][gid]["status"] = status
         for pid in rec["sidecars"]:
             _st["sidecars"][pid]["open"] = True
+        if rec.get("sidecar_fields"):
+            pid, fields = rec["sidecar_fields"]
+            _st["sidecars"][pid]["fields"] = fields
         if rec["links"]:
             _st["links"].pop()
         rec["undone"] = True
         return {"changed": len(set(rec["vaulted"]) | set(rec["meta"])), "failed": []}
+
+
+def get_sidecar_conflict(ctx: RequestContext, photo_id: PhotoId) -> SidecarConflict:
+    view = _view("sidecar_conflict", photo_id, None, None)
+    sc = _st["sidecars"][photo_id]
+    named = sc.get("fields")
+    rows = []
+    for d in view["differences"]:
+        if named is not None and d["field"] not in named:
+            continue
+        mine = next((o["value"] for o in d["options"] if o["source"] == _source(photo_id)), None)
+        theirs = next((o["value"] for o in d["options"] if o["source"].startswith("sidecar:")), None)
+        rows.append({"field": d["field"], "label": d["label"], "photo_value": mine, "notes_value": theirs})
+    return {"photo_id": photo_id, "notes_file": sc["file_name"], "fields": rows}  # type: ignore[typeddict-item]
+
+
+def set_sidecar_choice(ctx: RequestContext, photo_id: PhotoId, keep: dict[str, SidecarKeep]) -> SidecarSettled:
+    if not isinstance(keep, dict) or any(v not in ("photo", "notes_file") for v in keep.values()):
+        raise invalid("keep", "field -> 'photo' or 'notes_file'")
+    with fakes.lock():
+        open_rows = {r["field"]: r for r in get_sidecar_conflict(ctx, photo_id)["fields"]}
+        unknown = [f for f in keep if f not in open_rows]
+        if unknown:
+            raise invalid("keep", f"{', '.join(unknown)}: not a detail that disagrees")
+        if not keep and open_rows:
+            raise invalid("keep", "choose the photo's or the notes file's value for at least one detail")
+        sc = _st["sidecars"][photo_id]
+        rec = _new_record()
+        rec["meta"][photo_id] = copy.deepcopy(_st["meta"][photo_id])
+        rec["resolutions"][photo_id] = len(_st["resolutions"].get(photo_id, []))
+        rec["sidecar_fields"] = (photo_id, sc.get("fields"))
+        now = utc_now()
+        for f, which in keep.items():
+            value = sc["meta"].get(f) if which == "notes_file" else _st["meta"][photo_id].get(f)
+            if which == "notes_file":
+                _st["meta"][photo_id][f] = value
+            _st["resolutions"].setdefault(photo_id, []).append(
+                {"field": f, "value": value, "source_kind": "operator",
+                 "source_label": f"sidecar:{sc['sidecar_id']}" if which == "notes_file" else _source(photo_id),
+                 "rule": "operator", "decided": now})
+        left = [f for f in open_rows if f not in keep]
+        sc["fields"] = left
+        if not left:
+            sc["open"] = False
+            rec["sidecars"].append(photo_id)
+    return {"merge_id": rec["merge_id"], "settled": list(keep), "left": left}
 
 
 def _check_groups(group_ids: list[int]) -> list[int]:

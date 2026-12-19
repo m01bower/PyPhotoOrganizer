@@ -135,19 +135,21 @@ Change to Spec 3: filters used to combine only with "and". They now combine with
 
 ### Details panel
 
-Boxed, folding sections that follow the selected photo:
+Boxed, folding sections that follow the selected photo. **Changed on 19 December 2026 (CC-073)** so the panel fits without scrolling, in this order:
 
 | Section | What it holds | Starts |
 |---|---|---|
-| Issues | Shown only when the photo has an issue, above everything else | Open |
-| Preview | The photo, with zoom and a button to open it in its own window | Always shown |
-| Dates | The date, its score, where it came from, Accept date, Correct date | Open (folded while there is a date issue, since the Issues box covers it) |
-| Marks | Stars, colour labels, Favourite, Red X | Open |
-| Quick edits | Quick Fix, Red-eye, Straighten, Rotate, Edit | Open |
-| Location, Tags, Albums | Current values, with links to add | Open |
-| Copies, File and camera | A short summary in the heading; "Also found in" after a merge | Folded |
+| Preview | The photo (Red X drawn on it), with zoom and a button to open it in its own window | Always shown |
+| Marks bar | Stars, colour labels, Favourite (heart) and Red X, right under the photo (replaces the Marks section) | Always shown |
+| Title and Caption | Edited in place; Enter keeps, Esc puts back | Always shown |
+| Date | The date, its score, where it came from, Accept date, Correct date | Open only while the date needs checking; folded once settled, with the date and a tick in its heading |
+| Issues | Shown only when the photo has an open issue | Open |
+| Quick edits | Quick Fix, Red-eye, Straighten, Rotate, Edit | Open (stays where it was) |
+| Location, Tags, Albums, Copies | A short summary in the heading | Folded |
+| Information (was "File and camera") | File, size, camera, lens, where it came from, the Open original / archive copy links | Folded |
+| All file information… | A link at the very bottom (I) | Always shown |
 
-**Several photos selected:** the panel switches to a short version for the selection. Stars and colour labels wait for **Apply to N photos**; Favourite and Red X happen at once. The **selection bar** at the bottom appears only when two or more photos are selected.
+**Several photos selected:** the same order for all of them: the marks bar (at once, with Undo), one **Title** and **Caption** for all ("3 of 10 already have a title"; when some have a different one, "Replace titles?" asks: Cancel, Only the N without a title, or Replace on all), **Date** (One date for all N…, D), Issues, Quick edits, **Tags** (+ Tag for all N) and All file information…. There is no selection bar; the right-click menu has every action.
 
 ### Issues box
 
@@ -160,7 +162,7 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 | Dates disagree | Which date is right? Each date with its source; a bad one is flagged, such as "Clock never set" |
 | No date of its own | Is one of these clues right? Or another date (day, month or year), or No date |
 | Date needs a quick look | Is this right? |
-| Photo and its notes file (.xmp) disagree | Which details are right? |
+| Photo and its notes file disagree | Each detail that differs, with what the photo says and what the notes file beside it says; Keep the photo's or Keep the notes file's, per detail or for all, with Undo (CC-074). "Notes file" is explained once: the .xmp file beside the photo, made by programs such as Mylio |
 | Places disagree | Which place is right? |
 | Before 1900 | Is this year right? |
 | Nothing says when it was taken | Enter a day, a month or a year, or No date |
@@ -186,8 +188,11 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 | Go back | Esc or Space |
 | Next or previous | Arrow keys, the side arrows, or the strip of small photos at the bottom |
 | Zoom | Ctrl + and Ctrl −; Ctrl 0 fits the screen; double-click jumps to 100%; drag to move |
-| Mark | 1–5, F, D |
-| Details | I |
+| Mark | 1–5, F, X |
+| Title | Enter (opens the details with the cursor in the Title) |
+| Dates | D |
+| All file information | I |
+| Print | Ctrl+P |
 
 - The thin bar at the top holds Back to photos, the photo's name, zoom and Details. The photo strip is at the bottom.
 - The marks are on the photo itself, in the same corners as in the grid, and can be clicked there. Unset marks appear when pointing at the photo.
@@ -195,6 +200,27 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 - With several photos selected, the view steps only through those photos; marks apply to the photo shown, and the selection is still there on return.
 
 ![Large view, details open, with issues](screens/LargePhotoIssue.jpg)
+
+## Print
+
+Added on 19 December 2026 (CC-073). Print is for a photo or a few to put on the fridge or send to a relative who has no computer, so it stays simple and uses the computer's own print window for the printer, paper size and copies.
+
+**Now (built):**
+
+- **Print…** is on the right-click menu and on `Ctrl+P` in every grid (Photos, an album, the map's strip) and in the large view.
+- A Print window shows the pages to come: one photo on each page, filling it, turned to fit (a wide photo on a landscape page, a tall one on a portrait page), with a page number under each.
+- **Title under each photo** (a big tick box, kept for next time) prints the photo's title under it; photos with no title print without a line.
+- **Print…** opens the computer's print window. The full-size picture prints; when its disk is not connected, the large preview prints instead. At most 200 photos at a time.
+
+**Later (designed, not built):**
+
+| Choice | What it does |
+|---|---|
+| Photos on a page | 1 (now), 2, 4 or 6, in a grid with even margins; each photo turned to suit its cell |
+| Contact sheet | Many small photos (for example 5 × 6) with the file name or title under each, for picking which to print large |
+| Under each photo | Nothing, the title, the title and date, or the caption |
+| Paper and margins | Normal or no margins (borderless where the printer can); A4 or Letter comes from the print window |
+| Send instead of print | Save as PDF to e-mail (the computer's print window already offers this on most systems) |
 
 ## Compare copies and similar photos
 

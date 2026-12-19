@@ -59,6 +59,10 @@ describe("the details panel's dates", () => {
     library();
     render(<App />);
     fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1001/ }));
+    // settled: the Date section is folded (CC-073); opened, it says so
+    const date = await within(details()).findByRole("button", { name: "Date" });
+    await waitFor(() => expect(date).toHaveAttribute("aria-expanded", "false"));
+    fireEvent.click(date);
     expect(await within(details()).findByText(/Date settled: nothing to check/)).toBeInTheDocument();
     expect(within(details()).queryByRole("button", { name: "Accept date" })).toBeNull();
     expect(within(details()).queryByRole("button", { name: "Correct date" })).toBeNull();
@@ -73,6 +77,10 @@ describe("the details panel's dates", () => {
     const counted = engine.callsTo("filters/list_tree_nodes").length;
     fireEvent.click(accept);
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [2], use_suggestion: true }]));
+    // once settled, the Date section folds (CC-073)
+    const date = within(details()).getByRole("button", { name: "Date" });
+    await waitFor(() => expect(date).toHaveAttribute("aria-expanded", "false"));
+    fireEvent.click(date);
     expect(await within(details()).findByText(/Date settled: nothing to check/)).toBeInTheDocument();
     expect(within(details()).queryByRole("button", { name: "Accept date" })).toBeNull();
     await waitFor(() => expect(engine.callsTo("filters/list_tree_nodes").length).toBeGreaterThan(counted));

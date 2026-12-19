@@ -545,11 +545,11 @@ describe("Import history", () => {
 });
 
 describe("from Photo Review", () => {
-  it("Ctrl+Shift+I opens the Import window and × closes it", async () => {
+  it("Ctrl+I opens the Import window (CC-073) and × closes it", async () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "I", ctrlKey: true, shiftKey: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", ctrlKey: true }));
     });
     expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close the Import window" }));
@@ -561,7 +561,7 @@ describe("from Photo Review", () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "I", ctrlKey: true, shiftKey: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", ctrlKey: true }));
     });
     fireEvent.click(await screen.findByRole("button", { name: /Open Utilities/ }));
     expect(await screen.findByRole("dialog", { name: "Utilities" })).toBeInTheDocument();

@@ -4,8 +4,9 @@
  * click, Shift+click and Ctrl+click select, the arrow keys move (Shift extends), Ctrl+A selects
  * all, Space or double-click opens the large view, and the large view's Back returns here with
  * the selection and the scroll as they were (the panel stays open behind it). Right-click gives
- * the grid's menu; 0-5, F and X mark the selection as in the grid; D corrects the date, T tags, I gives the
- * title and caption, Ctrl+I all file information, as in the grid (CC-071).
+ * the grid's menu; 0-5, F and X mark the selection as in the grid; D corrects the date, T tags, Enter gives the
+ * title and caption (the strip has no right panel, so the Title and caption window), I all file
+ * information, Ctrl+P print, as in the grid (CC-071, CC-073).
  */
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ColourLabel, PhotoSummary } from "../api/types";
@@ -16,13 +17,14 @@ import { PhotoMenu } from "../components/Dialogs";
 import { TagDialog } from "../components/TagDialog";
 import { TitleDialog } from "../components/TitleCaption";
 import { FileInfoWindow } from "../components/FileInfoWindow";
+import { PrintWindow } from "../components/PrintWindow";
 import { PhotoCell } from "../components/PhotoCell";
 import { CELL_WIDTH, type GridSize } from "../components/PhotoGrid";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "../state/selection";
 import type { Marks } from "../state/useMarks";
-import { topWindowOpen } from "../state/keyScope";
+import { tookPrintKey, topWindowOpen } from "../state/keyScope";
 
 const GAP = 6;
 const PAD = 10;
@@ -56,6 +58,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
   const [tagging, setTagging] = useState<number[] | null>(null);
   const [titling, setTitling] = useState<number[] | null>(null);
   const [info, setInfo] = useState<number[] | null>(null);
+  const [printing, setPrinting] = useState<number[] | null>(null);
   /** Photos changed (turned, tagged): their cells show it at once. */
   const refreshPhotos = async (ids: number[]) => {
     const details = await Promise.all(ids.slice(0, 60).map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
@@ -111,7 +114,10 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
       const ids = targetIds(s);
       let handled = true;
       if (ctrl && (e.key === "a" || e.key === "A")) setSel(selectMany(all));
-      else if (ctrl && !e.shiftKey && (e.key === "i" || e.key === "I") && ids.length) setInfo(ids);
+      else if (ctrl && !e.shiftKey && (e.key === "p" || e.key === "P") && ids.length) {
+        tookPrintKey(e);
+        setPrinting(ids);
+      }
       else if (ctrl) handled = false;
       else if (e.key === "ArrowRight") setSel((x) => moveFocus(x, all, 1, e.shiftKey));
       else if (e.key === "ArrowLeft") setSel((x) => moveFocus(x, all, -1, e.shiftKey));
@@ -123,7 +129,8 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
       else if ((e.key === "x" || e.key === "X") && ids.length) void marks.toggleRedX(ids);
       else if ((e.key === "d" || e.key === "D") && ids.length) setDating(ids);
       else if ((e.key === "t" || e.key === "T") && ids.length) setTagging(ids);
-      else if ((e.key === "i" || e.key === "I") && ids.length) setTitling(ids);
+      else if ((e.key === "i" || e.key === "I") && ids.length) setInfo(ids);
+      else if (e.key === "Enter" && !e.shiftKey && ids.length && !t?.closest?.("button, a")) setTitling(ids);
       else handled = false;
       if (handled) e.preventDefault();
     };
@@ -199,6 +206,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
             tag: () => setTagging(ctxIds),
             titleCaption: () => setTitling(ctxIds),
             fileInfo: () => setInfo(ctxIds),
+            print: () => setPrinting(ctxIds),
             deselect: () => setSel(EMPTY_SELECTION),
           }}
         />
@@ -207,6 +215,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
       {tagging && <TagDialog ids={tagging} onClose={() => setTagging(null)} onDone={(ids) => void refreshPhotos(ids)} />}
       {titling && <TitleDialog ids={titling} onClose={() => setTitling(null)} onDone={(ids) => void refreshPhotos(ids)} />}
       {info && <FileInfoWindow ids={info} onClose={() => setInfo(null)} />}
+      {printing && <PrintWindow ids={printing} onClose={() => setPrinting(null)} />}
       {album && <AddToAlbum ids={album} onClose={() => setAlbum(null)} onDone={() => undefined} />}
     </>
   );

@@ -30,6 +30,9 @@ interface Props {
   onClick?: (id: number, e: MouseEvent) => void;
   onDoubleClick?: (id: number) => void;
   onContextMenu?: (id: number, e: MouseEvent) => void;
+  /** The photo can be dragged onto an album or a folder (CC-073): the cell itself is the drag source, so the
+   * picture under the pointer moves, never the whole grid. */
+  draggable?: boolean;
 }
 
 /**
@@ -100,7 +103,7 @@ export function useShowTitles(): boolean {
   return useSyncExternalStore(subscribeShowTitles, readShowTitles);
 }
 
-function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = true, onClick, onDoubleClick, onContextMenu }: Props) {
+function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = true, onClick, onDoubleClick, onContextMenu, draggable = false }: Props) {
   const showTitles = useShowTitles();
   if (!photo) {
     return <div className="cell loading" aria-label="Loading photo" />;
@@ -114,6 +117,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
       aria-selected={selected}
       aria-label={label}
       data-photo-id={photoId}
+      draggable={draggable || undefined}
       onClick={(e) => onClick?.(photoId, e)}
       onDoubleClick={() => onDoubleClick?.(photoId)}
       onContextMenu={(e) => onContextMenu?.(photoId, e)}

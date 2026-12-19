@@ -1,10 +1,12 @@
 /**
  * A photo's title and caption (CC-071), quick as tags (Picasa's way):
- * - TitleFields: the top of the details panel. Click and type; Enter keeps it, Esc puts it back. With
- *   several photos chosen, what is typed goes on all of them; "Different titles" when they differ.
- * - TitleDialog: right-click › Title & caption… (key I), for one photo or many.
- * Both save through ratings.set_photo_text (one Undo step); the text is written into the files as
- * XMP-dc:Title and IPTC Object Name (the caption as the description), like tags, by the write job.
+ * - TitleFields: under the photo in the details panel (CC-073). Enter in a grid puts the cursor in the Title;
+ *   type, Enter keeps it, Esc puts it back. With several photos chosen, what is typed goes on all of them;
+ *   when some already have one, it says so ("3 of 10 already have a title") and asks before replacing them
+ *   (Replace all, or only the photos without one).
+ * - TitleDialog: where there is no right panel (the map's strip), for one photo or many.
+ * Both save through ratings.set_photo_text (one Undo step); the write job writes the title into the files as
+ * XMP-dc:Title (the master), IPTC Object Name and Windows' XPTitle (the caption as the description), CC-073.
  */
 import { Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +15,19 @@ import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import { reasonsWords } from "../state/failureWords";
 import { Modal } from "./Dialogs";
+
+/** How many of these photos have a value already (and how many of them differ from `text`). */
+export function haveText(ids: number[], field: TextField, text = ""): { have: number; differ: number } {
+  let have = 0;
+  let differ = 0;
+  for (const id of ids) {
+    const v = (photoStore.get(id)?.[field] ?? "").trim();
+    if (!v) continue;
+    have++;
+    if (v !== text.trim()) differ++;
+  }
+  return { have, differ };
+}
 
 export type TextField = "title" | "caption";
 const WORDS: Record<TextField, { one: string; many: string; most: number }> = {
@@ -69,36 +84,62 @@ export function useSaveText(onChanged: (ids: number[]) => void) {
   };
 }
 
-/** One line of text that is edited in place: click, type, Enter keeps it, Esc puts it back. */
-function InPlace({ field, ids, onChanged, multiline = false }: { field: TextField; ids: number[]; onChanged: (ids: number[]) => void; multiline?: boolean }) {
+/** One line of text that is edited in place: click, type, Enter keeps it, Esc puts it back. `focusToken`: a
+ * change puts the cursor in it (Enter in a grid, CC-073). With several photos, replacing a value some of them
+ * already have is asked first. */
+function InPlace({ field, ids, onChanged, multiline = false, focusToken = 0 }: { field: TextField; ids: number[]; onChanged: (ids: number[]) => void; multiline?: boolean; focusToken?: number }) {
   usePhotoStoreVersion();
   const save = useSaveText(onChanged);
   const shared = sharedText(ids, field);
   const [text, setText] = useState(shared.text);
   const [editing, setEditing] = useState(false);
+  /** Several photos, some with a value already: replace theirs too, or only fill the empty ones? */
+  const [asking, setAsking] = useState<{ value: string; have: number } | null>(null);
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const key = ids.join(",");
   useEffect(() => {
     if (!editing) setText(shared.text);
   }, [shared.text, editing, key]);
   useEffect(() => setEditing(false), [key]);
+  useEffect(() => {
+    if (!focusToken || !ref.current) return;
+    const el = ref.current;
+    el.focus();
+    el.setSelectionRange?.(el.value.length, el.value.length);
+  }, [focusToken]);
   const words = WORDS[field];
+  const n = ids.length;
+  const { have } = haveText(ids, field);
   const placeholder = shared.different
-    ? `Different ${words.many}: type to give all ${ids.length} the same ${words.one}`
+    ? `Different ${words.many}: type to give all ${n} the same ${words.one}`
     : field === "title"
-      ? ids.length > 1 ? `Add a title to all ${ids.length}` : "Add a title"
-      : ids.length > 1 ? `Add a caption to all ${ids.length}` : "Add a caption";
+      ? n > 1 ? `Add a title to all ${n}` : "Add a title"
+      : n > 1 ? `Add a caption to all ${n}` : "Add a caption";
   const keep = async () => {
     setEditing(false);
     if (text.trim() === shared.text.trim() && !shared.different) return;
     if (shared.different && !text.trim()) return; // nothing typed: each keeps its own
+    if (n > 1 && text.trim()) {
+      const { differ } = haveText(ids, field, text);
+      if (differ > 0) return setAsking({ value: text, have: differ });
+    }
     if (!(await save(ids, { [field]: text }))) setText(shared.text);
   };
+  const answer = async (how: "all" | "empty" | "cancel") => {
+    const a = asking;
+    setAsking(null);
+    if (!a || how === "cancel") return setText(shared.text);
+    const to = how === "all" ? ids : ids.filter((id) => !(photoStore.get(id)?.[field] ?? "").trim());
+    if (!to.length) return setText(shared.text);
+    if (!(await save(to, { [field]: a.value }))) setText(shared.text);
+  };
   const common = {
+    ref,
     className: `input text-in-place ${field}${shared.different && !editing ? " different" : ""}`,
     "aria-label": field === "title" ? "Title" : "Caption",
     placeholder,
     value: text,
-    title: field === "title" ? "The photo's title. Click and type; Enter keeps it, Esc puts it back." : "The photo's caption. Click and type; Enter keeps it (Shift+Enter for a new line), Esc puts it back.",
+    title: field === "title" ? "The photo's title. Click and type (or press Enter in the grid); Enter keeps it, Esc puts it back." : "The photo's caption. Click and type; Enter keeps it (Shift+Enter for a new line), Esc puts it back.",
     onFocus: () => setEditing(true),
     onBlur: () => void keep(),
     onChange: (e: { target: { value: string } }) => setText(e.target.value),
@@ -117,20 +158,55 @@ function InPlace({ field, ids, onChanged, multiline = false }: { field: TextFiel
       }
     },
   };
-  return multiline ? <textarea rows={text.length > 60 ? 3 : 1} {...common} /> : <input {...common} />;
+  return (
+    <>
+      {n > 1 && have > 0 && (
+        <div className="text-have muted small">
+          {have === n ? `All ${n} have a ${words.one}` : `${have} of ${n} already have a ${words.one}`}
+        </div>
+      )}
+      {multiline ? <textarea rows={text.length > 60 ? 3 : 1} {...common} /> : <input {...common} />}
+      {asking && (
+        <Modal title={field === "title" ? "Replace titles?" : "Replace captions?"} onClose={() => void answer("cancel")} className="replace-dialog"
+          foot={
+            <>
+              <button className="btn ghost" onClick={() => void answer("cancel")}>
+                Cancel
+              </button>
+              {asking.have < n && (
+                <button className="btn" onClick={() => void answer("empty")}>
+                  Only the {n - haveText(ids, field).have} without a {words.one}
+                </button>
+              )}
+              <button className="btn primary" autoFocus onClick={() => void answer("all")}>
+                Replace on all {n}
+              </button>
+            </>
+          }
+        >
+          <p className="big-text">
+            {asking.have} of the {n} photos already {asking.have === 1 ? "has" : "have"} a different {words.one}.
+          </p>
+          <p>
+            Give all {n} the {words.one} “{asking.value.trim()}”? The {words.many} they have now are replaced. Undo takes it back.
+          </p>
+        </Modal>
+      )}
+    </>
+  );
 }
 
-/** The details panel's title and caption, at the top of the panel. */
-export function TitleFields({ ids, onChanged }: { ids: number[]; onChanged: (ids: number[]) => void }) {
+/** The details panel's title and caption, under the photo. `focusToken`: Enter in a grid (CC-073). */
+export function TitleFields({ ids, onChanged, focusToken = 0 }: { ids: number[]; onChanged: (ids: number[]) => void; focusToken?: number }) {
   return (
     <section className="title-fields" aria-label="Title and caption">
-      <InPlace field="title" ids={ids} onChanged={onChanged} />
+      <InPlace field="title" ids={ids} onChanged={onChanged} focusToken={focusToken} />
       <InPlace field="caption" ids={ids} onChanged={onChanged} multiline />
     </section>
   );
 }
 
-/** Right-click › Title & caption… (I): both fields for every chosen photo. */
+/** The Title and caption window: both fields for every chosen photo (where there is no right panel). */
 export function TitleDialog({ ids, onClose, onDone }: { ids: number[]; onClose: () => void; onDone: (ids: number[]) => void }) {
   const save = useSaveText(onDone);
   const [title] = useState(() => sharedText(ids, "title"));

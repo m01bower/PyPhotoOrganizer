@@ -182,3 +182,9 @@
 .compare-bar.leave { border-top-color: var(--amber); }
 .compare-bar .spacer { flex: 1; }
 .compare-bar .btn.big { font-size: 16px; min-height: 44px; padding: 8px 18px; }
+
+/* The "How alike" slider (CC-073): plain words at both ends and for the chosen stop. */
+.how-alike { display: flex; flex-direction: column; gap: 4px; max-width: 420px; }
+.how-alike input[type="range"] { width: 100%; height: 28px; cursor: pointer; }
+.how-alike-ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted, #888); }
+.how-alike-now { font-size: 14px; }

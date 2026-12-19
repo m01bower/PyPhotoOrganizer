@@ -29,7 +29,7 @@ GPS_SAME_METRES = 50.0
 # Tag names (ExifTool, any group) that feed each field, best first.
 _TEXT_TAGS = {
     "caption": ("Description", "ImageDescription", "Caption-Abstract", "description"),
-    "title": ("Title", "ObjectName", "Headline", "XPTitle", "XPSubject"),
+    "title": ("Title", "ObjectName", "XPTitle", "Headline", "XPSubject"),   # CC-073: XMP Title is the master
     "lens": ("LensModel", "Lens", "LensID"),
     "copyright": ("Copyright", "Rights", "CopyrightNotice"),
     "artist": ("Artist", "Creator", "By-line"),

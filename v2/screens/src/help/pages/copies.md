@@ -20,9 +20,10 @@ The sidebar's **Review › Duplicates** finds copies of the same picture already
 
 Bursts and near-copies (the same scene a moment apart, or a copy that was resized) are grouped into **stacks**. A photo in a stack shows a badge in its corner; click it to compare the stack.
 
-- The sidebar's **Review › Similar photos** lists the stacks, oldest first. Choose one to see its photos, each with how close it is to the suggested pick.
+- The sidebar's **Review › Similar photos** lists the stacks, oldest first. Choose one to see its photos, each with how close it is to the suggested pick, in words: **Nearly identical** (the same shot, or a copy saved again), **Very alike** (a quick burst) or **Alike** (the same scene, framed or lit a little differently).
 - **Look-alikes** searches from one photo: among shots taken around the same time, or across the whole library whatever their dates (a WhatsApp copy, a scan of a print).
 - **Find similar photos** in the Utilities window groups the whole archive, a date range or the selected photos.
+- **How alike** (in **Settings › Import** and in Find similar photos) is a slider from **Only near copies** to **Loosely alike**: further right, more shots go together and the stacks get bigger.
 
 Stacks are settled one at a time, never in bulk.
 

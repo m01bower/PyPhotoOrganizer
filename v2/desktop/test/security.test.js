@@ -29,10 +29,10 @@ test('the wrapper keeps only Ctrl+Q, and Reload and Developer Tools in developme
   assert.strictEqual(appKey(down('q', { meta: true }), false, 'darwin'), null, 'the Mac app menu has Cmd+Q');
   assert.strictEqual(appKey({ ...down('q', { control: true }), type: 'keyUp' }), null);
   assert.strictEqual(appKey(down('q'), false, 'linux'), null, 'typing q is the page\'s');
-  for (const k of ['i', ',', 'f', 'Delete', 'F1']) assert.strictEqual(appKey(down(k, { control: true }), false, 'linux'), null, `Ctrl+${k} is the page's`);
+  for (const k of ['i', 'h', 'l', 'u', 'p', ',', 'f', 'Delete', 'F1']) assert.strictEqual(appKey(down(k, { control: true }), false, 'linux'), null, `Ctrl+${k} is the page's`);
   assert.strictEqual(appKey(down('r', { control: true }), false, 'linux'), null);
   assert.strictEqual(appKey(down('r', { control: true }), true, 'linux'), 'reload');
-  assert.strictEqual(appKey(down('I', { control: true, shift: true }), true, 'linux'), null, 'Ctrl+Shift+I is the page\'s Import (CC-071)');
+  assert.strictEqual(appKey(down('I', { control: true, shift: true }), true, 'linux'), null, 'Ctrl+Shift+I is never the developer tools (CC-071; Import is Ctrl+I since CC-073)');
   assert.strictEqual(appKey(down('F12'), true, 'linux'), 'devtools');
   assert.strictEqual(appKey(down('F12'), false, 'linux'), null, 'no developer tools when packaged');
 });

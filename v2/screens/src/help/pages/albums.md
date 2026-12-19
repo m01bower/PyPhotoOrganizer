@@ -17,7 +17,7 @@ Select photos and press `A` (or right-click one and choose **Add to album…**).
 - **Smart album that picks photos by a tag:** the photos get that tag, so the album shows them. The list says which tag.
 - **Smart album that picks photos by date, place or anything else:** it says it can't take photos, and why. Change its rules instead.
 
-You can also drag photos from the grid onto an album, or onto one of its folders, in the list on the left (on the **Albums** tab, or under Albums in the Photos sidebar).
+You can also drag photos from the grid onto an album, or onto one of its folders, in the list on the left (on the **Albums** tab, or under Albums or Pinned in the Photos sidebar). Press on a photo and drag it; with several chosen, drag one of them and they all go (the pointer says how many). They go in as Add to album… puts them.
 
 ## Tag photos
 

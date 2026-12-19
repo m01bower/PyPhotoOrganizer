@@ -68,7 +68,7 @@ describe("keys while a top window is open", () => {
     engine.on("imports/preview_import", () => ({ sources: [], straight_to_archive: 214, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 214 }));
     engine.on("imports/start_import", () => 7);
     await start();
-    key("I", { ctrlKey: true, shiftKey: true });
+    key("i", { ctrlKey: true });
     const win = await screen.findByRole("dialog", { name: "Import" });
     expect(await within(win).findByRole("button", { name: /Import 214 photos/ })).toBeInTheDocument();
 

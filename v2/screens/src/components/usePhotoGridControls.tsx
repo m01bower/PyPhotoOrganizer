@@ -5,13 +5,14 @@
  *   that came up under several chosen photos is gone; everything it had is in this menu);
  *   right-click the empty grid: the next thumbnail size;
  * - the thumbnail sizes (the size buttons, Ctrl +, Ctrl − and Ctrl 0), kept on this device;
- * - the grid keys: arrows, Space, 0–5, F, X (red X), D (dates), T (tag), I (title and caption), E, U, R, C,
- *   A, N, Esc, Delete, Ctrl+A, Ctrl+I (all file information), Ctrl+Z.
+ * - the grid keys: arrows, Space, 0–5, F, X (red X), D (dates), T (tags), Enter (title, CC-073), I (all file
+ *   information, CC-073), E, U, R, C, A, N, Esc, Delete, Ctrl+A, Ctrl+P (print, CC-073), Ctrl+Z.
  * The photo screens themselves (Edit, Compare, Add to album, Delete marked, Set owner, Export) belong
  * to Photo Review; they act on the selection of the grid in front (PhotoActions).
  * A grid can add its own actions (an album's Remove from album) and its own meaning for Delete and Esc.
  */
 import { useCallback, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
+import { tookPrintKey } from "../state/keyScope";
 import { call } from "../api/client";
 import { combineFilters, makeFilter } from "../api/filters";
 import type { ColourLabel, Filter, SortKey } from "../api/types";
@@ -25,6 +26,7 @@ import { GRID_SIZES, type GridSize } from "./PhotoGrid";
 import { TagDialog } from "./TagDialog";
 import { TitleDialog } from "./TitleCaption";
 import { FileInfoWindow } from "./FileInfoWindow";
+import { PrintWindow } from "./PrintWindow";
 
 /** Every issue a photo can have: N goes to the next photo with one. */
 export const ALL_ISSUES = [
@@ -54,6 +56,9 @@ export interface PhotoActions {
   /** D with one photo chosen: its details panel opens the date choice (Another date, or Correct date).
    * Without it (or with several photos), Correct date… opens for the chosen photos. */
   askDates?: (id: number) => void;
+  /** Enter (CC-073): the right panel (shown if it was hidden) puts the cursor in the Title of the chosen photos.
+   * Without it (a grid with no right panel), the Title and caption window opens. */
+  askTitle?: () => void;
 }
 
 /** An action a grid adds to the right-click menu. */
@@ -94,10 +99,12 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   const [dating, setDating] = useState<number[] | null>(null);
   /** Tag… is open for these photos. */
   const [tagging, setTagging] = useState<number[] | null>(null);
-  /** Title & caption… is open for these photos. */
+  /** The Title and caption window is open for these photos. */
   const [titling, setTitling] = useState<number[] | null>(null);
   /** All file information is open on these photos. */
   const [infoIds, setInfoIds] = useState<number[] | null>(null);
+  /** Print… is open for these photos (CC-073). */
+  const [printIds, setPrintIds] = useState<number[] | null>(null);
   const cols = useRef(4);
 
   /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
@@ -166,6 +173,15 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     },
     [actions, notify],
   );
+  /** Enter and the menu's Title…: the right panel's Title field, or the Title and caption window. */
+  const title = useCallback(
+    (ids: number[]) => {
+      if (!ids.length) return notify("Choose a photo first: click one in the grid, then press Enter to give it a title.");
+      if (actions.askTitle) actions.askTitle();
+      else setTitling(ids);
+    },
+    [actions, notify],
+  );
   const needOne = useCallback(
     (what: string, run: (ids: number[]) => void) => (ids: number[]) => (ids.length ? run(ids) : notify(`Choose a photo first: click one in the grid, then choose ${what}.`)),
     [notify],
@@ -189,8 +205,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   };
 
   /** The grid's keys; true when the key was one of them (its default is then prevented). */
-  const latest = useRef({ selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne });
-  latest.current = { selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne };
+  const latest = useRef({ selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne, title });
+  latest.current = { selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne, title };
   const handleKey = useCallback((e: KeyboardEvent): boolean => {
     const st = latest.current;
     const a = st.actions;
@@ -209,7 +225,10 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       if (e.key === "+" || e.key === "=") st.changeSize(1);
       else if (e.key === "-" || e.key === "_") st.changeSize(-1);
       else if (e.key === "0") st.changeSize(0);
-      else if ((e.key === "i" || e.key === "I") && !e.shiftKey && !e.altKey) st.needOne("All file information", setInfoIds)(ids);
+      else if ((e.key === "p" || e.key === "P") && !e.shiftKey && !e.altKey) {
+        tookPrintKey(e);
+        st.needOne("Print…", setPrintIds)(ids);
+      }
       // Ctrl+Z: the app's undo history takes back the newest change (state/notices.tsx), marks included.
       else if (e.key === "a" || e.key === "A") select(selectMany(st.order()));
       else handled = false;
@@ -221,13 +240,19 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       if (st.onEscape && !st.selection.ids.size) st.onEscape();
       else select(EMPTY_SELECTION);
     } else if (e.altKey) handled = false;
+    else if (e.key === "Enter") {
+      // Enter on a focused button or link keeps its own meaning; on the grid it goes to the Title (CC-073)
+      const t = e.target as HTMLElement | null;
+      if (e.shiftKey || t?.closest?.("button, a, [role=button], [role=menuitem], [role=checkbox], [role=radio], [role=tab]")) return false;
+      st.title(ids);
+    }
     else if (e.key === " ") st.openLarge();
     else if (/^[0-5]$/.test(e.key)) void a.marks.setRating(ids, Number(e.key)); // every chosen photo at once, with Undo
     else if (e.key === "f" || e.key === "F") void a.marks.toggleFavourite(ids);
     else if (e.key === "x" || e.key === "X") void a.marks.toggleRedX(ids);
     else if (e.key === "d" || e.key === "D") st.dates(ids);
     else if (e.key === "t" || e.key === "T") st.needOne("Tag…", setTagging)(ids);
-    else if (e.key === "i" || e.key === "I") st.needOne("Title & caption…", setTitling)(ids);
+    else if (e.key === "i" || e.key === "I") st.needOne("All file information", setInfoIds)(ids);
     else if (e.key === "n" || e.key === "N") void st.nextIssue();
     else if (e.key === "e" || e.key === "E") a.openEdit();
     else if (e.key === "u" || e.key === "U") a.openUnderwater();
@@ -265,8 +290,9 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         compare: actions.compare,
         rotate: () => actions.rotate(ctxIds),
         tag: () => setTagging(ctxIds),
-        titleCaption: () => setTitling(ctxIds),
+        titleCaption: () => title(ctxIds),
         fileInfo: () => setInfoIds(ctxIds),
+        print: () => setPrintIds(ctxIds),
         deselect: () => setSelection(EMPTY_SELECTION),
         setOwner: actions.setOwner,
         exportPhotos: actions.exportPhotos,
@@ -277,6 +303,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       {tagging && <TagDialog ids={tagging} onClose={() => setTagging(null)} onDone={(ids) => actions.refresh(ids)} />}
       {titling && <TitleDialog ids={titling} onClose={() => setTitling(null)} onDone={(ids) => actions.refresh(ids)} />}
       {infoIds && <FileInfoWindow ids={infoIds} onClose={() => setInfoIds(null)} />}
+      {printIds && <PrintWindow ids={printIds} onClose={() => setPrintIds(null)} />}
     </>
   );
 
@@ -302,6 +329,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     dates,
     openTitle: (ids: number[]) => setTitling(ids),
     openFileInfo: (ids: number[]) => setInfoIds(ids),
+    /** Print… (Ctrl+P, right-click) on these photos (CC-073). */
+    openPrint: (ids: number[]) => (ids.length ? setPrintIds(ids) : notify("Choose a photo first: click one in the grid, then press Ctrl+P to print it.")),
     openMenu: (x: number, y: number) => setMenu({ x, y }),
     /** Props for PhotoGrid. */
     gridProps: { size, showMarks: actions.showMarks, onPhotoClick, onContextMenu, onColumns: (c: number) => (cols.current = c) },

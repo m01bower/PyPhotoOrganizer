@@ -9,7 +9,7 @@ import { FindSimilarUtility } from "./FindSimilarUtility";
 import { SimilarWindow } from "./SimilarWindow";
 import { OPEN_STACK_EVENT, loadStacks, stackStore } from "./stacks";
 import { SimilarIssue } from "./SimilarIssue";
-import { dateTimeWords, finishWords, labelList, letters, outcome, pathWords, showValue, sizeWords } from "./words";
+import { HOW_ALIKE_STOPS, closenessWords, dateTimeWords, finishWords, labelList, letters, nearestStop, outcome, pathWords, showValue, sizeWords } from "./words";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 
@@ -236,7 +236,8 @@ describe("stacks in the grid", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
     expect(compare).toHaveBeenCalledWith(10);
     fireEvent.click(screen.getByRole("button", { name: "Look-alikes" }));
-    expect(await screen.findByText(/Almost identical/)).toBeTruthy();
+    expect(await screen.findByText(/Nearly identical/)).toBeTruthy();
+    expect(screen.queryByText(/of 64/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Shots taken around the same time" }));
     expect(await screen.findByText(/Nothing looks like this photo/)).toBeTruthy();
   });
@@ -267,6 +268,16 @@ describe("the stacks window with nothing to look at", () => {
   });
 });
 
+describe("how alike, in words (CC-073)", () => {
+  it("never shows the fingerprint numbers: nearly identical, very alike, alike", () => {
+    expect([0, 4, 5, 10, 11, 30].map(closenessWords)).toEqual(["Nearly identical", "Nearly identical", "Very alike", "Very alike", "Alike", "Alike"]);
+    expect(HOW_ALIKE_STOPS.map((s) => s.words)).toEqual(["Only near copies", "Very alike", "Alike (standard)", "Loosely alike"]);
+    expect(nearestStop(10)).toBe(2);
+    expect(nearestStop(12)).toBe(2);
+    expect(nearestStop(1)).toBe(0);
+  });
+});
+
 describe("Find similar photos utility", () => {
   it("runs over a date range, follows the job and saves the settings", async () => {
     engine.on("similar/get_similar_settings", () => ({ on_import: true, time_window_seconds: 10, threshold_bits: 10 }));
@@ -288,9 +299,14 @@ describe("Find similar photos utility", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     expect(await screen.findByText(/4 fingerprints made, 2 stacks found or grown/)).toBeTruthy();
     expect(engine.callsTo("similar/start_find_similar")[0]).toMatchObject({ scope: "date_range", date_from: "2019-06-01", date_to: "2019-06-30", photo_ids: null });
-    const bits = screen.getByLabelText("Most bits that may differ");
-    fireEvent.change(bits, { target: { value: "6" } });
-    fireEvent.blur(bits);
-    await waitFor(() => expect(engine.callsTo("similar/update_similar_settings")[0]).toEqual({ changes: { threshold_bits: 6 } }));
+    // How alike: a slider in plain words, from "Only near copies" to "Loosely alike" (CC-073); no fingerprint numbers
+    const slider = screen.getByRole("slider", { name: "How alike" });
+    expect(slider.getAttribute("aria-valuetext")).toBe("Alike (standard)");
+    expect(screen.getByText("Only near copies")).toBeTruthy();
+    expect(screen.getByText("Loosely alike")).toBeTruthy();
+    expect(screen.queryByText(/of 64|bits/)).toBeNull();
+    fireEvent.change(slider, { target: { value: "0" } });
+    fireEvent.blur(slider);
+    await waitFor(() => expect(engine.callsTo("similar/update_similar_settings")[0]).toEqual({ changes: { threshold_bits: 4 } }));
   });
 });

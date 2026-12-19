@@ -114,6 +114,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const [showDetails, setShowDetails] = useState(false);
   /** D (Dates) with one photo: the details show and open the date choice. */
   const [datesToken, setDatesToken] = useState(0);
+  /** Enter (CC-073): the photo details open with the cursor in the Title. */
+  const [titleToken, setTitleToken] = useState(0);
   /** Opening an album again: its groups start as its "When opened" choice says (CC-071). */
   const [entered, setEntered] = useState(0);
   /** Folder-tree albums whose folders show under them in the album list (CC-067); opening one opens it. */
@@ -283,8 +285,12 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     setShowDetails(true);
     setDatesToken((t) => t + 1);
   }, []);
+  const askTitle = useCallback(() => {
+    setShowDetails(true);
+    setTitleToken((t) => t + 1);
+  }, []);
   const acts: PhotoActions = actions
-    ? { ...actions, openEdit: () => actions.openEdit(backToPhoto), openUnderwater: () => actions.openUnderwater(backToPhoto), askDates }
+    ? { ...actions, openEdit: () => actions.openEdit(backToPhoto), openUnderwater: () => actions.openUnderwater(backToPhoto), askDates, askTitle }
     : {
       marks: ownMarks,
       showMarks: true,
@@ -299,6 +305,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
       refresh: () => data.reload(),
       askDates,
+      askTitle,
     };
   /** A hand-picked album you can take photos out of (a smart album's rules decide what it holds). */
   const handPicked = mode.kind === "album" && !!detail && detail.membership === "hand_picked" && !converting;
@@ -885,6 +892,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
               ) : undefined
             }
             data={data}
+            draggablePhotos
             {...grid.gridProps}
             selection={selection}
             folded={listView ? folds.folded : NO_FOLDS}
@@ -928,6 +936,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           onNextIssue={() => void grid.nextIssue()}
           onChanged={acts.refresh}
           datesToken={datesToken}
+          titleToken={titleToken}
         />
         </>
       ) : (

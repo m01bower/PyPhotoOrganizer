@@ -1,10 +1,11 @@
 /**
- * CC-071 and CC-072 on the screens' side:
+ * CC-071, CC-072 and CC-073 (the final key map) on the screens' side:
  * - titles: the details panel's Title and Caption (Enter keeps, Esc puts back; several photos at once, "Different
  *   titles"), right-click › Title & caption… and I, View › Titles under photos;
  * - one right-click menu: no text bar under several chosen photos; the menu has its actions and Deselect all;
- * - keys: X red X, D dates (one photo: the details' date choice; several: Correct date…), T Tag…, I Title &
- *   caption…, Ctrl+I All file information, Ctrl+Shift+I Import;
+ * - keys (CC-073): X red X, D dates (one photo: the details' date choice; several: Correct date…), T Tag…, Enter
+ *   the Title in the right panel, I All file information, Ctrl+I Import, Ctrl+H Photos, Ctrl+L Albums,
+ *   Ctrl+U Utilities, Ctrl+P Print;
  * - groups: Expand all / Collapse all, and When opened kept for the Photos view;
  * - the one tree picker (PickTree): closed at first, opened with its arrow;
  * - All file information: headings, the find box, Copy all, stepping through the chosen photos, the disk-away note.
@@ -82,33 +83,76 @@ describe("the title and caption", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
-  it("with several photos: 'Different titles', and what is typed goes on all of them", async () => {
+  it("with several photos: 'Different titles', '2 of 3 already have a title', and it asks before replacing", async () => {
     library();
     await start();
     fireEvent.click(cell(1));
-    fireEvent.click(cell(2), { shiftKey: true });
+    fireEvent.click(cell(3), { shiftKey: true });
     const title = await within(details()).findByRole("textbox", { name: "Title" });
     expect(title).toHaveAttribute("placeholder", expect.stringMatching(/^Different titles/));
-    // the captions are the same: shown as they are
-    expect(within(details()).getByRole("textbox", { name: "Caption" })).toHaveValue("From the ferry");
+    expect(within(details()).getByText("2 of 3 already have a title")).toBeInTheDocument();
     fireEvent.focus(title);
     fireEvent.change(title, { target: { value: "Summer trip" } });
     fireEvent.keyDown(title, { key: "Enter" });
     fireEvent.blur(title);
-    await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")).toEqual([{ photo_ids: [1, 2], title: "Summer trip" }]));
+    // two have a different title: nothing is saved until the question is answered
+    const ask = await screen.findByRole("dialog", { name: "Replace titles?" });
+    expect(ask).toHaveTextContent("2 of the 3 photos already have a different title");
+    expect(engine.callsTo("ratings/set_photo_text")).toEqual([]);
+    fireEvent.click(within(ask).getByRole("button", { name: "Only the 1 without a title" }));
+    await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")).toEqual([{ photo_ids: [3], title: "Summer trip" }]));
+    // again, replacing on all
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Ferry day" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    fireEvent.blur(title);
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Replace titles?" })).getByRole("button", { name: "Replace on all 3" }));
+    await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")[1]).toEqual({ photo_ids: [1, 2, 3], title: "Ferry day" }));
   });
 
-  it("I opens Title & caption… for the chosen photos; Enter saves", async () => {
+  it("several photos with no title: what is typed goes on all of them without asking", async () => {
     library();
     await start();
     fireEvent.click(cell(4));
-    key("i");
-    const dialog = await screen.findByRole("dialog", { name: "Title and caption" });
-    const title = within(dialog).getByLabelText("Title");
+    fireEvent.click(cell(5), { shiftKey: true });
+    const title = await within(details()).findByRole("textbox", { name: "Title" });
+    expect(within(details()).queryByText(/already have a title/)).toBeNull();
+    fireEvent.focus(title);
     fireEvent.change(title, { target: { value: "Picnic" } });
     fireEvent.keyDown(title, { key: "Enter" });
+    fireEvent.blur(title);
+    await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")).toEqual([{ photo_ids: [4, 5], title: "Picnic" }]));
+  });
+
+  it("Enter puts the cursor in the right panel's Title, opening the panel if it was hidden; Enter keeps it", async () => {
+    library();
+    await start();
+    fireEvent.click(cell(4));
+    await within(details()).findByRole("textbox", { name: "Title" });
+    fireEvent.click(screen.getByRole("button", { name: "Show or hide the details" }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull());
+    key("Enter");
+    const title = await within(await screen.findByRole("complementary", { name: "Details" })).findByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(screen.queryByRole("dialog", { name: "Title and caption" })).toBeNull();
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Picnic" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    fireEvent.blur(title);
     await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")).toEqual([{ photo_ids: [4], title: "Picnic" }]));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Title and caption" })).toBeNull());
+  });
+
+  it("Enter on a focused button keeps the button's own meaning", async () => {
+    library();
+    await start();
+    fireEvent.click(cell(4));
+    const btn = screen.getByRole("button", { name: "Show or hide the sidebar" });
+    btn.focus();
+    act(() => {
+      btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const title = await within(details()).findByRole("textbox", { name: "Title" });
+    expect(document.activeElement).not.toBe(title);
   });
 
   it("View › Titles shows each photo's title under it", async () => {
@@ -134,8 +178,8 @@ describe("one right-click menu", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByText("3 photos")).toBeInTheDocument();
     for (const [label, k] of [
-      ["Mark for delete (red X)", "X"], ["Correct date…", "D"], ["Title & caption…", "I"], ["Tag…", "T"], ["Add to album…", "A"],
-      ["Compare side by side", "C"], ["Edit", "E"], ["Underwater fix", "U"], ["All file information…", "Ctrl+I"], ["Delete marked photos…", "Del"], ["Deselect all", "Esc"],
+      ["Mark for delete (red X)", "X"], ["Correct date…", "D"], ["Title…", "Enter"], ["Tag…", "T"], ["Add to album…", "A"],
+      ["Compare side by side", "C"], ["Edit", "E"], ["Underwater fix", "U"], ["Print…", "Ctrl+P"], ["All file information…", "I"], ["Delete marked photos…", "Del"], ["Deselect all", "Esc"],
     ]) {
       const item = within(menu).getByRole("button", { name: new RegExp(`^${label.replace(/[()…]/g, (c) => `\\${c}`)}`) });
       expect(item).toHaveTextContent(k);
@@ -173,7 +217,8 @@ describe("the keys", () => {
     await start();
     fireEvent.click(cell(3));
     await within(details()).findByRole("textbox", { name: "Title" });
-    await within(details()).findByText(/Date settled/);
+    // a settled date: the Date section is folded, with the date in its heading (CC-073)
+    await waitFor(() => expect(within(details()).getByRole("button", { name: "Date" })).toHaveAttribute("aria-expanded", "false"));
     key("d");
     expect(await within(details()).findByRole("textbox", { name: "Correct date" })).toBeInTheDocument();
     fireEvent.click(cell(4));
@@ -211,7 +256,7 @@ describe("the keys", () => {
     await waitFor(() => expect(within(issues).getByRole("radio", { name: /Another date/ })).toBeChecked());
   });
 
-  it("T opens Tag…; Ctrl+I All file information; Ctrl+Shift+I Import", async () => {
+  it("T opens Tag…; I All file information; Ctrl+P Print…; Ctrl+I Import; Ctrl+H Photos", async () => {
     library();
     engine.on("images/get_file_info", (p) => fileInfo(p.photo_id as number));
     await start();
@@ -220,13 +265,21 @@ describe("the keys", () => {
     expect(await screen.findByRole("dialog", { name: /Tag/ })).toBeInTheDocument();
     key("Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /Tag/ })).toBeNull());
-    key("i", { ctrlKey: true });
+    key("i");
     expect(await screen.findByRole("dialog", { name: "All file information" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
     key("Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "All file information" })).toBeNull());
-    key("I", { ctrlKey: true, shiftKey: true });
+    key("p", { ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: "Print" })).toBeInTheDocument();
+    key("Escape");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Print" })).toBeNull());
+    key("i", { ctrlKey: true });
     expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "All file information" })).toBeNull();
+    key("h", { ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull());
+    expect(screen.getByRole("gridcell", { name: /IMG_1001/ })).toBeInTheDocument();
   });
 
   it("the keys list says the new keys, each changeable key once", () => {
@@ -234,11 +287,18 @@ describe("the keys", () => {
     const words = (k: string) => all.filter((i) => i.keys === k).map((i) => i.words).join(" | ");
     expect(words("X")).toMatch(/Red X/);
     expect(words("D")).toMatch(/Dates/);
-    expect(words("I")).toMatch(/Title and caption/);
+    expect(words("I")).toMatch(/All file information/);
+    expect(words("Enter")).toMatch(/Title/);
     expect(words("T")).toMatch(/Tag/);
     expect(words("C")).toMatch(/Compare/);
-    expect(words("Ctrl+I")).toMatch(/All file information/);
-    expect(words("Ctrl+Shift+I")).toMatch(/Import/);
+    expect(words("A")).toMatch(/Add to album/);
+    expect(words("Ctrl+I")).toMatch(/^Import/);
+    expect(words("Ctrl+H")).toMatch(/Photos/);
+    expect(words("Ctrl+L")).toMatch(/Albums/);
+    expect(words("Ctrl+U")).toMatch(/Utilities/);
+    expect(words("Ctrl+P")).toMatch(/Print/);
+    expect(words("Ctrl+A")).toMatch(/Select every/);
+    expect(words("Ctrl+Shift+I")).toBe("");
     const stds = CHANGEABLE.map((i) => i.std!.toLowerCase());
     expect(new Set(stds).size).toBe(stds.length);
   });

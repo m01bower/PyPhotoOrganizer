@@ -1,16 +1,20 @@
 /**
- * The details panel on the right (Spec 7, Details panel): boxed, folding sections that follow the
- * selected photo. Issues (only with an issue), Preview, Dates, Marks, Quick edits, Location, Tags,
- * Albums, then Copies and File and camera folded with a summary in the heading.
- * The title and caption sit at the top (CC-071): click and type.
- * Several photos selected: a short version; the title, caption, stars, colours, Favourite and Red X go on
- * all of them at once, each with Undo.
- * "All file information…" shows every field in the photo's file (CC-072).
+ * The details panel on the right (Spec 7, Details panel), in the operator's order (CC-073), so the common case
+ * needs no scrolling:
+ * - the photo, with its marks (stars, colour, Favourite, red X) on a bar right under the picture;
+ * - its Title and Caption (Enter in a grid puts the cursor in the Title);
+ * - Date: open only while the date still needs checking (or is being changed), folded when settled, the date
+ *   in its heading; the Issues box under it only when there is an open issue;
+ * - Quick edits (where it was; not decided yet), then Location, Tags, Albums, Copies and Information
+ *   (was "File and camera"), each folded at first with a summary in its heading;
+ * - "All file information…" (I) at the very bottom.
+ * Several photos chosen: the same order; the Title, Tags and Date go on all of them ("3 of 10 already have a
+ * title" and a question before replacing), the marks too, each with Undo.
  */
 import { TitleFields } from "./TitleCaption";
 import { FileInfoWindow } from "./FileInfoWindow";
 import { tagPathOf, tagShown } from "./TagDialog";
-import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Eye, ExternalLink, Info, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import { COLOURS, plainDate, sortIssues } from "../api/filters";
@@ -19,7 +23,8 @@ import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
 import { DATE_ISSUES, IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from "./IssuesBox";
-import { COLOUR_HEX, LEVEL_NAMES, waitingLevel } from "./PhotoCell";
+import { COLOUR_HEX, LEVEL_NAMES, RedX, waitingLevel } from "./PhotoCell";
+import { CorrectDatesDialog } from "./CorrectDates";
 import { Section } from "./Section";
 import { DatePicker, type DatePrecision } from "./DatePicker";
 import { SimilarAgain } from "../similar/SimilarAgain";
@@ -43,6 +48,8 @@ interface Props {
   /** Changes when the date choice is asked for from outside (D in the grid and the large view): a date
    * question in the Issues box opens on Another date; otherwise Correct date opens in the Dates section. */
   datesToken?: number;
+  /** Changes when Enter is pressed in a grid (CC-073): the cursor goes to the Title. */
+  titleToken?: number;
 }
 
 /** Run a Photo Review command (COMMAND_HOMES) from a button here: it acts on the selection. */
@@ -132,9 +139,10 @@ export function useQuickEdits(onChanged: (ids: number[]) => void) {
   );
 }
 
-/** The selection's dates and place in one line each: "16 June 2019" and "Montepulciano". */
-function ManyDates({ ids }: { ids: number[] }) {
+/** The selection's dates and place in one line each: "16 June 2019" and "Montepulciano"; one date for all. */
+function ManyDates({ ids, onChanged }: { ids: number[]; onChanged: (ids: number[]) => void }) {
   const [place, setPlace] = useState<string | null>(null);
+  const [dating, setDating] = useState(false);
   const key = ids.join(",");
   useEffect(() => {
     let live = true;
@@ -156,10 +164,11 @@ function ManyDates({ ids }: { ids: number[] }) {
     const p = photoStore.get(id);
     return !!p && !!waitingLevel(p);
   }).length;
+  const withDate = ids.filter((id) => !!photoStore.get(id)?.taken).length;
   const words =
     days.length === 1 ? (days[0] ? plainDate(days[0]) : "No date") : dated.length ? `${plainDate(dated[0])} to ${plainDate(dated[dated.length - 1])}` : "No date";
   return (
-    <Section id="d.dates" title="Dates" summary={`${ids.length} photos`}>
+    <Section id="d2.dates" title="Date" open={toCheck > 0} summary={words}>
       <div className="big">{words}</div>
       {place && <div className="muted">{place}</div>}
       {toCheck === 0 ? (
@@ -171,7 +180,87 @@ function ManyDates({ ids }: { ids: number[] }) {
           {toCheck} date{toCheck === 1 ? "" : "s"} to check
         </div>
       )}
+      <div className="row-gap">
+        <button className="btn" onClick={() => setDating(true)} title="Give all the chosen photos one date (D)">
+          One date for all {ids.length}… <span className="kbd">D</span>
+        </button>
+      </div>
+      {withDate > 0 && <div className="muted small">{withDate === ids.length ? `All ${ids.length} have a date; it is replaced.` : `${withDate} of ${ids.length} already have a date; it is replaced.`}</div>}
+      {dating && <CorrectDatesDialog ids={ids} onClose={() => setDating(false)} onChanged={onChanged} />}
     </Section>
+  );
+}
+
+/** Tags for several photos: the tags every one of them has, and one box that adds a tag to all. */
+function ManyTags({ ids, onChanged }: { ids: number[]; onChanged: (ids: number[]) => void }) {
+  const { notify, fail } = useNotices();
+  const [text, setText] = useState("");
+  const add = async () => {
+    const path = tagPathOf(text);
+    if (!path) return notify("Type a tag first, such as Family or Trips > Italy, then press Enter.", "info");
+    try {
+      const r = await call("ratings/add_tags", { photo_ids: ids, tag_paths: [path] });
+      setText("");
+      if (!r.changed) return notify(`All ${ids.length} photos have the tag ${tagShown(path)} already.`, "info");
+      const had = ids.length - r.changed - r.failed.length;
+      notify(`Added the tag ${tagShown(path)} to ${r.changed} photo${r.changed === 1 ? "" : "s"}.${had > 0 ? ` ${had} had it already.` : ""}`, "done", {
+        label: "Undo",
+        run: () => void call("ratings/undo_last_apply", {}).then(() => onChanged(ids), (e) => fail(e, "Undo")),
+      });
+      onChanged(ids);
+    } catch (e) {
+      fail(e, "Tag");
+    }
+  };
+  return (
+    <Section id="d2.tags-many" title="Tags" defaultOpen={false} summary={`for all ${ids.length}`}>
+      <input
+        className="input tag-input wide"
+        aria-label={`Add a tag to all ${ids.length}`}
+        placeholder={`+ Tag for all ${ids.length}`}
+        title="Type a tag and press Enter: every chosen photo gets it (their other tags stay). Use › or > for a tag inside another."
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") void add();
+        }}
+      />
+      <div className="muted small">Tags are added; the tags each photo has stay. T opens Tag… for more.</div>
+    </Section>
+  );
+}
+
+/** The marks bar under the picture (CC-073): stars, colour, Favourite and red X, for one photo or all chosen. */
+function MarksBar({ ids, marks }: { ids: number[]; marks: Marks }) {
+  const n = ids.length;
+  const rating = sameOf(ids, (p) => p.rating) ?? 0;
+  const colour = sameOf(ids, (p) => p.colour_label);
+  const fav = sameOf(ids, (p) => p.favourite) ?? false;
+  const red = sameOf(ids, (p) => p.red_x) ?? false;
+  return (
+    <div className="marks-bar" role="group" aria-label={n > 1 ? `Marks for all ${n}` : "Marks"}>
+      <Stars value={rating} onSet={(v) => void marks.setRating(ids, v)} label={n > 1 ? "Stars for the selection" : "Stars"} />
+      <Colours value={colour} onSet={(c) => void marks.setColour(ids, c)} />
+      <span className="spacer" />
+      <button className={`icon-btn mark-btn${fav ? " on" : ""}`} aria-pressed={fav} aria-label="Favourite" title="Favourite (F)" onClick={() => void marks.toggleFavourite(ids)}>
+        <Heart size={18} className={`heart-icon${fav ? " on" : ""}`} fill={fav ? "currentColor" : "none"} aria-hidden="true" />
+      </button>
+      <button className={`icon-btn mark-btn red${red ? " on" : ""}`} aria-pressed={red} aria-label="Red X" title="Red X: mark to delete later (X)" onClick={() => void marks.toggleRedX(ids)}>
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/** "All file information…" at the very bottom of the panel (I). */
+function FileInfoLink({ onOpen }: { onOpen: () => void }) {
+  return (
+    <div className="file-info-foot">
+      <button className="link" onClick={onOpen} title="Every field in the file: camera, IPTC, XMP, GPS and more (I)">
+        <Info size={14} aria-hidden="true" /> All file information… <span className="kbd">I</span>
+      </button>
+    </div>
   );
 }
 
@@ -189,7 +278,7 @@ function startDate(t: TakenDate | null | undefined): { value: string; precision:
   return { value: t.value.slice(0, 10), precision: "day" };
 }
 
-export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, datesToken }: Props) {
+export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, datesToken, titleToken = 0 }: Props) {
   usePhotoStoreVersion();
   const { notify, fail } = useNotices();
   const single = ids.length <= 1 ? (ids[0] ?? focus) : null;
@@ -281,39 +370,26 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
     const first = photoStore.get(ids[ids.length - 1]);
     return (
       <aside className="details" aria-label="Details">
-        <TitleFields ids={ids} onChanged={onChanged} />
-        <IssuesSummary ids={ids} onChanged={changed} refresh={refresh} />
         {first && (
           <div className="preview">
             <img src={photoImage(first, "large")} alt="" />
+            <span className="preview-count">{ids.length} photos</span>
             <button className="preview-btn second" aria-label="Open large" title="Open large (Space)" onClick={() => onOpenLarge(first.photo_id)}>
               <Maximize2 size={14} aria-hidden="true" />
             </button>
             <button className="preview-btn" aria-label="Open in its own window" title="Open in its own window" onClick={() => void openOwnWindow(first.photo_id, notify)}>
               <ExternalLink size={14} aria-hidden="true" />
             </button>
-            <button className="preview-fit" title="Open large to zoom (Space)" onClick={() => onOpenLarge(first.photo_id)}>
-              Fit <ZoomIn size={13} aria-hidden="true" />
-            </button>
           </div>
         )}
-        <ManyDates ids={ids} />
-        <Section id="d.marks" title="Marks" summary={`${ids.length} photos`}>
-          <div className="marks-row">
-            <Stars value={sameOf(ids, (p) => p.rating) ?? 0} onSet={(n) => void marks.setRating(ids, n)} label="Stars for the selection" />
-            <Colours value={sameOf(ids, (p) => p.colour_label)} onSet={(c) => void marks.setColour(ids, c)} />
-          </div>
-          <div className="row-gap">
-            <button className="btn" onClick={() => void marks.toggleFavourite(ids)}>
-              <Heart size={13} aria-hidden="true" /> Favourite <span className="kbd">F</span>
-            </button>
-            <button className="btn" onClick={() => void marks.toggleRedX(ids)}>
-              <X size={13} aria-hidden="true" /> Red X <span className="kbd">X</span>
-            </button>
-          </div>
-          <div className="muted small">Stars and colours go on all {ids.length} photos at once; Undo takes them back.</div>
-        </Section>
+        <MarksBar ids={ids} marks={marks} />
+        <TitleFields ids={ids} onChanged={onChanged} focusToken={titleToken} />
+        <ManyDates ids={ids} onChanged={changed} />
+        <IssuesSummary ids={ids} onChanged={changed} refresh={refresh} />
         <QuickEdits count={ids.length} onClick={(w) => void quickEdit(w, ids)} />
+        <ManyTags ids={ids} onChanged={changed} />
+        <FileInfoLink onOpen={() => setInfoOpen(true)} />
+        {infoOpen && <FileInfoWindow ids={ids} onClose={() => setInfoOpen(false)} />}
       </aside>
     );
   }
@@ -391,20 +467,29 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
   // CC-068), or for a spot-check pick; a settled date shows as settled and can still be changed.
   const waiting = waitingLevel(summary);
   const asks = waiting !== null || (summary.stage === "archived" && summary.review_status === "Pending");
+  const dateQuestion = detail.issues.some((i) => DATE_ISSUES.has(i));
+  // CC-073: the Date section is open only while the date still needs checking (or is being changed)
+  const dateOpen = asks || dateQuestion || correcting;
   const startCorrecting = () => {
     const start = startDate(summary.taken);
     setDateText(start.value);
     setDatePrecision(start.precision);
     setCorrecting(true);
   };
+  const dateSummary = (
+    <span className="date-summary">
+      {takenWords(summary.taken)}
+      {!dateOpen && summary.taken ? <Check size={13} className="ok-mark" aria-label="settled" /> : null}
+      {dateOpen && <DatesSummary level={waitingLevel(summary)} score={detail.date_score} />}
+    </span>
+  );
+  const infoSummary = [detail.width && detail.height ? `${detail.width} × ${detail.height}` : null, detail.camera].filter(Boolean).join(", ") || undefined;
   return (
     <aside className="details" aria-label="Details">
-      <TitleFields ids={ids1} onChanged={changed} />
-      {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} otherToken={otherToken} />}
-      {!detail.issues.includes("similar_stack") && <SimilarAgain photoId={summary.photo_id} />}
       {!inLarge && (
         <div className={`preview${zoomed ? " zoomed" : ""}`}>
           <img src={photoImage(summary, zoomed ? "full" : "large")} alt={summary.file_name} />
+          {summary.red_x && !zoomed && <RedX />}
           <button className="preview-btn second" aria-label="Open large" title="Open large (Space)" onClick={() => onOpenLarge(summary.photo_id)}>
             <Maximize2 size={14} aria-hidden="true" />
           </button>
@@ -416,7 +501,9 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
           </button>
         </div>
       )}
-      <Section id="d.dates" title="Dates" open={!dateIssue || correcting} summary={<DatesSummary level={waitingLevel(summary)} score={detail.date_score} />}>
+      {!inLarge && <MarksBar ids={ids1} marks={marks} />}
+      <TitleFields ids={ids1} onChanged={changed} focusToken={titleToken} />
+      <Section id="d2.dates" title="Date" open={dateOpen} summary={dateSummary}>
         <div className="big">{takenWords(summary.taken)}</div>
         <div className="muted">
           {summary.taken ? `From the ${summary.taken.source}` : "Nothing says when it was taken"}
@@ -489,33 +576,22 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
           </div>
         )}
       </Section>
-      {!inLarge && (
-      <Section id="d.marks" title="Marks">
-        <div className="marks-row">
-          <Stars value={summary.rating} onSet={(n) => void marks.setRating(ids1, n)} />
-          <Colours value={summary.colour_label} onSet={(c) => void marks.setColour(ids1, c)} />
-        </div>
-        <div className="row-gap">
-          <button className="btn" aria-pressed={summary.favourite} onClick={() => void marks.toggleFavourite(ids1)}>
-            <Heart size={13} className={`heart-icon${summary.favourite ? " on" : ""}`} fill={summary.favourite ? "currentColor" : "none"} aria-hidden="true" /> Favourite <span className="kbd">F</span>
-          </button>
-          <button className={`btn${summary.red_x ? " on danger" : ""}`} aria-pressed={summary.red_x} onClick={() => void marks.toggleRedX(ids1)}>
-            <X size={13} aria-hidden="true" /> Red X <span className="kbd">X</span>
-          </button>
-        </div>
-      </Section>
-      )}
+      {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} otherToken={otherToken} />}
+      {!detail.issues.includes("similar_stack") && <SimilarAgain photoId={summary.photo_id} />}
       {!inLarge && <QuickEdits count={1} onClick={(w) => void quickEdit(w, ids1)} />}
       <IPhoneEditsLine photoId={ids1[0]} detail={detail} />
-      <Section id="d.location" title="Location" summary={place ? placeLabel(place.method) : undefined}>
+      <Section id="d2.location" title="Location" defaultOpen={false} summary={placeWords || "No location"}>
         <div className="row-split">
-          <span>{placeWords || <span className="muted">No location</span>}</span>
+          <span>
+            {placeWords || <span className="muted">No location</span>}
+            {place && <span className="muted small"> · {placeLabel(place.method)}</span>}
+          </span>
           <button className="link" onClick={() => runMenu("view.map")}>
             Show on map
           </button>
         </div>
       </Section>
-      <Section id="d.tags" title="Tags" summary={String(tags.length)}>
+      <Section id="d2.tags" title="Tags" defaultOpen={false} summary={tags.length ? tags.map((t) => t.split("|").pop()).join(", ") : "None"}>
         <div className="chips">
           {tags.map((t) => (
             <span key={t} className="chip" title={t.split("|").join(" › ")}>
@@ -539,7 +615,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
           />
         </div>
       </Section>
-      <Section id="d.albums" title="Albums" summary={String(albums.length || detail.albums.length)}>
+      <Section id="d2.albums" title="Albums" defaultOpen={false} summary={albums.length ? albums.map((a) => a.path[a.path.length - 1]).join(", ") : detail.albums.length ? String(detail.albums.length) : "None"}>
         <div className="row-split">
           <span>
             {albums.length ? albums.map((a) => a.path.join(" › ")).join(", ") : detail.albums.length ? `${detail.albums.length} album(s)` : <span className="muted">In no album</span>}
@@ -549,7 +625,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
           </button>
         </div>
       </Section>
-      <Section id="d.copies" title="Copies" defaultOpen={false} summary={String(detail.copies.length || 1)}>
+      <Section id="d2.copies" title="Copies" defaultOpen={false} summary={String(detail.copies.length || 1)}>
         {detail.copies.length ? (
           <ul className="plain-list">
             {detail.copies.map((c, i) => (
@@ -563,12 +639,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
         )}
         {detail.also_found_in.length > 0 && <div className="muted">Also found in: {detail.also_found_in.join(", ")}</div>}
       </Section>
-      <Section
-        id="d.file"
-        title="File and camera"
-        defaultOpen={false}
-        summary={[detail.width && detail.height ? `${detail.width} × ${detail.height}` : null, detail.camera].filter(Boolean).join(", ") || undefined}
-      >
+      <Section id="d2.info" title="Information" defaultOpen={false} summary={infoSummary}>
         <dl className="facts">
           <dt>File</dt>
           <dd>{summary.file_name}</dd>
@@ -605,11 +676,9 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
             </>
           )}
         </dl>
-        <button className="link" onClick={() => setInfoOpen(true)} title="Every field in the file: camera, IPTC, XMP, GPS and more (Ctrl+I)">
-          All file information… <span className="kbd">Ctrl+I</span>
-        </button>
         <PhotoFileLinks photoId={summary.photo_id} />
       </Section>
+      <FileInfoLink onOpen={() => setInfoOpen(true)} />
       {infoOpen && <FileInfoWindow ids={ids1} onClose={() => setInfoOpen(false)} />}
     </aside>
   );

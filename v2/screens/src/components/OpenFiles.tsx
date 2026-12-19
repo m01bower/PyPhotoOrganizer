@@ -1,7 +1,7 @@
 /**
  * Open a photo's files in the system viewer "just to check things" (CC-056): Open original, Show
  * original in folder, Open archive copy (or the copy in the delete vault), Show archive copy in folder.
- * On the right-click menu of a photo and as small links in the Details panel's File and camera section.
+ * On the right-click menu of a photo and as small links in the Details panel's Information section (CC-073).
  *
  * The desktop app does the opening (window.pyphotoDesktop.openPhotoFile, v2/desktop preload): the page
  * names only the photo, which file and how; the desktop asks the engine for the path and checks it.

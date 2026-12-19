@@ -268,3 +268,33 @@ def test_keeping_another_copy_of_an_archived_photo_replaces_its_file(engine, ctx
     assert (tmp_path / "prior_revision" / old["relative_path"]).is_file()
     assert better.read_bytes() == source_bytes                               # the source is only read
     assert _data.rows("SELECT COUNT(*) FROM DeletedFiles")[0][0] == 0
+
+
+def test_sidecar_conflict_is_settled_detail_by_detail_and_fills_nothing_else(engine, ctx, tmp_path):
+    """CC-074: the Issues box's choice per detail. Keeping the photo's caption leaves the photo as it is and the
+    rating still open; keeping the notes file's rating settles the last detail and clears the issue. Tags only in
+    the notes file are not added (only what the operator chose changes). Undo takes a step back."""
+    from tests.photo_factory import make_photo, make_sidecar
+    s = _data.session()
+    pid = _data.photo_id("h2")
+    photo = make_photo(tmp_path / "b/2.jpg", extra={"XMP-dc:Description": "Rialto", "XMP-xmp:Rating": 2})
+    side = make_sidecar(photo, "xmp", **{"XMP-dc:Description": "The bridge", "XMP-xmp:Rating": 5,
+                                         "XMP-dc:Subject": ["Venice"]})
+    _data.copy(s, photo, pid=pid, group="g", score=95, sidecar=side)
+    merge.run_choose_step(ctx, s, 100)
+    merge.run_merge_step(ctx, s, 100)
+    c = merge.get_sidecar_conflict(ctx, pid)
+    assert c["notes_file"] == "2.xmp"
+    rows = {r["field"]: r for r in c["fields"]}
+    assert (rows["caption"]["photo_value"], rows["caption"]["notes_value"]) == ("Rialto", "The bridge")
+    assert set(rows) >= {"caption", "rating"}
+    first = merge.set_sidecar_choice(ctx, pid, {"caption": "photo"})
+    assert "caption" not in first["left"] and "rating" in first["left"]
+    assert [r["field"] for r in merge.get_sidecar_conflict(ctx, pid)["fields"]] == first["left"]
+    rest = merge.set_sidecar_choice(ctx, pid, {f: "notes_file" for f in first["left"]})
+    assert rest["left"] == []
+    assert _err(merge.get_sidecar_conflict, ctx, pid) is ErrorCode.CONFLICT
+    assert _data.rows("SELECT sidecar_conflict FROM ImportStaging WHERE photo_id = ?", (pid,))[0][0] == 0
+    assert _data.rows("SELECT COUNT(*) FROM PhotoTags WHERE photo_id = ?", (pid,))[0][0] == 0
+    merge.undo_merge(ctx, rest["merge_id"])
+    assert [r["field"] for r in merge.get_sidecar_conflict(ctx, pid)["fields"]] == first["left"]

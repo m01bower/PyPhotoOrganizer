@@ -6,9 +6,10 @@
  * What: Linux and Windows show no native menu bar.
  * A Mac keeps its minimal app menu with Quit and the
  * standard Edit roles, so copy and paste work in text fields. The keys the old native menu
- * handled are the page's (Ctrl+I, Ctrl+Shift+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1); the wrapper keeps only
- * Ctrl+Q (Quit) and, in development, Reload (Ctrl+R) and Toggle Developer Tools (F12: Ctrl+Shift+I is the
- * page's Import since CC-071).
+ * handled are the page's (Ctrl+I Import, Ctrl+H, Ctrl+L, Ctrl+U, Ctrl+P Print, Ctrl+, , Ctrl+F, Ctrl+Delete,
+ * F1; CC-073); the wrapper keeps only Ctrl+Q (Quit) and, in development, Reload (Ctrl+R) and Toggle Developer
+ * Tools (F12, never Ctrl+Shift+I: the page's keys stay the page's). Print… uses the page's own window.print(),
+ * which opens the computer's print window: no other window or permission is needed.
  * Why: the packaged app showed two menu bars; the page owns every place, action and key.
  * Outcome: macAppMenu() for Menu.buildFromTemplate on a Mac; appKey(input, isDev) names the
  * wrapper's own key, if any, for a webContents 'before-input-event'.

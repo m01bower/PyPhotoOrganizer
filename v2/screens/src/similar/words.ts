@@ -65,10 +65,40 @@ export function otherDetailsWords(o: MergeView["other_details"]): string {
   return parts.length ? `${parts.join(", ")}.` : "Nothing else differs.";
 }
 
+/**
+ * How alike two photos are, in plain words (CC-073): never the fingerprint's numbers. The distance is how many of
+ * the 64 parts of the two photos' fingerprints differ (0 = the same picture):
+ * - 0 to 4: "Nearly identical" (the same shot, or a copy saved again);
+ * - 5 to 10: "Very alike" (a burst, the same scene a moment later; 10 is the standard setting);
+ * - 11 and more: "Alike" (the same place and people, framed or lit differently).
+ */
+export const CLOSENESS_STEPS: [number, string][] = [
+  [4, "Nearly identical"],
+  [10, "Very alike"],
+];
 export function closenessWords(bits: number): string {
-  if (bits === 0) return "Looks identical";
-  if (bits <= 4) return "Almost identical";
-  return `${bits} of 64 differ`;
+  for (const [most, words] of CLOSENESS_STEPS) if (bits <= most) return words;
+  return "Alike";
+}
+
+/**
+ * The "How alike" setting (Settings › Import and the Find similar utility) as a slider with plain stops, from
+ * "Only near copies" to "Loosely alike"; each stop is the most distance a stack may hold (see closenessWords).
+ */
+export const HOW_ALIKE_STOPS: { bits: number; words: string; note: string }[] = [
+  { bits: 4, words: "Only near copies", note: "Only copies and shots that are nearly identical go together." },
+  { bits: 7, words: "Very alike", note: "Shots that are very alike go together, such as a quick burst." },
+  { bits: 10, words: "Alike (standard)", note: "Shots of the same moment go together, even when the camera moved a little." },
+  { bits: 14, words: "Loosely alike", note: "Shots of the same scene go together, even framed or lit differently. Stacks get bigger." },
+];
+
+/** The stop nearest a saved setting (a value saved before the slider is shown at its closest stop). */
+export function nearestStop(bits: number): number {
+  let best = 0;
+  HOW_ALIKE_STOPS.forEach((s, i) => {
+    if (Math.abs(s.bits - bits) < Math.abs(HOW_ALIKE_STOPS[best].bits - bits)) best = i;
+  });
+  return best;
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

@@ -15,6 +15,7 @@ import { DatePicker, type DatePrecision } from "./DatePicker";
 import { openCopies } from "../review/copies";
 import { SimilarIssue } from "../similar/SimilarIssue";
 import { IPhoneIssue } from "./IPhoneIssue";
+import { SidecarIssue } from "./SidecarIssue";
 import { openStack } from "../similar/stacks";
 import { waitingLevel } from "./PhotoCell";
 
@@ -88,7 +89,7 @@ const ISSUE_TITLES: Record<string, string> = {
 const ISSUE_WHY: Record<string, string> = {
   likely_duplicate: "Another copy of this photo is in the archive. Keep the better one, or keep both.",
   similar_stack: "Shots taken moments apart. Keep all of them, or keep only the best.",
-  sidecar_conflict: "The notes file (.xmp) beside the photo says something different from the photo itself.",
+  sidecar_conflict: "The notes file beside the photo says something different from the photo itself. Choose which to keep for each detail.",
   metadata_conflict: "The details in the file and the ones saved for it do not match.",
   places_disagree: "The positions found for this photo are far apart.",
   underwater_check: "This photo was taken under water; its colours may need the underwater fix.",
@@ -365,6 +366,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
         <SimilarIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : worst === "iphone_edits" ? (
         <IPhoneIssue photoId={id} onChanged={() => onChanged([id])} />
+      ) : worst === "sidecar_conflict" ? (
+        <SidecarIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : (
         <button
           className="btn primary wide"
@@ -471,11 +474,14 @@ export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
           </li>
         ))}
       </ul>
-      {!hasDateIssue ? (
+      {!hasDateIssue && !counts.byKind.some(([k]) => k === "similar_stack" || k === "likely_duplicate") ? (
+        // the notes-file and other questions are answered one photo at a time (CC-074)
+        <div className="issues-why">Click one of these photos to see what needs a look and choose what to keep.</div>
+      ) : !hasDateIssue ? (
         <button
           className="btn primary wide"
           onClick={() => {
-            const stack = counts.byKind.some(([k]) => k === "similar_stack");
+            const stack = counts.byKind.find(([k]) => k === "similar_stack");
             if (stack) openStack(counts.withIssues[0]);
             else openCopies(counts.withIssues[0]);
           }}

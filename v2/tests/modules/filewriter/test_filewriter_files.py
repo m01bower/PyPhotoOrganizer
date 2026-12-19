@@ -244,3 +244,24 @@ def test_queue_rules_limit_and_conflict(archive, ctx):
         fw.start_write_to_files(ctx, {"kind": "pending"})
     assert e.value.code is ErrorCode.CONFLICT
     fw.run_queue_writes(ctx, ids[:1], ["date"])                 # waits quietly instead
+
+
+def test_a_title_goes_to_xmp_iptc_and_windows_alike(archive, ctx):
+    """CC-073: XMP-dc:Title is the master; saving a title writes the same text to IPTC Object Name and Windows'
+    XPTitle, so every program shows one title. Clearing it clears all three."""
+    db, tmp, roots = archive
+    make_photo(tmp / "archive/2019/06/14/t.jpg", taken="2019-06-14 10:30:00",
+               extra={"IPTC:ObjectName": "Old IPTC", "EXIF:XPTitle": "Old Windows"})
+    pid = _add(db, tmp, roots, "2019/06/14/t.jpg", taken_local="2019-06-14T10:30:00")
+    db.write(lambda c: c.execute("UPDATE PhotoFields SET title = 'Grandma''s 80th', caption = 'In the garden' "
+                                 "WHERE photo_id = ?", (pid,)))
+    fw.run_queue_writes(ctx, [pid], ["title", "caption"])
+    _finish(ctx, _last_job(ctx))
+    t = _read(tmp / "archive/2019/06/14/t.jpg")
+    assert t["XMP-dc:Title"] == t["IPTC:ObjectName"] == t["IFD0:XPTitle"] == "Grandma's 80th"
+    assert t["XMP-dc:Description"] == t["IPTC:Caption-Abstract"] == "In the garden"
+    db.write(lambda c: c.execute("UPDATE PhotoFields SET title = NULL WHERE photo_id = ?", (pid,)))
+    fw.run_queue_writes(ctx, [pid], ["title"])
+    _finish(ctx, _last_job(ctx))
+    t = _read(tmp / "archive/2019/06/14/t.jpg")
+    assert not {"XMP-dc:Title", "IPTC:ObjectName", "IFD0:XPTitle"} & set(t)

@@ -7,6 +7,8 @@
 import { call } from "../api/client";
 import type { ImportSettings, ImportSpeed, PhotoFilterChanges, PhotoFilterSettings, SimilarSettings } from "../api/types";
 import { listWords, parseList, Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
+import { HowAlikeSlider } from "../similar/HowAlike";
+import "../similar/similar.css";
 
 const SPEEDS: [ImportSpeed, string][] = [
   ["background", "In the background (slow, the computer stays quick)"],
@@ -94,12 +96,10 @@ export function ImportPage() {
             onPick={(w) => void similar.save(() => call("similar/update_similar_settings", { changes: { time_window_seconds: w } }))}
           />
         </Row>
-        <Row label="How alike" note="At most this many of 64 fingerprint bits differ; 10 is standard, lower finds only closer copies.">
-          <SaveOnBlur
-            type="number"
-            label="Fingerprint bits that may differ"
-            value={similar.value ? String(similar.value.threshold_bits) : ""}
-            onSave={(v) => void similar.save(() => call("similar/update_similar_settings", { changes: { threshold_bits: num(v) } }))}
+        <Row label="How alike" note="Which shots go together in a stack: only near copies, or shots that are more loosely alike.">
+          <HowAlikeSlider
+            bits={similar.value ? similar.value.threshold_bits : null}
+            onPick={(bits) => void similar.save(() => call("similar/update_similar_settings", { changes: { threshold_bits: bits } }))}
           />
         </Row>
       </Section>

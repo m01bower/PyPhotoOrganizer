@@ -52,7 +52,7 @@ from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, Ph
 from core.shared import runtime
 from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
-from core.merge import _copies, _impl, _merge, _rules, _steps, _upgrade
+from core.merge import _copies, _impl, _merge, _rules, _sidecar, _steps, _upgrade
 
 MergeKind = Literal["duplicate_group", "similar_group", "sidecar_conflict"]
 """What a merge view is opened on. Its target_id is the group ID for the two group kinds and the
@@ -157,6 +157,32 @@ class MergeResult(TypedDict):
     sent_to_vault: list[PhotoId]
     fields_filled: int
     folders_added: int
+
+
+SidecarKeep = Literal["photo", "notes_file"]
+"""CC-074: which value a detail keeps when a photo and its notes file disagree."""
+
+
+class SidecarField(TypedDict):
+    """CC-074: one detail on which a photo and its notes file (sidecar) disagree, both values as display text."""
+    field: str                   # "taken", "caption", "title", "rating", "place", "tags", ...
+    label: str                   # "Date taken", "Caption"
+    photo_value: str | None
+    notes_value: str | None
+
+
+class SidecarConflict(TypedDict):
+    """CC-074: what a photo and its notes file disagree on. notes_file is the file's name only (no folder)."""
+    photo_id: PhotoId
+    notes_file: str | None
+    fields: list[SidecarField]   # empty when nothing differs any more (settling with {} clears the issue)
+
+
+class SidecarSettled(TypedDict):
+    """CC-074: a settled sidecar conflict. Pass merge_id to undo_merge; left are the details still open."""
+    merge_id: int
+    settled: list[str]
+    left: list[str]
 
 
 class DuplicateGroupSummary(TypedDict):
@@ -292,6 +318,33 @@ def approve_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_pho
     changed since it was shown), NOT_AVAILABLE (similar_group with similar_photos off).
     """
     return _merge.approve(ctx, kind, target_id, kept_photo_ids, choices, link_as_edit)  # type: ignore[return-value]
+
+
+@contract
+def get_sidecar_conflict(ctx: RequestContext, photo_id: PhotoId) -> SidecarConflict:
+    """CC-074: what a photo and its notes file (the .xmp file beside it, made by programs such as Mylio or
+    Lightroom) disagree on: each detail with the photo's value and the notes file's value, as read at import.
+
+    Outcome: nothing changes; nothing is read from disk.
+    Errors: NOT_FOUND, CONFLICT (the photo has no open sidecar conflict).
+    """
+    return _sidecar.conflict(photo_id)  # type: ignore[return-value]
+
+
+@contract
+def set_sidecar_choice(ctx: RequestContext, photo_id: PhotoId,
+                            keep: dict[str, SidecarKeep]) -> SidecarSettled:
+    """CC-074: settle some or all of a sidecar conflict, detail by detail (keep: field -> "photo" or
+    "notes_file"). The photo's value keeps the photo as it is; the notes file's value goes on the photo and
+    is queued for writing into its file. Nothing else is filled in (unlike approve_merge). When every
+    detail that disagrees is settled the issue is cleared; {} clears an issue with nothing left to choose.
+
+    Outcome: one action with one Undo (undo_merge(merge_id)); each choice is recorded in
+    MetadataResolutions (rule operator) and through the audit route.
+    Errors: NOT_FOUND, CONFLICT (no open sidecar conflict), INVALID_INPUT (a field that does not
+    disagree, a value other than photo or notes_file, nothing chosen while details still disagree).
+    """
+    return _sidecar.settle(ctx, photo_id, keep)  # type: ignore[return-value]
 
 
 @contract

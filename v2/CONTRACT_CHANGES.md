@@ -1816,3 +1816,80 @@ the engine-only `run_set_review_status`. Owners to build:
   (the window, its search, Copy all, stepping).
 - Who is affected: images (C7), the photo menu, the details panel, the large view, the keys.
 - Status: done (this commit).
+
+### CC-073 · The final key map; Title stored three ways; the right panel in order; dragging photos; similar in words; Print
+- Asked by: the operator through the orchestrator, 2026-12-19 (decisions on the keys: "Ctrl P for print yes. Title as
+  the name in the app ..., Enter for Title. Ctrl H for Home (Photos)"; the right panel's order; dragging in Photos
+  dragging the whole screen; "6 of 64" in Similar photos; a print feature). Built by a builder acting for the architect.
+- Change (screens, the filewriter and the title reading order; no new service, no schema change):
+  - Keys (help/keys.ts, the one list for Settings › Keys, the ? window and Help): Ctrl+I = Import (Ctrl+Shift+I no
+    longer does anything in the page; the desktop's development Developer Tools stay on F12), Ctrl+H = Photos tab
+    ("Home"), Ctrl+L = Albums, Ctrl+U = Utilities, Ctrl+P = Print…, Ctrl+A stays Select all. I = All file
+    information (was Ctrl+I). Enter = Title: with photos chosen in a grid, Enter puts the cursor in the Title in the
+    right panel (opening the panel if it was hidden; in the large view it opens its details; the map's strip, which
+    has no panel, opens the Title and caption window); type, Enter keeps, Esc puts back. Enter on a focused button,
+    link, menu item, tick box or tab keeps its own meaning (Enter was not used by the grids before). T = Tags (Tag…),
+    X, D, C, A unchanged. Settings › Keys: title's standard key is Enter, file_info's I, import's Ctrl+I; new
+    photos_tab, albums_tab, utilities_tab, print. The name everywhere is "Title" (right-click › Title…).
+  - Title storage: XMP dc:title is the master; saving a title writes the same text to XMP-dc:Title, IPTC:ObjectName
+    and, in JPEG/TIFF files, Windows' XPTitle (filewriter/_fields.py, through the existing pending-write path).
+    Reading at import (archive/_records.py and merge/_fields.py): XMP Title, IPTC ObjectName, XPTitle, then Headline
+    and XPSubject. A file is never rewritten only because these differ.
+  - The right panel (components/DetailsPanel.tsx), one photo: the photo with the Red X on it, a marks bar right under
+    it (stars, colours, Favourite, Red X; the Marks section is gone), Title and Caption, Date (open only while the
+    date needs checking, else folded with the date and a tick in its heading), Issues (only with an open issue),
+    Quick edits (where it was), then Location, Tags, Albums, Copies and Information (renamed from "File and camera"),
+    each folded at first with a summary in its heading, and "All file information…" at the very bottom. Several
+    photos: the same order, with marks for all, one Title ("3 of 10 already have a title"; a different title on some
+    asks "Replace titles?": Cancel, Only the N without a title, Replace on all N), Date (One date for all N…) and
+    Tags (+ Tag for all N).
+  - Dragging photos: the whole grid area was draggable (FolderTree.photoDragProps put draggable on the container),
+    so the browser dragged a picture of the whole screen. Now each photo cell is draggable (PhotoCell `draggable`,
+    PhotoGrid `draggablePhotos`, in Photos and in an album), several chosen go together with an "N photos" badge,
+    and the Photos sidebar's album and pinned-album lines take drops as well as a folder-tree album's folders, by
+    CC-069's put-in rules (albums/putIn.ts findTarget + putInAlbum).
+  - Similar in words (similar/words.ts): never "N of 64 differ". closenessWords: at most 4 differing = "Nearly
+    identical", at most 10 = "Very alike", more = "Alike". The "How alike" setting (Settings › Import and Find
+    similar photos) is a slider (similar/HowAlike.tsx) with four stops: Only near copies (4), Very alike (7), Alike
+    (standard, 10), Loosely alike (14); a value saved before shows at its nearest stop.
+  - Print (components/PrintWindow.tsx): right-click › Print… and Ctrl+P in every grid and the large view open a Print
+    window: one photo on each page, filling it and turned to its shape (landscape/portrait named @page rules), a
+    "Title under each photo" tick box (kept on this device), Cancel and Print…, which draws the full-size pages and
+    calls window.print() (the computer's print window); a picture that cannot be read prints its large preview. No
+    new window, permission or IPC in the desktop wrapper. Later choices (2/4/6 a page, contact sheet, captions,
+    margins) are designed in Spec 7 › Print.
+- Tests: tests/modules/filewriter/test_filewriter_files.py `test_a_title_goes_to_xmp_iptc_and_windows_alike`;
+  tests/modules/imports/test_titles.py (XPTitle before Headline, IPTC before Windows); Vitest
+  src/__tests__/titlesAndKeys.test.tsx (the key map, Enter → Title, "Replace titles?"), panelPrintSidecar.test.tsx
+  (panel order and folds, Print, the large view's keys), albums/folderTree.test.tsx (a cell drags, not the grid; a
+  sidebar album line takes drops), similar/similar.test.tsx (words, the slider), and the updated grid, album, dates,
+  open-files, import and top-bar tests; desktop test/security.test.js (Ctrl+H/L/U/P are the page's).
+- Who is affected: every grid, the details panel, the large view, the map's strip, the sidebar, Settings › Import and
+  › Keys, Find similar photos, the filewriter (C14) and the title fields of archive (C5) and merge (C4).
+- Status: done (this commit).
+
+### CC-074 · The photo and its notes file disagree: what differs, and keep one side per detail (set_sidecar_choice)
+- Asked by: the operator through the orchestrator, 2026-12-19: the sidecar issue's "Compare side by side" opened
+  copies ("no longer in a group of copies") and never said what differed. Built by a builder acting for the architect.
+- Change:
+  - merge, new and published: `get_sidecar_conflict(photo_id) -> SidecarConflict` {photo_id, notes_file (the
+    file's name only), fields: [SidecarField {field, label, photo_value, notes_value}]}, the details named by the
+    photo's open sidecar_conflict issue that still differ, as read at import (nothing is read from disk). Errors:
+    NOT_FOUND, CONFLICT (no open sidecar conflict).
+  - merge, new and published: `set_sidecar_choice(photo_id, keep: {field: "photo" | "notes_file"}) ->
+    SidecarSettled` {merge_id, settled, left}. One write: each "notes_file" choice is set through the merge writers
+    (ChangeLog rows, so `undo_merge(merge_id)` takes it back) and queued for the file write job like any merge
+    detail; "photo" keeps what is there. The issue's detail keeps the details still open; with none left the issue
+    is resolved. `{}` is allowed only when nothing differs any more (it clears the issue). Nothing else is filled in
+    from the notes file (approve_merge would also fill empty details, so it is not used). Errors: NOT_FOUND,
+    CONFLICT, INVALID_INPUT (an unknown detail or value). No schema change.
+  - Stand-in: the sample sidecar gains fields; types.ts regenerated.
+- Screens: components/SidecarIssue.tsx in the Issues box: "A notes file is the small .xmp file beside the photo..."
+  once; each detail with "The photo says ..." and "The notes file (name) says ..." (dates and stars in words), Keep
+  the photo's / Keep the notes file's, and for all when several; a notice with Undo; "Clear this issue" when nothing
+  differs any more. With several photos chosen, a sidecar-only selection no longer offers Compare side by side.
+- Tests: contract test `test_sidecar_conflict_says_what_differs_and_settles_detail_by_detail` (stand-in and real);
+  tests/modules/merge/test_merge_actions.py `test_sidecar_conflict_is_settled_detail_by_detail_and_fills_nothing_else`;
+  Vitest panelPrintSidecar.test.tsx.
+- Who is affected: merge (C4), the Issues box.
+- Status: done (this commit).

@@ -12,6 +12,7 @@ import { call } from "../api/client";
 import type { JobStatus, SimilarSettings } from "../api/types";
 import { useNotices } from "../state/notices";
 import "./similar.css";
+import { HowAlikeSlider } from "./HowAlike";
 
 type Scope = "archive" | "date_range" | "photos";
 const WINDOWS: { value: 2 | 10 | 60; words: string }[] = [
@@ -28,15 +29,11 @@ export function FindSimilarUtility({ selectedIds = [] }: { selectedIds?: number[
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [job, setJob] = useState<JobStatus | null>(null);
-  const [threshold, setThreshold] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     call("similar/get_similar_settings", {})
-      .then((s) => {
-        setSettings(s);
-        setThreshold(String(s.threshold_bits));
-      })
+      .then((s) => setSettings(s))
       .catch((e) => fail(e, "Reading the similar-photo settings"));
     return () => {
       if (timer.current) clearTimeout(timer.current);
@@ -126,29 +123,10 @@ export function FindSimilarUtility({ selectedIds = [] }: { selectedIds?: number[
               ))}
             </select>
           </label>
-          <label className="check-line">
-            How alike: at most{" "}
-            <input
-              className="input narrow"
-              type="number"
-              min={0}
-              max={64}
-              aria-label="Most bits that may differ"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-              onBlur={() => {
-                const n = Number(threshold);
-                if (threshold !== "" && Number.isInteger(n) && n >= 0 && n <= 64) {
-                  if (n !== settings.threshold_bits) void change({ threshold_bits: n });
-                } else {
-                  notify("Choose a number from 0 (identical) to 64.");
-                  setThreshold(String(settings.threshold_bits));
-                }
-              }}
-            />{" "}
-            of 64 fingerprint bits differ <span className="muted">(10 is standard; lower finds only closer copies)</span>
-          </label>
+          <div className="check-line how-alike-line">
+            <span>How alike</span>
+            <HowAlikeSlider bits={settings.threshold_bits} onPick={(bits) => void change({ threshold_bits: bits })} />
+          </div>
         </fieldset>
       )}
       <div className="row-gap">

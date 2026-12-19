@@ -1,5 +1,5 @@
-"""A photo's title at import (CC-071): read from XMP-dc:Title, IPTC Object Name, the Headline, and Windows'
-XPTitle and XPSubject, in that order; a title the operator typed is never replaced by a later import; every
+"""A photo's title at import (CC-071, CC-073): read from XMP-dc:Title (the master), IPTC Object Name, Windows'
+XPTitle, the Headline and Windows' XPSubject, in that order; a title the operator typed is never replaced by a later import; every
 grid cell carries the title and caption; the search box finds them. Synthetic files only."""
 from __future__ import annotations
 
@@ -41,10 +41,13 @@ def test_every_title_field_is_read_best_first(lib, ctx):
     make_photo(card / "E.JPG", extra={"EXIF:XPSubject": "Windows subject"})
     make_photo(card / "F.JPG", extra={"EXIF:XPTitle": "Title wins", "EXIF:XPSubject": "Subject loses"})
     make_photo(card / "G.JPG")
+    make_photo(card / "M.JPG", extra={"EXIF:XPTitle": "Windows beats headline", "XMP-photoshop:Headline": "Headline"})
+    make_photo(card / "N.JPG", extra={"IPTC:ObjectName": "IPTC beats Windows", "EXIF:XPTitle": "Windows"})
     ids = real_import.run(ctx, card)
     assert {n: _title(pid) for n, pid in ids.items()} == {
         "A.JPG": "From XMP", "B.JPG": "Object name only", "C.JPG": "A headline", "D.JPG": "Windows title",
-        "E.JPG": "Windows subject", "F.JPG": "Title wins", "G.JPG": None}
+        "E.JPG": "Windows subject", "F.JPG": "Title wins", "G.JPG": None,
+        "M.JPG": "Windows beats headline", "N.JPG": "IPTC beats Windows"}
 
 
 def test_a_typed_title_stays_after_another_import(lib, ctx):

@@ -2,8 +2,10 @@
  * Every Photo Review key, by task (board HelpKeys): the ? window, Help's Keyboard shortcuts page and
  * Settings › Keys all show this list. A key with an `id` is a single key that Settings › Keys can
  * change (CC-013); `std` is its standard key in the words the screens show ("Ctrl+F", "X").
- * CC-071: X is the red X (it was D), D is Dates, I is Title and caption, T is Tag…; Ctrl+I is All file
- * information and Import moved to Ctrl+Shift+I.
+ * CC-071: X is the red X (it was D), D is Dates, T is Tag….
+ * CC-073 (the operator's final key map): Ctrl+I is Import again; Ctrl+H the Photos tab ("Home"), Ctrl+L the
+ * Albums tab, Ctrl+U Utilities, Ctrl+P Print; I (no Ctrl) is All file information; Enter puts the cursor in
+ * the Title in the right panel. X, D, C, A, T and Ctrl+A are unchanged.
  */
 export interface KeyItem {
   keys: string;
@@ -34,8 +36,8 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "F", words: "Favourite on or off", id: "favourite", std: "F" },
       { keys: "X", words: "Red X on or off (delete later)", id: "red_x", std: "X" },
       { keys: "D", words: "Dates: the date choice for one photo (Another date or Correct date in the details); Correct date… for several", id: "dates", std: "D" },
-      { keys: "I", words: "Title and caption…", id: "title", std: "I" },
-      { keys: "T", words: "Tag…", id: "tag", std: "T" },
+      { keys: "Enter", words: "Title: the cursor goes to the Title in the right panel (type, Enter keeps it, Esc puts it back); several photos get the same title", id: "title", std: "Enter" },
+      { keys: "T", words: "Tags: Tag… for the chosen photos", id: "tag", std: "T" },
       { keys: "A", words: "Add to album", id: "add_to_album", std: "A" },
       { keys: "Enter", words: "Accept the suggested fix (Needs review)" },
     ],
@@ -43,10 +45,14 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
   {
     group: "Windows",
     items: [
+      { keys: "Ctrl+H", words: "Photos: the Photos tab, your home (also the tab at the top)", id: "photos_tab", std: "Ctrl+H" },
+      { keys: "Ctrl+L", words: "Albums: the Albums tab (also the tab at the top)", id: "albums_tab", std: "Ctrl+L" },
+      { keys: "Ctrl+I", words: "Import: the Import tab (also the tab at the top)", id: "import", std: "Ctrl+I" },
+      { keys: "Ctrl+U", words: "Utilities: the Utilities tab (also the tab at the top)", id: "utilities_tab", std: "Ctrl+U" },
+      { keys: "Ctrl+P", words: "Print the chosen photos, one on each page (also on right-click)", id: "print", std: "Ctrl+P" },
       { keys: "Ctrl+F", words: "Filter window (also the Filter button on the filter bar)", id: "filter_window", std: "Ctrl+F" },
       { keys: "Ctrl+K", words: "Search", id: "search", std: "Ctrl+K" },
-      { keys: "Ctrl+Shift+I", words: "Import (also the Import tab at the top)", id: "import", std: "Ctrl+Shift+I" },
-      { keys: "Ctrl+I", words: "All file information: every field in the photo's file (also on right-click)", id: "file_info", std: "Ctrl+I" },
+      { keys: "I", words: "All file information: every field in the photo's file (also on right-click and at the bottom of the right panel)", id: "file_info", std: "I" },
       { keys: "M", words: "Map (also Map in the sidebar)", id: "map", std: "M" },
       { keys: "Ctrl+B", words: "Show or hide the sidebar", id: "sidebar", std: "Ctrl+B" },
       { keys: "E", words: "Edit the photo (also on right-click)", id: "edit", std: "E" },

@@ -112,7 +112,7 @@ describe("the photos inside an album", () => {
     fireEvent.contextMenu(albumCell(region, 2));
     const menu = await screen.findByRole("menu");
     expect(menu).toHaveTextContent("2 photos");
-    for (const b of [/Favourite/, /Mark for delete/, /Add to album/, /Correct date/, /Title & caption/, /Tag/, /Remove from album/, /Set as album cover/, /Deselect all/])
+    for (const b of [/Favourite/, /Mark for delete/, /Add to album/, /Correct date/, /^Title…/, /Tag/, /Print…/, /Remove from album/, /Set as album cover/, /Deselect all/])
       expect(within(menu).getByRole("button", { name: b })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     // the album stays on the right: no details
@@ -218,15 +218,19 @@ describe("the photos inside an album", () => {
     expect(await screen.findByRole("region", { name: "Not in a group" })).toBeInTheDocument();
   });
 
-  it("I gives the chosen photos a title and caption", async () => {
+  it("Enter opens the photo details with the cursor in the Title; it goes on every chosen photo (CC-073)", async () => {
     engine.on("ratings/set_photo_text", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
     const region = await openAlbum("Venice");
     fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
     fireEvent.click(albumCell(region, 2), { ctrlKey: true });
-    key("i");
-    const dialog = await screen.findByRole("dialog", { name: "Title and caption" });
-    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Gondolas" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save for 2 photos" }));
+    key("Enter");
+    expect(await within(region).findByText("Photo details")).toBeInTheDocument();
+    const title = await within(region).findByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Gondolas" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    fireEvent.blur(title);
     await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")).toEqual([{ photo_ids: [1, 2], title: "Gondolas" }]));
   });
 

@@ -10,9 +10,12 @@ Photo Review is the main window: the sidebar on the left, the photos in the midd
 
 - `1` to `5` give stars, `0` clears them. `F` turns Favourite on or off. `X` turns the [Red X](#deleting) on or off. With several photos chosen, they all get it at once, with **Undo**.
 - `D` is for dates: with one photo it opens its date choice in the details (**Another date** when the date needs a look, else **Correct date**); with several, **Correct date…** gives them all one date.
-- `I` gives the photo (or every chosen photo) a **title** and **caption**; `T` adds a **tag**; `C` compares the chosen photos side by side.
+- `Enter` puts the cursor in the **Title** in the right panel (it opens if it was hidden): type, `Enter` keeps it, `Esc` puts it back. With several photos chosen they all get it; if some have a title already, it says how many and asks before replacing theirs.
+- `T` adds **tags** (Tag…); `C` compares the chosen photos side by side; `I` shows **all the information** in the photo's file.
+- `Ctrl+P` **prints** the chosen photos, one on each page, each turned to fit its page, with its title under it if you like. **Print…** opens your computer's own print window.
+- The tabs have keys too: `Ctrl+H` Photos (home), `Ctrl+L` Albums, `Ctrl+I` Import, `Ctrl+U` Utilities.
 - `Ctrl+Z` undoes the last change, as in Word: press it again for the one before. **Undo** at the top right does the same; point at it to see what it will undo.
-- **Right-click** a photo, or one of several chosen photos, for everything you can do with them: the same marks, Correct date…, Title & caption…, Tag…, Add to album…, Rotate, Edit, Compare, All file information… and Delete marked photos…. The keys are shown beside each item.
+- **Right-click** a photo, or one of several chosen photos, for everything you can do with them: the same marks, Correct date…, Title…, Tag…, Add to album…, Rotate, Edit, Compare, Print…, All file information… and Delete marked photos…. The keys are shown beside each item.
 
 ## Undo and messages
 
@@ -20,7 +23,16 @@ What just happened shows in one short line at the top, beside **Undo**, and fade
 
 ## The details panel
 
-The right side follows the chosen photo. At the top are its **title** and **caption**: click, type, and press `Enter` to keep it (`Esc` puts it back); with several photos chosen, what you type goes on all of them, and "Different titles" says they differ now. Then Issues (only when something needs a look), a preview, Dates, Marks, Quick edits, Location, Tags and Albums, then Copies and File and camera. Each section folds. Type a tag such as Family or Trips > Italy to add it. **All file information…** under File and camera (or `Ctrl+I`, or right-click) shows every field in the photo's file: camera (EXIF), IPTC, XMP, GPS, maker notes, a video's details and its sidecar files. It only reads the file; **Copy all** copies the list, and the box at the top finds a field.
+The right side follows the chosen photo, in this order, so you rarely need to scroll:
+
+- **The photo**, with its marks right under it: stars, colour, Favourite (the heart) and Red X. Click to change them.
+- Its **Title** and **Caption**: click (or press `Enter` in the grid), type, and press `Enter` to keep it (`Esc` puts it back). The title is kept in the photo's file the way other programs read it (XMP title, IPTC object name and Windows' Title).
+- **Date**: open only while the date still needs checking; once it is settled it folds, with the date in its heading.
+- **Issues**, only when something needs a look. When "The photo and its notes file disagree", it shows each detail with what the photo says and what the notes file says, and you choose **Keep the photo's** or **Keep the notes file's** (a notes file is the small .xmp file beside the photo that programs such as Mylio keep).
+- Quick edits, then **Location**, **Tags**, **Albums**, **Copies** and **Information** (size, camera, lens, where it came from), each folded with a short summary in its heading. Click a heading to open it.
+- **All file information…** at the very bottom (or `I`, or right-click) shows every field in the photo's file: camera (EXIF), IPTC, XMP, GPS, maker notes, a video's details and its sidecar files. It only reads the file; **Copy all** copies the list, and the box at the top finds a field.
+
+With several photos chosen the panel shows the same order for all of them: their marks, one **Title** for all ("3 of 10 already have a title", and it asks before replacing), **One date for all…** (`D`), and **+ Tag for all** to add a tag to every one.
 
 ## Groups
 
