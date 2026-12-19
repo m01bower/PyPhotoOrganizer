@@ -69,8 +69,21 @@ def _looks_like_network_share(path: Path) -> bool:
     return s.startswith("\\\\") or s.startswith("//")
 
 
+def _casefold(value: Any) -> Any:
+    """SQL casefold(x): text folded for comparing without case in every language ("Åsa" and "åsa", "École" and
+    "école"); SQLite's own lower() and NOCASE fold A to Z only (CC-083). Anything else comes back as it is."""
+    return value.casefold() if isinstance(value, str) else value
+
+
+def _collate_casefold(a: str, b: str) -> int:
+    x, y = a.casefold(), b.casefold()
+    return (x > y) - (x < y)
+
+
 def _configure(conn: sqlite3.Connection) -> None:
     conn.row_factory = sqlite3.Row
+    conn.create_function("casefold", 1, _casefold, deterministic=True)
+    conn.create_collation("CASEFOLD", _collate_casefold)
     conn.execute(f"PRAGMA busy_timeout = {BUSY_WAIT_MS}")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA synchronous = NORMAL")

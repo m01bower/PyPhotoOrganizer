@@ -1893,3 +1893,56 @@ the engine-only `run_set_review_status`. Owners to build:
   Vitest panelPrintSidecar.test.tsx.
 - Who is affected: merge (C4), the Issues box.
 - Status: done (this commit).
+
+### CC-083 · A renamed base folder found from one folder; folder-tree albums' wording and gaps; names compared without case in every language
+- Asked by: the operator through the orchestrator, 2026-12-19 (approved small items). Built by a builder acting for
+  the architect.
+- Change:
+  - storage, new and published: `list_missing_folders() -> list[MissingFolder]` {root_id, kind, name, last_path}: the
+    photo archive, videos, prior revisions and delete vault roots (not retired) this computer cannot find now (no
+    place here, or the place is not there); `preview_find_folders(folder) -> FolderSearch` and
+    `set_found_folders(folder) -> FolderSearch` {folder, folders: [FolderFound {root_id, kind, name, last_path,
+    found_path, found_by: FoundBy, problem}], found, still_missing}; FoundBy "marker" | "files" | "name". The search
+    looks at the chosen folder and three levels below it (hidden folders and links left out, at most 20,000
+    folders). Each missing root is recognised by the library's mark in a folder (`.pyphotoorganizer-folder.json`:
+    app, kind, root_id, the root's created time), else by its recorded files (a spread sample of up to 24 of its
+    UniquePhotos or DeletedFiles paths, each there with its recorded size; at least half), else, a root with no
+    recorded file, by its name (the folder name it had, or the root's name) on the same disk. A mark of another
+    root or another library rules a folder out; two equal candidates, or one folder for two roots, are not chosen
+    (problem in plain words). set_found_folders stores RootLocations for this machine through the audit route (one
+    transaction; new_value carries found_by); a root recognised by mark or files on another disk takes that disk's
+    label and serial. Nothing is made, moved or written on disk. Places are shown, as Setup shows them (the CC-059
+    exception to D-30). Errors: INVALID_INPUT (not a full path), EXTERNAL_FAILED (not there).
+  - storage.set_up_folders writes the mark into each of the four folders it makes (best effort). Folders set up
+    before this have no mark: they are recognised by their files or, while empty, their name.
+  - albums: deleting an album keeps its AlbumFolderPlaces and AlbumFolders rows in the whole-album record (snapshot
+    keys folder_places, album_folders), and undo_album_change puts them back (photos still known only).
+  - merge: approving or settling a merge gives the kept photo the AlbumFolderPlaces of the photos merged into it
+    for folder-tree albums it is not in yet (by its own place or its original folder), the lowest photo ID first;
+    one ChangeLog detail `album_places` ({album_id: folder}, old and new), so undo_merge takes it back.
+  - Every database connection (core/db/connection._configure) has the SQL function `casefold(x)` (Python
+    str.casefold) and the collation CASEFOLD. SQLite's lower() and NOCASE fold A to Z only, so "Åre" and "åre"
+    were two album names. Now casefold is used for: album names (D-23: albums check_name, the tree maker, the
+    Import window's name clash), saved filter and people names, original folders (folder-tree album lookup,
+    album_folder rule, folder words, the album's folder places), tag words (text rule on title, caption and tag
+    paths; status keywords in filters and review), import search (path, evidence) and the paging order of saved
+    filters, import sources and the tag tree. The schema is unchanged (the Albums UNIQUE NOCASE stays as it is;
+    the app's own check is the one that counts).
+- Screens: setup/FindFolders.tsx "We can't find your folders", shown by SetupGate at start (after get_setup, when
+  set up) while list_missing_folders is not empty: each folder with what it holds and where it was; Find it… (one
+  folder picker; a typed path without the desktop app), the folders found with how they were recognised, Use these
+  folders; a folder still missing gets its own Find it…; Try again; Not now. Album settings: a folder-tree album
+  shows "Shown as its folders" (opens as the folders it came from on the drive; Folders or List at the top) in
+  place of "Group into sub-albums", whose levels it no longer offers (removing Folder would have turned the tree
+  off), and "Write its folder names into the photo files". Help: getting-started.md, albums.md.
+- Tests: contract test `test_missing_folders_are_found_again_below_one_folder` (stand-in and real);
+  tests/modules/storage/test_find_folders.py (renamed base found whole by marks, from the folder above too, nothing
+  written; marks gone: found by files, look-alikes with another library's mark or the same name never taken; a
+  folder set elsewhere asked for by itself; refusals); tests/modules/storage/test_setup.py (the mark);
+  tests/modules/albums/test_folder_undo_delete.py; tests/modules/merge/test_album_places.py; tests/db/
+  test_casefold.py (Swedish and French names: album names, tag and folder searches); Vitest
+  setup/findFolders.test.tsx, albums/folderTree.test.tsx.
+- Who is affected: storage (L7), albums (C9), merge (C4), every module's SQL through the connection, the start of
+  the app, the album settings panel. A folder scan that lists the four folders' files (Check my library, backup)
+  should leave `.pyphotoorganizer-folder.json` out, as it leaves out .DS_Store and the like.
+- Status: done (this commit).

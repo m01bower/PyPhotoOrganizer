@@ -168,10 +168,10 @@ def where(ctx: RequestContext, f: Any) -> tuple[str, list[Any]]:
         sql.append("(date_source = ? OR ud_source = ? OR flag_reason = ?)")
         args += [f["accepted_by"]] * 3
     if f.get("status_keywords"):
-        words = [w.strip().lower() for w in _list_of(f, "status_keywords", str)]
+        words = [w.strip().casefold() for w in _list_of(f, "status_keywords", str)]
         marks = ",".join("?" * len(words))
         sql.append(f"EXISTS (SELECT 1 FROM PhotoTags t WHERE t.photo_id = pid AND t.removed_timestamp IS NULL "
-                   f"AND (lower(t.tag) IN ({marks}) OR lower(t.tag_path) IN ({marks})))")
+                   f"AND (casefold(t.tag) IN ({marks}) OR casefold(t.tag_path) IN ({marks})))")
         args += words * 2
     if "filter_id" in f:
         sql.append("pid IN (SELECT value FROM json_each(?))")

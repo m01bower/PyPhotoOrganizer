@@ -2,7 +2,8 @@
  * The album view's right panel (mockup frames 3 to 7), in this order: the kind ("Smart album fills
  * itself" / "Hand-picked album you add the photos"); Name, always at the top, the same place for a
  * new album and an existing one; Inside; for a smart album the line "Its rules are the bar above
- * the photos", then Group into sub-albums and whether its name goes into the files; Who can see it;
+ * the photos", then Group into sub-albums (for an album made from a folder tree instead "Shown as its
+ * folders": it opens as the folders on the drive, CC-083) and whether its name goes into the files; Who can see it;
  * Protect and Pin; Export; and at the bottom Change kind and Delete album.
  * An existing album saves each change at once; a new album keeps them until Create.
  */
@@ -151,16 +152,27 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
             <p className="al-rules-note">
               <FilterIcon size={12} aria-hidden="true" /> Its rules are the bar above the photos. Change them there, the same way as in Photos.
             </p>
-            <GroupLevels
-              levels={groupBy}
-              onChange={(levels) => (form ? onForm({ ...form, groupBy: levels }) : void save("Group into sub-albums", () => call("albums/update_album", { album_id: id, changes: { group_by: levels as never } })))}
-              onFull={() => notify(`A smart album can be grouped by up to ${MAX_LEVELS} levels. Take one away first.`)}
-            />
+            {detail?.is_folder_tree ? (
+              <div className="al-section" aria-label="Shown as its folders">
+                <div className="al-head">
+                  <strong>Shown as its folders</strong>
+                </div>
+                <p className="muted">
+                  Opens as the folders it came from on your drive, every level. Choose Folders or List at the top of the album. Drag photos onto a folder to move them there.
+                </p>
+              </div>
+            ) : (
+              <GroupLevels
+                levels={groupBy}
+                onChange={(levels) => (form ? onForm({ ...form, groupBy: levels }) : void save("Group into sub-albums", () => call("albums/update_album", { album_id: id, changes: { group_by: levels as never } })))}
+                onFull={() => notify(`A smart album can be grouped by up to ${MAX_LEVELS} levels. Take one away first.`)}
+              />
+            )}
             {detail && (
               <Switch
                 on={detail.write_tags}
-                label="Write its name into the photo files"
-                note="As a tag, so other apps see it. Off: shown in this app only."
+                label={detail.is_folder_tree ? "Write its folder names into the photo files" : "Write its name into the photo files"}
+                note={detail.is_folder_tree ? "As tags such as Xmas|2025, so other apps see them. Off: shown in this app only." : "As a tag, so other apps see it. Off: shown in this app only."}
                 onToggle={() => void save("Write its name into the files", () => call("albums/update_album", { album_id: id, changes: { write_tags: !detail.write_tags } }))}
               />
             )}

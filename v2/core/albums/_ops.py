@@ -225,7 +225,15 @@ def self_reference() -> Exception:
 
 
 def snapshot(album_id: int) -> dict[str, Any]:
-    return {"row": st.album(album_id), "members": st.member_snapshot(album_id)}
+    """The whole album, for Undo of a delete: its row, stored photos and, for a folder-tree album, each photo's
+    place in its folders and the folders made in it (CC-067; brought back by _undo, CC-083)."""
+    snap = {"row": st.album(album_id), "members": st.member_snapshot(album_id)}
+    places = {str(r[0]): r[1] for r in st.q("SELECT photo_id, folder FROM AlbumFolderPlaces WHERE album_id = ? "
+                                            "ORDER BY photo_id", (album_id,))}
+    folders = [r[0] for r in st.q("SELECT folder FROM AlbumFolders WHERE album_id = ? ORDER BY folder", (album_id,))]
+    if places or folders:
+        snap["folder_places"], snap["album_folders"] = places, folders
+    return snap
 
 
 # --- Placing albums among their siblings -------------------------------------------------------

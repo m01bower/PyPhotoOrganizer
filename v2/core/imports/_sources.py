@@ -117,12 +117,12 @@ def list_sources(ctx: RequestContext, cursor: str | None, page_size: int | None)
            "JOIN StorageRoots r ON r.id = d.root_id")
     args: list[Any] = []
     if pos:
-        sql += " WHERE (lower(r.name), d.root_id) > (?, ?)"
+        sql += " WHERE (casefold(r.name), d.root_id) > (?, ?)"
         args += [pos["name"], pos["id"]]
-    sql += " ORDER BY lower(r.name), d.root_id LIMIT ?"
+    sql += " ORDER BY casefold(r.name), d.root_id LIMIT ?"
     rows = runtime.db().query(sql, (*args, size + 1))
     items = [_source_shape(r) for r in rows[:size]]
-    nxt = encode_cursor({"name": rows[size - 1]["name"].lower(), "id": rows[size - 1]["root_id"]}) \
+    nxt = encode_cursor({"name": rows[size - 1]["name"].casefold(), "id": rows[size - 1]["root_id"]}) \
         if len(rows) > size else ""
     return {"items": items, "next_cursor": nxt}
 
@@ -254,7 +254,7 @@ def album_for(root_id: int, name: str) -> dict[str, Any]:
                           "AND rules_json LIKE '%original_folder%' ORDER BY is_folder_tree DESC, id"):
             if any(f.replace("\\", "/").rstrip("/").lower() == folder for f in _folders_in_rules(r["rules_json"])):
                 return {"name": r["album_name"], "album_id": r["id"], "clash": None}
-    same = db.query_one("SELECT id, album_name, membership FROM Albums WHERE album_name = ? COLLATE NOCASE",
+    same = db.query_one("SELECT id, album_name, membership FROM Albums WHERE casefold(album_name) = casefold(?)",
                         (name.strip(),))
     clash = {"album_id": same["id"], "name": same["album_name"],
              "kind": "filter" if same["membership"] == "filter" else "hand_picked"} if same else None

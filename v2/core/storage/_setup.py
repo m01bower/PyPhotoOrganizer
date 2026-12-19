@@ -434,4 +434,7 @@ def run(ctx: RequestContext, folders: Any, use_anyway: Any) -> list[StorageRoot]
     except BaseException:
         _remove(made)
         raise
+    from core.storage import _find
+    for rid, c in zip(ids, checks):
+        _find.mark(rid, Path(c["path"]))   # the library's mark, so a renamed base folder is found again (CC-083)
     return [_roots.get_root(i) for i in ids]

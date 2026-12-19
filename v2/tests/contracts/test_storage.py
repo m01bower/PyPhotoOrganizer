@@ -194,3 +194,26 @@ def test_the_database_place(impl, ctx, tmp_path, monkeypatch):
     assert "network share" in storage.preview_database_place(ctx, "//server/share/db")["problem"]
     assert _code(storage.preview_database_place, ctx, "relative") is ErrorCode.INVALID_INPUT
     assert _code(storage.set_database_place, ctx, str(tmp_path / "Database")) is ErrorCode.PRECONDITION_FAILED
+
+
+def test_missing_folders_are_found_again_below_one_folder(impl, ctx, tmp_path):
+    """CC-083: the folders this computer cannot find are listed; pointing to one folder finds each below it
+    (here by its name: the sample's archive disk B and video disk hold no recorded file); nothing is made."""
+    lost = {m["name"]: m for m in storage.list_missing_folders(ctx)}
+    assert {"Archive disk B", "Video disk"} <= set(lost) and lost["Video disk"]["kind"] == "video"
+    base = tmp_path / "Renamed base"
+    (base / "Video disk").mkdir(parents=True)
+    (base / "more" / "Archive disk B").mkdir(parents=True)
+    (base / "other" / "Video disk").mkdir(parents=True)
+    seen = {f["name"]: f for f in storage.preview_find_folders(ctx, str(base))["folders"]}
+    assert seen["Video disk"]["found_path"] is None and "more than one" in seen["Video disk"]["problem"]
+    assert seen["Archive disk B"]["found_path"] == str(base / "more" / "Archive disk B")
+    assert seen["Archive disk B"]["found_by"] == "name"
+    assert {m["name"] for m in storage.list_missing_folders(ctx)} >= {"Archive disk B", "Video disk"}  # looked only
+    (base / "other" / "Video disk").rmdir()
+    done = storage.set_found_folders(ctx, str(base))
+    assert done["found"] >= 2 and done["still_missing"] == len(done["folders"]) - done["found"]
+    assert not {m["name"] for m in storage.list_missing_folders(ctx)} & {"Archive disk B", "Video disk"}
+    assert sorted(p.name for p in base.rglob("*")) == ["Archive disk B", "Video disk", "more", "other"]
+    assert _code(storage.preview_find_folders, ctx, "relative/place") is ErrorCode.INVALID_INPUT
+    assert _code(storage.set_found_folders, ctx, str(tmp_path / "nope")) is ErrorCode.EXTERNAL_FAILED

@@ -125,6 +125,44 @@ def _write_albums(conn: sqlite3.Connection, pid: int, old: Any, new: Any) -> Non
         conn.execute("DELETE FROM AlbumPhotos WHERE album_id = ? AND photo_id = ?", (album_id, pid))
 
 
+def _write_album_places(conn: sqlite3.Connection, pid: int, old: Any, new: Any) -> None:
+    """The kept photo's places in folder-tree albums' folders (CC-067), {album_id: folder}: the places of the
+    photos merged into it that it lacked (CC-083). Undo writes old back."""
+    old_map, new_map = dict(old or {}), dict(new or {})
+    for album_id in sorted(set(old_map) - set(new_map)):
+        conn.execute("DELETE FROM AlbumFolderPlaces WHERE album_id = ? AND photo_id = ?", (int(album_id), pid))
+    for album_id, folder in sorted(new_map.items()):
+        if old_map.get(album_id) != folder:
+            conn.execute("INSERT INTO AlbumFolderPlaces (album_id, photo_id, folder) VALUES (?, ?, ?) "
+                         "ON CONFLICT (album_id, photo_id) DO UPDATE SET folder = excluded.folder",
+                         (int(album_id), pid, folder))
+
+
+def album_places(conn: sqlite3.Connection, pid: int) -> dict[str, str]:
+    return {str(r[0]): r[1] for r in conn.execute(
+        "SELECT album_id, folder FROM AlbumFolderPlaces WHERE photo_id = ? ORDER BY album_id", (pid,))}
+
+
+def carried_album_places(ctx: RequestContext, conn: sqlite3.Connection, kept: int,
+                         others: list[int]) -> tuple[dict[str, str], dict[str, str]] | None:
+    """(old, new) places of the kept photo when the photos merged into it were put in a folder of a folder-tree
+    album the kept photo is not in (CC-083): it takes that place, so the album still holds the photo, once and in
+    that folder. An album the kept photo is in already (its own place, or its original folder) keeps it where it
+    is; of two merged photos in one album, the first (lowest ID) gives the place. None: nothing to carry."""
+    old = album_places(conn, kept)
+    wanted: dict[str, str] = {}
+    for o in sorted(others):
+        for album_id, folder in album_places(conn, o).items():
+            if album_id not in old:
+                wanted.setdefault(album_id, folder)
+    if not wanted:
+        return None
+    import core.albums.service as albums
+    already = {str(a["album_id"]) for a in albums.list_photo_albums(ctx, kept)}
+    new = {**old, **{a: f for a, f in wanted.items() if a not in already}}
+    return (old, new) if new != old else None
+
+
 def _write_place(conn: sqlite3.Connection, pid: int, old: Any, new: Any) -> None:
     conn.execute("UPDATE PhotoGPS SET status = 'rejected', reason = 'replaced by a metadata merge' "
                  "WHERE photo_id = ? AND status = 'approved'", (pid,))
@@ -187,7 +225,7 @@ def _write_group(conn: sqlite3.Connection, pid: int, old: Any, new: Any) -> None
 WRITERS: dict[str, Callable[..., None]] = {
     **{f: _column_writer(c) for f, c in _FIELDS_COLUMNS.items()},
     "camera": _write_camera, "rating": _write_rating, "favourite": _write_favourite, "tags": _write_tags,
-    "albums": _write_albums, "place": _write_place, "also_found_in": _write_folders,
+    "albums": _write_albums, "album_places": _write_album_places, "place": _write_place, "also_found_in": _write_folders,
     "copyright": _write_nothing, "artist": _write_nothing,
     "metadata_resolutions": _write_resolutions, "sidecar_conflict": _write_issue("sidecar_conflict"),
     "metadata_conflict": _write_issue("metadata_conflict"), "linked_edit": _write_link, "group": _write_group,
