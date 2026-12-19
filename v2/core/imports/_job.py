@@ -37,6 +37,7 @@ from core.db.connection import BATCH_SIZE, utc_now
 from core.imports import _query, _read, _scan, _settings, _sources, _workers
 from core.imports.service import ImportRequest
 import core.edits.service as edits
+import core.images.service as images
 import core.merge.service as merge
 from core.shared import audit_route, exiftool, runtime, storage
 from core.shared import workers as step_pool
@@ -46,7 +47,7 @@ STEPS: tuple[tuple[str, Any, str], ...] = (
     ("filter", copies, "run_filter_step"), ("hash", copies, "run_hash_step"), ("group", copies, "run_group_step"),
     ("score", dates, "run_score_step"), ("choose", merge, "run_choose_step"), ("merge", merge, "run_merge_step"),
     ("file", archive, "run_file_step"), ("finish", archive, "run_finish_step"))
-STAGES = ("scan", "read", *(s[0] for s in STEPS), "iphone")
+STAGES = ("scan", "read", *(s[0] for s in STEPS), "iphone", "live")
 STEP_ORDER = ("found", "read", "filtered", "hashed", "grouped", "scored", "chosen", "merged", "filed")
 STAGE_STEP = {"filter": "filtered", "hash": "hashed", "group": "grouped", "score": "scored", "choose": "chosen",
               "merge": "merged", "file": "filed"}
@@ -54,7 +55,7 @@ STAGE_STEP = {"filter": "filtered", "hash": "hashed", "group": "grouped", "score
 STAGE_LABELS = {"scan": "Looking for files", "read": "Reading metadata", "filter": "Filtering",
                 "hash": "Finding copies", "group": "Grouping copies", "score": "Judging dates",
                 "choose": "Choosing copies", "merge": "Merging metadata", "file": "Filing", "finish": "Finishing",
-                "iphone": "Reading iPhone edits"}
+                "iphone": "Reading iPhone edits", "live": "Pairing Live Photos"}
 ACTIVE_JOB_STATES = ("queued", "running", "paused", "cancelling", "interrupted")
 
 
@@ -192,6 +193,10 @@ class _Run:
                 done = self.scan(session_id, params) if stage == "scan" else self.read(session_id, params)
             elif stage == "iphone":
                 done = self.iphone(session_id)
+            elif stage == "live":
+                self.job.progress(0, None, f"{_query.session_name(session_id)}: {STAGE_LABELS['live']}")
+                images.run_pair_live_photos(self.job.ctx)     # a Live Photo's still and clip, one item (CC-075)
+                done = True
             else:
                 with step_pool.pool(self.workers(session_id, params)):    # the steps' per-file work (C2 to C7)
                     done = self.step(session_id, stage)

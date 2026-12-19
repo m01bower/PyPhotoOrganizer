@@ -126,6 +126,7 @@ Change to Spec 3: filters used to combine only with "and". They now combine with
 
 - **Sizes:** small, medium (the default) and large, by the three size buttons, Ctrl + and Ctrl −, or right-click in the grid.
 - **Marks on photos:** a rating shows as one star and a number (★4); favourite, colour label, edited, stack and review level are small corner badges. A photo with a problem other than its date shows an orange warning sign. Marks can be hidden from the View menu.
+- **Live Photos and videos (CC-075):** a Live Photo (an iPhone still and its few seconds of movement) is one photo with a small **LIVE** badge top left; its movie is never a video of its own in a grid, a count, Duplicates or Needs a date. Pressing and holding the mouse on it (about 0.3 s), or holding Space on it, plays the movement in place, at 720 pixels, until let go; a quick Space still opens the large view. A video shows **▶ 0:42** (its length) top left. A Live Photo's movie whose photo was never imported stays a short video, noted "Live Photo motion, photo not found". Whatever is done to a Live Photo (delete and restore, albums and album folders, tags, title, owner) is done to its movie in the same step and Undo.
 - **The red X crosses the whole photo,** everywhere it is shown. It fades when pointed at, so the picture can still be checked.
 - **Groups:** a shaded heading per group. Click it to fold the group; tick its box to select the whole group.
 - **Group by** (View menu), in the same sections as the filters: When (day, month, year, holiday), Where (location, original folder, camera, import session), What (album, tag), Marks (rating, colour label), Date quality (date level, issues, duplicate group, camera batch, time cluster). **Then by** adds a second level shown as smaller headings, such as Location, then Day. Two levels at most. Order: oldest or newest first.
@@ -210,9 +211,15 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 - The thin bar at the top holds Back to photos, the photo's name, zoom and Details. The photo strip is at the bottom.
 - The marks are on the photo itself, in the same corners as in the grid, and can be clicked there. Unset marks appear when pointing at the photo.
 - An issue shows as a coloured button at the top; clicking it opens the same Issues box.
+- A Live Photo has a **LIVE** button in the top bar: it plays the movement over the photo at full size, once.
+- A video plays with its own controls. One the app's Chromium cannot play as it is (HEVC from newer iPhones, AVI, WMV) plays from a copy the engine converts while it plays (H.264, kept in the engine's memory only, never on disk; the original is never changed), using the computer's own ffmpeg (never bundled). In a browser such as Safari the original plays when the browser says it can. Without a usable ffmpeg it says "This video can't be played inside the app" with **Open in my video player**, and a **Play it inside the app** note: ffmpeg is a free video tool, how to get it on this computer (Linux, Windows or Mac words), and **Check again** (found without a restart). Settings › General has a Videos section: "Video converter: found" or "not found", with the same note.
 - With several photos selected, the view steps only through those photos; marks apply to the photo shown, and the selection is still there on return.
 
 ![Large view, details open, with issues](screens/LargePhotoIssue.jpg)
+
+## Export: Live Photos
+
+When the chosen photos include Live Photos, the Export window asks **Photo only** (the standard) or **Photo and motion**: the photo and its movie go out under the same name (IMG_1234.HEIC and IMG_1234.MOV), so a phone or Apple Photos shows it moving again.
 
 ## Print
 
@@ -630,7 +637,7 @@ These were open in the specs and were decided during design. The operator approv
 
 - **Duplicate thresholds:** how close two pictures must be for Exact, Normal and Loose, to be tested on real libraries.
 - **Underwater fix:** final tuning needs camera originals (ideally with RAW and a dive-computer log).
-- **Video playback** (SD-16): check HEVC on Linux and AVI/WMV before committing.
+- **Video playback** (SD-16): settled by CC-075: HEVC, AVI and WMV are converted on play by the computer's own ffmpeg (nothing bundled); without one, Open in my video player and how to get ffmpeg.
 - **License:** waiting on the original author's written OK.
 
 ## Board list

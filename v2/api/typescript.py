@@ -13,6 +13,7 @@ Usage: python -m api.typescript [--out PATH] [--check]
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import enum
 import importlib
 import json
@@ -105,6 +106,8 @@ class _Writer:
             return "Blob"
         if hint is Any or hint is object:
             return "unknown"
+        if origin in (collections.abc.Iterator, collections.abc.Iterable):
+            return "unknown"                   # a stream the web layer sends as the body (CC-075)
         if isinstance(hint, TypeVar):
             return hint.__name__
         if origin is Literal:
@@ -200,6 +203,11 @@ class _Writer:
                 "/** Where a video's own file streams from, with range requests (CC-070): the <video> element's src. */",
                 "export function videoPath(photoId: number): string {",
                 "  return `${VIDEO_BASE}/${photoId}`;",
+                "}", "",
+                "/** A video converted for playing (CC-075): H.264/AAC MP4, small (at most 720 pixels on its shorter",
+                " * side) or full size; it streams as it is made. */",
+                "export function videoPlayPath(photoId: number, size: VideoSize): string {",
+                "  return `${VIDEO_BASE}/${photoId}/play/${size}`;",
                 "}", ""]
         return "\n".join(out)
 

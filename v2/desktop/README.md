@@ -179,9 +179,16 @@ have perl. The wrapper puts `resources/exiftool` first on the engine's `PATH`, w
 `perl` package (imports and writing photo details do not work until then). The .deb depends on
 `perl`.
 
-**ffmpeg is not bundled.** The images module makes video thumbnails with ffmpeg when it is on the
-`PATH` and a plain placeholder otherwise; install the distribution's `ffmpeg` package (the .deb
-recommends it). The frozen engine hands its children the session's own `LD_LIBRARY_PATH`
+**ffmpeg is not bundled: the computer's own is used (CC-075).** Nothing of ffmpeg ships in the
+installer, so there are no ffmpeg licence duties for this project. The engine finds `ffmpeg` on the
+`PATH` (on Linux usually `/usr/bin`; `PYPHOTO_FFMPEG` names another one) and, at start and when first
+needed, checks what it can do rather than its version: `ffmpeg -decoders` must list an HEVC decoder and
+`-encoders` an H.264 encoder (libx264, libopenh264, or a hardware one that really encodes a test frame)
+and AAC. With it, videos the app's Chromium cannot play (HEVC, AVI, WMV) are converted while they play and
+video thumbnails are made; without it, they open in the computer's own video player, and the screens say
+what ffmpeg is and how to install it (Linux: the Software app or `sudo apt install ffmpeg`; Windows:
+`winget install ffmpeg`; Mac: `brew install ffmpeg`). An ffmpeg installed while the app runs is found
+when asked again (Check again), with no restart. The .deb recommends the `ffmpeg` package. The frozen engine hands its children the session's own `LD_LIBRARY_PATH`
 (`packaging/hooks/rthook_subprocess_env.py`), so the system perl and ffmpeg never load the
 bundled libraries.
 

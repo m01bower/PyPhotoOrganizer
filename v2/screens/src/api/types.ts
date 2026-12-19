@@ -89,6 +89,8 @@ export type TreeName = "library" | "needs_review" | "archive_folders" | "places"
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup";
 export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
+export type VideoConverterState = "ready" | "not_found" | "no_hevc" | "no_h264" | "no_aac";
+export type VideoSize = "small" | "full";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
 
@@ -508,6 +510,13 @@ export interface ClockShiftBatch {
   reference: "gps" | "folder";
   photo_count: number;
   sample_photo_ids: number[];
+}
+
+/** A video converted to H.264/AAC MP4 for playing (CC-075), for the web layer only: whole is the finished clip from memory (served with range requests), else chunks streams it as it is made (a fragmented MP4, so playback starts at once). */
+export interface ConvertedVideo {
+  media_type: string;
+  whole: Blob | null;
+  chunks: unknown | null;
 }
 
 export interface CopiesSimilarMember {
@@ -1766,6 +1775,9 @@ export interface PhotoSummary {
   title?: string | null;
   caption?: string | null;
   date_unknown?: DateUnknown | null;
+  live_motion_id?: number | null;
+  duration_seconds?: number | null;
+  motion_without_photo?: boolean;
 }
 
 export interface PhotoTag {
@@ -2508,11 +2520,31 @@ export interface VaultPurgePreview {
   oldest_deleted: string | null;
 }
 
+/** The video converter: the computer's own ffmpeg (nothing is bundled). platform says which computer the engine runs on ("linux", "windows", "mac", "other"), so the screen gives the right way to get it. */
+export interface VideoConverter {
+  state: VideoConverterState;
+  platform: "linux" | "windows" | "mac" | "other";
+}
+
 /** A video's own file, for the web layer to stream with range requests (CC-070). */
 export interface VideoFile {
   path: string;
   size: number;
   media_type: string;
+}
+
+/** How a video can play (CC-075). media_type is the file's type with its codecs ('video/mp4; codecs="hvc1.1.6.L120.90, mp4a.40.2"'), for the screen to ask its browser (canPlayType, MediaCapabilities); plays_in_app says whether the desktop app's own Chromium plays it (never HEVC, AVI or WMV); can_convert whether a playable copy can be made here (the computer's ffmpeg can), served at videoPlayPath(photo_id, size) with converted_media_type. Codecs are ffmpeg's names ("hevc", "h264"); None when unknown (no ffmpeg). */
+export interface VideoPlayback {
+  photo_id: number;
+  media_type: string;
+  video_codec: string | null;
+  audio_codec: string | null;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  plays_in_app: boolean;
+  can_convert: boolean;
+  converted_media_type: string;
 }
 
 export interface ViewerTab {
@@ -2833,7 +2865,7 @@ export interface ApiFunctions {
   /** Check photos back in from where they were checked out. */
   "checkout/start_check_in": { params: { check_out_ids: number[] }; result: number };
   /** Export photos with their sidecars to a folder; with check_out, check each one out. */
-  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: number };
+  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture; motion?: boolean }; result: number };
   /** Every copy of one photo ever found, kept first (details panel, Copies view). */
   "copies/get_copy_group": { params: { photo_id: number }; result: CopyGroup };
   /** The photo filter's settings, with the camera override (Settings, Import page). */
@@ -2984,6 +3016,8 @@ export interface ApiFunctions {
   "filters/update_saved_filter": { params: { filter_id: number; name?: string | null; filter?: Filter | null; description?: string | null; group_by?: GroupLevel[] | null; sort?: SortKey[] | null }; result: SavedFilterSaved };
   /** Keep a tab's filter, grouping, sort, selection, scroll position, pin or place. */
   "filters/update_viewer_tab": { params: { tab_id: number; changes: ViewerTabChange }; result: ViewerTab };
+  /** A video, or a Live Photo's motion, converted on play to H.264/AAC MP4 (CC-075). */
+  "images/get_converted_video": { params: { photo_id: number; size?: VideoSize }; result: ConvertedVideo };
   /** Every metadata field in a photo's or video's file: All file information (Ctrl+I, CC-072). */
   "images/get_file_info": { params: { photo_id: number }; result: FileInfo };
   /** A photo drawn at screen size for the large view, or at full size when zooming in. */
@@ -2996,6 +3030,10 @@ export interface ApiFunctions {
   "images/get_thumbnail_cache": { params: {  }; result: ThumbnailCacheInfo };
   /** A video's current file, to play in the large view and in its own window (CC-070). */
   "images/get_video": { params: { photo_id: number }; result: VideoFile };
+  /** Whether this computer's own ffmpeg can convert videos for playing (CC-075): Settings › General. */
+  "images/get_video_converter": { params: {  }; result: VideoConverter };
+  /** What a video's file holds and how it can play (CC-075). */
+  "images/get_video_playback": { params: { photo_id: number }; result: VideoPlayback };
   /** Set this machine's thumbnail cache limit in megabytes (100 to 1,000,000). */
   "images/set_thumbnail_cache_limit": { params: { limit_mb: number }; result: ThumbnailCacheInfo };
   /** Rebuild thumbnails for some photos, or for the whole archive when photo_ids is None. */
@@ -3403,6 +3441,8 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "images/get_file_info",
   "images/get_thumbnail_address",
   "images/get_thumbnail_cache",
+  "images/get_video_converter",
+  "images/get_video_playback",
   "imports/get_import_session",
   "imports/get_import_settings",
   "imports/list_event_clues",
@@ -3483,4 +3523,10 @@ export function imagePath(photoId: number, fileHash: string, thumbnailVersion: n
 /** Where a video's own file streams from, with range requests (CC-070): the <video> element's src. */
 export function videoPath(photoId: number): string {
   return `${VIDEO_BASE}/${photoId}`;
+}
+
+/** A video converted for playing (CC-075): H.264/AAC MP4, small (at most 720 pixels on its shorter
+ * side) or full size; it streams as it is made. */
+export function videoPlayPath(photoId: number, size: VideoSize): string {
+  return `${VIDEO_BASE}/${photoId}/play/${size}`;
 }

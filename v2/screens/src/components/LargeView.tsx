@@ -26,6 +26,8 @@ import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
 import { keepsOwnKeys, tookPrintKey, topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "./CloseButton";
 import { VideoPlayer } from "./VideoPlayer";
+import { LiveBadge, LiveMotion } from "./livePhoto";
+import { MOTION_WITHOUT_PHOTO } from "./PhotoCell";
 import { openOwnWindow } from "../viewer/ownWindow";
 import { useNotices } from "../state/notices";
 
@@ -76,6 +78,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
   const quickEdit = useQuickEdits(onChanged);
   const { notify } = useNotices();
   const isVideo = photo?.media_kind === "video";
+  const clip = photo?.live_motion_id ?? null;
+  const [moving, setMoving] = useState(false);          // the LIVE button: the Live Photo's motion plays (CC-075)
+  useEffect(() => setMoving(false), [current]);
 
   const go = useCallback(
     (step: number) => {
@@ -263,6 +268,13 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
             </button>
           )}
         </span>
+        {clip !== null && (
+          <button className="btn live-button" aria-pressed={moving} onClick={() => setMoving((m) => !m)}
+                  title="Play the Live Photo's movement" aria-label="LIVE: play the movement">
+            <LiveBadge big />
+          </button>
+        )}
+        {photo?.motion_without_photo && <span className="motion-note">{MOTION_WITHOUT_PHOTO}</span>}
         <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetails((d) => !d)}>
           <Info size={14} aria-hidden="true" /> Details
         </button>
@@ -308,6 +320,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
                   draggable={false}
                   onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
                 />
+              )}
+              {moving && clip !== null && (
+                <LiveMotion clipId={clip} size="full" className="large-live-motion" onEnded={() => setMoving(false)} />
               )}
               {photo.red_x && <RedX />}
               <div className="corner tl big-badges">

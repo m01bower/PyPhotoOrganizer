@@ -14,14 +14,16 @@ from typing import Any, Callable, get_args
 from core.contracts.errors import invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import DateSource, Page, PhotoId, PhotoSummary
-from core.shared import runtime
+from core.shared import live, runtime
 from core.shared.features import require_feature
 
 _DATE_SOURCES = set(get_args(DateSource))
 _CLOSED_REVIEW = ("Approved", "Archived")       # no longer in Needs review
 
 CURRENT = "NOT EXISTS (SELECT 1 FROM UniquePhotos r WHERE r.revised_photo = u.file_hash)"
-IN_VAULT = "EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = u.photo_id AND COALESCE(d.is_restored, 0) = 0)"
+# Left out of similar photos: in the delete vault, or a Live Photo's motion clip (its still stands for it, CC-075).
+IN_VAULT = ("(EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = u.photo_id AND COALESCE(d.is_restored, 0) = 0) "
+            f"OR u.photo_id IN ({live.PAIRED_CLIPS}))")
 # A stack member (SimilarGroupMembers m) that is in the delete vault: not one of the stack's photos (CC-046).
 MEMBER_VAULTED = ("EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = m.photo_id "
                   "AND COALESCE(d.is_restored, 0) = 0)")

@@ -4,6 +4,12 @@ Photo Review is the main window: the sidebar on the left, the photos in the midd
 
 - Click a photo to choose it; `Ctrl`+click adds or removes one; `Shift`+click chooses a range. `Ctrl+A` chooses every loaded photo, `Esc` clears the choice.
 - The arrow keys move between photos. `Space` or a double-click opens the [large view](#large-view).
+
+## Live Photos and videos
+
+- A photo with a small **LIVE** badge is a Live Photo from an iPhone: the photo and its few seconds of movement are kept together as one photo. **Press and hold** the mouse on it to see it move (let go to stop), or **hold** `Space` on it. A quick `Space` still opens the large view, where the **LIVE** button plays it.
+- Whatever you do to a Live Photo is done to its movement too: deleting and bringing back, albums, tags, title and whose photo it is. When you export, you choose **Photo only** or **Photo and motion**.
+- A video shows ▶ and its length, such as **▶ 0:42**, in its corner.
 - The tick box on a group heading chooses the whole group, such as a day or a place.
 
 ## Mark photos

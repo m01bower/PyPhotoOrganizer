@@ -256,6 +256,20 @@ CREATE TABLE PhotoLinks (
 );
 CREATE INDEX idx_photolinks_linked ON PhotoLinks(linked_photo_id);
 
+-- LivePhotos: [CC-075, schema 9] a Live Photo's still and its motion clip, shown as one item. Apple
+-- links them by a shared content identifier (the still's maker notes, the clip's QuickTime keys); a
+-- clip without one is paired only by the same name and folder, at most 4 s long and taken within 2 s
+-- of the still. A clip whose still was never found keeps a row with photo_id NULL ("Live Photo
+-- motion, photo not found") and is shown as a short video. Owned by core.images (_live.py).
+CREATE TABLE LivePhotos (
+    motion_id INTEGER PRIMARY KEY REFERENCES PhotoIds(photo_id),  -- the motion clip (a video)
+    photo_id INTEGER REFERENCES PhotoIds(photo_id),               -- the still; NULL: not found
+    content_identifier TEXT,               -- Apple's identifier shared by both, when the files have one
+    how TEXT NOT NULL CHECK (how IN ('identifier', 'name_and_time')),
+    paired_timestamp TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_livephotos_photo ON LivePhotos(photo_id) WHERE photo_id IS NOT NULL;
+
 -- PhotoIssues: new [D-05]. Everything Needs review and the "date quality"
 -- filters ask about, one row per photo per issue, so filters run in SQL.
 CREATE TABLE PhotoIssues (

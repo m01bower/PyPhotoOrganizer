@@ -110,6 +110,10 @@ class PhotoSummary(TypedDict):
     caption: NotRequired[str | None]  # its caption (description), so several photos' captions compare (CC-071)
     date_unknown: NotRequired[DateUnknown | None]  # a person decided the date is not known (CC-082); taken is
                                                    # then 1900 (year) for the two eras, None for no_idea
+    live_motion_id: NotRequired[PhotoId | None]  # a Live Photo: its motion clip, played by holding the photo
+                                      # (videoPlayPath); the grid's LIVE badge (CC-075)
+    duration_seconds: NotRequired[float | None]  # a video's length, "▶ 0:42" on its thumbnail (CC-075)
+    motion_without_photo: NotRequired[bool]  # a Live Photo's motion whose photo was never found (CC-075)
 
 
 class DateFound(TypedDict):

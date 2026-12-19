@@ -6,7 +6,8 @@ is a plain NOT: an undated photo fails every date rule and passes it negated.
 Which photos exist:
 - archived: a UniquePhotos row has the photo ID;
 - waiting for approval: an ImportStaging row with status Queued has it;
-- in the delete vault: a DeletedFiles row not restored has it; never listed.
+- in the delete vault: a DeletedFiles row not restored has it; never listed;
+- a Live Photo's motion clip (LivePhotos, CC-075) is never listed: its still stands for both.
 A photo is "still in review" when it is waiting for approval or an
 UnreliableDates row of it is Pending; such photos are left out unless the
 filter's include_in_review is on.
@@ -21,7 +22,7 @@ from typing import Any
 from core.filters._check import COLOURS, moment
 from core.filters._foldertree import folder_rules
 from core.filters.service import Filter
-from core.shared import date_queue, date_unknown, runtime
+from core.shared import date_queue, date_unknown, live, runtime
 
 Sql = tuple[str, list[Any]]
 
@@ -56,12 +57,16 @@ _SETS = {ARCHIVED: among("SELECT photo_id FROM UniquePhotos WHERE 1"),
          IN_VAULT: among("SELECT photo_id FROM DeletedFiles WHERE IFNULL(is_restored, 0) = 0")}
 
 
+# A Live Photo's motion clip is never a photo of its own (CC-075): its still stands for both.
+NOT_MOTION = live.not_paired_clip("p.photo_id")
+
+
 def _shown(form: dict[str, str]) -> str:
-    return f"({form[ARCHIVED]} OR {form[WAITING]}) AND NOT {form[IN_VAULT]}"
+    return f"({form[ARCHIVED]} OR {form[WAITING]}) AND NOT {form[IN_VAULT]} AND {NOT_MOTION}"
 
 
 def _not_in_review(form: dict[str, str]) -> str:
-    return f"{form[ARCHIVED]} AND NOT {form[PENDING]} AND NOT {form[IN_VAULT]}"
+    return f"{form[ARCHIVED]} AND NOT {form[PENDING]} AND NOT {form[IN_VAULT]} AND {NOT_MOTION}"
 
 
 _LOOKUPS = {k: k for k in _SETS}

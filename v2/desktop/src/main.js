@@ -522,11 +522,14 @@ async function smokeOwnWindow() {
 
 /**
  * Smoke test only, with PYPHOTO_SMOKE_PLAY=<photo id of a video>: the main window's page plays the video
- * from the engine (/video/<id>, range requests) and seeks in it, as the large view's player does.
+ * from the engine (/video/<id>, range requests) and seeks in it, as the large view's player does. With
+ * PYPHOTO_SMOKE_PLAY_CONVERTED=1 it plays the copy converted on play instead (/video/<id>/play/small, CC-075):
+ * an HEVC video the app's Chromium cannot decode itself.
  */
 async function smokePlay() {
   const photoId = Number(process.env.PYPHOTO_SMOKE_PLAY || 0);
   if (!photoId) return true;
+  const src = `/video/${photoId}${process.env.PYPHOTO_SMOKE_PLAY_CONVERTED === '1' ? '/play/small' : ''}`;
   const got = await mainWindow.webContents.executeJavaScript(`new Promise((resolve) => {
     const v = document.createElement('video');
     v.muted = true;
@@ -539,10 +542,10 @@ async function smokePlay() {
       v.currentTime = Math.min(1, v.duration / 2);
     }, { once: true });
     setTimeout(() => done({ ok: false, error: 'timeout' }), 15000);
-    v.src = '/video/${photoId}';
+    v.src = ${JSON.stringify(src)};
     document.body.appendChild(v);
   })`);
-  console.log(`SMOKE play video ${photoId}: ${JSON.stringify(got)}`);
+  console.log(`SMOKE play video ${src}: ${JSON.stringify(got)}`);
   return !!got.ok;
 }
 

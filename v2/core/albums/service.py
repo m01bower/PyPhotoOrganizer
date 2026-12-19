@@ -78,6 +78,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import (Album, AlbumId, BatchResult, FilterId, JobId, Page, PersonId, PhotoId,
                                    PhotoSummary, RootId, SessionId)
 from core.filters.service import Filter, GroupLevel, SortKey
+from core.shared import live, runtime
 from core.shared.runtime import contract
 
 Membership = Literal["hand_picked", "filter"]     # "filter": a smart album (CC-018)
@@ -581,7 +582,8 @@ def set_album_folder(ctx: RequestContext, album_id: AlbumId, photo_ids: list[Pho
     list, more than 10,000 IDs), CONFLICT (protected); per photo NOT_FOUND in failed (no such photo, or in
     the delete vault).
     """
-    return _ops.run(ctx, lambda op: _folders.move(op, album_id, photo_ids, folder))  # type: ignore[return-value]
+    return live.follow(runtime.db().connection(), photo_ids,               # a Live Photo's clip too (CC-075)
+                       lambda ids: _ops.run(ctx, lambda op: _folders.move(op, album_id, ids, folder)))
 
 
 @contract
@@ -821,6 +823,12 @@ def add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId
     10,000 IDs), NOT_AVAILABLE (tags off, for a tag-driven album); per photo NOT_FOUND in failed, and for a
     tag-driven album CONFLICT for a photo that got the tags but is still waiting in review.
     """
+    chosen = len(photo_ids) if isinstance(photo_ids, list) else 0
+    photo_ids, clips = live.with_motion(runtime.db().connection(), photo_ids)   # a Live Photo's clip too (CC-075)
+    return live.only_stills(_add_to_album(ctx, album_id, photo_ids), clips, chosen)
+
+
+def _add_to_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[PhotoId]) -> BatchResult:
     a = _st.album(album_id)
     if a["membership"] == "hand_picked":
         return _ops.run(ctx, lambda op: _ops.add(op, album_id, photo_ids))
@@ -857,9 +865,12 @@ def remove_from_album(ctx: RequestContext, album_id: AlbumId, photo_ids: list[Ph
     INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
     """
     a = _st.album(album_id)
-    if a["membership"] == "filter" and a["is_folder_tree"]:
-        return _ops.run(ctx, lambda op: _folders.take_out(op, a, photo_ids))  # type: ignore[return-value]
-    return _ops.run(ctx, lambda op: _ops.remove(op, album_id, photo_ids))
+
+    def remove(ids: list[PhotoId]) -> BatchResult:
+        if a["membership"] == "filter" and a["is_folder_tree"]:
+            return _ops.run(ctx, lambda op: _folders.take_out(op, a, ids))  # type: ignore[return-value]
+        return _ops.run(ctx, lambda op: _ops.remove(op, album_id, ids))
+    return live.follow(runtime.db().connection(), photo_ids, remove)     # a Live Photo's clip too (CC-075)
 
 
 @contract

@@ -35,6 +35,10 @@ VIDEO_PREFIX = "/video"
 VIDEO_PATH = f"{VIDEO_PREFIX}/{{photo_id}}"
 VIDEO_FUNCTIONS = {("images", "get_video")}
 """Served as GET/HEAD /video/<photo_id> with range requests, so the player can seek (CC-070); never under /api."""
+VIDEO_PLAY_PATH = f"{VIDEO_PREFIX}/{{photo_id}}/play/{{size}}"
+CONVERTED_VIDEO_FUNCTIONS = {("images", "get_converted_video")}
+"""Served as GET /video/<photo_id>/play/<size>: the video converted for playing, streamed as it is made, or
+from memory with range requests once whole (CC-075); never under /api."""
 
 @dataclass(frozen=True)
 class FunctionRoute:
@@ -60,6 +64,8 @@ class FunctionRoute:
             return MAPS_PATH
         if (self.module, self.name) in VIDEO_FUNCTIONS:
             return VIDEO_PATH
+        if (self.module, self.name) in CONVERTED_VIDEO_FUNCTIONS:
+            return VIDEO_PLAY_PATH
         return f"{API_PREFIX}/{self.module}/{self.name}"
 
 
@@ -103,7 +109,7 @@ def _build(module: str, name: str, fn: Callable[..., Any]) -> FunctionRoute:
     return FunctionRoute(
         module=module, name=name, fn=fn, params=params, defaults=defaults, result=result,
         checker=TypeAdapter(shape),
-        allows_get=name.startswith(GET_VERBS) and (module, name) not in IMAGE_FUNCTIONS | FILE_FUNCTIONS | VIDEO_FUNCTIONS and all(_is_scalar(h) for h in params.values()),
+        allows_get=name.startswith(GET_VERBS) and (module, name) not in IMAGE_FUNCTIONS | FILE_FUNCTIONS | VIDEO_FUNCTIONS | CONVERTED_VIDEO_FUNCTIONS and all(_is_scalar(h) for h in params.values()),
         binary=is_binary_shape(result))
 
 

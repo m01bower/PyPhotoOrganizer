@@ -32,17 +32,17 @@ if [ -n "$PHOTOS" ]; then
     [ -f "$m/service.py" ] && [ "$m" != imports ] && [ "$m" != storage ] && echo "$m"; done | paste -sd,)
 fi
 
-before=$(pgrep -fc 'pyphoto-engine|exiftool' || true)
+before=$(pgrep -fc 'pyphoto-engine|exiftool|ffmpeg -hide_banner -nostdin' || true)
 set +e
 "$APP" --smoke-test --standins "$STANDINS" 2>&1 | tee "$WORK/out.log" | grep -E '^SMOKE|rror'
 code=${PIPESTATUS[0]}
 set -e
 sleep 1
-after=$(pgrep -fc 'pyphoto-engine|exiftool' || true)
+after=$(pgrep -fc 'pyphoto-engine|exiftool|ffmpeg -hide_banner -nostdin' || true)
 grep -q '^SMOKE engine: frozen ' "$WORK/out.log" || { echo "FAIL: the engine did not come from the bundle"; code=1; }
 [ -f "$XDG_CONFIG_HOME/PyPhotoOrganizer/PyPhotoOrganizer.pyphoto.db" ] || { echo "FAIL: no database in the user-data folder"; code=1; }
 if [ "$after" -gt "$before" ]; then
-  echo "FAIL: processes left behind:"; pgrep -fa 'pyphoto-engine|exiftool'; code=1
+  echo "FAIL: processes left behind:"; pgrep -fa 'pyphoto-engine|exiftool|ffmpeg -hide_banner -nostdin'; code=1
 else
   echo "no engine or ExifTool process left behind"
 fi

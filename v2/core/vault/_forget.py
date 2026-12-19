@@ -117,6 +117,8 @@ def _remove_rows(conn: Any, pid: int) -> list[str]:
                   "IPhoneEdits", "PendingFileWrites"):
         delete(table, by_photo)
     delete("PhotoLinks", by_photo, ("linked_photo_id = ?", [pid]))
+    delete("LivePhotos", ("motion_id = ?", [pid]))                       # a Live Photo's clip (CC-075)
+    conn.execute("UPDATE LivePhotos SET photo_id = NULL WHERE photo_id = ?", (pid,))
     for table in ("AlbumPhotos", "TriageActions", "UnreliableDates"):
         delete(table, by_photo, h_in("file_hash"))
     # rows kept by file hash: cloud copies, renames, upgrades, copies seen, the auto-import watcher, import detail

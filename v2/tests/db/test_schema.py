@@ -113,8 +113,8 @@ def test_a_version_1_database_is_upgraded_for_large_sidecars(tmp_path):
     """)
     con.close()
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 8
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 8
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 9
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 9
     cols = _columns(db, "Sidecars")
     assert cols["content"]["notnull"] == 0 and {"root_id", "relative_path"} <= set(cols)
     assert tuple(db.query_one("SELECT source_path, content FROM Sidecars")) == ("a.xmp", b"\x01")
@@ -149,12 +149,42 @@ def test_a_version_7_database_is_upgraded_for_album_folders(tmp_path):
     """)
     con.close()
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 8
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 8
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 9
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 9
     assert [tuple(r) for r in db.query("SELECT album_id, action, new_name FROM AlbumHistory")] == [(3, "create", "Xmas")]
     assert {"album_id", "photo_id", "folder"} <= set(_columns(db, "AlbumFolderPlaces"))
     assert {"album_id", "folder"} <= set(_columns(db, "AlbumFolders"))
     db.write(lambda c: c.execute("INSERT INTO AlbumHistory (album_id, action, old_name, new_name, timestamp) VALUES (3, 'folders', 'Xmas', 'moved', 't')"))
     assert db.query("PRAGMA foreign_key_check") == []
-    assert [c.name for c in safety_copy.copies(path)][0].startswith("old.before-schema-8-")
+    assert [c.name for c in safety_copy.copies(path)][0].startswith("old.before-schema-9-")
+    db.close()
+
+
+def test_a_version_8_database_is_upgraded_for_live_photos(tmp_path):
+    """CC-075: schema 8 to 9 adds LivePhotos (a still and its motion clip), after a safety copy; a clip is paired
+    once and a still has at most one clip."""
+    from core.db import safety_copy
+    path = tmp_path / "old.db"
+    create_database(path).close()
+    con = sqlite3.connect(path)
+    con.executescript("""
+        DROP TABLE LivePhotos;
+        PRAGMA user_version = 8;
+        UPDATE DatabaseMetadata SET schema_version = 8;
+    """)
+    con.close()
+    db = open_database(path)
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 9
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 9
+    assert {"motion_id", "photo_id", "content_identifier", "how", "paired_timestamp"} <= set(_columns(db, "LivePhotos"))
+    assert [c.name for c in safety_copy.copies(path)][0].startswith("old.before-schema-9-")
+    def fill(c):  # type: ignore[no-untyped-def]
+        c.execute("INSERT INTO PhotoIds (first_hash, created_timestamp) VALUES ('a', 't'), ('b', 't'), ('c', 't')")
+        c.execute("INSERT INTO LivePhotos (motion_id, photo_id, how, paired_timestamp) VALUES (2, 1, 'identifier', 't')")
+        c.execute("INSERT INTO LivePhotos (motion_id, photo_id, how, paired_timestamp) VALUES (3, NULL, 'identifier', 't')")
+    db.write(fill)
+    with pytest.raises(sqlite3.IntegrityError):          # one clip for a still
+        db.write(lambda c: c.execute("INSERT INTO LivePhotos (motion_id, photo_id, how, paired_timestamp) "
+                                     "VALUES (3, 1, 'identifier', 't')"))
+    assert db.query("PRAGMA foreign_key_check") == []
     db.close()

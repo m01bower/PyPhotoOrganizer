@@ -13,13 +13,15 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.merge import _merge, _rules, _view
-from core.shared import runtime
+from core.shared import live, runtime
 
 
 def _summaries(rules: dict[str, Any], after: int = 0):  # type: ignore[no-untyped-def]
     conn = runtime.db().connection()
-    for g in conn.execute("SELECT * FROM SimilarGroups WHERE kind = 'duplicate' AND status = 'open' AND id > ? "
-                          "ORDER BY id", (after,)).fetchall():
+    # A group holding a Live Photo's motion clip is not listed: the clip follows its still (CC-075).
+    for g in conn.execute("SELECT * FROM SimilarGroups g WHERE kind = 'duplicate' AND status = 'open' AND id > ? "
+                          "AND NOT EXISTS (SELECT 1 FROM SimilarGroupMembers m WHERE m.group_id = g.id "
+                          f"AND m.photo_id IN ({live.PAIRED_CLIPS})) ORDER BY id", (after,)).fetchall():
         if _view.listed(conn, g, rules):
             s = _view.group_summary(conn, g["id"], rules)
             yield {k: v for k, v in s.items() if not k.startswith("_")}

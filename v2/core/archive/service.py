@@ -54,6 +54,7 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PersonId, PhotoId, PhotoSummary, RootId, SessionId
+from core.shared import live, runtime
 from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
 from core.contracts.shapes import BatchResult
@@ -168,7 +169,8 @@ def approve_waiting_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> Job
     EXTERNAL_FAILED (the disk failed) in failed.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
-    return _waiting.submit(ctx, photo_ids, approve=True)
+    ids = live.with_motion(runtime.db().connection(), photo_ids)[0]     # a Live Photo's clip goes with it (CC-075)
+    return _waiting.submit(ctx, ids, approve=True)
 
 
 @contract
@@ -179,7 +181,8 @@ def reject_waiting_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> JobI
     from the vault until it is purged.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
-    return _waiting.submit(ctx, photo_ids, approve=False)
+    ids = live.with_motion(runtime.db().connection(), photo_ids)[0]     # a Live Photo's clip goes with it (CC-075)
+    return _waiting.submit(ctx, ids, approve=False)
 
 
 @contract
@@ -242,7 +245,8 @@ def set_photo_owner(ctx: RequestContext, photo_ids: list[PhotoId], person_id: Pe
     Errors: INVALID_INPUT (empty list, more than 10,000 photos), NOT_FOUND (no
     such person); per photo NOT_FOUND (unknown, or in the delete vault) in failed.
     """
-    return _revisions.set_photo_owner(ctx, photo_ids, person_id)
+    return live.follow(runtime.db().connection(), photo_ids,              # and a Live Photo's clip (CC-075)
+                       lambda ids: _revisions.set_photo_owner(ctx, ids, person_id))
 
 
 @contract
@@ -344,3 +348,4 @@ def run_move_archive_files(ctx: RequestContext, moves: list[ArchiveMove]) -> Bat
     file already has that name there) in failed.
     """
     return _revisions.move_files(ctx, moves)
+

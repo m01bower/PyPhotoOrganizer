@@ -12,9 +12,10 @@ from core.contracts.errors import invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page, PhotoId
 from core.ratings import _common
-from core.shared import runtime
+from core.shared import live, runtime
 
-_ACTIVE = f"t.removed_timestamp IS NULL AND NOT {_common.IN_VAULT.format(col='t.photo_id')}"
+_ACTIVE = (f"t.removed_timestamp IS NULL AND NOT {_common.IN_VAULT.format(col='t.photo_id')} "
+           f"AND {live.not_paired_clip('t.photo_id')}")   # a Live Photo counts once (CC-075)
 MATCHES = ("name", "path", "branch")
 
 

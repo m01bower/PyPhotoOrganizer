@@ -13,6 +13,7 @@
  * to Photo Review; they act on the selection of the grid in front (PhotoActions).
  * A grid can add its own actions (an album's Remove from album) and its own meaning for Delete and Esc.
  */
+import { spaceDown } from "./livePhoto";
 import { useCallback, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { tookPrintKey } from "../state/keyScope";
 import { call } from "../api/client";
@@ -250,7 +251,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       if (e.shiftKey || t?.closest?.("button, a, [role=button], [role=menuitem], [role=checkbox], [role=radio], [role=tab]")) return false;
       st.title(ids);
     }
-    else if (e.key === " ") st.openLarge();
+    // Space: the large view; held on a Live Photo it plays the movement in place (CC-075)
+    else if (e.key === " ") spaceDown(st.selection.focus ?? [...st.selection.ids][0], e, () => st.openLarge());
     else if (/^[0-5]$/.test(e.key)) void a.marks.setRating(ids, Number(e.key)); // every chosen photo at once, with Undo
     else if (e.key === "f" || e.key === "F") void a.marks.toggleFavourite(ids);
     else if (e.key === "x" || e.key === "X") void a.marks.toggleRedX(ids);
