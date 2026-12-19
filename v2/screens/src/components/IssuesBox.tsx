@@ -8,8 +8,8 @@
 import { Check, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
-import { issueSeriousness, issueWords, plainDate, sortIssues } from "../api/filters";
-import type { DateAnswer, DateFlag, DateReview, PhotoDetail, TakenDate } from "../api/types";
+import { issueSeriousness, issueWords, plainDate, sortIssues, standInLine, UNKNOWN_WORDS } from "../api/filters";
+import type { DateAnswer, DateFlag, DateReview, DateUnknown, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { DatePicker, type DatePrecision } from "./DatePicker";
 import { openCopies } from "../review/copies";
@@ -33,6 +33,12 @@ export function takenWords(t: TakenDate | null | undefined): string {
   if (t.precision === "month") return `${day}, day not known`;
   if (t.precision === "day") return day;
   return `${day}, ${t.value.slice(11, 16)}`;
+}
+
+/** A photo's date in words: a date a person decided is unknown says so (CC-082). */
+export function photoDateWords(p: { taken: TakenDate | null; date_unknown?: DateUnknown | null } | null | undefined): string {
+  if (!p) return "";
+  return p.date_unknown ? UNKNOWN_WORDS[p.date_unknown] : takenWords(p.taken);
 }
 
 /** "1988", "1988-07" or "1988-07-14" typed by the operator, as a DateAnswer; null if not a date. */
@@ -97,7 +103,7 @@ const ISSUE_WHY: Record<string, string> = {
 };
 
 const FLAG_WORDS: Partial<Record<DateFlag, string>> = {
-  unset_clock: "Clock never set",
+  unset_clock: "Date/time never set",
   impossible_date: "Impossible date",
   midnight: "Exactly midnight",
   batch_stamped_time: "Many with one time",
@@ -123,6 +129,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
   const [choice, setChoice] = useState<string>("suggested");
   const [unit, setUnit] = useState<Unit>("day");
   const [entered, setEntered] = useState("");
+  const [unknown, setUnknown] = useState<DateUnknown | null>(null);
   const [fixed, setFixed] = useState<string | null>(null);
   /** D was pressed: open Another date once the suggestions are in. */
   const wantOther = useRef(false);
@@ -137,6 +144,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
     setReviewError(null);
     setChoice("suggested");
     setEntered("");
+    setUnknown(null);
     setFixed(null);
     if (!worst || !DATE_ISSUES.has(worst)) return;
     let live = true;
@@ -232,6 +240,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
   let buttonWords = "";
   if (choice === "nodate") buttonWords = "Mark as No date";
   else if (picked) buttonWords = `Use ${takenWords(picked.date)}`;
+  else if (unknown) buttonWords = "Date unknown";
   else if (typedAnswer) buttonWords = `Use ${plainDate(typedAnswer.value)}`;
   else buttonWords = "Use this date";
 
@@ -241,6 +250,9 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
       if (kind === "nodate" || choice === "nodate") {
         await call("review/set_no_date", { photo_ids: [id] });
         words = "Marked as No date";
+      } else if (!picked && unknown) {
+        await call("review/set_date_unknown", { photo_ids: [id], about: unknown });
+        words = UNKNOWN_WORDS[unknown];
       } else if (picked) {
         if (picked.is_suggestion) await call("review/set_taken_date", { photo_ids: [id], use_suggestion: true });
         else await call("review/set_taken_date", { photo_ids: [id], evidence_id: picked.evidence_id });
@@ -284,6 +296,12 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
       {head}
       <div className="issues-title">{title}</div>
       {why && <div className="issues-why">{why}</div>}
+      {isDate && review?.flags?.includes("unset_clock") && (
+        <div className="issues-standin">
+          <strong>Date/time never set</strong>
+          {standInLine(review.evidence?.dates_found) && <div className="issues-why">{standInLine(review.evidence?.dates_found)}</div>}
+        </div>
+      )}
       {question && <div className="issues-question">{question}</div>}
       {isDate ? (
         <>
@@ -296,11 +314,11 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
                     <input type="radio" name={`ans-${id}`} checked={choice === "enter"} onChange={() => setChoice("enter")} />
                     <strong>Enter the date</strong>
                   </label>
-                  {choice === "enter" && <DatePicker precision={unit} value={entered} near={detail.summary.taken?.value} onChange={(v, p) => { setEntered(v); setUnit(p); }} />}
+                  {choice === "enter" && <DatePicker precision={unit} value={entered} near={detail.summary.taken?.value} onChange={(v, p) => { setEntered(v); setUnit(p); }} unknown={unknown} onUnknown={setUnknown} />}
                 </div>
               </div>
               <div className="row-gap">
-                {typedAnswer && (
+                {(typedAnswer || unknown) && (
                   <button className="btn primary" onClick={() => void save("answer")}>
                     {buttonWords}
                   </button>
@@ -344,6 +362,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
                       setEntered(v);
                       setUnit(p);
                     }}
+                    unknown={unknown}
+                    onUnknown={setUnknown}
                   />
                 )}
                 {(worst === "no_date" || worst === "partial_date") && (

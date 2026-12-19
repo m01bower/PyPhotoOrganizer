@@ -264,12 +264,12 @@ describe("Edit view", () => {
     expect(engine.callsTo("edits/add_edit")).toHaveLength(1);
   });
 
-  it("Quick edits in the details panel: Quick Fix again says the photo has it, Undo is one step, and a turn's Undo turns it back", async () => {
+  it("The tool bar under the photos (was Quick edits): Quick Fix again says the photo has it, Undo is one step, and a turn's Undo turns it back", async () => {
     const eng = editsEngine();
     await start();
     fireEvent.click(cell(1));
     fireEvent.click(cell(2), { shiftKey: true });
-    const quick = () => document.querySelectorAll<HTMLButtonElement>(".quick-edits .quick");
+    const quick = () => document.querySelectorAll<HTMLButtonElement>(".photo-toolbar .quick");
     const press = (name: string) => fireEvent.click([...quick()].find((b) => b.textContent?.endsWith(name))!);
     await waitFor(() => expect(quick().length).toBeGreaterThan(0));
     engine.on("edits/add_edit", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));

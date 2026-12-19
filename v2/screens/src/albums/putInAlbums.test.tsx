@@ -98,7 +98,9 @@ describe("a group heading's tick box", () => {
     act(() => void fireEvent.click(box));
     await waitFor(() => expect(engine.callsTo("filters/list_group_photo_ids").length).toBe(2));
     expect(engine.callsTo("filters/list_group_photo_ids").every((c) => (c.page_size as number) <= 1000)).toBe(true);
-    expect(await screen.findByText(/1,500/)).toBeInTheDocument();
+    // the tool bar under the photos says "1,500 photos chosen" too (CC-081)
+    expect((await screen.findAllByText(/1,500/)).length).toBeGreaterThan(0);
+    expect(screen.getByText("1,500 photos chosen")).toBeInTheDocument();
     expect(screen.queryByText(/page size/)).toBeNull();
   });
 });

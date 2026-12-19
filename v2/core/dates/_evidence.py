@@ -14,7 +14,7 @@ which core.imports reads into MetadataEvidence group "Sibling".
 
 File name and folder patterns carry over today's date_extraction.py patterns
 (IMG_/VID_/PXL_ camera names, WhatsApp IMG-YYYYMMDD-WA, screenshots,
-YYYY-MM-DD, YYYYMMDD, /YYYY/MM/DD/ paths), widened as Spec 3 asks: any year in
+YYYY-MM-DD, YYYYMMDD, /YYYY/MM/DD/ paths; YYYY-MM-DD-HHMMSS and YYYYMMDDHHMMSS too, CC-081), widened as Spec 3 asks: any year in
 a folder name counts (before 1900 too), year-month folders give month
 precision, year ranges and holidays are read, and an app's date-plus-sequence
 name is only the import date.
@@ -25,6 +25,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+
+from core.shared import date_unknown
 
 FIRST_PHOTO_YEAR = 1826
 """No photograph is older; a smaller 4-digit number in a name is not a year."""
@@ -66,6 +68,7 @@ class Cand:
     points: float | None = None
     is_conflict: bool = False
     from_copy: bool = False
+    own: tuple[str, datetime, datetime] | None = None   # (value, start, end) as written, before rule 6 widened it
 
     @property
     def ident(self) -> tuple[str, str, str, str]:
@@ -206,9 +209,14 @@ def has_camera_details(tags: dict[tuple[str, str], str]) -> bool:
                for (g, n), v in tags.items())
 
 
+STANDIN_1900 = 1900
+"""1 January 1900 just after midnight: the stand-in older software writes for "no date" (CC-082). A 1900 a
+person gave in this app carries the marker (decided_date) and is never taken for it."""
+
+
 def is_placeholder(d: datetime) -> bool:
-    """1 January 1999 to 2012 in the first hour of the day (00:00:00 included): a suspect date."""
-    return d.month == 1 and d.day == 1 and d.hour == 0 and d.year in PLACEHOLDER_YEARS
+    """1 January 1999 to 2012, or 1900, in the first hour of the day (00:00:00 included): a suspect date."""
+    return d.month == 1 and d.day == 1 and d.hour == 0 and (d.year in PLACEHOLDER_YEARS or d.year == STANDIN_1900)
 
 
 def says_a_day(p: Parsed) -> bool:
@@ -218,6 +226,14 @@ def says_a_day(p: Parsed) -> bool:
 
 def placeholder_note(d: datetime) -> str:
     return f"1 January {d.year} with nothing else from the camera: treated as an unknown date"
+
+
+def _named_standin(c: Cand, d: datetime) -> Cand:
+    """A file name dated 1 January 1900 just after midnight (1900-01-01-000000): the stand-in (CC-082)."""
+    if d.year == STANDIN_1900 and c.precision in ("day", "time") and is_placeholder(d):
+        c.role, c.note = "ignored", f"1 January {d.year} in the file name: a stand-in, treated as an unknown date"
+        c.flags.add("unset_clock")
+    return c
 
 
 def _impossible(c: Cand, d: datetime, today: date, details: bool = False) -> Cand:
@@ -260,6 +276,10 @@ _FILENAME = [   # (pattern, precision, writer, label, flag)
      "time", "camera", "Date in the file name", None),
     (re.compile(r"(?<!\d)" + _Y + r"-(\d{2})-(\d{2})[ _](?:at )?(\d{2})[-.](\d{2})[-.](\d{2})(?!\d)"),
      "time", "tool", "Date in the file name", None),
+    (re.compile(r"(?<!\d)" + _Y + r"-(\d{2})-(\d{2})[-_ ](\d{2})(\d{2})(\d{2})(?!\d)"),
+     "time", "tool", "Date in the file name", None),
+    (re.compile(r"(?<!\d)" + _Y + r"(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?!\d)"),
+     "time", "tool", "Date in the file name", None),
     (re.compile(r"(?<!\d)" + _Y + r"[-_.](\d{2})[-_.](\d{2})(?!\d)"), "day", "tool", "Date in the file name", None),
     (re.compile(r"(?<!\d)" + _Y + r"(\d{2})(\d{2})(?!\d)"), "day", "tool", "Date in the file name", None),
     (re.compile(r"(?<!\d)" + _Y + r"[-_](\d{2})(?![-_.]?\d)"), "month", "typed", "Year and month in the file name", None),
@@ -300,6 +320,9 @@ def timestamp_name_date(stem: str, today: date) -> tuple[datetime, str] | None:
 
 
 def filename_dates(name: str, today: date) -> list[Cand]:
+    """The date in a file name. A written-out date and time (IMG_20201114_094717, 2020-11-14-094717) is the
+    local time where the photo was taken, as the camera's clock showed it, never UTC (CC-081); only a
+    timestamp name (seconds since 1970 or 2001) is a UTC clock."""
     stem = name.rsplit(".", 1)[0]
     stamp = timestamp_name_date(stem, today)
     if stamp is not None:
@@ -319,7 +342,7 @@ def filename_dates(name: str, today: date) -> list[Cand]:
         if flag:
             c.flags.add(flag)
             c.note = "an app's date-plus-sequence name: the import date"
-        return [c]
+        return [_named_standin(c, d)]
     return []
 
 
@@ -620,6 +643,46 @@ def os_dates(cp: Copy, folder: FolderInfo, is_scan: bool) -> list[Cand]:
     return [c]
 
 
+def decided_date(tags: dict[tuple[str, str], str], today: date) -> Cand | None:
+    """The date a person set or decided in this app, from the marker written into the file with it (CC-081,
+    CC-082), or None.
+
+    A candidate worth person_confirmed only while every taken-date field of the file still holds what was
+    written; when another program changed them since, it is kept as ignored evidence with a note. A Date
+    unknown answer is flagged unknown_<answer>; No idea at all carries no date (the 1900 here is a place
+    holder the scorer never suggests)."""
+    m = date_unknown.read_marker(tags)
+    if m is None:
+        return None
+    if m.value is not None:
+        p = parse(m.value)
+        if p is None or p.dt.date() > today:
+            return None
+        d, precision = p.dt, m.precision or p.precision
+    else:
+        d, precision = datetime(int(date_unknown.ERA_YEAR), 1, 1), "year"
+    label = date_unknown.LABELS[m.kind] if m.kind else "Date set by a person (saved in the file)"
+    c = make("operator", label, d, precision, key="person_confirmed", writer="typed", embedded=True,
+             note="set or decided by a person in this app")
+    if m.kind:
+        c.flags.add(f"unknown_{m.kind}")
+    if not m.holds:
+        c.role, c.key = "ignored", None
+        c.note = "decided by a person in this app, but the file's dates were changed since: not used"
+    return c
+
+
+def _person_decided(out: list[Cand], person: Cand) -> None:
+    """The file's own dates (and its name) that hold a person's date are that date, never a stand-in or an
+    impossible one."""
+    for c in out:
+        if c.family in ("camera", "iptc", "xmp", "sidecar", "filename") and c.role == "ignored" \
+                and c.start == person.start \
+                and c.flags & {"unset_clock", "before_digital_era", "impossible_date"}:
+            c.role, c.note = "candidate", "the date a person set"
+            c.flags -= {"unset_clock", "before_digital_era", "impossible_date"}
+
+
 def extract(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
     """Every date found for one copy, each tagged with the copy it came from."""
     out = _exif(cp, folder, era, today)
@@ -639,6 +702,12 @@ def extract(cp: Copy, folder: FolderInfo, era: int, today: date) -> list[Cand]:
         out.append(Cand(family="folder", label=fd.label, value=fd.value, precision=fd.precision, start=fd.start,
                         end=fd.end, key=fd.key, writer="typed", note=fd.note, reliability=folder.reliability))
     out += os_dates(cp, folder, is_scan)
+    person = decided_date(cp.tags, today) or decided_date(
+        {(g, n): v for g, n, v in cp.sidecar_tags if g.startswith("XMP")}, today)
+    if person is not None:
+        if person.role == "candidate":
+            _person_decided(out, person)
+        out.append(person)
     for c in out:
         c.staging_id, c.source_path = cp.staging_id, cp.source_path
     return out

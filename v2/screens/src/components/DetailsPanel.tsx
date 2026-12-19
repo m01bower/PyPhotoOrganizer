@@ -5,8 +5,9 @@
  * - its Title and Caption (Enter in a grid puts the cursor in the Title);
  * - Date: open only while the date still needs checking (or is being changed), folded when settled, the date
  *   in its heading; the Issues box under it only when there is an open issue;
- * - Quick edits (where it was; not decided yet), then Location, Tags, Albums, Copies and Information
- *   (was "File and camera"), each folded at first with a summary in its heading;
+ * - Location, Tags, Albums, Copies and Information (was "File and camera"), each folded at first with a
+ *   summary in its heading. Quick edits are no longer here (CC-081): they are in the right-click menu, the keys
+ *   (E, R, U) and the tool bar under the photos (components/ToolBar.tsx);
  * - "All file information…" (I) at the very bottom.
  * Several photos chosen: the same order; the Title, Tags and Date go on all of them ("3 of 10 already have a
  * title" and a question before replacing), the marks too, each with Undo.
@@ -14,17 +15,17 @@
 import { TitleFields } from "./TitleCaption";
 import { FileInfoWindow } from "./FileInfoWindow";
 import { tagPathOf, tagShown } from "./TagDialog";
-import { Check, Eye, ExternalLink, Info, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, ExternalLink, Info, Heart, Maximize2, MousePointerClick, Plus, Star, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
-import { COLOURS, plainDate, sortIssues } from "../api/filters";
-import type { ColourLabel, DateFound, EditList, PhotoAlbum, PhotoDetail, PhotoSummary, TakenDate } from "../api/types";
+import { COLOURS, plainDate, sortIssues, UNKNOWN_WORDS } from "../api/filters";
+import type { ColourLabel, DateFound, DateUnknown, EditList, PhotoAlbum, PhotoDetail, PhotoSummary, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
-import { DATE_ISSUES, IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from "./IssuesBox";
+import { DATE_ISSUES, IssuesBox, IssuesSummary, parseAnswer, photoDateWords, takenWords, type IssueNav } from "./IssuesBox";
 import { COLOUR_HEX, LEVEL_NAMES, RedX, waitingLevel } from "./PhotoCell";
-import { CorrectDatesDialog } from "./CorrectDates";
+import { CorrectDatesDialog, useDateUnknown } from "./CorrectDates";
 import { Section } from "./Section";
 import { DatePicker, type DatePrecision } from "./DatePicker";
 import { SimilarAgain } from "../similar/SimilarAgain";
@@ -281,6 +282,7 @@ function startDate(t: TakenDate | null | undefined): { value: string; precision:
 export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, datesToken, titleToken = 0 }: Props) {
   usePhotoStoreVersion();
   const { notify, fail } = useNotices();
+  const saveUnknown = useDateUnknown((ids) => changed(ids));
   const single = ids.length <= 1 ? (ids[0] ?? focus) : null;
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
@@ -290,13 +292,13 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
   const [correcting, setCorrecting] = useState(false);
   const [dateText, setDateText] = useState("");
   const [datePrecision, setDatePrecision] = useState<DatePrecision>("day");
+  const [dateUnknown, setDateUnknown] = useState<DateUnknown | null>(null);
   const [zoomed, setZoomed] = useState(false);
   /** D asked for the date choice: waits for the photo's details, then opens it. */
   const [askDates, setAskDates] = useState(0);
   /** Passed to the Issues box: its date question opens on Another date. */
   const [otherToken, setOtherToken] = useState(0);
   const [infoOpen, setInfoOpen] = useState(false);
-  const quickEdit = useQuickEdits(onChanged);
   // A stack decided, undone or changed elsewhere: the photo's issues (and its Compare N) are asked again.
   const stacks = useSyncExternalStore(stackStore.subscribe, stackStore.getVersion);
 
@@ -386,7 +388,6 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
         <TitleFields ids={ids} onChanged={onChanged} focusToken={titleToken} />
         <ManyDates ids={ids} onChanged={changed} />
         <IssuesSummary ids={ids} onChanged={changed} refresh={refresh} />
-        <QuickEdits count={ids.length} onClick={(w) => void quickEdit(w, ids)} />
         <ManyTags ids={ids} onChanged={changed} />
         <FileInfoLink onOpen={() => setInfoOpen(true)} />
         {infoOpen && <FileInfoWindow ids={ids} onClose={() => setInfoOpen(false)} />}
@@ -409,6 +410,13 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
   const placeWords = place ? [place.city, place.region, place.country].filter(Boolean).join(", ") : "";
 
   const saveDate = async () => {
+    if (dateUnknown) {
+      if (await saveUnknown([summary.photo_id], dateUnknown)) {
+        setCorrecting(false);
+        setDateUnknown(null);
+      }
+      return;
+    }
     const answer = parseAnswer(dateText);
     if (!answer) {
       notify("Choose the day, the month or the year first, or type it, such as 2019-06-16, 2019-06 or 2019.", "info");
@@ -478,7 +486,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
   };
   const dateSummary = (
     <span className="date-summary">
-      {takenWords(summary.taken)}
+      {photoDateWords(summary)}
       {!dateOpen && summary.taken ? <Check size={13} className="ok-mark" aria-label="settled" /> : null}
       {dateOpen && <DatesSummary level={waitingLevel(summary)} score={detail.date_score} />}
     </span>
@@ -504,9 +512,9 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       {!inLarge && <MarksBar ids={ids1} marks={marks} />}
       <TitleFields ids={ids1} onChanged={changed} focusToken={titleToken} />
       <Section id="d2.dates" title="Date" open={dateOpen} summary={dateSummary}>
-        <div className="big">{takenWords(summary.taken)}</div>
+        <div className="big">{summary.date_unknown ? UNKNOWN_WORDS[summary.date_unknown] : takenWords(summary.taken)}</div>
         <div className="muted">
-          {summary.taken ? `From the ${summary.taken.source}` : "Nothing says when it was taken"}
+          {summary.date_unknown ? "You said so on purpose: it is never asked about again" : summary.taken ? `From the ${summary.taken.source}` : "Nothing says when it was taken"}
           {waiting ? ` · ${LEVEL_NAMES[waiting]}` : ""}
         </div>
         {detail.dates_found.length > 0 && (
@@ -533,9 +541,11 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
               }}
               onSubmit={() => void saveDate()}
               onCancel={() => setCorrecting(false)}
+              unknown={dateUnknown}
+              onUnknown={setDateUnknown}
             />
             <button className="btn primary" onClick={saveDate}>
-              Use this date
+              {dateUnknown ? "Date unknown" : "Use this date"}
             </button>
           </div>
         ) : asks ? (
@@ -578,7 +588,6 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       </Section>
       {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} otherToken={otherToken} />}
       {!detail.issues.includes("similar_stack") && <SimilarAgain photoId={summary.photo_id} />}
-      {!inLarge && <QuickEdits count={1} onClick={(w) => void quickEdit(w, ids1)} />}
       <IPhoneEditsLine photoId={ids1[0]} detail={detail} />
       <Section id="d2.location" title="Location" defaultOpen={false} summary={placeWords || "No location"}>
         <div className="row-split">
@@ -744,30 +753,3 @@ function IPhoneEditsLine({ photoId, detail }: { photoId: number | undefined; det
   );
 }
 
-function QuickEdits({ count, onClick }: { count: number; onClick: (what: string) => void }) {
-  const items: [string, typeof Wand2, string?][] = [
-    ["Quick Fix", Wand2],
-    ["Red-eye", Eye],
-    ["Straighten", Ruler],
-    ["Rotate", RotateCw, "R"],
-    ...(count > 1 ? [] : ([["Edit", Pencil, "E"]] as [string, typeof Wand2, string?][])),
-  ];
-  return (
-    <Section id="d.quick" title="Quick edits" summary={count > 1 ? `${count} photos` : undefined}>
-      <div className="quick-edits">
-        {items.map(([name, Icon, key]) => (
-          <button key={name} className="quick" onClick={() => onClick(name)} title={name === "Red-eye" || name === "Straighten" ? `${name} opens in the edit view` : undefined}>
-            <span className="quick-icon">
-              <Icon size={15} aria-hidden="true" />
-              {key && <span className="kbd">{key}</span>}
-            </span>
-            <span>{name}</span>
-          </button>
-        ))}
-      </div>
-      <button className="quick-row" onClick={() => runMenu("review.underwater")} title="Fix the colours of underwater photos">
-        <Waves size={15} aria-hidden="true" /> <span className="grow">Underwater fix</span> <span className="kbd">U</span>
-      </button>
-    </Section>
-  );
-}

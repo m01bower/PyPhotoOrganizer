@@ -21,7 +21,7 @@ import type { PhotoDetail } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
 import { Colours, DetailsPanel, Stars, runMenu, useQuickEdits } from "./DetailsPanel";
-import { takenWords } from "./IssuesBox";
+import { photoDateWords } from "./IssuesBox";
 import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
 import { keepsOwnKeys, tookPrintKey, topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "./CloseButton";
@@ -37,7 +37,7 @@ const ISSUE_BUTTON: Record<string, string> = {
   dates_disagree: "The dates disagree",
   no_date: "No date of its own",
   partial_date: "This date needs a quick look",
-  unset_clock: "Camera clock never set",
+  unset_clock: "Date/time never set",
   likely_duplicate: "Looks like a duplicate",
   similar_stack: "Several almost the same",
 };
@@ -238,7 +238,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
           {name}
         </strong>
         <span className="muted">
-          {photo ? takenWords(photo.taken) : ""}
+          {photoDateWords(photo)}
           {place ? ` · ${place}` : ""}
         </span>
         <span className="spacer" />

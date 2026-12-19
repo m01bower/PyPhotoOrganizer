@@ -3,7 +3,9 @@
 Where each value comes from (any module may read any table):
 - tags and album tags: PhotoTags (rows not removed); album IDs from origin 'album' rows
 - rating and colour label: PhotoMarks
-- date: PhotoFields.taken_local and taken_utc_offset, at its precision
+- date: PhotoFields.taken_local and taken_utc_offset, at its precision; and when a person set or decided
+  it (UniquePhotos.date_source), the private marker that brings the decision back at a later import
+  (CC-081, CC-082)
 - orientation, title and caption: PhotoFields
 - favourite: TriageActions (action 'favorite', still set)
 - original folder: PhotoFolders (is_original)
@@ -21,7 +23,7 @@ import json
 from typing import Any
 
 from core.db.connection import Database, utc_now
-from core.shared import heif
+from core.shared import date_unknown, heif
 
 PRIVATE = "XMP-pyphoto"
 ALBUM_ROOT = "Albums"
@@ -71,16 +73,50 @@ def _marks(db: Database, pid: int, t: Target) -> dict[str, Any]:
     return {"XMP-xmp:Rating": rating or None, "XMP-xmp:Label": label}
 
 
+def _decided(db: Database, pid: int, value: str | None) -> dict[str, Any]:
+    """The private marker of a date a person set or decided (CC-081, CC-082); None removes an older one.
+
+    DateDecided and DateDecidedPrecision: the date written (a date given, accepted or corrected by a person,
+    or 1900 for Before 1900 and Old photo). DateUnknown: the Date unknown answer. DateDecidedFields (No idea
+    at all, whose date fields are left alone): the file's date fields as they were read, so a later change
+    by another program is seen. DateDecidedAt: when it was written (UTC)."""
+    up = db.query_one("SELECT date_source, date_precision FROM UniquePhotos WHERE photo_id = ? "
+                      "ORDER BY rowid DESC LIMIT 1", (pid,))
+    source = up["date_source"] if up else None
+    keys = [f"{PRIVATE}:{n}" for n in date_unknown.MARKER_TAGS]
+    out: dict[str, Any] = dict.fromkeys(keys)
+    if source not in date_unknown.PERSON_SOURCES:
+        return out
+    kind = date_unknown.kind_of(source)
+    if value:
+        precision = up["date_precision"] or {4: "year", 7: "month", 10: "day"}.get(len(value), "time")
+        out[f"{PRIVATE}:DateDecided"] = value
+        out[f"{PRIVATE}:DateDecidedPrecision"] = precision
+    elif kind is None:
+        return out
+    else:
+        rows = db.query("SELECT tag_group, tag_name, value FROM MetadataEvidence WHERE photo_id = ? AND "
+                        "origin = 'file' AND value IS NOT NULL AND staging_id = (SELECT MAX(s.id) FROM ImportStaging "
+                        "s WHERE s.photo_id = ? AND s.is_kept = 1)", (pid, pid))
+        fields = sorted(date_unknown.date_fields({(r[0] or "", r[1]): r[2] for r in rows}))  # as read at import
+        out[f"{PRIVATE}:DateDecidedFields"] = ",".join(fields) or "none"
+    out[f"{PRIVATE}:DateUnknown"] = kind
+    out[f"{PRIVATE}:DateDecidedAt"] = utc_now()
+    return out
+
+
 def _date(db: Database, pid: int, t: Target) -> dict[str, Any]:
-    """The approved date into every taken-date field the file holds, so they agree.
+    """The approved date into every taken-date field the file holds, so they agree, with the private
+    marker when a person set or decided it.
 
     A full date and time fills EXIF, IPTC and XMP. A date without a time, or only a
     month or year, has no EXIF form: EXIF dates are removed so no older value
     disagrees, XMP keeps the date at its precision and IPTC uses 00 for unknown parts.
+    No idea at all (a decided unknown date) leaves the date fields as they are: only the marker.
     """
     row = db.query_one("SELECT taken_local, taken_utc_offset FROM PhotoFields WHERE photo_id = ?", (pid,))
     if row is None or not row["taken_local"]:
-        return {}
+        return _decided(db, pid, None)
     value, offset = row["taken_local"], row["taken_utc_offset"] or ""
     day, _, time = value.partition("T")
     parts = day.split("-")
@@ -98,6 +134,7 @@ def _date(db: Database, pid: int, t: Target) -> dict[str, Any]:
     if t.iptc:
         out["IPTC:DateCreated"] = ":".join((parts + ["00", "00"])[:3])
         out["IPTC:TimeCreated"] = (time[:8] + offset) if time else None
+    out.update(_decided(db, pid, value))
     return out
 
 
@@ -178,4 +215,8 @@ def build(db: Database, pid: int, kinds: list[str], target: Target) -> dict[str,
     tags: dict[str, Any] = {f"{PRIVATE}:PhotoID": pid, f"{PRIVATE}:Written": utc_now()}
     for kind in sorted({k for k in kinds if k != "photo_id"}):
         tags.update(_BUILDERS[kind](db, pid, target))
+    if "date" not in kinds:  # a decision not yet in the file (the start-up 1900 change) rides along: CC-082
+        row = db.query_one("SELECT taken_local FROM PhotoFields WHERE photo_id = ?", (pid,))
+        tags.update({k: v for k, v in _decided(db, pid, row["taken_local"] if row else None).items()
+                     if v is not None})
     return tags

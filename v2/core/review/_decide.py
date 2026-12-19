@@ -20,6 +20,7 @@ Rules:
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Callable
 
 from core.contracts.context import RequestContext
@@ -31,8 +32,10 @@ import core.dates.service as dates
 import core.filewriter.service as filewriter
 from core.review import _common as c
 from core.review import _state
-from core.shared import audit_route, runtime
+from core.shared import audit_route, date_unknown, runtime
 from core.shared.jobs import JobHandle
+
+_log = logging.getLogger(__name__)
 
 TIME_SHIFT_JOB = "time_shift"
 CHUNK = 100
@@ -106,9 +109,11 @@ def after_change(ctx: RequestContext, photo_ids: list[int], decided: list[int] |
 
 
 def _queue_dates(ctx: RequestContext, photo_ids: list[int]) -> None:
+    """The date, or a Date unknown decision's marker (CC-082), into the files."""
     with_date = [r[0] for r in runtime.db().query(
-        "SELECT photo_id FROM PhotoFields WHERE taken_local IS NOT NULL AND photo_id IN (SELECT value FROM json_each(?))",
-        (json.dumps(photo_ids),))]
+        "SELECT p.photo_id FROM PhotoFields p WHERE p.photo_id IN (SELECT value FROM json_each(?)) AND "
+        "(p.taken_local IS NOT NULL OR EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = p.photo_id AND "
+        f"{date_unknown.unknown_source('u.date_source')}))", (json.dumps(photo_ids),))]
     if with_date:
         filewriter.run_queue_writes(ctx, with_date, ["date"])
 
@@ -145,8 +150,21 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: Any, use
     return {"changed": len(changed), "failed": failed}
 
 
+def set_date_unknown(ctx: RequestContext, photo_ids: list[PhotoId], about: Any) -> BatchResult:
+    ids = c.check_ids(photo_ids)
+    if about not in date_unknown.KINDS:
+        raise invalid("about", "before_1900, before_1950 or no_idea")
+
+    def plan(old: dict[str, Any], now: str) -> Any:
+        new = _state.unknown(old, about, now)
+        return None if old["source"] == new["source"] and old["taken"] == new["taken"] else new
+    changed, failed, moved = _apply(ctx, ids, "date_unknown", plan)
+    after_change(ctx, moved, decided=changed)
+    return {"changed": len(changed), "failed": failed}
+
+
 def _accept_suggestion(old: dict[str, Any], now: str) -> Any:
-    if old["source"] == "operator":     # the operator's own date is already the accepted one
+    if old["source"] in date_unknown.PERSON_SOURCES:     # the operator's own date is already the accepted one
         return None
     r = old["review"]
     if r is not None:
@@ -165,7 +183,7 @@ def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     ids = c.check_ids(photo_ids)
 
     def plan(old: dict[str, Any], now: str) -> Any:
-        if old["taken"] and old["source"] == "operator":
+        if old["taken"] and old["source"] in date_unknown.PERSON_SOURCES:
             return c.fail(old["photo_id"], ErrorCode.CONFLICT,
                           "the photo has a date you confirmed: use Undo or give another date")
         if old["review"] is not None and old["review"]["status"] == "NoDate" and not old["taken"]:
@@ -217,9 +235,36 @@ def start_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: Any) 
     return runtime.jobs().submit(ctx, TIME_SHIFT_JOB, {"photo_ids": ids, "shift": s})
 
 
+PERSON_1900 = ("1900", "1900-01", "1900-01-01")
+"""The dates the operator gave to say "an old photo, date unknown" before Date unknown existed (CC-082)."""
+
+
+def person_1900_to_unknown() -> list[int]:
+    """At engine start: a 1900 date a person gave (1900, January 1900 or 1 January 1900, any time that day)
+    becomes Date unknown, Old photo (before 1950), the operator's own convention (CC-082). The date stays
+    (the files keep 1900). Nothing is queued for writing: the marker goes into the file the next time that
+    file is written for any reason (filewriter build). One logged decision per photo (Undo works).
+    Returns the photos changed."""
+    ctx = RequestContext.new("job")
+    ids = [r[0] for r in runtime.db().query(
+        "SELECT DISTINCT u.photo_id FROM UniquePhotos u WHERE u.photo_id IS NOT NULL AND u.date_source = 'operator' "
+        "AND (u.create_datetime IN (?, ?, ?) OR u.create_datetime LIKE '1900-01-01T%') AND u.file_hash = "
+        f"({_state.CURRENT_REVISION.format(pid='u.photo_id')})", PERSON_1900)]
+    if not ids:
+        return []
+    changed, _, _ = _apply(ctx, ids, "date_unknown", lambda old, now: _state.unknown(old, "before_1950", now))
+    return changed
+
+
 def register(runner: Any) -> None:
     runner.register(TIME_SHIFT_JOB, _time_shift_job, resumable=True)
     runtime.db().write(_state.clear_settled_issues)
+    try:
+        moved = person_1900_to_unknown()
+        if moved:
+            _log.info("%d photos dated 1900 by hand are now Date unknown, old photo (before 1950)", len(moved))
+    except Exception:  # noqa: BLE001 - start-up goes on; the next start tries again
+        _log.exception("turning hand-given 1900 dates into Date unknown failed")
 
 
 def _time_shift_job(handle: JobHandle) -> dict[str, Any]:

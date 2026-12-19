@@ -21,7 +21,7 @@ from typing import Any
 from core.filters._check import COLOURS, moment
 from core.filters._foldertree import folder_rules
 from core.filters.service import Filter
-from core.shared import date_queue, runtime
+from core.shared import date_queue, date_unknown, runtime
 
 Sql = tuple[str, list[Any]]
 
@@ -596,9 +596,12 @@ DATE_LEVELS = frozenset({"year", "month", "day", "time_cluster", "camera_batch"}
 def level(name: str, compiler: Compiler) -> Level:
     gps = "(SELECT g.{c} FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND g.status = 'approved')"
     single = {
-        "year": f"substr({T}, 1, 4)",
-        "month": f"CASE WHEN length({T}) = 4 THEN {T} ELSE substr({T}, 1, 7) END",
-        "day": f"CASE WHEN length({T}) <= 7 THEN {T} ELSE substr({T}, 1, 10) END",
+        # a date a person decided is not known has its own group, first (eras) or last (CC-082)
+        "year": date_unknown.group_key_sql(T, current("date_source"), f"substr({T}, 1, 4)"),
+        "month": date_unknown.group_key_sql(T, current("date_source"),
+                                            f"CASE WHEN length({T}) = 4 THEN {T} ELSE substr({T}, 1, 7) END"),
+        "day": date_unknown.group_key_sql(T, current("date_source"),
+                                          f"CASE WHEN length({T}) <= 7 THEN {T} ELSE substr({T}, 1, 10) END"),
         "time_cluster": f"CASE WHEN length({T}) >= 10 THEN substr({T}, 1, 10) END",
         "camera_batch": f"CASE WHEN length({T}) >= 10 AND {CAMERA} IS NOT NULL THEN substr({T}, 1, 10) || ' ' || {CAMERA} END",
         "country": gps.format(c="country"), "region": gps.format(c="region"), "city": gps.format(c="city"),

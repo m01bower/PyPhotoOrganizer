@@ -109,3 +109,22 @@ export function subscribeShowTitles(fn: () => void): () => void {
   titleListeners.add(fn);
   return () => titleListeners.delete(fn);
 }
+
+const TOOL_BAR_KEY = "pyphoto.toolBar";
+const toolBarListeners = new Set<() => void>();
+
+/** The tool bar under the photos (CC-081): on unless turned off, for new and existing users alike. Every grid
+ * hears a change at once (the ×, Settings › Appearance, the View choices and the key). */
+export function readShowToolBar(): boolean {
+  return read(TOOL_BAR_KEY) !== "off";
+}
+
+export function saveShowToolBar(on: boolean): void {
+  write(TOOL_BAR_KEY, on ? "on" : "off");
+  for (const fn of toolBarListeners) fn();
+}
+
+export function subscribeShowToolBar(fn: () => void): () => void {
+  toolBarListeners.add(fn);
+  return () => toolBarListeners.delete(fn);
+}

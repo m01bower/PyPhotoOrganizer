@@ -27,7 +27,7 @@ import core.dates.service as dates
 import core.filters.service as filters
 from core.review import _common as c
 from core.review import _state
-from core.shared import date_queue, runtime
+from core.shared import date_queue, date_unknown, runtime
 
 _CAMERA = ("CASE WHEN camera_model IS NULL OR camera_model = '' THEN NULL "
            "WHEN camera_make IS NULL OR lower(substr(camera_model, 1, length(camera_make))) = lower(camera_make) "
@@ -434,7 +434,7 @@ def _replaced(old: dict[str, Any]) -> str:
     if not old.get("taken"):
         return f"no date ({status})" if status else "no date"
     when = c.pretty(old["taken"], old.get("precision"))
-    if old.get("source") == "operator":
+    if old.get("source") in date_unknown.PERSON_SOURCES:
         return f"{when} (your earlier decision)"
     return f"{when} ({status or 'accepted at import'})"
 

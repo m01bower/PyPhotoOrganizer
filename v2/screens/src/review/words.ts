@@ -36,7 +36,7 @@ export const FLAG_WORDS: Record<DateFlag, string> = {
   batch_stamped_time: "Same time on many photos",
   stale_sidecar: "Old notes file",
   sidecar_date_from_modified: "Notes file date is when it was saved",
-  unset_clock: "Clock never set",
+  unset_clock: "Date/time never set",
   impossible_date: "Impossible date",
   outlier: "Far from the others",
 };
