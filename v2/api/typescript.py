@@ -26,7 +26,7 @@ from typing import Any, Literal, NotRequired, Required, TypeVar, Union
 import core.contracts.errors as errors
 import core.contracts.shapes as shapes
 
-from api.routes import API_PREFIX, IMAGE_PREFIX, FunctionRoute, published_functions, service_modules
+from api.routes import API_PREFIX, IMAGE_PREFIX, VIDEO_PREFIX, FunctionRoute, published_functions, service_modules
 from api.security import KEY_HEADER
 
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "screens" / "src" / "api" / "types.ts"
@@ -154,6 +154,7 @@ class _Writer:
             "",
             f'export const API_BASE = "{API_PREFIX}";',
             f'export const IMAGE_BASE = "{IMAGE_PREFIX}";',
+            f'export const VIDEO_BASE = "{VIDEO_PREFIX}";',
             f'export const KEY_HEADER = "{KEY_HEADER}";',
             "",
             f"export type ErrorCode = {' | '.join(json.dumps(c.value) for c in errors.ErrorCode)};",
@@ -178,7 +179,8 @@ class _Writer:
         out += ["/** Each published function, keyed like its address: POST API_BASE/<key> with params as the",
                 " * JSON body. Functions whose result holds `data: Blob` answer with the image bytes as the body",
                 " * and the other values in X-Image-<Name> headers. images/get_thumbnail and images/get_image",
-                " * are served only at imagePath(), as GET. */",
+                " * are served only at imagePath(), as GET; images/get_video only at videoPath(), as GET/HEAD",
+                " * with range requests. */",
                 "export interface ApiFunctions {"]
         for r in self.routes:
             out += self._function(r)
@@ -194,6 +196,10 @@ class _Writer:
                 "export function imagePath(photoId: number, fileHash: string, thumbnailVersion: number,"
                 " size: ImageSize): string {",
                 "  return `${IMAGE_BASE}/${photoId}/${fileHash}/${thumbnailVersion}/${size}`;",
+                "}", "",
+                "/** Where a video's own file streams from, with range requests (CC-070): the <video> element's src. */",
+                "export function videoPath(photoId: number): string {",
+                "  return `${VIDEO_BASE}/${photoId}`;",
                 "}", ""]
         return "\n".join(out)
 

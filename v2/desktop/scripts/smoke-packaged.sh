@@ -4,11 +4,14 @@
 #
 # What it checks: the frozen engine starts from the bundle (not the .venv), its ready line
 # parses, /api/v1/jobs/list_jobs answers with the key and refuses without it, the screens page
-# loads in the locked-down window, an import of a few photos runs through the bundled ExifTool,
+# loads in the locked-down window, Open in its own window (the preload's openPhotoWindow) opens a second
+# locked-down window that draws the photo (CC-070), an import of a few photos runs through the bundled ExifTool,
 # and after quitting no engine or ExifTool process is left; then, with a pointer naming a database that is not
 # there, the app stops at the start window (exit 2) and makes no database anywhere.
 # Usage: scripts/smoke-packaged.sh [APP] [PHOTO_FOLDER]
 #   APP defaults to the newest dist/*.AppImage; PHOTO_FOLDER (optional) is copied and imported.
+#   With PYPHOTO_SMOKE_PLAY=<photo id of a video> (and a database that has one, --db), the window also plays
+#   and seeks that video from the engine (CC-070).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 APP="${1:-$(ls -t "$HERE"/dist/*.AppImage 2>/dev/null | head -1)}"

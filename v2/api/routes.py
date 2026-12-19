@@ -31,6 +31,10 @@ MAPS_PREFIX = "/maps"
 MAPS_PATH = f"{MAPS_PREFIX}/{{relative:path}}"
 FILE_FUNCTIONS = {("places", "get_map_file")}
 """Served as GET/HEAD /maps/<relative> with range requests (CC-004), never under /api: they give a file."""
+VIDEO_PREFIX = "/video"
+VIDEO_PATH = f"{VIDEO_PREFIX}/{{photo_id}}"
+VIDEO_FUNCTIONS = {("images", "get_video")}
+"""Served as GET/HEAD /video/<photo_id> with range requests, so the player can seek (CC-070); never under /api."""
 
 @dataclass(frozen=True)
 class FunctionRoute:
@@ -54,6 +58,8 @@ class FunctionRoute:
             return IMAGE_PATH
         if (self.module, self.name) in FILE_FUNCTIONS:
             return MAPS_PATH
+        if (self.module, self.name) in VIDEO_FUNCTIONS:
+            return VIDEO_PATH
         return f"{API_PREFIX}/{self.module}/{self.name}"
 
 
@@ -97,7 +103,7 @@ def _build(module: str, name: str, fn: Callable[..., Any]) -> FunctionRoute:
     return FunctionRoute(
         module=module, name=name, fn=fn, params=params, defaults=defaults, result=result,
         checker=TypeAdapter(shape),
-        allows_get=name.startswith(GET_VERBS) and (module, name) not in IMAGE_FUNCTIONS | FILE_FUNCTIONS and all(_is_scalar(h) for h in params.values()),
+        allows_get=name.startswith(GET_VERBS) and (module, name) not in IMAGE_FUNCTIONS | FILE_FUNCTIONS | VIDEO_FUNCTIONS and all(_is_scalar(h) for h in params.values()),
         binary=is_binary_shape(result))
 
 

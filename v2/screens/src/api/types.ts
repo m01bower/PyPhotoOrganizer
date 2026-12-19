@@ -3,6 +3,7 @@
 
 export const API_BASE = "/api/v1";
 export const IMAGE_BASE = "/img";
+export const VIDEO_BASE = "/video";
 export const KEY_HEADER = "X-PyPhoto-Key";
 
 export type ErrorCode = "NOT_FOUND" | "INVALID_INPUT" | "CONFLICT" | "PRECONDITION_FAILED" | "PERMISSION_DENIED" | "BUSY" | "EXTERNAL_FAILED" | "NOT_AVAILABLE";
@@ -2414,6 +2415,13 @@ export interface VaultPurgePreview {
   oldest_deleted: string | null;
 }
 
+/** A video's own file, for the web layer to stream with range requests (CC-070). */
+export interface VideoFile {
+  path: string;
+  size: number;
+  media_type: string;
+}
+
 export interface ViewerTab {
   tab_id: number;
   title: string;
@@ -2512,7 +2520,8 @@ export interface YearCount {
 /** Each published function, keyed like its address: POST API_BASE/<key> with params as the
  * JSON body. Functions whose result holds `data: Blob` answer with the image bytes as the body
  * and the other values in X-Image-<Name> headers. images/get_thumbnail and images/get_image
- * are served only at imagePath(), as GET. */
+ * are served only at imagePath(), as GET; images/get_video only at videoPath(), as GET/HEAD
+ * with range requests. */
 export interface ApiFunctions {
   /** Begin signing in to Google Photos in Google's own window (OAuth). */
   "albumexport/create_google_sign_in": { params: {  }; result: GoogleSignInLink };
@@ -2888,6 +2897,8 @@ export interface ApiFunctions {
   "images/get_thumbnail_address": { params: { photo_id: number }; result: ThumbnailAddress };
   /** How much space this machine's thumbnail cache uses, and its limit. */
   "images/get_thumbnail_cache": { params: {  }; result: ThumbnailCacheInfo };
+  /** A video's current file, to play in the large view and in its own window (CC-070). */
+  "images/get_video": { params: { photo_id: number }; result: VideoFile };
   /** Set this machine's thumbnail cache limit in megabytes (100 to 1,000,000). */
   "images/set_thumbnail_cache_limit": { params: { limit_mb: number }; result: ThumbnailCacheInfo };
   /** Rebuild thumbnails for some photos, or for the whole archive when photo_ids is None. */
@@ -3354,4 +3365,9 @@ export const BINARY_RESULTS: readonly ApiKey[] = [
  * screen, full); file_hash and thumbnail_version come from PhotoSummary. */
 export function imagePath(photoId: number, fileHash: string, thumbnailVersion: number, size: ImageSize): string {
   return `${IMAGE_BASE}/${photoId}/${fileHash}/${thumbnailVersion}/${size}`;
+}
+
+/** Where a video's own file streams from, with range requests (CC-070): the <video> element's src. */
+export function videoPath(photoId: number): string {
+  return `${VIDEO_BASE}/${photoId}`;
 }

@@ -24,6 +24,9 @@ import { takenWords } from "./IssuesBox";
 import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
 import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "./CloseButton";
+import { VideoPlayer } from "./VideoPlayer";
+import { openOwnWindow } from "../viewer/ownWindow";
+import { useNotices } from "../state/notices";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const STRIP_EACH_SIDE = 8;
@@ -64,6 +67,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
   const photo = photoStore.get(current);
   const issues = detail && detail.summary.photo_id === current ? sortIssues(detail.issues) : [];
   const quickEdit = useQuickEdits(onChanged);
+  const { notify } = useNotices();
+  const isVideo = photo?.media_kind === "video";
 
   const go = useCallback(
     (step: number) => {
@@ -134,6 +139,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (topWindowOpen() || keepsOwnKeys(e) || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
+      // A playing video keeps Space (play and pause) and the arrows (jump back and on) for itself; Esc still goes back.
+      if (target?.tagName === "VIDEO" && (e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const one = [current];
       let handled = true;
@@ -240,9 +247,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
         </button>
         {photo && (
-          <a className="btn icon-only" href={photoImage(photo, "full")} target="_blank" rel="noreferrer" aria-label="Open in its own window" title="Open in its own window">
+          <button className="btn icon-only" onClick={() => void openOwnWindow(photo.photo_id, notify)} aria-label="Open in its own window" title="Open in its own window">
             <ExternalLink size={14} aria-hidden="true" />
-          </a>
+          </button>
         )}
         <CloseButton onClose={() => onClose(current)} />
       </div>
@@ -254,6 +261,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onDoubleClick={() => {
+            if (isVideo) return; // a video's own double-click is full screen
             setZoom((z) => (z === 1 ? 3 : 1));
             setOffset({ x: 0, y: 0 });
           }}
@@ -263,7 +271,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           </button>
           {photo && (
             <div
-              className={`large-photo${photo.rating ? " rated" : ""}`}
+              className={`large-photo${photo.rating ? " rated" : ""}${isVideo ? " video" : ""}`}
               style={{
                 width: box?.w,
                 height: box?.h,
@@ -271,12 +279,16 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
                 cursor: zoom > 1 ? "grab" : "default",
               }}
             >
-              <img
-                src={photoImage(photo, zoom > 1.5 ? "full" : "screen")}
-                alt={photo.file_name}
-                draggable={false}
-                onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-              />
+              {isVideo ? (
+                <VideoPlayer photo={photo} onSize={setNatural} />
+              ) : (
+                <img
+                  src={photoImage(photo, zoom > 1.5 ? "full" : "screen")}
+                  alt={photo.file_name}
+                  draggable={false}
+                  onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+                />
+              )}
               {photo.red_x && <RedX />}
               <div className="corner tl big-badges">
                 <LevelBadge level={level} />

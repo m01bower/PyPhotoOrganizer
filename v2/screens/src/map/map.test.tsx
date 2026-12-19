@@ -111,6 +111,46 @@ const WORLD_SUMMARY = (photos: number, none: number) => ({
   no_position_count: none,
 });
 
+describe("a map opened on a list or an album", () => {
+  const NEEDS_A_DATE = { version: 1, include_in_review: true, root: { type: "group", negate: false, items: [{ join: "and", node: { type: "rule", kind: "issue", negate: false, issues: ["no_date"] } }] } };
+
+  it("says the photos shown have no position when the library has some, and Show all photos shows them", async () => {
+    // the list has no positioned photo; the whole library has 570
+    engine.on("places/list_map_bubbles", (p) => page(p.query ? [] : [bubble(43.7, -71.6, 568), bubble(36.7, -3.9, 2)]));
+    engine.on("places/get_map_summary", (p) => (p.query ? WORLD_SUMMARY(0, 253) : WORLD_SUMMARY(570, 2887)));
+    render(
+      <NoticeProvider>
+        <MapView query={NEEDS_A_DATE} scopeTitle="Needs a date" onLocationReview={() => undefined} onMapStorage={() => undefined} onClose={() => undefined} />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText("None of these photos has a position")).toBeInTheDocument();
+    expect(screen.getByText(/570 photos in the library have one/)).toBeInTheDocument();
+    expect(screen.queryByText("No photo has a position yet")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Only “Needs a date”");
+    fireEvent.click(screen.getByRole("button", { name: /Show all photos on the map/ }));
+    // the stand-in map puts every bubble on one spot, so they join into one of 570
+    await waitFor(() => expect(document.querySelector(".map-bubble")).toHaveTextContent("570"));
+    expect(engine.callsTo("places/list_map_bubbles").at(-1)?.query).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("All photos");
+    expect(screen.getByText("570 photos in view", { selector: ".muted" })).toBeInTheDocument();
+    // and back to the list
+    fireEvent.click(screen.getByRole("button", { name: "Only “Needs a date”" }));
+    await waitFor(() => expect(engine.callsTo("places/list_map_bubbles").at(-1)?.query).toEqual(NEEDS_A_DATE));
+  });
+
+  it("opened on the whole library it does not offer Show all photos", async () => {
+    engine.on("places/list_map_bubbles", () => page([bubble(43.3, 11.3, 10)]));
+    engine.on("places/get_map_summary", () => WORLD_SUMMARY(10, 0));
+    render(
+      <NoticeProvider>
+        <MapView onLocationReview={() => undefined} onMapStorage={() => undefined} onClose={() => undefined} />
+      </NoticeProvider>,
+    );
+    await waitFor(() => expect(document.querySelectorAll(".map-bubble")).toHaveLength(1));
+    expect(screen.queryByRole("button", { name: /Show all photos/ })).toBeNull();
+  });
+});
+
 describe("a fresh library on the map", () => {
   it("opens on where the photos are, not the world", async () => {
     engine.on("places/list_map_bubbles", () => page([bubble(43.3, 11.3, 10), bubble(36.7, -3.9, 10)]));

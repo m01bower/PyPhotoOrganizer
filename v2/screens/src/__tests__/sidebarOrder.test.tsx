@@ -123,14 +123,15 @@ describe("the All photos line", () => {
 });
 
 describe("the Map line", () => {
-  it("opens the map with the M key's command and counts the photos with a place", async () => {
+  it("opens the map on every photo with a place, and counts them", async () => {
     engine.on("places/get_map_summary", () => ({ years: [], photos_in_view: 42, no_position_count: 0 }));
     await start();
     const map = heading("Map");
     await waitFor(() => expect(map.parentElement?.querySelector(".box-summary")).toHaveTextContent("42"));
     fireEvent.click(map);
-    expect(sent).toEqual(["view.map"]);
-    expect(COMMAND_HOMES["view.map"]).toBe("the sidebar's Map (M)"); // the sidebar line is the map's home, with the M key
+    expect(sent).toEqual(["view.map.all"]); // the whole library, as its count says, not the list shown now
+    expect(COMMAND_HOMES["view.map.all"]).toBe("the sidebar's Map: every photo with a position");
+    expect(COMMAND_HOMES["view.map"]).toMatch(/\(M\): the photos shown now/); // M maps the photos shown
   });
 
   it("shows no count when the summary cannot be read", async () => {
@@ -210,6 +211,29 @@ describe("Review", () => {
     fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Delete vault/ }));
     expect(sent).toEqual(["file.delete-vault"]);
     expect(COMMAND_HOMES["file.delete-vault"]).toBe("the sidebar's Review › Trash › Delete vault (Trash, at In the delete vault)");
+  });
+
+  it("Similar photos shows in the main area beside the sidebar, like Needs review, not as a pop-up window", async () => {
+    reviewLists();
+    engine.on("similar/list_similar_groups", () => page([{ group_id: 4, count: 3, status: "open", first_taken: "2019-06-14T10:00:00", pick_photo_id: 1 }]));
+    engine.on("similar/get_similar_group", () => ({
+      group_id: 4, count: 3, status: "open", pick_photo_id: 1, first_taken: "2019-06-14T10:00:00",
+      members: [1, 2, 3].map((id) => ({ photo: photo(id), closeness_bits: id === 1 ? 0 : 4, decision: null })),
+    }));
+    await start();
+    await waitFor(() => expect(line("Similar photos")).toBeInTheDocument());
+    fireEvent.click(line("Similar photos"));
+    const pane = await screen.findByRole("dialog", { name: "Similar photos" });
+    expect(pane).toHaveClass("rv-pane");                                   // Photo Review's own layout
+    expect(document.querySelector(".modal-back, .modal.similar-window")).toBeNull();
+    expect(sidebar()).toBeInTheDocument(); // the sidebar stays beside it
+    await waitFor(() => expect(line("Similar photos").closest('[role="treeitem"]')).toHaveAttribute("aria-selected", "true"));
+    expect(within(pane).getByRole("region", { name: "Stacks" })).toBeInTheDocument();
+    expect(await within(pane).findByRole("button", { name: "Compare side by side" })).toBeInTheDocument();  // its actions kept
+    expect(within(pane).getByRole("button", { name: "Look-alikes" })).toBeInTheDocument();
+    // another sidebar line goes back to the photos
+    fireEvent.click(heading("All photos"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Similar photos" })).toBeNull());
   });
 
   it("Marked with Red X shows the marked photos", async () => {

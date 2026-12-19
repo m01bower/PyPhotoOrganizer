@@ -4,8 +4,13 @@
  * suggested pick. Compare opens the stack side by side. "Look-alikes" searches from one photo,
  * within the time window or across the whole library whatever the dates (a WhatsApp copy, a print
  * scan, a copy with a wrong date). Stacks are settled one at a time, never in bulk.
+ *
+ * It opens in Photo Review's own layout, as Needs review and Duplicates do (ReviewPane's frame): the
+ * sidebar stays on the left, "Similar photos" sits where the tabs are, the stacks take the middle and
+ * the chosen stack takes the details column. Back to photos, × and Esc go back to the photos.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { photoStore } from "../state/photoStore";
 import { call } from "../api/client";
 import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
@@ -44,36 +49,40 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarg
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
+  const seg = (
+    <div className="seg" role="group" aria-label="Stacks or look-alikes">
+      <button className={tab === "stacks" ? "on" : ""} aria-pressed={tab === "stacks"} onClick={() => setTab("stacks")}>
+        Stacks
+      </button>
+      <button className={tab === "lookalikes" ? "on" : ""} aria-pressed={tab === "lookalikes"} onClick={() => setTab("lookalikes")}>
+        Look-alikes
+      </button>
+    </div>
+  );
   return (
-    <div className="modal-back similar-back" role="dialog" aria-label="Similar photos">
-      <div className="modal similar-window">
-        <div className="modal-head">
-          <BackToPhotos onBack={onClose} escHint />
-          <strong>Similar photos</strong>
-          <div className="seg">
-            <button className={tab === "stacks" ? "on" : ""} onClick={() => setTab("stacks")}>
-              Stacks
-            </button>
-            <button className={tab === "lookalikes" ? "on" : ""} onClick={() => setTab("lookalikes")}>
-              Look-alikes
-            </button>
-          </div>
-          <span className="spacer" />
-          <CloseButton onClose={onClose} />
+    <div className="rv-pane similar-pane" role="dialog" aria-label="Similar photos">
+      <div className="tabs rv-tabs" role="tablist" aria-label="Tabs">
+        <BackToPhotos onBack={onClose} escHint />
+        <div className="tab active">
+          <span role="tab" aria-selected="true" className="tab-btn">
+            Similar photos
+          </span>
         </div>
-        <div className="modal-body similar-body">
-          {tab === "stacks" ? (
-            <Stacks onCompare={onCompare} onOpenLarge={onOpenLarge} refreshToken={refreshToken} />
-          ) : (
-            <LookAlikes photoId={photoId} onOpenLarge={onOpenLarge} />
-          )}
-        </div>
+        <span className="spacer" />
+        <CloseButton onClose={onClose} className="rv-close" />
+      </div>
+      <div className="rv-body similar-body">
+        {tab === "stacks" ? (
+          <Stacks seg={seg} onCompare={onCompare} onOpenLarge={onOpenLarge} refreshToken={refreshToken} />
+        ) : (
+          <LookAlikes seg={seg} photoId={photoId} onOpenLarge={onOpenLarge} />
+        )}
       </div>
     </div>
   );
 }
 
-function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: number) => void; onOpenLarge: Props["onOpenLarge"]; refreshToken: number }) {
+function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode; onCompare: (id: number) => void; onOpenLarge: Props["onOpenLarge"]; refreshToken: number }) {
   const { fail } = useNotices();
   const [status, setStatus] = useState<GroupStatus>("open");
   const [groups, setGroups] = useState<SimilarGroup[] | null>(null);
@@ -141,8 +150,16 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
   }, [listKey]);
 
   return (
-    <div className="similar-split">
-      <div className="similar-list">
+    <>
+      <section className="rv-middle similar-list" aria-label="Stacks">
+        <div className="rv-head">
+          <div className="rv-head-row">
+            <strong>Similar photos</strong>
+            {total !== null && <span className="muted">{total.toLocaleString()} {total === 1 ? "stack" : "stacks"}</span>}
+            {seg}
+          </div>
+          <div className="rv-why">Shots taken seconds apart, stacked so you keep the best. Click a stack to see it; Compare side by side to choose.</div>
+        </div>
         <div className="seg">
           {(Object.keys(STATUS_WORDS) as GroupStatus[]).map((s) => (
             <button key={s} className={status === s ? "on" : ""} onClick={() => setStatus(s)}>
@@ -178,8 +195,8 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
             Show more{total !== null && groups ? ` (${total - groups.length} left)` : ""}
           </button>
         )}
-      </div>
-      <div className="similar-detail">
+      </section>
+      <aside className="rv-panel similar-detail" aria-label="The stack">
         {groups !== null && groups.length === 0 ? (
           library === 0 ? (
             <EmptyState
@@ -242,12 +259,12 @@ function Stacks({ onCompare, onOpenLarge, refreshToken }: { onCompare: (id: numb
             </div>
           </>
         )}
-      </div>
-    </div>
+      </aside>
+    </>
   );
 }
 
-function LookAlikes({ photoId, onOpenLarge }: { photoId: number | null; onOpenLarge: Props["onOpenLarge"] }) {
+function LookAlikes({ seg, photoId, onOpenLarge }: { seg: ReactNode; photoId: number | null; onOpenLarge: Props["onOpenLarge"] }) {
   const { fail } = useNotices();
   const [scope, setScope] = useState<"time_window" | "whole_library">("whole_library");
   const [found, setFound] = useState<SimilarPhoto[] | null>(null);
@@ -273,9 +290,45 @@ function LookAlikes({ photoId, onOpenLarge }: { photoId: number | null; onOpenLa
     void load(null);
   }, [load]);
 
-  if (photoId === null) return <p className="muted">Select a photo in the grid first; this finds the photos that look like it.</p>;
+  const head = (
+    <div className="rv-head">
+      <div className="rv-head-row">
+        <strong>Look-alikes</strong>
+        {seg}
+      </div>
+      <div className="rv-why">Photos that look like the one selected in the grid, whatever their dates: a WhatsApp copy, a print scan, a copy with a wrong date.</div>
+    </div>
+  );
+  const aside = (
+    <aside className="rv-panel similar-detail" aria-label="Searching from">
+      {photoId === null ? (
+        <p className="muted">No photo is selected.</p>
+      ) : (
+        <>
+          <strong>Searching from</strong>
+          {photoStore.get(photoId) && (
+            <div className="thumb-btn">
+              <Thumb photo={photoStore.get(photoId)!} size="medium" alt={photoStore.get(photoId)!.file_name} />
+            </div>
+          )}
+        </>
+      )}
+    </aside>
+  );
+  if (photoId === null)
+    return (
+      <>
+        <section className="rv-middle similar-list" aria-label="Look-alikes">
+          {head}
+          <p className="muted">Select a photo in the grid first; this finds the photos that look like it.</p>
+        </section>
+        {aside}
+      </>
+    );
   return (
-    <div className="col">
+    <>
+    <section className="rv-middle similar-list" aria-label="Look-alikes">
+      {head}
       <div className="row-gap">
         <span className="muted">Look in</span>
         <div className="seg">
@@ -310,6 +363,8 @@ function LookAlikes({ photoId, onOpenLarge }: { photoId: number | null; onOpenLa
           Show more
         </button>
       )}
-    </div>
+    </section>
+    {aside}
+    </>
   );
 }

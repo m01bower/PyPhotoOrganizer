@@ -1610,4 +1610,66 @@ the engine-only `run_set_review_status`. Owners to build:
   review status; Vitest src/__tests__/oneDateQueue.test.tsx.
 - Who is affected: review (C11) lists and decisions, filters (C8) rules, badges and system filters, the details panel,
   the right-click menu, the sidebar and the Needs review window.
+### CC-070 · Videos play; Open in its own window opens one; the sidebar's Map shows every photo; Similar photos in the main area
+- Asked by: the operator through the orchestrator, 2026-12-18, after testing the Linux AppImage: "So there is no way to play
+  videos? I see them, but I can't play them", "The button in the right bar that shows I can view it in its own window does
+  nothing", "Maps says there are no photos with GPS. Yet I know that not to be true", "When I click on the left panel's
+  Similar Photos, it does a popup window instead of displaying things in the main window". Built by a builder acting for
+  the architect.
+- Why (root causes):
+  - Videos: nothing served a video's file; the large view drew the video's frame as a still (`<img>`), so there was
+    nothing to play.
+  - Own window: the button was a link with `target="_blank"`; the desktop refuses every window a page opens by itself
+    (`setWindowOpenHandler` → deny, by design), so in the app it did nothing.
+  - Map: the engine was right (the operator's library: 570 approved camera positions on the map, 2 more in the delete
+    vault). The map always showed only the photos of the list or album shown in Photo Review, without saying so, and when
+    those had no position it said "No photo has a position yet". Opened from a list such as Needs a date (no positions),
+    it looked as if the library had none, though the sidebar's Map line counted 570.
+  - Similar photos: it was built as a pop-up window (`.modal`) while Needs review and Duplicates open in Photo Review's
+    own layout (ReviewPane), as Spec 7 and its boards show the Review lists.
+- Change:
+  - images, new and published: `get_video(photo_id) -> VideoFile {path, size, media_type}`: the video's current file (the
+    archive copy, the delete vault copy, or the staging copy while waiting), read only, never converted. Errors:
+    NOT_FOUND, INVALID_INPUT (not a video), PRECONDITION_FAILED (no location on this machine), EXTERNAL_FAILED (the file
+    is not there: its disk is not connected). The web layer serves it at GET/HEAD `/video/<photo_id>` with range requests
+    (`api.routes.VIDEO_FUNCTIONS`), never under /api; like CC-004a's map files, the path is for the web layer only.
+    Stand-in: a small frameless container written to the temp folder (not playable). types.ts regenerated (`VIDEO_BASE`,
+    `videoPath(photoId)`).
+  - Desktop (C18): the preload's seventh function `openPhotoWindow(photoId)`: the main process checks the caller, makes
+    the address itself (`security.photoWindowUrl`: `<engine origin>/?photo=<id>`) and opens a second BrowserWindow with
+    `security.webPreferences()`, one per photo, closed with the main window. Permissions: still all refused, except
+    `fullscreen` for the engine's own pages (`security.isAllowedPermission`), so a video's Full screen button works.
+    `scripts/check-security.js` checks both, and the bridge list; the packaged smoke test opens a photo window through
+    the bridge and checks it drew the photo in a locked-down window (`SMOKE own window`), and with
+    `PYPHOTO_SMOKE_PLAY=<video photo id>` plays and seeks a video in the window (`SMOKE play video`). No CSP change: the
+    engine's pages have none; the video comes from the engine's own origin, which the request filter already allows.
+  - No schema or error change.
+- Screens:
+  - `components/VideoPlayer.tsx`: `<video controls>` from `videoPath`, the frame as its poster. A video Chromium cannot
+    decode (an error, or sound with no picture: HEVC on Linux) shows "This video can't be played inside the app." with
+    "Open in my video player" (CC-056's open archive copy with the system's player), or in a browser "Download the
+    video"; a file that is not there says "Is its disk connected?". Never a black box. The large view plays videos
+    there (Space and the arrows are the player's while it has the keyboard; Esc still goes back).
+  - `viewer/PhotoWindow.tsx`: the page at `/?photo=<id>` (App.tsx): the photo fitted, Full size on a click, Full screen,
+    Close and Esc; a video plays. `viewer/ownWindow.ts`: the large view's and the Details panel's "Open in its own
+    window" buttons ask the desktop; in a browser they open a tab.
+  - Map: the sidebar's Map line opens the whole library (command `view.map.all`), as its count says; M (View › Map)
+    still maps the photos shown, and then says so above the map ("Only “Needs a date” · Show all photos"); when those
+    have no position but the library has some: "None of these photos has a position ... 570 photos in the library have
+    one" with Show all photos on the map. All photos (an empty filter) is the whole library.
+  - Suggested area-only places (the 1,561 'place_name' suggestions): not on the map, as Spec 7 says ("Nothing is placed
+    without the operator"); they wait in Location review. Approved area-only positions are drawn at their place's middle,
+    as before.
+  - Similar photos opens in Photo Review's layout like Needs review: "Similar photos" where the tabs are, the stacks in
+    the middle, the chosen stack (Compare side by side) in the details column, Stacks | Look-alikes; Back to photos, ×,
+    Esc and any other sidebar line go back; the sidebar marks its line while it is shown.
+- Tests: contract test `test_a_video_gives_its_own_file_to_stream` (stand-in and real); tests/modules/images/
+  test_images_real.py (the file as it is, read only; disk away; a photo); tests/api/test_api.py
+  `test_a_video_streams_with_ranges_so_the_player_can_seek` (206 with Content-Range, HEAD, the key, never under /api);
+  desktop test/security.test.js (the window address, full screen only); Vitest src/viewer/viewer.test.tsx (player,
+  cannot-play and disk-away words, own window from the large view and the Details panel, the ?photo= page),
+  src/map/map.test.tsx (a map opened on a list), src/__tests__/sidebarOrder.test.tsx (Similar photos in the main area;
+  the Map line's command).
+- Who is affected: images (C7), the web layer (C17), the desktop wrapper (C18), the large view, the Details panel, the
+  map, Similar photos.
 - Status: done (this commit).

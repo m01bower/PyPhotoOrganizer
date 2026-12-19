@@ -97,6 +97,27 @@ function isAllowedRequest(target, engineOrigin) {
   return false;
 }
 
+/**
+ * The address of a photo's own window (Open in its own window, CC-070): the engine's page with the photo
+ * named, or null when the photo ID or the engine origin is not one we accept. The page shows only that
+ * photo (or plays that video); the window has the same locked-down settings as the main one.
+ */
+function photoWindowUrl(engineOrigin, photoId) {
+  if (!Number.isSafeInteger(photoId) || photoId <= 0) return null;
+  const url = `${engineOrigin}/?photo=${photoId}`;
+  return isAllowedUrl(url, engineOrigin) ? url : null;
+}
+
+/**
+ * May a page have this permission? Only full screen (a playing video's Full screen button), and only
+ * for the engine's own pages; every other permission (camera, microphone, location, notifications,
+ * clipboard, ...) is always refused.
+ */
+function isAllowedPermission(permission, requestingUrl, engineOrigin) {
+  return permission === 'fullscreen' && typeof requestingUrl === 'string' && isAllowedUrl(requestingUrl, engineOrigin) &&
+    new URL(requestingUrl).origin === engineOrigin;
+}
+
 /** The Electron fuses the packaged app is built with (checked by the build check too). */
 const REQUIRED_FUSES = Object.freeze({
   runAsNode: false,
@@ -108,4 +129,4 @@ const REQUIRED_FUSES = Object.freeze({
 });
 
 module.exports = { REQUIRED_WEB_PREFERENCES, REQUIRED_FUSES, webPreferences, placeholderUrl, startUrl,
-                   isAllowedUrl, isAllowedRequest, placeholderFile, PRELOAD, APP_SCHEME };
+                   isAllowedUrl, isAllowedRequest, placeholderFile, photoWindowUrl, isAllowedPermission, PRELOAD, APP_SCHEME };

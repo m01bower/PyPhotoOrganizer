@@ -103,3 +103,13 @@ def test_edit_state_and_edited_copy(impl, ctx, tmp_path):  # CC-029
     assert _code(images.run_write_edited_copy, ctx, 1, "relative.jpg") is ErrorCode.INVALID_INPUT
     assert _code(images.run_get_edit_state, ctx, 999_999) is ErrorCode.NOT_FOUND
     assert _code(images.run_write_edited_copy, ctx, 999_999, str(tmp_path / "x.jpg")) is ErrorCode.NOT_FOUND
+
+
+def test_a_video_gives_its_own_file_to_stream(impl, ctx):    # CC-070
+    v = images.get_video(ctx, 48)
+    from pathlib import Path
+    p = Path(v["path"])
+    assert p.is_absolute() and p.is_file() and p.stat().st_size == v["size"] > 0
+    assert v["media_type"] == "video/quicktime"            # the sample's video is a .mov
+    assert _code(images.get_video, ctx, 1) is ErrorCode.INVALID_INPUT          # a photo, not a video
+    assert _code(images.get_video, ctx, 999_999) is ErrorCode.NOT_FOUND

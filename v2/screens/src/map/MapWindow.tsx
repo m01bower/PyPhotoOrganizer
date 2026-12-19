@@ -1,6 +1,7 @@
 /**
  * The map window: the map, Location review and Map storage, opened from Photo Review
- * (View › Map, M; Actions › Location review). × closes it and returns to Photo Review.
+ * (the sidebar's Map: every photo; View › Map, M: the photos shown now; Actions › Location review).
+ * × closes it and returns to Photo Review.
  */
 import { useState } from "react";
 import type { MapBounds } from "../api/types";
@@ -16,6 +17,8 @@ export type MapScreen = "map" | "review";
 interface Props {
   start: MapScreen;
   query?: Record<string, unknown> | null;
+  /** The name of the photos query finds ("Needs a date", an album), said above the map. */
+  scopeTitle?: string;
   onUseArea?: (bounds: MapBounds) => void;
   onOpenPhotos?: (ids: number[], start: number, back?: (last: number) => void) => void;
   size?: GridSize;
@@ -25,7 +28,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function MapWindow({ start, query, onUseArea, onOpenPhotos, size, showMarks, marks, onDeleteMarked, onClose }: Props) {
+export function MapWindow({ start, query, scopeTitle, onUseArea, onOpenPhotos, size, showMarks, marks, onDeleteMarked, onClose }: Props) {
   const [screen, setScreen] = useState<MapScreen>(start);
   const [storage, setStorage] = useState(false);
   const [visible, setVisible] = useState<MapBounds | null>(null);
@@ -34,6 +37,7 @@ export function MapWindow({ start, query, onUseArea, onOpenPhotos, size, showMar
       {screen === "map" ? (
         <MapView
           query={query}
+          scopeTitle={scopeTitle}
           onLocationReview={() => setScreen("review")}
           onMapStorage={() => setStorage(true)}
           onUseArea={onUseArea}

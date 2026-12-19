@@ -155,8 +155,11 @@ function watchWindow(win) {
 }
 
 function lockSession(ses) {
-  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
+  // Every permission is refused, except full screen for the engine's own pages (a video's Full screen button).
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) =>
+    callback(security.isAllowedPermission(permission, details && details.requestingUrl, engineOrigin)));
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
+    security.isAllowedPermission(permission, (details && details.requestingUrl) || requestingOrigin, engineOrigin));
   ses.webRequest.onBeforeRequest((details, callback) => {
     const ok = security.isAllowedRequest(details.url, engineOrigin) ||
       (isDev && details.url.startsWith('devtools://'));
@@ -194,6 +197,7 @@ async function start() {
   });
   ipcMain.handle('pyphoto:show-picked-folder', showPickedFolder);
   ipcMain.handle('pyphoto:open-photo-file', openPhotoFile);
+  ipcMain.handle('pyphoto:open-photo-window', openPhotoWindow);
   ipcMain.handle('pyphoto:show-last-export-folder', showLastExportFolder);
   ipcMain.handle('pyphoto:start-choice', startChoice);
   // No native menu: the page's top bar has the tabs; a Mac keeps its app menu (Quit, Edit roles).
@@ -284,7 +288,10 @@ async function start() {
         detail: notices.join('\n\n'), buttons: ['OK'] });
     }
   });
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    for (const win of photoWindows.values()) if (!win.isDestroyed()) win.close(); // they go with the main window
+  });
   if (startScreen) startScreen.window.destroy(); // the main window takes over from the start window
   // With no native menu, the wrapper keeps Ctrl+Q (and in development Reload and Developer Tools).
   mainWindow.webContents.on('before-input-event', (event, input) => {
@@ -307,12 +314,14 @@ async function start() {
     const title = await mainWindow.webContents.executeJavaScript('document.title + " | " + document.body.innerText.slice(0, 60)');
     const locked = await mainWindow.webContents.executeJavaScript(
       'typeof require === "undefined" && typeof process === "undefined" && ' +
-      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice"');
+      'Object.keys(window.pyphotoDesktop).join(",") === "pickFolder,showLogFolder,showPickedFolder,openPhotoFile,showLastExportFolder,startChoice,openPhotoWindow"');
     console.log(`SMOKE page: ${title}`);
     console.log(`SMOKE title: ${mainWindow.getTitle()}`);
     console.log(`SMOKE locked: ${locked}`);
     const apiOk = await smokeApi(engine.ready);
-    exitCode = locked && apiOk ? 0 : 1;
+    const ownWindowOk = await smokeOwnWindow();
+    const playOk = await smokePlay();
+    exitCode = locked && apiOk && ownWindowOk && playOk ? 0 : 1;
     app.quit();
   }
 }
@@ -482,6 +491,61 @@ async function smokeApi(ready) {
   return ok;
 }
 
+/**
+ * Smoke test only: the page's Open in its own window (the preload's openPhotoWindow, as the right panel's
+ * button calls it) opens a second locked-down window on the engine's page for that photo, which draws it.
+ * PYPHOTO_SMOKE_PHOTO names the photo (default 1, the stand-ins' first photo).
+ */
+async function smokeOwnWindow() {
+  const photoId = Number(process.env.PYPHOTO_SMOKE_PHOTO || 1);
+  const before = new Set(BrowserWindow.getAllWindows());
+  const answer = await mainWindow.webContents.executeJavaScript(`window.pyphotoDesktop.openPhotoWindow(${photoId})`);
+  const win = BrowserWindow.getAllWindows().find((w) => !before.has(w));
+  let drawn = '';
+  if (win) {
+    for (let i = 0; i < 100 && !drawn; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (win.webContents.isLoading()) continue;
+      drawn = await win.webContents.executeJavaScript(
+        `(() => { const w = document.querySelector('.photo-window'); if (!w) return '';
+          const m = w.querySelector('img, video'); return m ? m.tagName.toLowerCase() + ' ' + w.getAttribute('data-state') : ''; })()`,
+      ).catch(() => '');
+    }
+  }
+  const prefs = win ? win.webContents.getLastWebPreferences() : {};
+  const locked = !!win && prefs.sandbox === true && prefs.contextIsolation === true && prefs.nodeIntegration === false;
+  console.log(`SMOKE own window: ${JSON.stringify(answer)}, ${win ? win.webContents.getURL().replace(/^.*\//, '/') : 'none'}, ` +
+    `drawn: ${drawn || 'nothing'}, locked: ${locked}`);
+  if (win) win.close();
+  return !!(answer && answer.ok && win && drawn && locked);
+}
+
+/**
+ * Smoke test only, with PYPHOTO_SMOKE_PLAY=<photo id of a video>: the main window's page plays the video
+ * from the engine (/video/<id>, range requests) and seeks in it, as the large view's player does.
+ */
+async function smokePlay() {
+  const photoId = Number(process.env.PYPHOTO_SMOKE_PLAY || 0);
+  if (!photoId) return true;
+  const got = await mainWindow.webContents.executeJavaScript(`new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'auto';
+    const done = (r) => { v.remove(); resolve(r); };
+    v.addEventListener('error', () => done({ ok: false, error: v.error && v.error.code, why: v.error && v.error.message }));
+    v.addEventListener('loadeddata', () => {
+      const size = v.videoWidth + 'x' + v.videoHeight;
+      v.addEventListener('seeked', () => done({ ok: v.videoWidth > 0, size, duration: v.duration, at: v.currentTime }), { once: true });
+      v.currentTime = Math.min(1, v.duration / 2);
+    }, { once: true });
+    setTimeout(() => done({ ok: false, error: 'timeout' }), 15000);
+    v.src = '/video/${photoId}';
+    document.body.appendChild(v);
+  })`);
+  console.log(`SMOKE play video ${photoId}: ${JSON.stringify(got)}`);
+  return !!got.ok;
+}
+
 /** Command lines of running ExifTool servers (perl .../exiftool ... -stay_open), Linux only. */
 function findExiftoolServers() {
   if (process.platform !== 'linux') return [];
@@ -547,6 +611,46 @@ async function openPhotoFile(event, request) {
   const problem = await shell.openPath(checked.file);
   if (problem) log.write('warn', `open photo file: ${problem}`);
   return problem ? { ok: false, reason: 'open' } : { ok: true };
+}
+
+/** The photo windows open now, by photo ID: one window per photo (asking again brings it to the front). */
+const photoWindows = new Map();
+
+/**
+ * Open in its own window (CC-070): a second window on the engine's page for one photo, with the same
+ * locked-down settings as the main window. The page names only the photo; the address is made here
+ * (security.photoWindowUrl). A video plays there with its controls. Resolves { ok: true } or
+ * { ok: false, reason: 'refused' }.
+ */
+async function openPhotoWindow(event, photoId) {
+  if (!security.isAllowedUrl(event.senderFrame.url, engineOrigin)) return { ok: false, reason: 'refused' };
+  const url = engine ? security.photoWindowUrl(engineOrigin, photoId) : null;
+  if (!url) return { ok: false, reason: 'refused' };
+  const open = photoWindows.get(photoId);
+  if (open && !open.isDestroyed()) {
+    if (open.isMinimized()) open.restore();
+    open.focus();
+    return { ok: true };
+  }
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 850,
+    show: !smokeTest,
+    backgroundColor: '#1e1f22',
+    autoHideMenuBar: true,
+    title: 'PyPhotoOrganizer',
+    webPreferences: security.webPreferences(),
+  });
+  photoWindows.set(photoId, win);
+  win.on('closed', () => { if (photoWindows.get(photoId) === win) photoWindows.delete(photoId); });
+  win.webContents.on('before-input-event', (e, input) => {
+    if (appKey(input, isDev) === 'quit') { e.preventDefault(); app.quit(); }
+  });
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error') log.write('error', `photo window: ${String(e.message).slice(0, 2000)}`);
+  });
+  win.loadURL(url).catch((e) => log.write('error', `photo window: ${e.message}`));
+  return { ok: true };
 }
 
 /**

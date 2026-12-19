@@ -258,7 +258,7 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
 /** Opened by a command the sidebar sends: their windows need the map, so the command is checked. */
 const BY_COMMAND: Record<string, [string, string]> = {
   "Review › Location review": ["Location review", "review.location"],
-  "Review › Map": ["Map", "view.map"],
+  "Review › Map": ["Map", "view.map.all"],
 };
 
 /** Photo actions that open over the grid only with the right photos; their right-click item is checked. */

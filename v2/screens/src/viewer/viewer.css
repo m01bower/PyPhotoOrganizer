@@ -1,0 +1,22 @@
+/* A photo or video in its own window (viewer/PhotoWindow.tsx, CC-070). */
+.photo-window { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--photo-backdrop, #111); color: var(--text); }
+.pw-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.pw-head .btn { font-size: 15px; padding: 6px 12px; }
+.pw-name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pw-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pw-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; display: block; }
+.pw-stage.full { overflow: auto; align-items: flex-start; justify-content: flex-start; }
+.pw-stage.full > img { max-width: none; max-height: none; cursor: zoom-out; margin: auto; }
+.pw-stage > .video-player { width: 100%; height: 100%; }
+.pw-problem { font-size: 17px; max-width: 560px; text-align: center; }
+
+/* The video player (components/VideoPlayer.tsx): in the large view, a photo's own window and the details panel. */
+.video-player { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.video-problem { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 100%;
+  min-height: 220px; padding: 24px; text-align: center; background: var(--surface, #222); color: var(--text); border-radius: var(--radius, 4px); }
+.video-problem strong { font-size: 17px; }
+.video-problem p { max-width: 480px; margin: 0; font-size: 15px; }
+.video-problem .btn.big { font-size: 16px; padding: 10px 18px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+
+/* A video in the large view: its marks sit above the player's control bar. */
+.large-photo.video .corner.bl, .large-photo.video .corner.br { bottom: 64px; }

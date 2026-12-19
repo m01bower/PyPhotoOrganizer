@@ -91,10 +91,11 @@ choosing the database is later work.
 `src/security.js` holds the one set of `webPreferences` (contextIsolation on, nodeIntegration
 off everywhere, sandbox on, webSecurity on, no webview, no insecure content), the address rule
 (navigation, redirects and every request only to the engine's `http://127.0.0.1:<port>` origin
-and the placeholder's own files; new windows and webviews refused; all permission requests
-refused) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
+and the placeholder's own files; new windows opened by a page and webviews refused; all
+permission requests refused except full screen for the engine's own pages, so a playing video's
+Full screen button works, CC-070) and the Electron fuses for the packaged app (no `ELECTRON_RUN_AS_NODE`, no
 `NODE_OPTIONS`, no inspector flags, asar only with integrity check, no extra file:// rights).
-The preload exposes exactly six functions, `window.pyphotoDesktop.pickFolder({title,
+The preload exposes exactly seven functions, `window.pyphotoDesktop.pickFolder({title,
 defaultPath})`, `showLogFolder()`, `showPickedFolder(folder)` (Export's Show folder; the
 main process opens only a folder the picker returned this session, and only if it is still a
 folder) and `openPhotoFile({photoId, which, how})` (Open original, Show original in folder,
@@ -106,7 +107,10 @@ and `showLastExportFolder()` (Export's "Show folder" for the last export, in any
 the page passes nothing; the main process asks the engine (`checkout/get_last_export`) where the
 newest export went and opens it only if that is an existing folder now), and `startChoice(action)`
 (the start window's buttons: one word from a fixed list, answered only for the start window's own
-page `pyphoto-app://placeholder/start.html`).
+page `pyphoto-app://placeholder/start.html`), and `openPhotoWindow(photoId)` (Open in its own
+window, CC-070: the page names one photo; the main process makes the address itself,
+`<engine origin>/?photo=<id>` (`security.photoWindowUrl`), and opens a second window with the same
+locked-down settings, one per photo; they close with the main window).
 
 `scripts/check-security.js` fails if any of these change; it runs in `npm test` and before
 every `npm run dist`.

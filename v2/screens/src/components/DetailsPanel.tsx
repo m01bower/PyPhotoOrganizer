@@ -19,6 +19,7 @@ import { Section } from "./Section";
 import { DatePicker, type DatePrecision } from "./DatePicker";
 import { SimilarAgain } from "../similar/SimilarAgain";
 import { PhotoFileLinks } from "./OpenFiles";
+import { openOwnWindow } from "../viewer/ownWindow";
 import { stackStore } from "../similar/stacks";
 
 export interface Staged {
@@ -269,9 +270,9 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             <button className="preview-btn second" aria-label="Open large" title="Open large (Space)" onClick={() => onOpenLarge(first.photo_id)}>
               <Maximize2 size={14} aria-hidden="true" />
             </button>
-            <a className="preview-btn" aria-label="Open in its own window" title="Open in its own window" href={photoImage(first, "full")} target="_blank" rel="noreferrer">
+            <button className="preview-btn" aria-label="Open in its own window" title="Open in its own window" onClick={() => void openOwnWindow(first.photo_id, notify)}>
               <ExternalLink size={14} aria-hidden="true" />
-            </a>
+            </button>
             <button className="preview-fit" title="Open large to zoom (Space)" onClick={() => onOpenLarge(first.photo_id)}>
               Fit <ZoomIn size={13} aria-hidden="true" />
             </button>
@@ -380,16 +381,9 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
           <button className="preview-btn second" aria-label="Open large" title="Open large (Space)" onClick={() => onOpenLarge(summary.photo_id)}>
             <Maximize2 size={14} aria-hidden="true" />
           </button>
-          <a
-            className="preview-btn"
-            aria-label="Open in its own window"
-            title="Open in its own window"
-            href={photoImage(summary, "full")}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <button className="preview-btn" aria-label="Open in its own window" title="Open in its own window" onClick={() => void openOwnWindow(summary.photo_id, notify)}>
             <ExternalLink size={14} aria-hidden="true" />
-          </a>
+          </button>
           <button className="preview-fit" aria-pressed={zoomed} title={zoomed ? "Fit the photo" : "Zoom in"} onClick={() => setZoomed((z) => !z)}>
             {zoomed ? "100%" : "Fit"} {zoomed ? <ZoomOut size={13} aria-hidden="true" /> : <ZoomIn size={13} aria-hidden="true" />}
           </button>

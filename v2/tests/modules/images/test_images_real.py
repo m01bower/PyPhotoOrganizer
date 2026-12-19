@@ -42,7 +42,7 @@ def archive(tmp_path, monkeypatch):
         path = root / "2019" / name
         if media_kind == "video":
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"\x00\x00\x00\x18ftypmp42 not a real movie")
+            path.write_bytes(b"\x00\x00\x00\x18ftypmp42 not a real movie " + name.encode())
         else:
             make_photo(path, **kw)
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -197,3 +197,29 @@ def test_rebuild_job_remakes_and_lists_failures(archive, ctx):
     assert runtime.jobs().wait(whole) == "succeeded"
     assert runtime.jobs().get_job(ctx, whole)["result"]["changed"] == 1
     assert images.get_thumbnail_cache(ctx)["files"] == 4
+
+
+# --- Playing a video (CC-070) -------------------------------------------------
+
+
+def test_a_video_streams_its_own_file_read_only(archive, ctx):
+    pid = archive("clip.MOV", media_kind="video")
+    path = archive.root / "2019" / "clip.MOV"
+    before = path.read_bytes()
+    v = images.get_video(ctx, pid)
+    assert v["path"] == str(path) and v["size"] == len(before) and v["media_type"] == "video/quicktime"
+    assert path.read_bytes() == before                      # nothing written, nothing converted
+    mp4 = archive("clip2.mp4", media_kind="video")
+    assert images.get_video(ctx, mp4)["media_type"] == "video/mp4"
+
+
+def test_a_video_whose_disk_is_away_or_a_photo_says_why(archive, ctx):
+    pid = archive("away.mp4", media_kind="video")
+    (archive.root / "2019" / "away.mp4").unlink()
+    with pytest.raises(ServiceError) as e:
+        images.get_video(ctx, pid)
+    assert e.value.code is ErrorCode.EXTERNAL_FAILED and "disk" in e.value.message
+    photo = archive("still.jpg")
+    with pytest.raises(ServiceError) as e:
+        images.get_video(ctx, photo)
+    assert e.value.code is ErrorCode.INVALID_INPUT
