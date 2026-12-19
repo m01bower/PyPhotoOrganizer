@@ -22,7 +22,7 @@ from typing import Any
 
 from core.contracts.context import RequestContext
 from core.review._common import DATE_ISSUES
-from core.shared import audit_route
+from core.shared import audit_route, date_unknown
 
 DECISION_FIELD = "date_decision"
 """The ChangeLog field of every review decision; old and new are snapshots."""
@@ -77,7 +77,7 @@ def clear_settled_issues(conn: sqlite3.Connection) -> int:
     No date) before decisions cleared them (CC-065). Returns how many were cleared."""
     return conn.execute(
         f"DELETE FROM PhotoIssues WHERE issue IN ({_ISSUE_MARKS}) AND photo_id IN ("
-        f"SELECT u.photo_id FROM UniquePhotos u WHERE u.date_source = 'operator' AND u.file_hash = "
+        f"SELECT u.photo_id FROM UniquePhotos u WHERE {date_unknown.person_set('u.date_source')} AND u.file_hash = "
         f"({CURRENT_REVISION.format(pid='u.photo_id')}) "
         f"UNION SELECT d.photo_id FROM UnreliableDates d WHERE d.review_status = 'NoDate' "
         f"AND d.id = (SELECT MAX(x.id) FROM UnreliableDates x WHERE x.photo_id = d.photo_id))",
@@ -144,6 +144,24 @@ def dated(old: dict[str, Any], value: str, precision: str, status: str, when: st
     if r is not None:
         new["review"] = {**r, "status": status, "when": when,
                          "corrected": None if value == r["suggested"] else value}
+    return new
+
+
+def unknown(old: dict[str, Any], kind: str, when: str) -> dict[str, Any]:
+    """The snapshot after Date unknown (CC-082): Before 1900 and Old photo keep 1900 at year precision (a 1900
+    the operator gave before keeps its own precision); No idea at all keeps no date. Settled at once."""
+    if kind == "no_idea":
+        value, precision = None, None
+    elif old["taken"] and old["taken"][:4] == date_unknown.ERA_YEAR:
+        value, precision = old["taken"], old["precision"]
+    else:
+        value, precision = date_unknown.ERA_YEAR, "year"
+    new = {**old, "taken": value, "precision": precision, "offset": None, "score": CONFIRMED[0],
+           "level": CONFIRMED[1], "source": date_unknown.SOURCE[kind], "reliable": 1, "issues": {}}
+    r = old["review"]
+    if r is not None:
+        new["review"] = {**r, "status": "NoDate" if value is None else "Corrected", "when": when,
+                         "corrected": value}
     return new
 
 

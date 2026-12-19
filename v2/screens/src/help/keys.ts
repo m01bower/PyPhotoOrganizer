@@ -55,6 +55,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "I", words: "All file information: every field in the photo's file (also on right-click and at the bottom of the right panel)", id: "file_info", std: "I" },
       { keys: "M", words: "Map (also Map in the sidebar)", id: "map", std: "M" },
       { keys: "Ctrl+B", words: "Show or hide the sidebar", id: "sidebar", std: "Ctrl+B" },
+      { keys: "Ctrl+E", words: "Show or hide the tool bar under the photos (also in Settings › Appearance and the View choices)", id: "tool_bar", std: "Ctrl+E" },
       { keys: "E", words: "Edit the photo (also on right-click)", id: "edit", std: "E" },
       { keys: "U", words: "Underwater fix (also on right-click)", id: "underwater", std: "U" },
       { keys: "C", words: "Compare side by side (also on right-click)", id: "compare", std: "C" },

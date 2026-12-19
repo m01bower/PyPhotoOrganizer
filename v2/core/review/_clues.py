@@ -21,11 +21,13 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import Page, PhotoId
 from core.review import _common as c
 from core.review import _query, _state
-from core.shared import features, runtime
+from core.shared import date_unknown, features, runtime
 
 NEARBY_M = 1_000
 """Photos within this distance are "taken nearby"."""
 
+_NOT_PERSON = date_unknown.person_set("COALESCE(d.date_source, '')")
+"""SQL (over _DATED as d): the date is not one a person set or decided."""
 _DATED = (f"SELECT f.photo_id, f.taken_local, u.date_precision, u.date_source, u.relative_path, u.file_name "
           f"FROM PhotoFields f JOIN UniquePhotos u ON u.file_hash = ({_state.CURRENT_REVISION.format(pid='f.photo_id')}) "
           f"WHERE f.taken_local IS NOT NULL AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = f.photo_id "
@@ -72,7 +74,7 @@ def find_related(ctx: RequestContext, photo_id: PhotoId, cursor: str | None, pag
             ids = [r[0] for r in db.query(
                 f"SELECT d.photo_id FROM ({_DATED}) d JOIN PhotoFields f ON f.photo_id = d.photo_id "
                 f"WHERE d.photo_id != ? AND f.camera_model = ? AND COALESCE(f.camera_make, '') = ? "
-                f"AND substr(d.taken_local, 1, 10) = ? AND COALESCE(d.date_source, '') != 'operator' "
+                f"AND substr(d.taken_local, 1, 10) = ? AND NOT {_NOT_PERSON} "
                 f"ORDER BY d.photo_id LIMIT ?",
                 (photo_id, cam["camera_model"], cam["camera_make"] or "", day, c.MAX_RELATED))]
             if ids:

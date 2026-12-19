@@ -26,7 +26,7 @@ import unicodedata
 from typing import Any
 
 from core.db.connection import utc_now
-from core.shared import heif
+from core.shared import date_unknown, heif
 
 # PhotoFields column -> tag names read at import, in order of preference.
 _FIELD_TAGS: dict[str, tuple[str, ...]] = {
@@ -56,6 +56,8 @@ def folder_of(source_path: str) -> str:
 
 def needs_look(row: Any) -> bool:
     value, level = row["suggested_date"], row["date_level"]
+    if not value and level == 1 and row["date_score"] == 100:
+        return False             # Date unknown, no idea at all, decided by a person (CC-082): settled
     return not value or level is None or level >= 2 or value[:4] < "1900"
 
 
@@ -85,6 +87,14 @@ def reason_text(row: Any) -> str | None:
 
 
 def date_family(conn: sqlite3.Connection, row: Any) -> str | None:
+    """Where the suggested date came from; a Date unknown answer brought back by its marker (CC-082) is its
+    own source (unknown_before_1900, unknown_before_1950, unknown)."""
+    if row["date_level"] == 1:
+        for (label,) in conn.execute("SELECT source_label FROM DateEvidence WHERE photo_id = ? AND family = 'operator' "
+                                     "AND role = 'candidate'", (row["photo_id"],)).fetchall():
+            kind = date_unknown.KIND_OF_LABEL.get(label)
+            if kind:
+                return date_unknown.SOURCE[kind]
     if not row["suggested_date"]:
         return None
     r = conn.execute("SELECT family FROM DateEvidence WHERE photo_id = ? AND date_value = ? AND role != 'ignored' "

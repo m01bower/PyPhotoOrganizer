@@ -30,7 +30,7 @@ from core.dates._score import Result, score
 from core.dates._weights import RULES_VERSION
 from core.dates.service import ScoreWeights
 from core.db.connection import Database, utc_now
-from core.shared import features
+from core.shared import date_unknown, features
 
 OWN_ISSUES = ("no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date",
               "batch_stamped_time", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier")
@@ -38,7 +38,7 @@ OWN_ISSUES = ("no_date", "partial_date", "dates_disagree", "before_1900", "midni
 
 DATE_TAGS = ("DateTimeOriginal", "CreateDate", "OffsetTimeOriginal", "Make", "Model", "Software", "FileSource",
              "DateCreated", "TimeCreated", "GPSDateStamp", "GPSTimeStamp", "CreationDate", "MediaCreateDate",
-             "TrackCreateDate", "ContentCreateDate", "PhotoTakenTimeTimestamp", "SiblingFile")
+             "TrackCreateDate", "ContentCreateDate", "PhotoTakenTimeTimestamp", "SiblingFile", *date_unknown.MARKER_TAGS)
 """The only tags the scorer reads."""
 
 SKIPPED_STATUSES = ("Unpaired", "Skipped", "Filtered")

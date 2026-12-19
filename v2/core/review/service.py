@@ -47,7 +47,7 @@ from __future__ import annotations
 from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import (BatchResult, Failure, FilterId, JobId, Page, PhotoId, PhotoSummary,
+from core.contracts.shapes import (BatchResult, DateUnknown, Failure, FilterId, JobId, Page, PhotoId, PhotoSummary,
                                    ReviewStatus, RootId, SessionId, TakenDate)
 from core.dates.service import DateEvidence, TimeShift
 from core.review import _clues, _decide, _query
@@ -143,7 +143,7 @@ class SidecarLink(TypedDict):
 
 class DecisionInfo(TypedDict):
     """The newest decision on a photo."""
-    kind: Literal["date", "suggestion", "evidence", "no_date", "time_shift"]
+    kind: Literal["date", "suggestion", "evidence", "no_date", "time_shift", "date_unknown"]
     user_id: int
     decided: str                            # ISO 8601
     replaced: str                           # the rule or value it replaced, in plain words
@@ -275,6 +275,25 @@ def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     confirmed: use Undo or give another date) in failed.
     """
     return _decide.set_no_date(ctx, photo_ids)
+
+
+@contract
+def set_date_unknown(ctx: RequestContext, photo_ids: list[PhotoId], about: DateUnknown) -> BatchResult:
+    """Say the date is not known, on purpose (CC-082): "before_1900" (Before 1900), "before_1950" (Old photo,
+    before 1950) or "no_idea" (No idea at all).
+
+    Why: the operator dates old photos 1900 so they sit together as the oldest; a decided unknown date must
+    never come back as a date to check.
+    Outcome: the photo is settled (score 100, Level 1, date source unknown_before_1900, unknown_before_1950 or
+    unknown): it leaves Needs review, the spot-check and every count of dates to check, and its date
+    questions are answered. Before 1900 and Old photo keep the date 1900 at year precision (a 1900 date the
+    operator gave keeps its own precision); No idea at all keeps no date (review status NoDate). The date
+    and the private marker are queued for writing into the file (No idea at all: only the marker; the
+    file's own date fields are left alone). One Undo step (undo_last_decision).
+    Errors: INVALID_INPUT (an unknown answer, an empty list or more than 10,000 IDs); per photo NOT_FOUND,
+    or CONFLICT (waiting for approval in the import) in failed.
+    """
+    return _decide.set_date_unknown(ctx, photo_ids, about)
 
 
 @contract

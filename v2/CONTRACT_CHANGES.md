@@ -1945,4 +1945,72 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: storage (L7), albums (C9), merge (C4), every module's SQL through the connection, the start of
   the app, the album settings panel. A folder scan that lists the four folders' files (Check my library, backup)
   should leave `.pyphotoorganizer-folder.json` out, as it leaves out .DS_Store and the like.
+### CC-081 · Doubts lower a date's score; "Date/time never set"; a date a person set survives a new import; the tool bar
+- Asked by: the operator through the orchestrator, 2026-12-19: a 2006 scan date beside 1973 typed fields sat in Quick
+  review; a notes file with another date was never doubted; "Clock never set" was unclear; dates set by hand came back
+  as 1 January stand-ins after a new import; Quick edits took room in the right panel. Built by a builder acting for
+  the architect.
+- Change (dates, C3; RULES_VERSION 2 → 3, so every Pending photo is scored again at the next engine start):
+  - Rule 7, doubts: a notes file (.xmp sidecar) whose date differs from the photo's own dates never leaves the photo
+    at Level 2 (Quick review); a year or more apart is a conflict (Problems). Dates inside the file that disagree
+    lower the score in proportion to how many disagree and how strong they are; ten years or more apart is a
+    conflict. When an older typed date is in the file, every modern date in the file (scanner, program) is a limit
+    — the copy date — and never the taken date. Dates are compared as written, before rule 6 widens them. Title,
+    caption and tag differences never touch the date (they stay in the CC-074 notes-file issue). A file system date
+    later than the others is never a disagreement (it stays a limit). A waiting photo is never placed at Level 1.
+  - File-name dates (YYYY-MM-DD-HHMMSS, YYYYMMDDHHMMSS and the older forms) are read as local time.
+  - 1 January 1900, between midnight and 1 a.m., is a stand-in (unset_clock) from any source, unless a person set
+    it in this app (CC-082).
+  - Rule 8, a person's date: a date a person gives, corrects or accepts is written with a private marker
+    (XMP-pyphoto:DateDecided, DateDecidedPrecision, DateDecidedAt; exiftool.config). At a new import, a marker
+    that matches the file's date fields makes the photo settled (Level 1, family operator), never a stand-in,
+    with year-only and month-only dates kept at their precision. A marker that no longer matches is ignored, with
+    the note "decided by a person in this app, but the file's dates were changed since: not used".
+  - Words: the issue unset_clock is called "Date/time never set" everywhere, with one line under it in the Issues
+    box ("The camera wrote 1 January 2005, 00:01 — a stand-in, not the real date."). No contract shape changes.
+  - Photos already at Level 1 are not scored again; a notes-file date that differs on one of them stays listed in
+    its notes-file issue (CC-074).
+- Screens: DetailsPanel loses Quick edits. New components/ToolBar.tsx under the Photos grid and an album's photos:
+  Quick Fix, Red-eye, Straighten, Rotate, Edit, Underwater fix, Title, Tags, Dates, Add to album, Delete mark, using
+  the right-click menu's handlers. On by default (localStorage pyphoto.toolBar); its × hides it with the notice
+  "Tool bar hidden…" and Undo; View › Tool bar "Show tools"; Ctrl+E (help/keys.ts tool_bar) shows and hides it.
+  No new IPC in the desktop wrapper.
+- Tests: tests/modules/dates/test_doubts.py; tests/modules/review/test_date_decided.py (a person's 1990-01-01,
+  2005-01-01, 1957 and 1957-07 come back settled after a new import; a marker the file no longer matches is
+  ignored); Vitest __tests__/dateNeverSet.test.tsx, __tests__/toolBar.test.tsx and the updated parity, edit and
+  album tests.
+- Who is affected: dates (C3), review (C8), filewriter (C14), the Issues box, the details panel, Photo Review and
+  the album view. Spec 3's date rules (docx) still say rules 1–6; this entry and Spec 7 carry rules 7 and 8 until
+  the architect folds them in.
+- Status: done (this commit).
+
+### CC-082 · Date unknown, decided: Before 1900, Old photo (before 1950), No idea at all
+- Asked by: the operator through the orchestrator, 2026-12-19: old photos were dated 1900 by hand so they sit
+  together; that should be said on purpose, not look like a stand-in. Built by a builder acting for the architect.
+- Change:
+  - review, new and published: `set_date_unknown(photo_ids, about: DateUnknown) -> BatchResult`, DateUnknown =
+    "before_1900" | "before_1950" | "no_idea". One logged decision (DecisionInfo kind "date_unknown"; Undo works).
+    The eras keep the year 1900 (an existing 1900 date is kept as it is); No idea at all has no taken date. The
+    photo is settled (score 100, Level 1, date_source unknown_before_1900 / unknown_before_1950 / unknown) and is
+    never counted as a date to check (date_queue). Errors as set_taken_date.
+  - filters: PhotoSummary gains `date_unknown: DateUnknown | None`. Year, month and day groups use the keys
+    "!before_1900" ("Before 1900 · date unknown"), "!before_1950" ("Old photos · date unknown (before 1950)") and
+    "~unknown" ("Date unknown"): oldest first they come first, second and last; newest first reverses it. Sort by
+    date puts the eras among photos dated 1900 (Before 1900 first, then Old photo, then a real 1900), after any
+    real date before 1900; No idea at all sorts with the undated photos, last. The system filter "Before 1900"
+    also takes Before 1900 · date unknown.
+  - filewriter: the eras write the year 1900 and XMP-pyphoto:DateUnknown; No idea at all leaves the date fields
+    alone and writes DateUnknown with DateDecidedFields (the date fields as read at import), so a later change by
+    another program is seen. At a new import the marker brings the decision back when the date fields still match.
+  - At engine start, a 1900 date a person gave (1900, 1900-01 or 1900-01-01) becomes Old photo (before 1950), once,
+    as a logged decision. It queues no file write by itself: the marker goes into the file the next time that
+    file is written for any reason (filewriter build adds it whenever the photo has a person's date decision).
+  - No schema change: the sources are values of UniquePhotos.date_source. Stand-in: set_date_unknown.
+- Screens: DatePicker gains **Date unknown** with "About when?" (three answers); the Issues box, Correct date and
+  the details panel use it; the Date section says "Date unknown — old photo (before 1950), decided" and "You said so
+  on purpose: it is never asked about again".
+- Tests: tests/modules/review/test_date_decided.py (settled, grouped and sorted, round trip through a new import,
+  Undo, the 1900 change that queues no write and rides along with the next write); Vitest
+  __tests__/dateUnknown.test.tsx (the fourth choice, About when?, the words).
+- Who is affected: review (C8), filters, dates (C3), filewriter (C14), the date choice everywhere.
 - Status: done (this commit).

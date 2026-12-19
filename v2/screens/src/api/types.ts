@@ -31,6 +31,7 @@ export type CropShape = "free" | "as_taken" | "square" | "4:3" | "3:2" | "7:5" |
 export type CropSuggestionKind = "corners" | "border" | "framing";
 export type DateFlag = "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier";
 export type DateSource = "camera" | "iptc" | "xmp" | "video" | "gps" | "sidecar" | "filename" | "folder" | "neighbours" | "os" | "operator";
+export type DateUnknown = "before_1900" | "before_1950" | "no_idea";
 export type Decision = "keep" | "reject" | "linked_edit" | "separate";
 export type DraftChangeType = "create" | "rename" | "move" | "delete" | "convert" | "merge" | "set_settings" | "add_photos" | "remove_photos" | "reorder";
 export type DuplicateListKind = "nothing_to_choose" | "needs_operator";
@@ -708,7 +709,7 @@ export interface DateReview {
 
 /** The newest decision on a photo. */
 export interface DecisionInfo {
-  kind: "date" | "suggestion" | "evidence" | "no_date" | "time_shift";
+  kind: "date" | "suggestion" | "evidence" | "no_date" | "time_shift" | "date_unknown";
   user_id: number;
   decided: string;
   replaced: string;
@@ -1764,6 +1765,7 @@ export interface PhotoSummary {
   stack_id: number | null;
   title?: string | null;
   caption?: string | null;
+  date_unknown?: DateUnknown | null;
 }
 
 export interface PhotoTag {
@@ -3176,6 +3178,8 @@ export interface ApiFunctions {
   "review/preview_time_shift": { params: { photo_ids: number[]; shift: TimeShift; cursor?: string | null; page_size?: number | null }; result: TimeShiftPreview };
   /** Dismiss photos from the spot-check queue without changing their date; None dismisses the whole queue. */
   "review/remove_from_spot_check": { params: { photo_ids?: number[] | null }; result: BatchResult };
+  /** Say the date is not known, on purpose (CC-082): "before_1900" (Before 1900), "before_1950" (Old photo, before 1950) or "no_idea" (No idea at all). */
+  "review/set_date_unknown": { params: { photo_ids: number[]; about: DateUnknown }; result: BatchResult };
   /** Say there is no date to find (a scan with nothing written on it, a web image, a graphic). */
   "review/set_no_date": { params: { photo_ids: number[] }; result: BatchResult };
   /** Set the spot-check rate (1 in N; 0 switches it off). Photos already in the queue stay. */

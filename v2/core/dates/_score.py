@@ -32,6 +32,19 @@ Rules, in order:
    modern date beside them on an older print is the copy date (a limit).
    Dates that disagree, 1 January 1999-2012 with nothing else from the camera,
    and a conflict from any other source stay where they were.
+7. Doubts lower the score (CC-081). The dates written inside the file (EXIF,
+   IPTC, XMP, video, GPS; a camera date before the digital era included)
+   that disagree by more than a month cost points (each by its strength)
+   and keep the photo out of Quick review; ten years or more apart is a
+   conflict (Problems). A modern date in the file beside an older typed date
+   in the file is the copy date (a limit), so a scan or software date never
+   wins over them. The notes file (sidecar) disagreeing with every date in
+   the file keeps the photo out of Quick review; a year or more apart is a
+   conflict. A copy date, an app's date from the file's modified date, a
+   UTC clock and a copy beside the original never count as disagreeing.
+8. A date a person set in this app and saved in the file with it (CC-081),
+   when the file's own date fields still hold it, is the photo's date at
+   once (Level 1 at any precision, no questions).
 """
 from __future__ import annotations
 
@@ -58,6 +71,7 @@ class Result:
     conflicts: int
     issues: dict[str, str] = field(default_factory=dict)   # PhotoIssues kind -> detail
     base: Cand | None = None
+    agreed: bool = False            # rule 6 found the photo's own dates agreeing
 
 
 def level_for(score: int, precision: str | None, conflict: bool, w: ScoreWeights, before_1900: bool = False) -> int:
@@ -77,11 +91,14 @@ def _round(x: float) -> int:
     return int(math.floor(x + 0.5))
 
 
-def _gap_days(a: Cand, b: Cand) -> float:
-    """Days between two dates' spans; 0 when they overlap (agree)."""
-    if a.start < b.end and b.start < a.end:
+def _gap_days(a: Cand, b: Cand, own: bool = False) -> float:
+    """Days between two dates' spans; 0 when they overlap (agree). own: each as the file wrote it, before
+    rule 6 widened the agreed date to its month."""
+    a_start, a_end = a.own[1:] if own and a.own else (a.start, a.end)
+    b_start, b_end = b.own[1:] if own and b.own else (b.start, b.end)
+    if a_start < b_end and b_start < a_end:
         return 0.0
-    gap = b.start - a.end if b.start >= a.end else a.start - b.end
+    gap = b_start - a_end if b_start >= a_end else a_start - b_end
     return gap / timedelta(days=1) + 1e-9
 
 
@@ -95,10 +112,13 @@ def _standalone(c: Cand, w: ScoreWeights) -> int:
 def _prepare(cands: list[Cand], w: ScoreWeights) -> None:
     """Roles that depend on the whole pool: people-given old dates, app names, file dates."""
     era = w["digital_era_year"]
-    old_typed = any(c.role == "candidate" and c.writer == "typed" and c.embedded and c.start.year < era
-                    for c in cands)
+    old_typed = [c for c in cands if c.role == "candidate" and c.writer == "typed" and c.embedded
+                 and c.start.year < era]
+    old_in_file = any(c.family in IN_FILE for c in old_typed)
     for c in cands:
-        if old_typed and c.role == "candidate" and c.writer in ("camera", "tool") and c.start.year >= era:
+        if c.role != "candidate" or c.start.year < era:
+            continue
+        if (old_typed and c.writer in ("camera", "tool")) or (old_in_file and c.family in IN_FILE):
             c.role, c.note = "limit", "a modern date on an older print: the copy date"
     others = [c for c in cands if c.role == "candidate" and c.family != "os" and "app_renamed" not in c.flags]
     for c in cands:
@@ -116,10 +136,89 @@ def _prepare(cands: list[Cand], w: ScoreWeights) -> None:
             o.role, o.key, o.note = "candidate", "os_alone", "a file date that stands on its own"
 
 
+IN_FILE = ("camera", "iptc", "xmp", "video", "gps")
+"""Where dates are written inside the photo file itself."""
+BIG_GAP_DAYS = 3652
+"""Dates inside one file ten years or more apart: a conflict (Problems)."""
+NOTES_FAR_DAYS = 365
+"""The notes file a year or more from every date in the photo: a conflict (Problems)."""
 OWN = ("camera", "iptc", "xmp", "sidecar", "filename")
 """Where a photo's own dates are written: inside the file, beside it, and in its name."""
 FAMILY_WORDS = {"camera": "EXIF", "iptc": "IPTC", "xmp": "XMP", "sidecar": "the sidecar", "filename": "the file name"}
 _NOT_OWN_DATE = {"unset_clock", "sidecar_date_from_modified", "app_renamed"}
+
+
+def _claims(cands: list[Cand]) -> list[Cand]:
+    """The dates inside the file that say when the photo was taken (a camera date set aside only for being
+    before the digital era still says so)."""
+    return [c for c in cands if c.family in IN_FILE and not c.flags & _NOT_OWN_DATE
+            and (c.role == "candidate" or "before_digital_era" in c.flags)]
+
+
+def _notes(cands: list[Cand]) -> list[Cand]:
+    """The notes file's (sidecar's) own dates: not a copy beside the original, a UTC clock or a date an app
+    copied from the file's modified date."""
+    return [c for c in cands if c.family == "sidecar" and c.role == "candidate" and c.key != "sibling_exif"
+            and "UTC" not in c.label and not c.flags & _NOT_OWN_DATE]
+
+
+def _years(days: float) -> str:
+    n = int(days // 365.25)
+    return f"{n} year{'s' if n != 1 else ''}" if n >= 1 else f"{int(days)} days"
+
+
+def _own(c: Cand) -> str:
+    return c.own[0] if c.own else c.value
+
+
+def _doubts(cands: list[Cand], base: Cand, w: ScoreWeights) -> tuple[float, list[str]]:
+    """Rule 7: (points taken away, notes) for the file's own dates that disagree. Marks conflicts."""
+    claims = _claims(cands)
+    notes: list[str] = []
+    lost = 0.0
+    pairs = [(a, b, _gap_days(a, b, True)) for i, a in enumerate(claims) for b in claims[i + 1:]]
+    pairs += [(base, c, _gap_days(base, c, True)) for c in claims if c is not base]
+    widest = max(pairs, key=lambda p: p[2], default=None)
+    if widest is not None and widest[2] > FREE_DISAGREE_DAYS:
+        a, b, gap = widest
+        for c in claims:
+            if c.role == "candidate" or c.points is not None:
+                continue                                  # a candidate is weighed by rule 3
+            g = _gap_days(base, c, True)
+            if g > FREE_DISAGREE_DAYS:
+                scale = min(1.0, (g - FREE_DISAGREE_DAYS) / (FULL_DISAGREE_DAYS - FREE_DISAGREE_DAYS))
+                c.points = -w["disagree_max"] * w["standalone"]["typed_before_digital"] / 100 * scale
+                lost += c.points
+        far = max((a, b), key=lambda c: _gap_days(base, c, True) if c is not base else -1)
+        words = f"the dates in the file are {_years(gap)} apart ({_own(a)[:10]} and {_own(b)[:10]})"
+        if gap >= BIG_GAP_DAYS:
+            far.is_conflict = True
+            far.note = words
+        notes.append(words)
+    for s in _notes(cands):
+        if not claims:
+            break
+        gap, near = min(((_gap_days(s, c, True), c) for c in claims), key=lambda x: x[0])
+        if gap <= 0:
+            continue
+        words = f"the notes file says {s.value[:10]}, the photo says {_own(near)[:10]}"
+        if gap >= NOTES_FAR_DAYS:
+            s.is_conflict = True
+            s.note = words
+        notes.append(words)
+    return lost, notes
+
+
+def _person(cands: list[Cand], person: Cand) -> Result:
+    """Rule 8: a person's date saved in the file is the photo's date: Level 1, no questions."""
+    for c in cands:
+        c.points, c.is_conflict = None, False
+    person.standalone = 100
+    person.points = 100.0
+    if "unknown_no_idea" in person.flags:            # Date unknown, no idea at all: settled with no date
+        return Result(cands, 100, 1, None, None, 0, {}, None)
+    suggested = {"value": person.value, "precision": person.precision, "source": "operator"}
+    return Result(cands, 100, 1, person.precision, suggested, 0, {}, person)
 
 
 def _agreement(cands: list[Cand], w: ScoreWeights) -> tuple[Cand, list[Cand]] | None:
@@ -162,7 +261,7 @@ def _agreement(cands: list[Cand], w: ScoreWeights) -> tuple[Cand, list[Cand]] | 
         precision = "time" if len(times) == 1 else "day"   # the time too, when every time given agrees
     else:
         precision = "month"                           # the day differs, is blank or is the 1st
-    pool = [c for c in dayed if c.precision == precision] if precision in ("day", "time") else group
+    pool = ([c for c in dayed if c.precision == precision] or dayed) if precision in ("day", "time") else group
     base = max(pool, key=lambda c: (PRECISION_RANK[c.precision], c.role == "candidate", c.standalone or 0))
     for c in copies:
         c.role, c.note = "limit", "a modern date on an older print: the copy date"
@@ -170,6 +269,7 @@ def _agreement(cands: list[Cand], w: ScoreWeights) -> tuple[Cand, list[Cand]] | 
         if c.role != "candidate":
             c.role, c.note = "candidate", "agrees with the other dates of the photo"
     if PRECISION_RANK[base.precision] > PRECISION_RANK[precision]:
+        base.own = (base.value, base.start, base.end)
         base.precision, base.value = precision, iso(base.start, precision)
         base.start, base.end = span(base.start, precision)
     families = []
@@ -185,10 +285,16 @@ def _agreement(cands: list[Cand], w: ScoreWeights) -> tuple[Cand, list[Cand]] | 
 def score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int] = (0, 0)) -> Result:
     """Score a photo's pooled dates. folder_ratio: (matching, dated) of its folder, for outliers.
     Rule 6 never touches a photo the other rules accept (Level 1), and never moves one to a worse level."""
+    person = next((c for c in cands if c.family == "operator" and c.role == "candidate"), None)
+    if person is not None:
+        return _person(cands, person)
     plain = _score(copy.deepcopy(cands), w, folder_ratio, False)
+    agreed = _score(copy.deepcopy(cands) if plain.level == 1 else cands, w, folder_ratio, True)
     if plain.level == 1:
-        return plain
-    agreed = _score(cands, w, folder_ratio, True)
+        # the photo's own dates agree only on a month (a typed 1st): the day is not known, so not Level 1
+        coarser = agreed.agreed and agreed.precision is not None and plain.precision is not None \
+            and PRECISION_RANK[agreed.precision] < PRECISION_RANK[plain.precision]
+        return agreed if coarser else plain
     return agreed if agreed.level <= plain.level else plain
 
 
@@ -269,6 +375,9 @@ def _score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int], ow
             c.points = -w["disagree_max"] * (c.standalone or 0) / 100 * min(1.0, gap / FULL_DISAGREE_DAYS)
         total += c.points
 
+    lost, doubts = _doubts(cands, base, w)
+    total += lost
+
     earliest = limits[0] if limits else None
     if earliest is not None and base.start > earliest.start + timedelta(days=1):
         earliest.points = -float(w["after_disk_penalty"])
@@ -285,8 +394,12 @@ def _score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int], ow
     conflicts = sum(1 for c in cands if c.is_conflict)
     if agreed and not conflicts:
         final = max(final, w["level_2_min"])            # at least Quick review
+    if doubts and not conflicts:
+        final = min(final, w["level_2_min"] - 1)        # a doubt never waits in Quick review
     if conflicts:
         issues["dates_disagree"] = "; ".join(c.note or c.label for c in cands if c.is_conflict)
+    elif doubts:
+        issues["dates_disagree"] = "; ".join(doubts)
     if base.precision in ("year", "month"):
         issues["partial_date"] = f"only the {base.precision} is known"
     before = base.start.year < w["needs_person_before"]
@@ -296,7 +409,7 @@ def _score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int], ow
     if base.utc_offset and base.utc_offset != "Z":
         suggested["utc_offset"] = base.utc_offset
     return Result(cands, final, level_for(final, base.precision, conflicts > 0, w, before), base.precision,
-                  suggested, conflicts, issues, base)
+                  suggested, conflicts, issues, base, agreed is not None)
 
 
 def reasons(result: Result) -> list[str]:

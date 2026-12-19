@@ -535,7 +535,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
                       setChoice={setChoice}
                       title={current.shift ? "Keep the camera dates" : ownDates ? "Each photo's own date" : queue === "spot_check" ? `${takenWords(current.suggested)} is right` : takenWords(current.suggested)}
                       note={current.shift ? takenWords(current.suggested) : ownDates ? "The date under each photo" : sourceWords(current.suggested)}
-                      tag={current.shift ? (review?.flags.includes("unset_clock") ? "Clock never set" : cameraClash ? "Clash" : undefined) : "Suggested"}
+                      tag={current.shift ? (review?.flags.includes("unset_clock") ? "Date/time never set" : cameraClash ? "Clash" : undefined) : "Suggested"}
                       bad={!!current.shift}
                     />
                   )}

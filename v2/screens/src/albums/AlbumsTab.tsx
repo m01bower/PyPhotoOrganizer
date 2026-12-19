@@ -915,6 +915,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
             }
           />
         </div>
+        {grid.toolBar}
       </main>
 
       <div className="al-side">

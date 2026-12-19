@@ -12,12 +12,17 @@
  * The value given back is "YYYY-MM-DD", "YYYY-MM" or "YYYY" with its exactness, or "" while no whole
  * date is chosen. Years run from 1800 to next year.
  *
+ * With onUnknown, a fourth choice beside Day, Month and Year: "Date unknown", with "About when?":
+ * Before 1900, Old photo (before 1950) or No idea at all (CC-082). The photo is then settled on purpose.
+ *
  * Keys: arrows move, Page Up and Page Down page, Enter picks, Esc closes the calendar (and, with the
  * calendar closed, leaves the text box: onCancel). Keys typed here never reach the windows underneath
  * (state/keyScope.ts, keepsOwnKeys).
  */
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { DateUnknown } from "../api/types";
+import { UNKNOWN_CHOICES } from "../api/filters";
 
 export type DatePrecision = "day" | "month" | "year";
 
@@ -101,9 +106,13 @@ interface Props {
   /** Esc in the text box with the calendar closed. */
   onCancel?: () => void;
   className?: string;
+  /** "Date unknown" chosen (CC-082), or null; shown only with onUnknown. */
+  unknown?: DateUnknown | null;
+  /** Offers "Date unknown": called with the answer, or null when Day, Month or Year is chosen again. */
+  onUnknown?: (about: DateUnknown | null) => void;
 }
 
-export function DatePicker({ precision, value, onChange, near, label = "The date", autoFocus, onSubmit, onCancel, className }: Props) {
+export function DatePicker({ precision, value, onChange, near, label = "The date", autoFocus, onSubmit, onCancel, className, unknown = null, onUnknown }: Props) {
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(true);
   const [cur, setCur] = useState<Spot>(() => spotOf(value) ?? spotOf(near) ?? clampSpot({ y: new Date().getFullYear(), m: new Date().getMonth(), d: new Date().getDate() }));
@@ -365,16 +374,54 @@ export function DatePicker({ precision, value, onChange, near, label = "The date
     ];
   }
 
+  const seg = (
+    <div className="seg" role="group" aria-label="How exact">
+      {(["day", "month", "year"] as const).map((p) => (
+        <button
+          key={p}
+          type="button"
+          className={!unknown && precision === p ? "on" : ""}
+          aria-pressed={!unknown && precision === p}
+          onClick={() => {
+            if (unknown) onUnknown?.(null);
+            setExactness(p);
+          }}
+        >
+          {p[0].toUpperCase() + p.slice(1)}
+        </button>
+      ))}
+      {onUnknown && (
+        <button type="button" className={unknown ? "on" : ""} aria-pressed={!!unknown} onClick={() => onUnknown(unknown ?? "before_1950")}>
+          Date unknown
+        </button>
+      )}
+    </div>
+  );
+
+  if (unknown) {
+    return (
+      <div ref={root} className={`date-picker${className ? ` ${className}` : ""}`} onKeyDown={rootKeys}>
+        <div className="dp-line">{seg}</div>
+        <fieldset className="dp-unknown answers">
+          <legend>About when?</legend>
+          {UNKNOWN_CHOICES.map((c) => (
+            <label key={c.about} className={`answer${unknown === c.about ? " picked" : ""}`}>
+              <input type="radio" name="dp-unknown" checked={unknown === c.about} onChange={() => onUnknown?.(c.about)} />
+              <span className="answer-text">
+                <strong>{c.words}</strong>
+                <span className="muted">{c.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      </div>
+    );
+  }
+
   return (
     <div ref={root} className={`date-picker${className ? ` ${className}` : ""}`} onKeyDown={rootKeys}>
       <div className="dp-line">
-        <div className="seg" role="group" aria-label="How exact">
-          {(["day", "month", "year"] as const).map((p) => (
-            <button key={p} type="button" className={precision === p ? "on" : ""} aria-pressed={precision === p} onClick={() => setExactness(p)}>
-              {p[0].toUpperCase() + p.slice(1)}
-            </button>
-          ))}
-        </div>
+        {seg}
         <input
           ref={textBox}
           className="input dp-text"

@@ -144,12 +144,22 @@ Boxed, folding sections that follow the selected photo. **Changed on 19 December
 | Title and Caption | Edited in place; Enter keeps, Esc puts back | Always shown |
 | Date | The date, its score, where it came from, Accept date, Correct date | Open only while the date needs checking; folded once settled, with the date and a tick in its heading |
 | Issues | Shown only when the photo has an open issue | Open |
-| Quick edits | Quick Fix, Red-eye, Straighten, Rotate, Edit | Open (stays where it was) |
 | Location, Tags, Albums, Copies | A short summary in the heading | Folded |
 | Information (was "File and camera") | File, size, camera, lens, where it came from, the Open original / archive copy links | Folded |
 | All file information… | A link at the very bottom (I) | Always shown |
 
-**Several photos selected:** the same order for all of them: the marks bar (at once, with Undo), one **Title** and **Caption** for all ("3 of 10 already have a title"; when some have a different one, "Replace titles?" asks: Cancel, Only the N without a title, or Replace on all), **Date** (One date for all N…, D), Issues, Quick edits, **Tags** (+ Tag for all N) and All file information…. There is no selection bar; the right-click menu has every action.
+**Several photos selected:** the same order for all of them: the marks bar (at once, with Undo), one **Title** and **Caption** for all ("3 of 10 already have a title"; when some have a different one, "Replace titles?" asks: Cancel, Only the N without a title, or Replace on all), **Date** (One date for all N…, D), Issues, **Tags** (+ Tag for all N) and All file information…. There is no selection bar; the right-click menu has every action.
+
+**Quick edits removed (CC-081, 19 December 2026):** the Quick edits section is no longer in the details panel. Its edits are in the right-click menu, the keys (E, R, U) and the tool bar under the photos.
+
+### Tool bar under the photos
+
+**Added 19 December 2026 (CC-081).** An optional bar under the Photos grid and under an album's photos that looks like the old Quick edits: big icon buttons with their names under them, acting on the selected photo(s) with the same handlers as the right-click menu and keys: Quick Fix, Red-eye, Straighten, Rotate (R), Edit (E), Underwater fix (U), Title (Enter), Tags (T), Dates (D), Add to album (A), Delete mark (X). The number of chosen photos shows at its left. Buttons are never greyed out: with nothing chosen (or several where one photo is needed: Red-eye, Straighten, Edit) a click says so in plain words.
+
+- On by default, for new and existing users. Kept on this device (Settings › Appearance › Photo grid: "Show the tool bar under the photos").
+- Its × hides it and says "Tool bar hidden. Turn it back on in Settings, or press Ctrl+E." with Undo.
+- View (above the grid): "Tool bar: Show tools / Hidden". Ctrl+E shows and hides it (Ctrl+B is the sidebar's); Settings › Keys can change it.
+- Not in the large view, which keeps its own buttons.
 
 ### Issues box
 
@@ -159,13 +169,14 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 
 | Issue | What the box asks |
 |---|---|
-| Dates disagree | Which date is right? Each date with its source; a bad one is flagged, such as "Clock never set" |
+| Dates disagree | Which date is right? Each date with its source; a bad one is flagged, such as "Date/time never set" |
 | No date of its own | Is one of these clues right? Or another date (day, month or year), or No date |
 | Date needs a quick look | Is this right? |
 | Photo and its notes file disagree | Each detail that differs, with what the photo says and what the notes file beside it says; Keep the photo's or Keep the notes file's, per detail or for all, with Undo (CC-074). "Notes file" is explained once: the .xmp file beside the photo, made by programs such as Mylio |
 | Places disagree | Which place is right? |
 | Before 1900 | Is this year right? |
-| Nothing says when it was taken | Enter a day, a month or a year, or No date |
+| Nothing says when it was taken | Enter a day, a month or a year, or No date, or Date unknown |
+| Date/time never set | The stand-in date in words under it, such as "The camera wrote 1 January 2005, 00:01 — a stand-in, not the real date." (CC-081) |
 | Looks like a duplicate | Keep the larger, or keep both? |
 | Several almost the same | See all of them (A, B, C), keep all, keep only one, or compare side by side |
 
@@ -174,6 +185,8 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 - After a fix: a green confirmation with Undo, then a button to the next photo with an issue (N). Enter accepts.
 - "Keep only this one" says how many other photos go to Trash.
 - With several photos selected, the box counts each kind of issue and can apply all the suggested dates at once.
+- **Date unknown (CC-082, 19 December 2026).** The date choice has a **Date unknown** button next to Day, Month and Year. It asks "About when?": **Before 1900**, **Old photo (before 1950)** or **No idea at all**. The photo is settled at once and never asked about again; the Date section says, for example, "Date unknown — old photo (before 1950), decided". Grouped by year, oldest first: "Before 1900 · date unknown", then "Old photos · date unknown (before 1950)", then the real years, then "Date unknown" last (newest first turns this round). Sort by date puts them in the same places, after any real date before 1900. The sidebar's Before 1900 line counts the Before 1900 ones. In the file the two eras keep the year 1900 and No idea at all keeps no date, each with the app's private marker, so a new import brings the decision back. A 1900 date given by hand earlier becomes Old photo (before 1950).
+- **Doubts lower the date's score (CC-081).** A notes file that disagrees with the photo about the date never leaves it in Quick review (years apart: Problems). Dates inside the file that disagree lower the score, more for more and stronger disagreement (decades apart: Problems); a modern scan or program date beside older typed dates is the copy date, not the taken date. Title, caption and tag differences stay in the notes-file issue only. A file date (created or modified) later than the others is never a disagreement.
 - Photos dated only to a month or year get their own heading, such as "July 1988, day not known". A photo dated only "June 2019" does not match a "14 to 21 June 2019" filter, because its day is not known.
 
 ![Old scans, with month, year or no date](screens/PhotoReviewScans.jpg)

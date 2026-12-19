@@ -9,7 +9,7 @@ from typing import Any
 from core.contracts.errors import ErrorCode, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Failure, Page
-from core.shared import date_queue
+from core.shared import date_queue, date_unknown
 
 MAX_IDS = 10_000
 MAX_RELATED = 1_000
@@ -70,7 +70,8 @@ def taken(value: str | None, precision: str | None, source: str | None, is_limit
     if not value:
         return None
     t: dict[str, Any] = {"value": value, "precision": precision_of(value, precision),
-                         "source": source if source in DATE_SOURCES else "camera"}
+                         "source": source if source in DATE_SOURCES else
+                         "operator" if source in date_unknown.PERSON_SOURCES else "camera"}
     if offset:
         t["utc_offset"] = offset
     if is_limit:
