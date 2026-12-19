@@ -40,19 +40,14 @@ export function folderRule(albumId: number, folder: string, below: boolean): Fil
   return { type: "rule", kind: "album_folder", album_ids: [albumId], folder, include_below: below };
 }
 
-/** The album's photos (base: its rules) in one folder, or in it and below it. */
-export function albumFolderFilter(base: Filter, albumId: number, folder: string, below: boolean): Filter {
+/** The album's photos in one folder, or in it and below it: exactly what the folder's counts count (CC-069).
+ * The folder rule holds only the album's own photos (its rules' photos and those put in its folders by hand),
+ * photos still in review too when the album's rules show those; so the album's rules are not repeated here. */
+export function albumFolderFilter(_base: Filter, albumId: number, folder: string, below: boolean): Filter {
   return {
     version: FILTER_VERSION,
-    include_in_review: base.include_in_review,
-    root: {
-      type: "group",
-      negate: false,
-      items: [
-        { join: "and", node: base.root },
-        { join: "and", node: folderRule(albumId, folder, below) },
-      ],
-    },
+    include_in_review: true,
+    root: { type: "group", negate: false, items: [{ join: "and", node: folderRule(albumId, folder, below) }] },
   } as Filter;
 }
 

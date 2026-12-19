@@ -82,6 +82,15 @@ def in_album_filter(album_id: int) -> Filter:
                 {"join": "and", "node": {"type": "rule", "kind": "in_album", "album_ids": [album_id]}}]}}
 
 
+def own_in_album_filter(album_id: int) -> Filter:
+    """The filter "In album <album_id>" for its own photos only (not the albums inside it); the album's own
+    rules decide whether photos still in review are in."""
+    return {"version": filters.FILTER_VERSION, "include_in_review": True,
+            "root": {"type": "group", "negate": False, "items": [
+                {"join": "and", "node": {"type": "rule", "kind": "in_album", "album_ids": [album_id],
+                                         "include_sub_albums": False}}]}}
+
+
 # --- Members -----------------------------------------------------------------------------------
 
 def has_rules(f: Filter | None) -> bool:
@@ -105,9 +114,30 @@ def members(ctx: RequestContext, a: dict[str, Any]) -> list[int]:
         return []
     _busy.ids = busy | {a["id"]}
     try:
-        return filter_ids(ctx, own_filter(ctx, a))
+        ids = filter_ids(ctx, own_filter(ctx, a))
+        if a.get("is_folder_tree"):
+            ids += placed_by_hand(ctx, a, set(ids))
+        return ids
     finally:
         _busy.ids = busy
+
+
+def placed_by_hand(ctx: RequestContext, a: dict[str, Any], have: set[int]) -> list[int]:
+    """A folder-tree album's photos put in its folders by hand (CC-069; their AlbumFolderPlaces rows), that its
+    rules do not hold: shown as the album shows its photos (not in the vault; in review only when its rules
+    include those). C8's in_album and album_folder rules count them the same way."""
+    rows = [r[0] for r in st.q("SELECT photo_id FROM AlbumFolderPlaces WHERE album_id = ? ORDER BY photo_id",
+                               (a["id"],)) if r[0] not in have]
+    if not rows:
+        return []
+    rules = st.rules(a) or {}
+    out: list[int] = []
+    for part in st.chunks(rows, 5000):
+        out += filter_ids(ctx, {"version": filters.FILTER_VERSION,
+                                "include_in_review": bool(rules.get("include_in_review", True)),
+                                "root": {"type": "group", "negate": False, "items": [
+                                    {"join": "and", "node": {"type": "rule", "kind": "photo_ids", "photo_ids": part}}]}})
+    return out
 
 
 def members_below(ctx: RequestContext, album_id: int) -> list[int]:

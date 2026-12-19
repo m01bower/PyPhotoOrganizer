@@ -8,7 +8,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { makeFilter } from "../api/filters";
-import type { AlbumDetail, AlbumNode, Filter } from "../api/types";
+import type { AlbumDetail, AlbumNode, AlbumTarget, Filter } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { AddToAlbum } from "./AddToAlbum";
@@ -112,6 +112,20 @@ beforeEach(() => {
     return page(list);
   });
   engine.on("albums/get_album", (p) => detailOf(albums.find((a) => a.album_id === p.album_id)!));
+  // Add to album (CC-069): every album with how it takes photos, in the tree's order
+  engine.on("albums/list_album_targets", () => {
+    const out: AlbumTarget[] = [];
+    const walk = (parent: number | null, depth: number) =>
+      albums.filter((a) => a.parent_id === parent).forEach((a) => {
+        const tags = a.album_id === 5 ? ["Sunset"] : [];
+        const none = a.membership === "filter" && !tags.length;
+        out.push({ album_id: a.album_id, name: a.name, parent_id: a.parent_id, path: a.path, depth, membership: a.membership, is_folder_tree: false, is_protected: a.is_protected,
+          add_by: a.membership === "hand_picked" ? "photos" : tags.length ? "tags" : "none", tags, reason: none ? "Photos join it by its rules (such as dates, places or folders), not by being added." : null });
+        walk(a.album_id, depth + 1);
+      });
+    walk(null, 0);
+    return out;
+  });
   engine.on("albums/list_album_photos", () => page([photo(1)]));
   engine.on("albums/list_recent_albums", () => page([]));
   engine.on("albums/find_albums", (p) => page(albums.filter((a) => a.name.toLowerCase().includes(String(p.text).toLowerCase()) && a.membership !== "filter")));
@@ -392,9 +406,16 @@ describe("a hand-picked album (frame 7)", () => {
     const family = screen.getAllByRole("button", { name: /Family/ })[0];
     fireEvent.drop(family, { dataTransfer: dataTransfer({ [DRAG_PHOTOS]: "[1,2]" }) });
     await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 6, photo_ids: [1, 2] }]));
+    // a smart album that picks photos by a tag takes them by giving them its tag (CC-069)
     const sunsets = screen.getAllByRole("button", { name: /Sunsets/ })[0];
     fireEvent.drop(sunsets, { dataTransfer: dataTransfer({ [DRAG_PHOTOS]: "[1]" }) });
-    expect(await screen.findByText(/Sunsets is a smart album: its rules decide what it holds/)).toBeInTheDocument();
+    expect(await screen.findByText(/added to Sunsets: they got the tag Sunset/)).toBeInTheDocument();
+    expect(engine.callsTo("albums/add_to_album").at(-1)).toEqual({ album_id: 5, photo_ids: [1] });
+    // one whose rules can't be met by adding photos says why
+    const best = screen.getAllByRole("button", { name: /Best of Italy/ })[0];
+    fireEvent.drop(best, { dataTransfer: dataTransfer({ [DRAG_PHOTOS]: "[1]" }) });
+    expect(await screen.findByText(/Best of Italy can't take photos: Photos join it by its rules/)).toBeInTheDocument();
+    expect(engine.callsTo("albums/add_to_album").length).toBe(2);
     fireEvent.click(within(panel).getByRole("button", { name: "Change to smart album" }));
     expect(await screen.findByText(/When you save, its 142 photos put in by hand are let go/)).toBeInTheDocument();
     expect(screen.getByText("No rules yet")).toBeInTheDocument();
@@ -565,22 +586,49 @@ describe("Save as smart album (frame 8)", () => {
 });
 
 describe("Add to album", () => {
-  it("lists hand-picked albums only, adds the photos not in yet, and Undo takes only those out", async () => {
+  it("lists every album, both kinds, adds the photos not in yet, and Undo takes only those out", async () => {
     engine.on("filters/list_photos", () => page([photo(1)]));
+    engine.on("albums/list_photo_albums", (p) => (p.photo_id === 1 ? [{ album_id: 4, path: ["Italy", "Venice"], membership: "hand_picked" }] : []));
     engine.on("albums/add_to_album", () => ({ changed: 1, failed: [] }));
     engine.on("albums/remove_from_album", () => ({ changed: 1, failed: [] }));
     const done = vi.fn();
     shown(<AddToAlbum ids={[1, 2]} onDone={done} onClose={vi.fn()} />);
     const list = await screen.findByRole("list", { name: "Albums" });
-    expect(within(list).queryByText("Best of Italy")).toBeNull();
-    expect(screen.getByText(/Smart albums aren't listed/)).toBeInTheDocument();
+    // smart albums are listed too: one that can't take photos says so, and why when clicked
+    expect(within(list).getByText("Best of Italy")).toBeInTheDocument();
+    expect(within(list).getByText("Can't take photos")).toBeInTheDocument();
+    fireEvent.click(within(list).getByText("Best of Italy"));
+    expect(await screen.findByText(/Best of Italy can't take photos/)).toBeInTheDocument();
+    fireEvent.click(within(list).getByText("Sunsets"));
+    expect(screen.getByText(/these photos get the tag Sunset/)).toBeInTheDocument();
     fireEvent.click(within(list).getByText("Venice"));
     expect(await within(list).findByText("1 of 2 in")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add 1 photo to Venice" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 photos to Venice" }));
     await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 4, photo_ids: [1, 2] }]));
     expect(done).toHaveBeenCalled();
     act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("albums/remove_from_album")).toEqual([{ album_id: 4, photo_ids: [2] }]));
+  });
+
+  it("opens a folder-tree album's folders and puts the photos in the folder chosen", async () => {
+    engine.on("albums/list_album_targets", () => [
+      { album_id: 9, name: "Family houses", parent_id: null, path: ["Family houses"], depth: 0, membership: "filter", is_folder_tree: true, is_protected: false, add_by: "folder", tags: [], reason: null },
+    ]);
+    engine.on("albums/list_album_folders", () => [
+      { folder: "", name: "Family houses", path: [], depth: 0, photo_count: 0, total_count: 3, cover_photo_id: null, has_children: true, made_here: false },
+      { folder: "Italy", name: "Italy", path: ["Italy"], depth: 1, photo_count: 0, total_count: 3, cover_photo_id: null, has_children: true, made_here: false },
+      { folder: "Italy/Scans", name: "Scans", path: ["Italy", "Scans"], depth: 2, photo_count: 3, total_count: 3, cover_photo_id: null, has_children: false, made_here: false },
+    ]);
+    engine.on("albums/set_album_folder", () => ({ changed: 2, added: 2, failed: [], folder: "Italy/Scans", name: "Scans" }));
+    engine.on("albums/undo_album_change", () => ({}));
+    shown(<AddToAlbum ids={[1, 2]} onDone={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open the folders of Family houses" }));
+    fireEvent.click(await screen.findByText("Scans"));
+    fireEvent.click(screen.getByRole("button", { name: "Put 2 photos in Family houses › Italy › Scans" }));
+    await waitFor(() => expect(engine.callsTo("albums/set_album_folder")).toEqual([{ album_id: 9, photo_ids: [1, 2], folder: "Italy/Scans" }]));
+    expect(await screen.findByText(/They get its tags; the original files stay where they are/)).toBeInTheDocument();
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await waitFor(() => expect(engine.callsTo("albums/undo_album_change").length).toBe(1));
   });
 
   it("+ New album makes a hand-picked album inside the one chosen", async () => {

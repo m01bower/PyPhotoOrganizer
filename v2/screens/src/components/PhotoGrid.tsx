@@ -53,6 +53,8 @@ interface Props {
   initialRect?: { width: number; height: number };
   /** What the grid shows when the view has no photo (a fresh start, a view with none). */
   emptyState?: ReactNode;
+  /** Shown above the photos in the same scrolling area (an album's folder tiles, as in a file manager). */
+  lead?: ReactNode;
 }
 
 export function buildRows(groups: GridGroup[], folded: Set<string>, cols: number, grouped: boolean): Row[] {
@@ -77,9 +79,24 @@ export function buildRows(groups: GridGroup[], folded: Set<string>, cols: number
 }
 
 export function PhotoGrid(props: Props) {
-  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true, emptyState } = props;
+  const { data, size, selection, folded, grouped, onPhotoClick, onOpen, onContextMenu, onFold, onSelectGroup, onColumns, showMarks = true, emptyState, lead } = props;
   usePhotoStoreVersion();
   const parentRef = useRef<HTMLDivElement>(null);
+  const leadRef = useRef<HTMLDivElement>(null);
+  const [leadH, setLeadH] = useState(0);
+  useLayoutEffect(() => {
+    const el = leadRef.current;
+    if (!el) {
+      setLeadH(0);
+      return;
+    }
+    const measure = () => setLeadH(el.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lead !== undefined && lead !== null]);
   const [width, setWidth] = useState(props.initialRect?.width ?? 1000);
 
   useLayoutEffect(() => {
@@ -108,6 +125,7 @@ export function PhotoGrid(props: Props) {
     getScrollElement: () => parentRef.current,
     estimateSize: (i) => (rows[i]?.kind === "header" ? HEADER_H + GAP : cellH + GAP),
     overscan: 3,
+    scrollMargin: leadH,
     initialRect: props.initialRect ?? { width: 1000, height: 800 },
   });
   useEffect(() => {
@@ -161,11 +179,16 @@ export function PhotoGrid(props: Props) {
 
   return (
     <div ref={parentRef} className="grid-scroll" role="grid" aria-label="Photos" aria-rowcount={rows.length}>
+      {lead != null && (
+        <div ref={leadRef} className="grid-lead">
+          {lead}
+        </div>
+      )}
       {empty && (typeof empty === "string" ? <div className="grid-empty muted">{empty}</div> : empty)}
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {items.map((v) => {
           const row = rows[v.index];
-          const style = { position: "absolute" as const, top: v.start, left: PAD, right: PAD, height: v.size - GAP };
+          const style = { position: "absolute" as const, top: v.start - leadH, left: PAD, right: PAD, height: v.size - GAP };
           if (row.kind === "header") {
             const g = row.group;
             const ids = data.photosOf(g.key)?.ids ?? [];

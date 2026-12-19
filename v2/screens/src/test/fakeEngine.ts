@@ -105,6 +105,7 @@ export function fakeEngine(n = 9): FakeEngine {
     "albums/list_albums": () => page([]),
     "albums/list_pinned_albums": () => page([]),
     "albums/list_photo_albums": () => [],
+    "albums/list_album_targets": () => [],
     "ratings/list_tags": () => page([]),
     "ratings/toggle_favourite": (p) => {
       const ids = p.photo_ids as number[];

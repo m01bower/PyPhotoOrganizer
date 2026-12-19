@@ -172,17 +172,28 @@ def _photos(n: int) -> str:
     return f"{n} photo" + ("" if n == 1 else "s")
 
 
-def move(op: ops.Op, album_id: Any, photo_ids: Any, folder: Any) -> dict[str, Any]:
+def move(op: ops.Op, album_id: Any, photo_ids: Any, folder: Any, only_new: bool = False) -> dict[str, Any]:
+    """Put photos in a folder of the album, as in a file manager (CC-067, CC-069): a photo of the album moves
+    there; a photo not yet in the album joins it there (its place makes it a member) and gets the folder's
+    tags, like the photos that came from that folder. Original folders never change. only_new: photos already
+    in the album stay where they are (Add to album)."""
     a = tree_album(album_id)
     st.check_not_protected(a["id"])
-    ids = st.check_ids(photo_ids)
+    ids = list(dict.fromkeys(st.check_ids(photo_ids)))
     t = Tree(op.ctx, a)
     target = t.find(clean(folder))
     inside = set(t.ids)
-    failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="the photo is not in this album") for p in ids
-              if p not in inside]
+    known = st.known_photos(ids)
+    failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="photo not found") for p in ids if p not in known]
+    joining = [p for p in ids if p in known and p not in inside]
     op.start()
-    moved = _set_places(op, a, {p: target for p in ids if p in inside})
+    for p in joining:                     # a place row is what makes a photo put in by hand a member
+        st.conn().execute("INSERT INTO AlbumFolderPlaces (album_id, photo_id, folder) VALUES (?, ?, ?) "
+                          "ON CONFLICT (album_id, photo_id) DO UPDATE SET folder = excluded.folder",
+                          (a["id"], p, target))
+    if joining:
+        op.change(a["id"], "folder_places", {str(p): None for p in joining}, {str(p): target for p in joining})
+    moved = [] if only_new else _set_places(op, a, {p: target for p in ids if p in inside})
     # a folder the move empties stays, as in a file manager, until Remove empty folder takes it away
     gone = set(moved)
     left = {_key(t.where[p]) for p in t.ids if p not in gone} | {_key(target)}
@@ -190,11 +201,49 @@ def move(op: ops.Op, album_id: Any, photo_ids: Any, folder: Any) -> dict[str, An
     keep = [f for f in emptied if not any(w and _under(w, f) for w in left)]
     if keep:
         _set_made(op, a["id"], [*t.made, *keep])
-    if moved:
-        op.history(a["id"], "folders", old_name=a["album_name"], new_name=f"moved {_photos(len(moved))} to "
-                   f"{_name_of(target, a)}")
-    _tags_follow(op, a, moved)
-    return {"changed": len(moved), "failed": failed, "folder": target, "name": _name_of(target, a)}
+    if moved or joining:
+        what = " and ".join(x for x in (f"moved {_photos(len(moved))}" if moved else "",
+                                        f"added {_photos(len(joining))}" if joining else "") if x)
+        op.history(a["id"], "folders", old_name=a["album_name"], new_name=f"{what} to {_name_of(target, a)}")
+    _tags_follow(op, a, [*moved, *joining])
+    op.photos_changed(a["id"], joining)
+    return {"changed": len(moved) + len(joining), "added": len(joining), "failed": failed, "folder": target,
+            "name": _name_of(target, a)}
+
+
+def take_out(op: ops.Op, a: dict[str, Any], photo_ids: Any) -> dict[str, Any]:
+    """Remove from album on a folder-tree album (CC-069): photos put in by hand leave it (their place goes);
+    a photo that came from the album's folders on the drive stays, as its rules hold it (CONFLICT in failed).
+    A photo not in the album counts as neither."""
+    st.check_not_protected(a["id"])
+    ids = list(dict.fromkeys(st.check_ids(photo_ids)))
+    known = st.known_photos(ids, vault_too=True)
+    failed = [Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="photo not found") for p in ids if p not in known]
+    asked = [p for p in ids if p in known]
+    rows = _places.moved(a["id"], asked)
+    by_rules = set(mem.filter_ids(op.ctx, _rules_with(a, asked))) if asked else set()
+    out = [p for p in asked if p in rows and p not in by_rules]
+    failed += [Failure(id=p, code=str(ErrorCode.CONFLICT),
+                       reason="it came from the album's folders on the drive: move it to another folder instead")
+               for p in asked if p in by_rules]
+    if not out:
+        return {"changed": 0, "failed": failed}
+    op.start()
+    for p in out:
+        st.conn().execute("DELETE FROM AlbumFolderPlaces WHERE album_id = ? AND photo_id = ?", (a["id"], p))
+    op.change(a["id"], "folder_places", {str(p): rows[p] for p in out}, {str(p): None for p in out})
+    op.history(a["id"], "folders", old_name=a["album_name"], new_name=f"took {_photos(len(out))} out")
+    _tags_follow(op, a, out)
+    op.photos_changed(a["id"], out)
+    return {"changed": len(out), "failed": failed}
+
+
+def _rules_with(a: dict[str, Any], ids: list[int]) -> dict[str, Any]:
+    """The album's own rules, narrowed to these photos (photos still in review too)."""
+    rules = st.rules(a) or {"root": {"type": "group", "negate": False, "items": []}}
+    return {"version": 1, "include_in_review": True, "root": {"type": "group", "negate": False, "items": [
+        {"join": "and", "node": rules["root"]},
+        {"join": "and", "node": {"type": "rule", "kind": "photo_ids", "photo_ids": ids}}]}}
 
 
 def create(op: ops.Op, album_id: Any, parent: Any, name: Any) -> str:

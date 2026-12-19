@@ -1673,3 +1673,67 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: images (C7), the web layer (C17), the desktop wrapper (C18), the large view, the Details panel, the
   map, Similar photos.
 - Status: done (this commit).
+### CC-069 · Photos go into every album as into a folder; a count is what opening shows
+- Asked by: the operator through the orchestrator, 2026-12-18, testing the app on their library: "it says 2
+  photos, but then when you click on the folder, it says No Photos" (a folder of a folder-tree album); "if I want
+  to add a photo to a tree album, how do I do that? ... With a tree I drop it right in the folder and it gets all
+  the associations"; "Right click on photo, Add to Album. It says no Albums to add to ... I should be able to add
+  to either folder type. If I add to a sub folder of a live/dynamic/tag driven, then it just adds those tags".
+  Built by the album-fixes builder, acting for the architect.
+- Why: (1) a folder's counts (albums.list_album_folders) count the album's photos still in review (the album's
+  rules include them), but the Photos sidebar opened a folder or an album with a filter that left them out, so
+  a folder showing "(2)" of undated photos opened empty; and a smart album's count in the album list was the count stored at
+  its last refresh, so it drifted from what it shows after dates, tags or deletes changed. (2) A folder-tree
+  album's photos were only its rules' photos: nothing could be put into one of its folders. (3) Add to album
+  listed only hand-picked albums.
+- Change:
+  - A folder-tree album also holds the photos put into one of its folders by hand: their AlbumFolderPlaces row
+    (CC-067) makes them members, as a file put in a folder. No schema change. albums members, filters in_album
+    and album_folder (core/filters/_query.py album_own; the stand-ins through albums) all count them; they are
+    shown as the album shows its photos (not in the vault; in review only when its rules include those).
+  - filters rule album_folder holds only the album's own photos (it now includes in_album of its album), so a
+    folder opened anywhere shows exactly what its count counts. The screens open a folder with the rule alone
+    and include_in_review on; the Photos sidebar's album, folder and tag lines open with include_in_review on,
+    as their counts count those photos; an album's line counts its albums inside too (its pick does).
+  - albums.set_album_folder: a photo not yet in the album joins it in that folder (gets the album's tag of that
+    folder, like the photos from there; its original folder never changes). FolderMoveResult gains `added: int`
+    (of changed, the photos that joined). Per-photo NOT_FOUND now only for an unknown or vaulted photo. One
+    album history step: undo_album_change takes them out again.
+  - albums.add_to_album works on every album that can take photos: hand-picked as before; a folder-tree album
+    takes the photos not in it yet into its top folder (photos already in stay where they are); a smart album
+    whose rules tags alone can meet (a tag rule; tags joined with "and"; the first such branch of an "or"; never
+    a negated rule or a path under Albums) gives the photos those tags through ratings.add_tags (so
+    ratings.undo_last_apply takes them back) and re-checks the smart albums; changed counts the photos that
+    joined, and a photo that got the tags but is still waiting in review for an album that leaves those out
+    fails with CONFLICT. Any other smart album: CONFLICT with the reason in plain words.
+  - albums.remove_from_album on a folder-tree album takes out the photos put in by hand (their place row goes,
+    one history step); a photo that came from the album's folders on the drive stays (CONFLICT in failed).
+  - New, published, read only: `albums.list_album_targets() -> list[AlbumTarget]`, every album in the tree's
+    order (depth first, the operator's order) with how it takes photos. AlbumTarget {album_id, name, parent_id,
+    path, depth, membership, is_folder_tree, is_protected, add_by: AddBy, tags, reason}; AddBy "photos" |
+    "folder" | "tags" | "none". A protected folder-tree album is "none" ("switch Protect off first"); a smart
+    album with no rules holds every photo already; tags off: "none" with its reason.
+  - An album's count in the album list (photo_count of a smart album) is worked out again whenever anything
+    changed since it was last worked out (the newest ChangeLog row and the newest photo ID are the mark), else
+    reused; the stored cached_count stays the baseline Refresh compares with (core/albums/_sync.shown_count).
+  - Stand-ins: the same rules over their made-up albums. types.ts regenerated.
+- Screens: Add to album… lists every album as the tree (recent first): a folder-tree album opens with its arrow
+  to its folders at every depth, pick the album or a folder ("Put 2 photos in Trips › Italy"); a tag-driven
+  album names the tag the photos get; an album that can't take photos says "Can't take photos" and, clicked,
+  why. Photos dropped on any album in the Albums tab's list, or on any folder of any folder-tree album there or
+  in the Photos sidebar, go in the same way, with Undo (albums/putIn.ts). Remove from album in a folder-tree
+  album. The Folders view shows the folder tiles in the photos' own scrolling area, above this folder's photos
+  (PhotoGrid `lead`). A group heading's tick box pages through every photo of the group, 1000 at a time
+  (state/groupIds.ts; it asked for pages of 2000 and 5000: "page size must be 1 to 1000"). Right-click › Tag…
+  (components/TagDialog.tsx) adds one or more tags, with the tags already used to pick from, to every chosen
+  photo, with Undo; Rotate is in every photo menu (the map's too); the details panel's tag field has Undo.
+  Help: albums.md.
+- Tests: contract test `test_photos_go_into_every_kind_of_album` (stand-in and real); tests/modules/albums/
+  test_put_in_folder.py (a real import: every folder's counts equal what opening it shows, an undated photo in
+  review included; a photo from elsewhere put in a folder gets its tag, keeps its original folder, Undo takes it
+  out; the album list's count follows a tag added outside the albums; Add to album on a tag album); Vitest
+  src/albums/putInAlbums.test.tsx and src/albums/albums.test.tsx (Add to album lists every kind, folders,
+  Undo).
+- Who is affected: albums (C9), filters (C8) in_album and album_folder, the Add to album picker, the Albums tab,
+  the Photos sidebar, the photo menu.
+- Status: done

@@ -5,6 +5,7 @@
  * Several photos selected: a short version; stars and colours wait for Apply (the selection bar),
  * Favourite and Red X happen at once.
  */
+import { tagPathOf, tagShown } from "./TagDialog";
 import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
@@ -333,15 +334,22 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   };
 
   const addTag = async () => {
-    const path = tagText.trim().replace(/\s*[>›]\s*/g, "|");
+    const path = tagPathOf(tagText);
     if (!path) {
-      notify("Type a tag first, such as Family or Trips > Italy.", "info");
+      notify("Type a tag first, such as Family or Trips > Italy, then press Enter.", "info");
       return;
     }
+    const id = summary.photo_id;
     try {
-      await call("ratings/add_tags", { photo_ids: [summary.photo_id], tag_paths: [path] });
+      const r = await call("ratings/add_tags", { photo_ids: [id], tag_paths: [path] });
       setTagText("");
-      setRefresh((r) => r + 1);
+      setRefresh((n) => n + 1);
+      if (!r.changed) return notify(`The photo has the tag ${tagShown(path)} already.`, "info");
+      notify(`Added the tag ${tagShown(path)}.`, "done", {
+        label: "Undo",
+        run: () => void call("ratings/undo_last_apply", {}).then(() => { setRefresh((n) => n + 1); changed([id]); }, (e) => fail(e, "Undo")),
+      });
+      changed([id]);
     } catch (e) {
       fail(e, "Tag");
     }
@@ -502,7 +510,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             className="input tag-input"
             aria-label="Add a tag"
             placeholder="+ Tag"
-            title="Type a tag and press Enter"
+            title="Type a tag and press Enter; use › or > for a tag inside another (Trips › Italy)"
             value={tagText}
             onChange={(e) => setTagText(e.target.value)}
             onKeyDown={(e) => {

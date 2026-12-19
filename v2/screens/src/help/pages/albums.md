@@ -10,7 +10,18 @@ On the filter bar, **Save › Save as album…** turns the filter you are using 
 
 ## Add photos to an album
 
-Select photos and press `A` (or right-click one and choose **Add to album…**). Recent albums come first; type to find another. Filter albums are left out, because their filter decides what they hold. After adding, **Undo** at the top right (or `Ctrl+Z`) takes them out again.
+Select photos and press `A` (or right-click one and choose **Add to album…**). Every album is listed; recent albums come first; type to find another. After adding, **Undo** at the top right (or `Ctrl+Z`) takes it back again.
+
+- **Hand-picked album:** the photos go in.
+- **Album made from a folder tree:** click its arrow to see its folders, and pick the album or a folder inside it. The photos go into that folder as files go into a folder, and get the same tags as the photos that came from there. The original files never move.
+- **Smart album that picks photos by a tag:** the photos get that tag, so the album shows them. The list says which tag.
+- **Smart album that picks photos by date, place or anything else:** it says it can't take photos, and why. Change its rules instead.
+
+You can also drag photos from the grid onto an album, or onto one of its folders, in the list on the left (on the **Albums** tab, or under Albums in the Photos sidebar).
+
+## Tag photos
+
+Right-click a photo (or several chosen photos) and choose **Tag…**. Type a tag and press `Enter`; for a tag inside another, put › or > between them (**Trips › Italy**). Tags already used show below the field: click one to add it. **Add tag** gives every chosen photo the tags; **Undo** takes them off again.
 
 ## The album editor
 
@@ -18,7 +29,8 @@ The **Albums** screen is for setting up an album: its name, who can see it, its 
 
 Browsing and editing photos is easiest in **Photos** (**Open in Photos** shows the album's photos there). In an album you can still act on photos:
 
-- **Right-click** a photo for what you can do with it: stars, Favourite, Edit, Add to album… and, in a hand-picked album, **Remove from album**.
+- **Right-click** a photo for what you can do with it: stars, Favourite, Edit, Add to album…, Tag…, Rotate and, in a hand-picked album, **Remove from album**. In an album made from a folder tree, **Remove from album** takes out photos you put in; photos that came from its folders on the drive stay (move them to another folder instead).
+- In an album made from a folder tree, the **Folders** view shows the folders inside this one first, then the photos in this folder, in one list you scroll, as in a file manager.
 - Choose two or more photos and the **bar** under them offers the same actions.
 - To see a photo's details, press `I` or right-click it and choose **Details**. They show on the right under **Photo details**. Press **Back to album** (or `Esc`, or `I` again) to see the album again.
 

@@ -12,6 +12,7 @@ import { AddToAlbum } from "../albums/AddToAlbum";
 import { call } from "../api/client";
 import { CorrectDatesDialog } from "../components/CorrectDates";
 import { PhotoMenu } from "../components/Dialogs";
+import { TagDialog } from "../components/TagDialog";
 import { PhotoCell } from "../components/PhotoCell";
 import { CELL_WIDTH, type GridSize } from "../components/PhotoGrid";
 import { useNotices } from "../state/notices";
@@ -47,7 +48,14 @@ interface Props {
 }
 
 export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpenPhotos, onDeleteMarked }: Props) {
-  const { notify } = useNotices();
+  const { notify, fail } = useNotices();
+  /** Tag… is open for these photos. */
+  const [tagging, setTagging] = useState<number[] | null>(null);
+  /** Photos changed (turned, tagged): their cells show it at once. */
+  const refreshPhotos = async (ids: number[]) => {
+    const details = await Promise.all(ids.slice(0, 60).map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
+    photoStore.put(details.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary));
+  };
   usePhotoStoreVersion();
   const [sel, setSel] = useState<Selection>(EMPTY_SELECTION);
   /** Dates changed (Correct date…): the photos' cells show their new dates. */
@@ -174,10 +182,17 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
               onDeleteMarked ? onDeleteMarked(ctxIds) : notify("Trash opens from the photo grid: right-click a photo › Delete marked photos…"),
             notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
             correctDate: () => setDating(ctxIds),
+            rotate: () =>
+              void call("edits/update_orientation", { photo_ids: ctxIds, quarter_turns: 1 }).then(
+                () => void refreshPhotos(ctxIds),
+                (e) => fail(e, "Rotate"),
+              ),
+            tag: () => setTagging(ctxIds),
           }}
         />
       )}
       {dating && <CorrectDatesDialog ids={dating} onClose={() => setDating(null)} onChanged={refreshDates} />}
+      {tagging && <TagDialog ids={tagging} onClose={() => setTagging(null)} onDone={(ids) => void refreshPhotos(ids)} />}
       {album && <AddToAlbum ids={album} onClose={() => setAlbum(null)} onDone={() => undefined} />}
     </>
   );

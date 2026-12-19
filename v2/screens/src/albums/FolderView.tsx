@@ -17,6 +17,8 @@ import { Modal } from "../components/Dialogs";
 import { useNotices } from "../state/notices";
 import { carriesPhotos, draggedPhotos, folderWords, subFolders, useAlbumFolders } from "./FolderTree";
 import { photoWords } from "./tree";
+import { folderPutWords } from "./putIn";
+import { reasonsWords } from "../state/failureWords";
 
 export type FolderViewKind = "folders" | "list";
 
@@ -75,8 +77,9 @@ export function useFolderAlbum({ detail, active, refreshToken, onMoved }: {
         const r = await call("albums/set_album_folder", { album_id: albumId, photo_ids: ids, folder: to });
         const where = to ? r.name : name;
         if (!r.changed && !r.failed.length) return notify(`${ids.length === 1 ? "That photo is" : "Those photos are"} in ${where} already.`);
+        if (!r.changed) return notify(`Those photos could not be put in ${where}: ${reasonsWords(r.failed)}`, "warn");
         notify(
-          `Moved ${photoWords(r.changed)} to ${where}.${r.failed.length ? ` ${photoWords(r.failed.length)} not in this album stayed where they were.` : ""}`,
+          `${folderPutWords(r, where)}${r.failed.length ? ` ${photoWords(r.failed.length)} could not be put there: ${reasonsWords(r.failed)}` : ""}`,
           r.failed.length ? "warn" : "done",
           r.changed ? { label: "Undo", run: undo } : undefined,
         );

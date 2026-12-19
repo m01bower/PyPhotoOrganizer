@@ -362,3 +362,46 @@ def test_a_folder_tree_albums_own_folders(impl, ctx):
     albums.delete_album_folder(ctx, aid, "Siena")
     assert [f["folder"] for f in albums.list_album_folders(ctx, aid)] == [""]
     assert code_of(lambda: albums.list_album_folders(ctx, 2)) is ErrorCode.INVALID_INPUT
+
+
+def test_photos_go_into_every_kind_of_album(impl, ctx):
+    """CC-069: Add to album lists every album with how it takes photos; a photo from elsewhere goes into a
+    folder of a folder-tree album (a member there, counted and shown alike, taken out again); a smart album
+    whose rules look for a tag takes photos by giving them that tag; one whose rules can't be met says why."""
+    card = "2019-06-20T18:00:00_card" if impl == "standin" else runtime.db().query_one(
+        "SELECT DISTINCT import_session_id FROM PhotoFolders WHERE folder_path = 'D:/Cards/2019 Tuscany'")[0]
+    aid = albums.create_folder_tree_album(ctx, card, "D:/Cards/2019 Tuscany", "Tuscany trip")["album_id"]
+    tagged = albums.create_album(ctx, {"name": "Family", "membership": "filter", "rules": _rules(
+        {"type": "rule", "kind": "tag", "tag_paths": ["Family|Anna"], "include_below": True}) | {"include_in_review": True}})
+    targets = {t["name"]: t for t in albums.list_album_targets(ctx)}
+    assert targets["Trips"]["add_by"] == "photos" and targets["Tuscany 2019"]["depth"] == 1
+    assert targets["Tuscany 2019"]["path"] == ["Trips", "Tuscany 2019"]
+    assert targets["Tuscany trip"]["add_by"] == "folder"
+    assert targets["Family"]["add_by"] == "tags" and targets["Family"]["tags"] == ["Family|Anna"]
+    assert targets["Best of"]["add_by"] == "none" and targets["Best of"]["reason"]
+    assert [t["name"] for t in albums.list_album_targets(ctx)][:3] == ["Trips", "Tuscany 2019", "Venice 2022"]
+
+    inside = set(albums.list_album_folder_photos(ctx, aid, "", page_size=500)["items"])
+    outsider = next(p["photo_id"] for p in filters.list_photos(ctx, None, page_size=200)["items"] if p["photo_id"] not in inside)
+    before = albums.get_album(ctx, aid)["photo_count"]
+    albums.create_album_folder(ctx, aid, "", "Siena")
+    put = albums.set_album_folder(ctx, aid, [outsider], "Siena")
+    assert put["changed"] == 1 and put["added"] == 1 and put["failed"] == []
+    siena = next(f for f in albums.list_album_folders(ctx, aid) if f["folder"] == "Siena")
+    assert siena["photo_count"] == 1 and albums.get_album(ctx, aid)["photo_count"] == before + 1
+    rule = {"type": "rule", "kind": "album_folder", "album_ids": [aid], "folder": "Siena"}
+    shown = filters.list_photos(ctx, _rules(rule) | {"include_in_review": True}, page_size=10)["items"]
+    assert [p["photo_id"] for p in shown] == [outsider]
+    # taken out again: only a photo put in by hand; one that came from the folder stays
+    out = albums.remove_from_album(ctx, aid, [outsider, min(inside)])
+    assert out["changed"] == 1 and [f["code"] for f in out["failed"]] == ["CONFLICT"]
+    assert albums.get_album(ctx, aid)["photo_count"] == before
+    albums.undo_album_change(ctx)
+    assert albums.get_album(ctx, aid)["photo_count"] == before + 1
+    # Add to album on a folder-tree album: its top folder, photos already in stay where they are
+    assert albums.add_to_album(ctx, aid, [outsider])["changed"] == 0
+
+    added = albums.add_to_album(ctx, tagged["album_id"], [outsider])
+    assert added == {"changed": 1, "failed": []}
+    assert outsider in {p["photo_id"] for p in albums.list_album_photos(ctx, tagged["album_id"], page_size=50)["items"]}
+    assert code_of(lambda: albums.add_to_album(ctx, 4, [outsider])) is ErrorCode.CONFLICT

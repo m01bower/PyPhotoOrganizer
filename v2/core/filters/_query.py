@@ -236,7 +236,7 @@ class Compiler:
     # albums -----------------------------------------------------------------------------------
     def albums(self) -> dict[int, dict[str, Any]]:
         if self._albums is None:
-            rows = self.db.query("SELECT id, album_name, parent_id, membership, rules_json FROM Albums")
+            rows = self.db.query("SELECT id, album_name, parent_id, membership, rules_json, is_folder_tree FROM Albums")
             self._albums = {r["id"]: dict(r) for r in rows}
             for a in self._albums.values():
                 a["children"] = []
@@ -269,6 +269,11 @@ class Compiler:
         self._stack.append(album_id)
         try:
             parts = [self.group(f["root"])]  # type: ignore[arg-type]
+            if a["is_folder_tree"]:
+                # A folder-tree album also holds the photos put in one of its folders by hand (CC-069): their
+                # place in the album (AlbumFolderPlaces) makes them members, as a file put in a folder.
+                parts = [join_sql([parts[0], (among("SELECT photo_id FROM AlbumFolderPlaces WHERE album_id = ?"),
+                                              [album_id])], "OR")]
             if not f.get("include_in_review"):
                 parts.append((base(False, self.counting), []))
             return join_sql(parts, "AND")
@@ -290,10 +295,15 @@ class Compiler:
         folder = "/".join(x.strip() for x in r.get("folder", "").replace("\\", "/").split("/") if x.strip())
         below = bool(r.get("include_below", False))
         if not folder:
-            return (f"({rel} IS NOT NULL)", []) if below else (f"({rel} = '')", [])
-        if not below:
-            return f"(lower({rel}) = lower(?))", [folder]
-        return f"(lower({rel}) = lower(?) OR lower(substr({rel}, 1, ?)) = lower(?))", [folder, len(folder) + 1, folder + "/"]
+            where: Sql = (f"({rel} IS NOT NULL)", []) if below else (f"({rel} = '')", [])
+        elif not below:
+            where = f"(lower({rel}) = lower(?))", [folder]
+        else:
+            where = (f"(lower({rel}) = lower(?) OR lower(substr({rel}, 1, ?)) = lower(?))",
+                     [folder, len(folder) + 1, folder + "/"])
+        # Only the album's own photos (CC-069): a folder shows exactly what its count says, whatever else the
+        # filter holds (the album's rules, or nothing else in the Photos sidebar).
+        return join_sql([self.album_own(album_id), where], "AND")
 
     def in_album(self, album_id: int, include_sub: bool) -> Sql:
         ids = self.subtree(album_id) if include_sub else ([album_id] if album_id in self.albums() else [])

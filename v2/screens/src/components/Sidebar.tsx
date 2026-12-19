@@ -20,13 +20,17 @@ import { ALBUM_NAMES } from "../api/filters";
 import type { AlbumFolder, Feature, FilterRule, TreeName } from "../api/types";
 import { FEATURES_CHANGED } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
+import { reasonsWords } from "../state/failureWords";
+import { folderPutWords } from "../albums/putIn";
 import { Section, readFolds, saveFold } from "./Section";
 
 const ICON = 14;
 
 export type Pick =
   | { kind: "node"; ref: string; label: string }
-  | { kind: "rule"; rule: FilterRule; label: string };
+  /** inReview: photos still waiting in review are shown too, as the line's count counts them (an album, a
+   * folder of an album: CC-021, CC-069). */
+  | { kind: "rule"; rule: FilterRule; label: string; inReview?: boolean };
 
 interface Item {
   id: string;
@@ -424,7 +428,7 @@ const LOADERS: Record<string, Loader> = {
     const items: Item[] = page.items.map((a) => ({
       id: String(a.album_id),
       label: a.name,
-      count: a.photo_count,
+      count: a.photo_count_with_sub_albums,
       hasChildren: a.has_children || isTreeAlbum(a, true),
       openOnPick: isTreeAlbum(a),
       icon: albumIcon(a.membership, parent === null ? 0 : 1),
@@ -434,7 +438,7 @@ const LOADERS: Record<string, Loader> = {
           {exportMark(exports.get(a.album_id))}
         </>
       ),
-      pick: { kind: "rule", label: a.name, rule: { type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: true } },
+      pick: { kind: "rule", label: a.name, inReview: true, rule: { type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: true } },
     }));
     if (parent === null) {
       items.push({
@@ -452,11 +456,11 @@ const LOADERS: Record<string, Loader> = {
     return page.items.map((a) => ({
       id: `p${a.album_id}`,
       label: a.name,
-      count: a.photo_count,
+      count: a.photo_count_with_sub_albums,
       hasChildren: false,
       icon: albumIcon(a.membership, 0),
       extra: a.is_protected ? lockMark : undefined,
-      pick: { kind: "rule", label: a.name, rule: { type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: true } },
+      pick: { kind: "rule", label: a.name, inReview: true, rule: { type: "rule", kind: "in_album", album_ids: [a.album_id], include_sub_albums: true } },
     }));
   },
   tags: async (parent) => {
@@ -467,7 +471,7 @@ const LOADERS: Record<string, Loader> = {
       count: t.count,
       hasChildren: t.has_children,
       icon: parent === null ? <Tag size={ICON} aria-hidden="true" /> : undefined,
-      pick: { kind: "rule", label: t.name, rule: { type: "rule", kind: "tag", tag_paths: [t.tag_path], include_below: true } },
+      pick: { kind: "rule", label: t.name, inReview: true, rule: { type: "rule", kind: "tag", tag_paths: [t.tag_path], include_below: true } },
     }));
   },
 };
@@ -503,7 +507,7 @@ async function albumFolderItems(parent: string): Promise<Item[]> {
         hasChildren: f.has_children,
         icon: <Folder size={ICON} aria-hidden="true" />,
         dropTo: { albumId, folder: f.folder, words },
-        pick: { kind: "rule", label: words, rule: { type: "rule", kind: "album_folder", album_ids: [albumId], folder: f.folder, include_below: true } },
+        pick: { kind: "rule", label: words, inReview: true, rule: { type: "rule", kind: "album_folder", album_ids: [albumId], folder: f.folder, include_below: true } },
       };
     });
 }
@@ -567,11 +571,9 @@ export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged
       };
       try {
         const r = await call("albums/set_album_folder", { album_id: to.albumId, photo_ids: ids, folder: to.folder });
-        const n = (k: number) => `${k.toLocaleString()} photo${k === 1 ? "" : "s"}`;
-        if (!r.changed && r.failed.length)
-          return notify(`Those photos are not in ${to.words.split(" › ")[0]}: photos move only between the folders of their own album.`, "warn");
+        if (!r.changed && r.failed.length) return notify(`Those photos could not be put in ${to.words}: ${reasonsWords(r.failed)}`, "warn");
         if (!r.changed) return notify(`${ids.length === 1 ? "That photo is" : "Those photos are"} in ${r.name} already.`);
-        notify(`Moved ${n(r.changed)} to ${r.name}.${r.failed.length ? ` ${n(r.failed.length)} not in that album stayed where they were.` : ""}`, r.failed.length ? "warn" : "done", {
+        notify(`${folderPutWords(r, to.words)}${r.failed.length ? ` ${r.failed.length.toLocaleString()} could not be put there: ${reasonsWords(r.failed)}` : ""}`, r.failed.length ? "warn" : "done", {
           label: "Undo",
           run: () => void call("albums/undo_album_change", {}).then(done, (e) => fail(e, "Undo")),
         });
