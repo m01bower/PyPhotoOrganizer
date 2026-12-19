@@ -6,7 +6,7 @@ Choose an import on the left, then one of its lists:
 
 - **By date:** every waiting photo. **Approve all Good photos** approves the ones with nothing to check in one go.
 - **Similar shots:** groups of near-copies. **Keep only the sharpest** or **Keep all**; for a shot that looks like one already in the archive, **Import it as well** or **Don't import it**.
-- **Copies:** files found twice in this import, and files already in the archive. **Keep this one instead** swaps which copy is kept.
+- **Copies:** files found twice in this import, and files already in the archive. **Keep this one instead** swaps which copy is kept. A copy you exported and changed in another program shows **Keep as a new version of this photo**.
 
 Nothing is chosen for you.
 

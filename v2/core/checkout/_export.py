@@ -16,6 +16,16 @@ What each photo's export writes (plan):
   place), else into a JPEG, HEIC, TIFF, PNG or WebP itself, else into a companion .xmp
   (RAW files, videos). App-specific sidecars are copied unchanged. Original: nothing is
   written into any file.
+- The birth certificate (CC-080): every copy the app writes carries the private XMP-pyphoto
+  PhotoID, LibraryID (backup.run_get_library_id) and Exported (the export time, as in ExportLog):
+  in the image when the image is written (an edited copy, or the knowledge goes into it), else in
+  the .xmp that carries the knowledge (RAW files, videos, other kinds). A copy written byte for byte
+  with nothing beside it (Original) carries none: its exact fingerprint already names its photo.
+  ExportLog.pixel_hash keeps the copy's import content hash (core.shared.image_hash), so an import
+  knows a copy whose pixels are still as the app wrote them.
+- Turn photos upright for old photo frames (CC-080, upright): a photo with no edits and no turn of
+  its own whose file has a camera orientation flag other than 1 is drawn upright with flag 1
+  (images.run_write_edited_copy upright), with either picture choice. Off: as before.
 The archive file is only read. Each copy gets its own name in the export folder, so a
 copy already there (perhaps checked out and edited) is never overwritten.
 """
@@ -29,13 +39,16 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from PIL import Image
+
+import core.backup.service as backup
 import core.images.service as images
 from core.checkout import _common as c
 from core.checkout import _fields
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.db.connection import Database, utc_now
-from core.shared import audit_route, exiftool, runtime, sidecars as sidecars_kept, storage
+from core.shared import audit_route, exiftool, image_hash, runtime, sidecars as sidecars_kept, storage
 from core.shared.jobs import JobHandle
 
 JOB_TYPE = "export_photos"
@@ -50,6 +63,7 @@ LIGHTROOM_WARNING = ("Edits made in Lightroom with \"Automatically write changes
                      "catalog and cannot come back")
 # An XMP sidecar Lightroom or Camera Raw wrote: its tool's name or its develop settings (CC-048)
 _LIGHTROOM_MARKS = (b"lightroom", b"ns.adobe.com/camera-raw-settings")
+_PRIVATE = "XMP-pyphoto"                 # the app's private XMP section (core/shared/exiftool.config)
 _EMPTY_XMP = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
               '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
               '</rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>\n')
@@ -72,7 +86,7 @@ class _Plan:
     relative_path: str
     image_name: str
     image_action: str
-    edit_state: str                     # "" unless the copy is drawn with the photo's edits
+    edit_state: str                     # "" unless the copy is drawn with the photo's edits (or upright, CC-080)
     knowledge: str | None               # 'image', 'sidecar' (the xmp) or None
     lightroom: bool = False             # its XMP goes out and was written by Lightroom (CC-048)
     sidecars: list[_Sidecar] = field(default_factory=list)
@@ -122,7 +136,8 @@ def _has_edits(db: Database, pid: int) -> bool:
     return db.query_one("SELECT 1 FROM PhotoEdits WHERE photo_id = ? AND state = 'active' LIMIT 1", (pid,)) is not None
 
 
-def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[str], picture: str) -> _Plan:
+def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[str], picture: str,
+         upright: bool = False) -> _Plan:
     """What exporting one photo writes. ItemFailed NOT_FOUND when the photo has no archive file."""
     row = c.current_file(db, pid)
     if row is None:
@@ -138,10 +153,10 @@ def plan(ctx: RequestContext, db: Database, pid: int, mode: str, formats: list[s
             p.warnings.append("The edits cannot be drawn into this kind of file; it goes out as it is")
     else:
         try:
-            state = images.run_get_edit_state(ctx, pid)      # has edits exactly when not "" (CC-040)
+            state = images.run_get_edit_state(ctx, pid, upright)   # has edits exactly when not "" (CC-040)
         except ServiceError as e:
             raise c.ItemFailed(e.code, e.message) from e
-        if picture == "edited":
+        if picture == "edited" or state.startswith("upright:"):   # upright: no edits, only the camera's flag
             p.edit_state = state
             if state:
                 p.image_action = "copy_edited"
@@ -198,11 +213,18 @@ def _shape(p: _Plan) -> dict[str, Any]:
             "sidecars": [{"name": s.name, "action": s.action} for s in p.sidecars], "warnings": list(p.warnings)}
 
 
+def check_upright(upright: Any) -> bool:
+    if not isinstance(upright, bool):
+        raise invalid("upright", "must be true or false")
+    return upright
+
+
 def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any,
-            picture: Any) -> dict[str, Any]:
+            picture: Any, upright: Any = False) -> dict[str, Any]:
     ids = c.check_ids(photo_ids, "photo_ids")
     mode = c.check_mode(mode)
     picture = check_picture(picture)
+    upright = check_upright(upright)
     db = runtime.db()
     formats = c.check_formats(sidecar_formats) if sidecar_formats is not None else c.get_formats(db)
     items, warnings = [], []
@@ -211,7 +233,7 @@ def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any
     lightroom = False
     for pid in ids:
         try:
-            p = plan(ctx, db, pid, mode, formats, picture)
+            p = plan(ctx, db, pid, mode, formats, picture, upright)
         except c.ItemFailed as e:
             warnings.append(f"photo {pid} was not found" if e.code is ErrorCode.NOT_FOUND
                             else f"photo {pid}: {e.reason}")
@@ -231,16 +253,17 @@ def preview(ctx: RequestContext, photo_ids: Any, mode: Any, sidecar_formats: Any
 # -- starting -------------------------------------------------------------------------------
 
 def start(ctx: RequestContext, photo_ids: Any, destination: Any, mode: Any, check_out: Any,
-          sidecar_formats: Any, picture: Any) -> int:
+          sidecar_formats: Any, picture: Any, upright: Any = False) -> int:
     ids = c.check_ids(photo_ids, "photo_ids")
     mode = c.check_mode(mode)
     picture = check_picture(picture)
+    upright = check_upright(upright)
     db = runtime.db()
     formats = c.check_formats(sidecar_formats) if sidecar_formats is not None else c.get_formats(db)
     root_id = c.export_root(ctx, db, destination)
     return runtime.jobs().submit(ctx, JOB_TYPE, {"photo_ids": ids, "mode": mode, "check_out": bool(check_out),
                                                  "formats": formats, "root_id": root_id,
-                                                 "picture": picture})
+                                                 "picture": picture, "upright": upright})
 
 
 # -- the job --------------------------------------------------------------------------------
@@ -254,6 +277,7 @@ def run(h: JobHandle) -> dict[str, Any]:
         folder = _folder(db, p["root_id"])
     except c.ItemFailed as e:
         return {"changed": 0, "files": 0, "failed": [e.failure(pid) for pid in ids]}
+    p = {**p, "library_id": backup.run_get_library_id(h.ctx)}
     while cp["i"] < len(ids):
         if h.should_stop():
             h.save_checkpoint(cp)
@@ -305,19 +329,35 @@ def _drawn(conn: sqlite3.Connection, pid: int) -> tuple[list[int], int]:
     return ids, int(flag[0]) if flag and flag[0] else 1
 
 
+def birth_certificate(pid: int, library_id: str, exported: str) -> dict[str, Any]:
+    """The private tags every exported copy carries (CC-080): which photo of which library, written when."""
+    return {f"{_PRIVATE}:PhotoID": pid, f"{_PRIVATE}:LibraryID": library_id, f"{_PRIVATE}:Exported": exported}
+
+
+def _content_hash(image: Path) -> str | None:
+    """The copy's import content hash (None for a file Pillow cannot decode: RAW, video)."""
+    try:
+        with Image.open(image) as img:
+            return image_hash.content_hash(image_hash.upright_rgb(img))
+    except image_hash.DECODE_ERRORS:
+        return None
+
+
 def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pid: int, p: dict[str, Any]) -> int:
-    pl = plan(ctx, db, pid, p["mode"], p["formats"], p.get("picture", "edited"))
+    upright = bool(p.get("upright", False))
+    pl = plan(ctx, db, pid, p["mode"], p["formats"], p.get("picture", "edited"), upright)
     src = c.resolve(db, pl.root_id, pl.relative_path)
     if not src.is_file():
         raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, "the archive file is missing")
     _free_names(folder, pl)
     written: list[Path] = []
     document_id = f"xmp.did:pyphoto-{uuid.uuid4().hex}"
+    now = utc_now()                              # the export time: in ExportLog and the birth certificate
     try:
         image = folder / pl.image_name
         written.append(image)
         if pl.edit_state:
-            images.run_write_edited_copy(ctx, pid, str(image))
+            images.run_write_edited_copy(ctx, pid, str(image), upright)
         else:
             shutil.copyfile(src, image)
         sidecars = [s for s in pl.sidecars if s.action != "not_exported"]
@@ -328,16 +368,21 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
             path.write_bytes(s.content if s.content is not None else _EMPTY_XMP.encode("utf-8"))
             if s.kind == "xmp":
                 xmp_path = path
+        marker = birth_certificate(pid, p["library_id"], now) if p.get("library_id") and exiftool.available() else {}
+        marked = image if pl.edit_state or pl.knowledge == "image" else xmp_path if pl.knowledge else None
         if pl.knowledge is not None:
             target = image if pl.knowledge == "image" else xmp_path
             assert target is not None
             approved = _fields.approved(db, pid)
             if pl.edit_state:                    # the turn is drawn into the pixels: the copy's flag is 1
                 approved["orientation"] = 1
-            exiftool.write_tags(target, _fields.tags_to_write(approved, target.name, pl.knowledge != "image",
-                                                              document_id), keep_modified_time=False)
+            tags = _fields.tags_to_write(approved, target.name, pl.knowledge != "image", document_id)
+            exiftool.write_tags(target, {**tags, **(marker if target == marked else {})}, keep_modified_time=False)
+        if marker and marked is not None and marked != (image if pl.knowledge == "image" else xmp_path):
+            exiftool.write_tags(marked, marker, keep_modified_time=False)     # an edited copy, Original mode
         checksum = c.sha256_file(image)
         pixels = c.pixel_hash(image)
+        content = _content_hash(image) if pl.image_action != "copy_raw_untouched" else None
         read = exiftool.read_tags([image] + ([xmp_path] if xmp_path else []))
         fields = _fields.read(read)
         finals = [(s, sidecars_kept.absorb(folder / s.name, s.kind)) for s in sidecars]
@@ -346,15 +391,19 @@ def _export_one(ctx: RequestContext, db: Database, job_id: int, folder: Path, pi
             path.unlink(missing_ok=True)
         reason = e.message if isinstance(e, ServiceError) else (e.strerror or str(e))
         raise c.ItemFailed(ErrorCode.EXTERNAL_FAILED, f"the copy could not be written: {reason}") from e
-    now = utc_now()
     knowledge_format = "xmp" if pl.knowledge == "sidecar" else (sidecars[0].kind if sidecars else None)
 
     def save(conn: sqlite3.Connection) -> None:
         export_id = conn.execute(
             "INSERT INTO ExportLog (timestamp, job_id, photo_id, file_hash, destination_root_id, destination_path, "
-            "export_mode, sidecar_format, sidecar_document_id, exported_checksum) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "export_mode, sidecar_format, sidecar_document_id, exported_checksum, pixel_hash) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (now, job_id, pid, pl.file_hash, p["root_id"], pl.image_name, p["mode"], knowledge_format,
-             document_id if pl.knowledge else None, checksum)).lastrowid
+             document_id if pl.knowledge else None, checksum, content)).lastrowid
+        if pl.edit_state:        # what was drawn in, for "Keep as a new version" when it comes back edited (CC-080)
+            drawn_in = _drawn(conn, pid)
+            audit_route.record_change(ctx, conn, "photo", pid, "export_drawn", None, {
+                "export_id": export_id, "edits_drawn": drawn_in[0], "orientation_drawn": drawn_in[1]})
         for s, a in finals:                          # absorbed like any sidecar (CC-058)
             conn.execute("INSERT INTO Sidecars (photo_id, source_path, kind, link_strength, version_kind, content, "
                          "sha256, size, read_timestamp, dropped) VALUES (?, ?, ?, 'locked', 'exported', ?, ?, ?, ?, ?)",

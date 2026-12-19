@@ -326,25 +326,27 @@ def start_rebuild_thumbnails(ctx: RequestContext, photo_ids: list[PhotoId] | Non
     return runtime.jobs().submit(ctx, JOB_TYPE, {"photo_ids": photo_ids})
 
 
-def _edit_state(db: Database, photo: Photo) -> str:
-    """"" when the photo shows exactly as its file (no edits, no turn of its own); otherwise its edit state."""
+def _edit_state(db: Database, photo: Photo, upright: bool = False) -> str:
+    """"" when the photo shows exactly as its file (no edits, no turn of its own); otherwise its edit state.
+    upright (CC-080): such a photo whose file has a camera flag other than 1 gives "upright:<flag>"."""
     if photo.video or Path(photo.relative_path).suffix.lower() not in _render.WRITE_FORMATS:
         return ""
     if not photo.edits:
-        if photo.orientation is None:
+        if photo.orientation is None and not upright:
             return ""
         try:
-            if _render.file_flag(storage.resolve(db, photo.root_id, photo.relative_path)) == photo.orientation:
-                return ""
+            flag = _render.file_flag(storage.resolve(db, photo.root_id, photo.relative_path))
         except (OSError, ValueError, SyntaxError) as exc:
             raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"{Path(photo.relative_path).name} could not be read",
                                {"reason": str(exc)}) from exc
+        if photo.orientation is None or flag == photo.orientation:
+            return f"upright:{flag}" if upright and flag != 1 else ""
     return photo.state
 
 
-def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
+def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId, upright: bool = False) -> str:
     db = runtime.db()
-    return _edit_state(db, find_photo(db, photo_id))
+    return _edit_state(db, find_photo(db, photo_id), bool(upright))
 
 
 def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
@@ -353,14 +355,14 @@ def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
     return _cache.forget(runtime.db(), list(dict.fromkeys(file_hashes)))
 
 
-def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
+def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str, upright: bool = False) -> str:
     if not isinstance(destination, str) or not Path(destination).is_absolute():
         raise invalid("destination", "must be an absolute file path")
     db = runtime.db()
     photo = find_photo(db, photo_id)
     source = storage.resolve(db, photo.root_id, photo.relative_path)
     dest = Path(destination)
-    state = _edit_state(db, photo)
+    state = _edit_state(db, photo, bool(upright))
     if not state:
         try:
             shutil.copyfile(source, dest)

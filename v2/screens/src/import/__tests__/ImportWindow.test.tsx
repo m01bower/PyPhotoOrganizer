@@ -505,10 +505,10 @@ describe("Import history", () => {
     engine.on("imports/list_import_files", (p) =>
       page<ImportFile>(
         p.failed_only
-          ? [{ file_id: 40, session_id: "s1", file_name: "IMG_4480.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Staged", status_time: "", photo_id: null, is_kept: true, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: null, problem: "The file is damaged: it ends early", went_to: null }]
+          ? [{ file_id: 40, session_id: "s1", file_name: "IMG_4480.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Staged", status_time: "", photo_id: null, is_kept: true, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: null, problem: "The file is damaged: it ends early", went_to: null, exported: null }]
           : [
-              { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/11/28" },
-              { file_id: 42, session_id: "s1", file_name: "icon.png", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Filtered", status_time: "", photo_id: null, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: "smaller than 50 KB", problem: null, went_to: null },
+              { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/11/28", exported: null },
+              { file_id: 42, session_id: "s1", file_name: "icon.png", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Filtered", status_time: "", photo_id: null, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: "smaller than 50 KB", problem: null, went_to: null, exported: null },
             ],
       ),
     );
@@ -624,7 +624,7 @@ describe("board parity (Spec 7 boards)", () => {
       engine.on("imports/get_import_session", () => session());
       engine.on("imports/list_import_files", () =>
         page<ImportFile>([
-          { file_id: 1, session_id: "s1", file_name: "a.jpg", original_folder: "x", media_kind: "photo", file_size: 1, status: "Archived", status_time: "", photo_id: 31, is_kept: true, keep_reason: "only_copy", own_date_score: 90, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/12/01" },
+          { file_id: 1, session_id: "s1", file_name: "a.jpg", original_folder: "x", media_kind: "photo", file_size: 1, status: "Archived", status_time: "", photo_id: 31, is_kept: true, keep_reason: "only_copy", own_date_score: 90, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/12/01", exported: null },
         ]),
       );
       engine.on("similar/start_find_similar", () => 9);
@@ -683,8 +683,8 @@ describe("board parity (Spec 7 boards)", () => {
   it("Import history: where each file went, counts on the filters and Dates to check", async () => {
     engine.on("imports/list_import_files", () =>
       page<ImportFile>([
-        { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/11/28" },
-        { file_id: 43, session_id: "s1", file_name: "IMG_3310.JPG", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "NotKept", status_time: "", photo_id: 9, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null },
+        { file_id: 41, session_id: "s1", file_name: "IMG_4471.HEIC", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "Archived", status_time: "", photo_id: 3, is_kept: true, keep_reason: "only_copy", own_date_score: 95, already_in_archive: false, filter_reason: null, problem: null, went_to: "2026/11/28", exported: null },
+        { file_id: 43, session_id: "s1", file_name: "IMG_3310.JPG", original_folder: "Camera Uploads", media_kind: "photo", file_size: 100, status: "NotKept", status_time: "", photo_id: 9, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null, exported: null },
       ]),
     );
     engine.on("imports/list_import_sessions", () => page([session({ totals: { ...TOTALS, waiting: 0, rejected: 0 } })]));
@@ -700,6 +700,23 @@ describe("board parity (Spec 7 boards)", () => {
       expect.objectContaining({ root: expect.objectContaining({ items: expect.arrayContaining([{ join: "and", node: { type: "rule", kind: "date_level", levels: [3, 4, 5] } }]) }) }),
       expect.stringContaining("Dates to check"),
     );
+  });
+
+  it("Import history: an exported copy stays with its photo; one edited elsewhere can be kept as a new version (CC-080)", async () => {
+    const row = (id: number, name: string, exported: ImportFile["exported"]): ImportFile => ({
+      file_id: id, session_id: "s1", file_name: name, original_folder: "Frame", media_kind: "photo", file_size: 100, status: "NotKept",
+      status_time: "", photo_id: 9, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null,
+      problem: null, went_to: null, exported });
+    engine.on("imports/list_import_files", () => page<ImportFile>([row(51, "Porch.jpg", "exported_copy"), row(52, "Porch (2).jpg", "edited_elsewhere")]));
+    engine.on("imports/list_import_sessions", () => page([session({ totals: { ...TOTALS, waiting: 0, rejected: 0 } })]));
+    engine.on("checkout/approve_new_version", () => ({ changed: 1, failed: [] }));
+    open("history");
+    expect(await screen.findByText("Your exported copy")).toBeInTheDocument();
+    expect(screen.getByText("Edited elsewhere")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Keep as a new version of this photo" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Keep as a new version of this photo" }));
+    await waitFor(() => expect(engine.callsTo("checkout/approve_new_version")[0]).toEqual({ file_ids: [52] }));
+    expect(await screen.findByText(/Kept as the photo's new version/)).toBeInTheDocument();
   });
 
   it("Waiting: says where a photo waits, its album and its place among similar shots; Side by side compares", async () => {

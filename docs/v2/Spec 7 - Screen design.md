@@ -358,7 +358,7 @@ Shown when Review first is on. Tabs at the top switch between imports waiting.
 
 - **By date:** photos grouped by the date folder they will go into, with their date level and the reason. A approves, D rejects, C corrects the date; a corrected photo moves to its new date at once. **Approve all Good** does them in one go but leaves out photos that have similar shots until one is picked. Ctrl+Z undoes.
 - **Similar shots:** a burst shown in one row with the sharpest marked as a suggestion only, never chosen for the operator. **Keep only the sharpest**, **Keep all**, **Side by side**. Rejected photos get the red X and go to the delete vault. A re-sent smaller copy shows beside the archived photo, with **Don't import it** and **Import it as well**.
-- **Copies:** files found twice in the import show which copy is kept and why, with **Keep this one instead**; files already in the archive are listed and not imported again.
+- **Copies:** files found twice in the import show which copy is kept and why, with **Keep this one instead**; files already in the archive are listed and not imported again. A copy exported from this library (known by its hidden note) is listed with its photo as **Your exported copy**; one changed in another program since shows **Edited elsewhere** and **Keep as a new version of this photo** (CC-080).
 
 ![Similar shots](screens/ImportSimilar.jpg)
 
@@ -368,7 +368,11 @@ Shown when Review first is on. Tabs at the top switch between imports waiting.
 
 ![Import history](screens/ImportHistory.jpg)
 
-Past imports, each with a green "Safe to delete the originals" line when every file has a checked copy. Totals link to the photos. The file list can be searched and filtered (including Copies), with **Try again** on failed files and **Import anyway** on skipped ones.
+Past imports, each with a green "Safe to delete the originals" line when every file has a checked copy. Totals link to the photos. The file list can be searched and filtered (including Copies), with **Try again** on failed files and **Import anyway** on skipped ones. An exported copy that came back reads **Your exported copy**; one changed in another program since reads **Edited elsewhere**, with **Keep as a new version of this photo** (the check-in path: it becomes the photo's picture, the one before kept in its revisions), and afterwards **Kept as a new version** (CC-080).
+
+### Export
+
+Right-click › **Export…**: the folder, the pictures (as you see them, or the original files), **Turn photos upright for old photo frames** (a tick box, off unless ticked and remembered: photos with no edits or turns of their own whose camera only noted which way up it was held are turned in the copy itself, for frames and TVs that ignore the note; CC-080), Enriched or Original, the sidecar types, and the check-out tick. The right side shows what will be written. Every copy carries a hidden note (the photo, this library and when it was exported) so an import recognises it when it comes back (CC-080).
 
 ## Album tree editor
 

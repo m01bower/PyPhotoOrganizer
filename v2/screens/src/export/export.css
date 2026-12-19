@@ -4,6 +4,8 @@
 .ex-choices { gap: 14px; }
 .ex-formats { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; gap: 4px; }
 .ex-formats legend { padding: 0 4px; }
+.ex-upright { font-weight: 600; }
+.ex-upright input { width: 20px; height: 20px; }
 .ex-preview { border-left: 1px solid var(--line); padding-left: 14px; overflow: auto; max-height: 64vh; }
 .ex-warning { color: var(--amber, var(--text)); background: var(--surface-2); border-radius: var(--radius); padding: 4px 8px; margin: 4px 0; }
 .ex-items { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }

@@ -19,6 +19,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId
+from core.imports.service import FileId
 from core.shared import fakes, runtime
 from core.shared.jobs import JobHandle
 
@@ -98,6 +99,11 @@ def _check_picture(picture: Any) -> None:
         raise invalid("picture", "must be edited or original")
 
 
+def _check_upright(upright: Any) -> None:
+    if not isinstance(upright, bool):
+        raise invalid("upright", "must be true or false")
+
+
 def _item(pid: int, mode: str, formats: list[str], picture: str) -> dict[str, Any]:
     p = fakes.library().photos[pid]
     stem = os.path.splitext(p.file_name)[0]
@@ -112,8 +118,10 @@ def _item(pid: int, mode: str, formats: list[str], picture: str) -> dict[str, An
 
 
 def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMode = "enriched",
-                   sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> ExportPreview:
+                   sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited",
+                   upright: bool = False) -> ExportPreview:
     _check_ids(photo_ids, "photo_ids")
+    _check_upright(upright)
     _check_mode(mode)
     _check_picture(picture)
     formats = _check_formats(sidecar_formats) if sidecar_formats is not None else _state["formats"]
@@ -160,8 +168,10 @@ def _export_handler(h: JobHandle) -> dict[str, Any]:
 
 def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
                  mode: ExportMode = "enriched", check_out: bool = False,
-                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> JobId:
+                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited",
+                 upright: bool = False) -> JobId:
     _check_ids(photo_ids, "photo_ids")
+    _check_upright(upright)
     _check_mode(mode)
     _check_picture(picture)
     if not isinstance(destination, str) or not (destination.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", destination)):
@@ -308,3 +318,10 @@ def get_sidecar_formats(ctx: RequestContext) -> list[str]:
 def set_sidecar_formats(ctx: RequestContext, formats: list[str]) -> list[str]:
     _state["formats"] = _check_formats(formats)
     return list(_state["formats"])
+
+
+def approve_new_version(ctx: RequestContext, file_ids: list[FileId]) -> BatchResult:
+    """Stand-in (CC-080): the made-up imports hold no exported copy edited elsewhere, so each file is NOT_FOUND."""
+    _check_ids(file_ids, "file_ids")
+    return {"changed": 0, "failed": [{"id": f, "code": str(ErrorCode.NOT_FOUND),  # type: ignore[typeddict-item]
+                                      "reason": "no exported copy edited in another program"} for f in file_ids]}

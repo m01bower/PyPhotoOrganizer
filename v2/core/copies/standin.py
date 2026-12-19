@@ -14,7 +14,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import JobId, Page, PhotoId, SessionId
-from core.copies.service import (CopyGroup, CopyMember, PhotoFilterChanges, PhotoFilterSettings,
+from core.copies.service import (CopyGroup, CopyMember, ExportedCopy, PhotoFilterChanges, PhotoFilterSettings,
                                  SimilarShotGroup)
 import core.imports.service as imports
 from core.imports.service import FileId
@@ -135,7 +135,8 @@ def _group(photo_id: int, files: list[dict[str, Any]]) -> CopyGroup:
                     "original_folder": m["original_folder"], "file_size": m["file_size"], "status": m["status"],
                     "is_kept": m["is_kept"], "keep_reason": m["keep_reason"] if m["is_kept"] else None,
                     "own_date_score": m["own_date_score"],
-                    "same_file": kept is not None and m["file_size"] == kept["file_size"]})
+                    "same_file": kept is not None and m["file_size"] == kept["file_size"],
+                    "exported": m.get("exported")})
     return {"photo_id": photo_id, "kept_file_id": kept["file_id"] if kept else None, "keep_reason": reason,
             "why": why, "already_in_archive": any(m["already_in_archive"] for m in members),
             "copy_count": len(members), "members": out}
@@ -207,3 +208,8 @@ def run_hash_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) 
 
 def run_group_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
     return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_find_exported_copies(ctx: RequestContext, file_ids: list[FileId]) -> list[ExportedCopy]:
+    """Stand-in (CC-080): the made-up imports found no exported copy."""
+    return []

@@ -21,6 +21,7 @@ import { shortFolder } from "./History";
 import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
 import { reasonsWords } from "../state/failureWords";
 import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { EXPORTED_RESULT, EXPORTED_WHY, KEEP_VERSION, keepAsNewVersion } from "./exported";
 
 type SubView = "date" | "similar" | "copies";
 
@@ -243,6 +244,15 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
       return;
     }
     void runBatch("approve", good);
+  };
+
+  const keepVersion = async (fileId: number, name: string) => {
+    try {
+      notify(`${name}: ${await keepAsNewVersion(fileId)}`, "done");
+      if (tab) await loadTab(tab);
+    } catch (e) {
+      fail(e, name);
+    }
   };
 
   const settleSimilar = async (g: SimilarShotGroup, keep: "sharpest" | "all" | "archived") => {
@@ -542,7 +552,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
               <section className="box open">
                 <div className="box-head">
                   <span className="box-toggle">Already in the archive</span>
-                  <span className="box-summary">{plural(archived.length, "photo")}, exactly the same pictures. Not imported again; any details they had that the archive lacked were filled in.</span>
+                  <span className="box-summary">{plural(archived.length, "photo")}, the same pictures or copies exported from this library. Not imported again; any details they had that the archive lacked were filled in.</span>
                 </div>
                 <div className="box-body iw-thumbs">
                   {!archived.length && <p className="muted">None of this import's photos was already in the archive.</p>}
@@ -554,6 +564,12 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
                         <Thumb photo={p} photoId={g.photo_id} selected={false} noLevel onClick={() => undefined} onOpen={(id) => openLarge(id, [id])} />
                         <div className="small">{mine?.file_name}</div>
                         <div className="muted small">{p?.taken ? `In ${takenWords(p.taken)}` : "In the archive"}</div>
+                        {mine?.exported && <div className="small iw-exported">{EXPORTED_RESULT[mine.exported]}</div>}
+                        {mine?.exported === "edited_elsewhere" && (
+                          <button className="btn" title={EXPORTED_WHY.edited_elsewhere} onClick={() => void keepVersion(mine.file_id, mine.file_name)}>
+                            {KEEP_VERSION}
+                          </button>
+                        )}
                       </div>
                     );
                   })}

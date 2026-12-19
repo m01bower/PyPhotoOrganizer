@@ -249,9 +249,13 @@ _CYCLE = [1, 6, 3, 8]                  # the orientation flag after each clockwi
 def _take_off_drawn(ctx: RequestContext, db: Database, co: sqlite3.Row) -> None:
     """After an edited copy came back as the new file: remove the edits drawn into it, and turn the
     photo so its new file (upright, flag 1) shows with only the turns made since it went out."""
+    take_off_drawn(ctx, db, co["photo_id"], c.record(db, co["photo_id"], "check_out", co["id"]) or {})
+
+
+def take_off_drawn(ctx: RequestContext, db: Database, pid: int, out: dict[str, Any]) -> None:
+    """The same for any copy the app drew (out: {edits_drawn, orientation_drawn}, as recorded when it was
+    written; also an exported copy kept as a new version, CC-080)."""
     import core.edits.service as edits
-    pid = co["photo_id"]
-    out = c.record(db, pid, "check_out", co["id"]) or {}
     if "edits_drawn" not in out:
         return
     try:

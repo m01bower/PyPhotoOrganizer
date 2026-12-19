@@ -1956,3 +1956,54 @@ the engine-only `run_set_review_status`. Owners to build:
   after their last date write); Live Photos not available yet; 168 counts compared, all agree.
 - Who is affected: dates (C3), filewriter (C6), copies (C2), utilities (L2), the Utilities window, the edit view.
 - Status: done (this commit).
+
+### CC-080 · An exported copy's birth certificate, recognised on import; Turn photos upright for old photo frames
+
+- Asked by: the operator through the orchestrator, 2026-12-19 (two approved additions to CC-079). Built by a builder
+  acting for the architect. No schema change: ExportLog.pixel_hash (written NULL until now,
+  read by nothing) now holds the copy's import content hash; everything else is worked out again from MetadataEvidence,
+  ExportLog and UniquePhotos.
+- The birth certificate. Every copy export writes carries the private XMP-pyphoto `PhotoID`, `LibraryID` (the library
+  ID of D-45) and `Exported` (the export time, the same text as its ExportLog row); core/shared/exiftool.config defines
+  the two new tags. Where: in the image when the image is written (an edited copy, drawn upright; or Enriched into a
+  JPEG, HEIC, TIFF, PNG or WebP), else in the .xmp that carries the knowledge (RAW files, videos and other kinds:
+  the stored XMP sidecar updated, or the companion .xmp). A copy written byte for byte with nothing beside it (Original,
+  no edits) carries none: its exact fingerprint already names its photo. Without ExifTool no certificate is written.
+  - backup, new, engine-only: `run_get_library_id(ctx) -> str` (given now if the library has none yet).
+  - checkout (L5) records an `export_drawn` audit entry {export_id, edits_drawn, orientation_drawn} for each drawn copy.
+  - core/shared/image_hash gains `upright_rgb` and `content_hash`, the import's content hash, now used by both the
+    import (copies/_hashing, unchanged in result) and export.
+- On import (copies C2, group step; core/copies/_exported.py). A file that is not the same file or the same pixels as an
+  archived revision (those are exact copies, as before: an exported original is skipped there), whose certificate (its
+  own tags first, else its sidecar's) names THIS library and an archived photo N, takes photo N's ID and its current
+  file hash as group key (NotKept: never a new photo, never a duplicate to settle; a FileProcessingLog row "exported
+  copy" or "exported copy edited elsewhere"; no DuplicateMapping). How it stands: `exported_copy` (its bytes or pixels
+  match an ExportLog row of N), `edited_elsewhere` (its pixels changed since), `new_version` (kept as N's check_in
+  revision). A certificate from another library, naming no archived photo, or removed: ignored, matched as any file.
+  - imports.service: `ExportedKind = Literal["exported_copy", "edited_elsewhere", "new_version"]`; ImportFile gains
+    `exported: ExportedKind | None`. copies.service: CopyMember gains `exported`; `ExportedCopy` {file_id, photo_id,
+    kind, exported}; new engine-only `run_find_exported_copies(ctx, file_ids) -> list[ExportedCopy]`.
+  - checkout, new and published: `approve_new_version(ctx, file_ids: list[FileId]) -> BatchResult` ("Keep as a new
+    version of this photo"): the check-in path: archive.run_add_revision(reason check_in), then the edits drawn into
+    the copy at export come off the photo and its turn is left as it was shown (the export_drawn entry). Per file
+    NOT_FOUND, CONFLICT (not an exported copy edited elsewhere, or already the photo's file), EXTERNAL_FAILED.
+- Turn photos upright for old photo frames. checkout `preview_export` and `start_export` take `upright: bool = False`
+  (INVALID_INPUT unless true or false). On: a photo with no edits and no turn of its own whose file has a camera
+  orientation flag other than 1 is drawn upright with flag 1 (counted as copy_edited), with either picture choice; a
+  photo with edits under picture "original" still goes out as its file. Off: as before. images
+  `run_get_edit_state(ctx, photo_id, upright=False)` gives "upright:<flag>" for such a photo, and
+  `run_write_edited_copy(ctx, photo_id, destination, upright=False)` draws it (engine-only). Stand-ins follow.
+- Screens: Export dialog tick box "Turn photos upright for old photo frames" (off, remembered in this browser like the
+  picture choice); Import history reads "Your exported copy", "Edited elsewhere" (with **Keep as a new version of this
+  photo**) and "Kept as a new version"; Waiting for approval › Copies › Already in the archive shows the same with the
+  button. types.ts regenerated. Help: export.md, copies.md, import-waiting.md; Spec 7 Waiting for approval, Import
+  history, Export.
+- Tests: tests/modules/checkout/test_birth_certificate.py (real imports: exported edited copy carries the certificate
+  and comes back linked, no new photo; exported original skipped; edited elsewhere offered and kept as a new version by
+  the check-in path, its drawn turn taken off; certificate removed or from another library: a new photo),
+  tests/modules/checkout/test_edited_export.py (upright draws the camera's flag with either picture; an upright file
+  and upright off are copied byte for byte; a bad value refused); Vitest export.test.tsx (the tick box, sent and
+  remembered), ImportWindow.test.tsx (Import history words and Keep as a new version).
+- Who is affected: checkout (L5), copies (C2), imports (C1 shapes), images (C7), backup (D-45), the Export dialog,
+  Import history, Waiting for approval.
+- Status: done (this commit).

@@ -16,9 +16,10 @@ Rules every function here follows:
 - A copy group is named by its photo_id: the group gets a photo ID when it is
   formed, and a copy of a photo already in the archive takes that photo's ID
   (D-01). Copies are files (file_id, an ImportStaging row).
-- Group key: the archived photo's file hash when it is already archived;
-  otherwise the content hash shared by copies in this import; otherwise the
-  file's own hash. Identical files and identical pixels form one group;
+- Group key: the archived photo's file hash when it is already archived (or,
+  CC-080, when its birth certificate names this library and an archived photo:
+  an exported copy is never a new photo); otherwise the content hash shared
+  by copies in this import; otherwise the file's own hash. Identical files and identical pixels form one group;
   different pixels never do (they may be similar shots).
 - Choosing another kept copy (Keep this one instead) belongs to C4, Copy choice
   and metadata merge (set_kept_copy); here groups are only listed.
@@ -41,8 +42,8 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, SessionId
-from core.imports.service import FileId, FileStatus
-from core.copies import _anyway, _filter, _group, _hash, _query, _settings
+from core.imports.service import ExportedKind, FileId, FileStatus
+from core.copies import _anyway, _exported, _filter, _group, _hash, _query, _settings
 from core.shared import runtime
 from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
@@ -90,6 +91,7 @@ class CopyMember(TypedDict):
     keep_reason: KeepReason | None
     own_date_score: int | None       # the score of this copy's own evidence
     same_file: bool                  # identical file; False: identical pixels, different metadata
+    exported: ExportedKind | None    # CC-080: a copy this library exported, known by its birth certificate
 
 
 class CopyGroup(TypedDict):
@@ -101,6 +103,14 @@ class CopyGroup(TypedDict):
     already_in_archive: bool         # the photo was in the archive before this import
     copy_count: int
     members: list[CopyMember]        # every copy, kept first
+
+
+class ExportedCopy(TypedDict):
+    """An import file that is a copy this library exported (CC-080)."""
+    file_id: FileId
+    photo_id: PhotoId                # the photo its birth certificate names (it is filed with it)
+    kind: ExportedKind
+    exported: str | None             # when the copy was written (UTC), from the certificate
 
 
 class SimilarMember(TypedDict):
@@ -229,3 +239,15 @@ def run_group_step(ctx: RequestContext, session_id: SessionId, limit: int = 100)
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
     return _group.run(ctx, runtime.db(), session_id, limit)
+
+
+@contract
+def run_find_exported_copies(ctx: RequestContext, file_ids: list[FileId]) -> list[ExportedCopy]:
+    """Which of these import files are copies this library exported, filed with the photo their birth
+    certificate names (CC-080), and how each stands; files that are not are left out.
+
+    Why: Import history, the Copies view and checkout.approve_new_version tell an exported copy from
+    an ordinary copy of an archived photo, and offer an edited one as a new version.
+    Engine-only. Errors: none (unknown files are left out).
+    """
+    return list(_exported.find(runtime.db().connection(), list(file_ids)).values())  # type: ignore[arg-type]

@@ -2,6 +2,8 @@
 
 The same file found twice is kept once. At import, a file already in the archive is not copied again, and the best copy of a file found twice in one import is kept. Any details the other copies have that the kept one lacks are added to it. Import history lists them under **Copies and already in the archive**.
 
+A copy you exported from this library is recognised when it comes back, even with your edits drawn in: it stays with its photo. One changed in another program since can be kept as a new version of the photo. See [Export](#export).
+
 ## Duplicates
 
 The sidebar's **Review › Duplicates** finds copies of the same picture already in the archive, such as a copy that was made smaller. They are grouped, and nothing is settled until you say so.

@@ -71,6 +71,10 @@ FileId = int
 
 FileStatus = Literal["Unpaired", "Skipped", "Filtered", "Staged", "NotKept", "Queued", "Approved",
                      "Archived", "Rejected"]
+ExportedKind = Literal["exported_copy", "edited_elsewhere", "new_version"]
+"""A file an import found that this library exported (CC-080, its birth certificate): exported_copy (bytes
+or pixels as the app wrote them), edited_elsewhere (changed in another program since: "Keep as a new
+version of this photo" is offered, checkout.approve_new_version), new_version (kept as that)."""
 OriginalsMode = Literal["copy", "move"]
 ImportSpeed = Literal["background", "normal", "full"]
 """Background about 25% of the cores, Normal about 50% (default), Full all but one; all at low
@@ -218,6 +222,7 @@ class ImportFile(TypedDict):
     problem: str | None             # set when the file failed (it can be tried again)
     went_to: str | None             # the folder its photo is in now: "2026/11/28" in the archive, or the staging
                                     # folder while it waits; None when it was not copied (CC-008)
+    exported: ExportedKind | None   # CC-080: a copy this library exported, filed with its photo
 
 
 # Folder names never walked into until the operator changes the list (the ImportStart board): system,

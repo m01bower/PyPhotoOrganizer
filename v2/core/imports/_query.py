@@ -261,9 +261,21 @@ def list_files(ctx: RequestContext, session_id: str, status: str | None, text: s
         "status": r["status"], "status_time": r["status_timestamp"], "photo_id": r["photo_id"],
         "is_kept": bool(r["is_kept"]), "keep_reason": r["keep_reason"], "own_date_score": r["own_date_score"],
         "already_in_archive": bool(r["status"] == "NotKept" and r["photo_id"] is not None and r["elsewhere"]),
-        "filter_reason": r["filter_reason"], "problem": r["problem"], "went_to": _went_to(r)} for r in rows[:size]]
+        "filter_reason": r["filter_reason"], "problem": r["problem"], "went_to": _went_to(r),
+        "exported": None} for r in rows[:size]]
+    found = _exported(ctx, [i["file_id"] for i in items if i["status"] == "NotKept"])
+    for i in items:
+        i["exported"] = found.get(i["file_id"])
     nxt = encode_cursor({"after": rows[size - 1]["id"]}) if len(rows) > size else ""
     return {"items": items, "next_cursor": nxt, "total": count}
+
+
+def _exported(ctx: RequestContext, file_ids: list[int]) -> dict[int, Any]:
+    """Which files are copies this library exported (CC-080), through C2."""
+    if not file_ids:
+        return {}
+    import core.copies.service as copies
+    return {e["file_id"]: e["kind"] for e in copies.run_find_exported_copies(ctx, file_ids)}
 
 
 def _went_to(r: sqlite3.Row) -> str | None:

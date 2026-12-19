@@ -18,7 +18,7 @@ import type { ExportMode, ExportPicture, ExportPreview, PhotoSummary } from "../
 import { Modal } from "../components/Dialogs";
 import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
-import { PICTURE_WORDS, keepPicture, readPicture, readSelection, type SelectionKinds } from "./picture";
+import { PICTURE_WORDS, keepPicture, keepUpright, readPicture, readSelection, readUpright, type SelectionKinds } from "./picture";
 import { photoLines, summarise } from "./summary";
 import { FORMATS, FORMAT_WORDS, SIDECAR_WORDS, plural } from "./words";
 import { folderName, showFolder } from "./folder";
@@ -36,6 +36,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const { notify, fail } = useNotices();
   const [mode, setMode] = useState<ExportMode>("enriched");
   const [picture, setPictureState] = useState<ExportPicture>(readPicture);
+  const [upright, setUprightState] = useState<boolean>(readUpright);
   const [kinds, setKinds] = useState<SelectionKinds | null>(null);
   const [photos, setPhotos] = useState<Map<number, PhotoSummary>>(new Map());
   const [eachPhoto, setEachPhoto] = useState(false);
@@ -72,7 +73,12 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
     keepPicture(p);
   };
 
-  const key = `${photoIds.join(",")}|${mode}|${picture}|${formats?.join(",")}`;
+  const setUpright = (on: boolean) => {
+    setUprightState(on);
+    keepUpright(on);
+  };
+
+  const key = `${photoIds.join(",")}|${mode}|${picture}|${upright}|${formats?.join(",")}`;
   useEffect(() => {
     if (!photoIds.length || !formats) return;
     if (!formats.length) {
@@ -80,7 +86,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       return;
     }
     let live = true;
-    call("checkout/preview_export", { photo_ids: photoIds, mode, sidecar_formats: formats, picture })
+    call("checkout/preview_export", { photo_ids: photoIds, mode, sidecar_formats: formats, picture, upright })
       .then((p) => live && setPreview(p))
       .catch((e) => live && fail(e, "Working out what the export writes"));
     return () => {
@@ -138,7 +144,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
     setBusy(`${doing} ${plural(photoIds.length, "photo")}.`);
     try {
       const jobId = await call("checkout/start_export", {
-        photo_ids: photoIds, destination: folder.trim(), mode, check_out: checkOut, sidecar_formats: formats, picture,
+        photo_ids: photoIds, destination: folder.trim(), mode, check_out: checkOut, sidecar_formats: formats, picture, upright,
       });
       const end = await waitForJob(jobId);
       const done = Number(end.result?.changed ?? 0);
@@ -218,6 +224,17 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
               {picture === "edited"
                 ? "Crops, turns, straightening and colour fixes made in the app are drawn into each copy, at full size."
                 : "Each photo goes out exactly as it is in the archive. Edits made in the app stay in the app."}
+            </span>
+          </div>
+
+          <div className="col">
+            <label className="row-gap ex-upright">
+              <input type="checkbox" checked={upright} onChange={(e) => setUpright(e.target.checked)} />
+              Turn photos upright for old photo frames
+            </label>
+            <span className="muted small">
+              Some older photo frames and TVs show a photo on its side when the camera only noted which way up it
+              was held. With this ticked, those photos are turned in the copy itself. Your archive is not changed.
             </span>
           </div>
 

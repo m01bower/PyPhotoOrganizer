@@ -423,7 +423,8 @@ def list_import_files(ctx: RequestContext, session_id: SessionId, status: FileSt
     if status is not None and status not in STATUSES:
         raise invalid("status", f"unknown status {status}")
     t = (text or "").strip().lower()
-    rows = [{**f, "went_to": _went_to(f)} for f in sorted(_session_files(session_id), key=lambda f: f["file_id"])
+    files = sorted(_session_files(session_id), key=lambda f: f["file_id"])
+    rows = [{**f, "went_to": _went_to(f), "exported": f.get("exported")} for f in files
             if (status is None or f["status"] == status) and (not failed_only or f["problem"])
             and (not t or t in f["file_name"].lower() or t in f["original_folder"].lower())]
     return _page(rows, cursor, page_size)

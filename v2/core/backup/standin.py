@@ -229,3 +229,11 @@ def create_backup_line(ctx: RequestContext) -> BackupStatus:
         raise ServiceError(ErrorCode.CONFLICT, "there is no refusal that a separate line answers")
     _state["refusal"] = None
     return get_backup_status(ctx)
+
+
+_LIBRARY_ID = uuid.uuid4().hex
+
+
+def run_get_library_id(ctx: RequestContext) -> str:
+    """Stand-in: one made-up library ID for this run (CC-080)."""
+    return _LIBRARY_ID

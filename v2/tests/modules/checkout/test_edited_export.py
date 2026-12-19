@@ -178,3 +178,41 @@ def test_export_draws_a_turn_alone_and_a_straighten_alone_upright(lib, ctx, tmp_
     with Image.open(tmp_path / "s" / "2019-06-14_10-00-02.jpg") as img:
         assert img.size[0] < 400 and int(img.getexif().get(0x0112) or 1) == 1     # corners cut to stay rectangular
     assert {pid: sha(lib.file(pid)) for pid in (turned, level)} == before
+
+
+# --- CC-080: Turn photos upright for old photo frames ---
+
+def test_upright_draws_the_cameras_flag_into_a_photo_without_edits(lib, ctx, tmp_path):
+    pid = lib.photo()
+    write_photo(lib.file(pid), flag=6)                                   # sideways on a frame that ignores the flag
+    lib.sql("UPDATE PhotoFields SET orientation = 6 WHERE photo_id = ?", (pid,))   # the camera's own turn
+    before = sha(lib.file(pid))
+    for picture in ("edited", "original"):
+        item = checkout.preview_export(ctx, [pid], mode="original", picture=picture, upright=True)["sample"][0]
+        assert item["image_action"] == "copy_edited" and item["warnings"] == []
+        _export(ctx, lib, [pid], tmp_path / picture, mode="original", picture=picture, upright=True)
+        with Image.open(tmp_path / picture / NAME) as img:
+            # stored turned (300 x 400) with flag 6; the copy is the picture as shown, flag 1
+            assert img.size == (400, 300) and int(img.getexif().get(0x0112) or 1) == 1
+    assert sha(lib.file(pid)) == before                                  # the archive file is never changed
+
+
+def test_upright_leaves_an_upright_file_and_off_leaves_the_flag(lib, ctx, tmp_path):
+    flat = lib.photo("2019-06-14_10-00-01.jpg")
+    write_photo(lib.file(flat))                                          # flag 1 already: copied as it is
+    _export(ctx, lib, [flat], tmp_path / "on", mode="original", upright=True)
+    assert sha(tmp_path / "on" / "2019-06-14_10-00-01.jpg") == sha(lib.file(flat))
+    turned = lib.photo("2019-06-14_10-00-02.jpg", seed="flag")
+    write_photo(lib.file(turned), flag=6)
+    lib.sql("UPDATE PhotoFields SET orientation = 6 WHERE photo_id = ?", (turned,))
+    _export(ctx, lib, [turned], tmp_path / "off", mode="original")      # off (the default): byte for byte
+    assert sha(tmp_path / "off" / "2019-06-14_10-00-02.jpg") == sha(lib.file(turned))
+
+
+def test_upright_must_be_true_or_false(lib, ctx, tmp_path):
+    import pytest
+
+    from core.contracts.errors import ErrorCode, ServiceError
+    with pytest.raises(ServiceError) as e:
+        checkout.preview_export(ctx, [1], upright="yes")  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT

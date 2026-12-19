@@ -225,7 +225,7 @@ describe("the Running view once the import has ended", () => {
     engine.on("imports/list_import_sessions", () => page([session({}, { found: 2, already_in_archive: 2 })]));
     const file = (id: number, photo_id: number): ImportFile => ({
       file_id: id, session_id: "s9", file_name: `IMG_${id}.jpg`, original_folder: "x", media_kind: "photo", file_size: 1, status: "NotKept", status_time: "",
-      photo_id, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null,
+      photo_id, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null, exported: null,
     });
     engine.on("imports/list_import_files", () => page([file(1, 31), file(2, 32)]));
     const { onShowPhotos } = open("running");

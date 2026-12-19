@@ -53,6 +53,7 @@ from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, PhotoSummary
+from core.imports.service import FileId
 from core.shared import runtime
 from core.shared.runtime import contract
 
@@ -129,7 +130,8 @@ class LastExport(TypedDict):       # CC-061
 
 @contract
 def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMode = "enriched",
-                   sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> ExportPreview:
+                   sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited",
+                   upright: bool = False) -> ExportPreview:
     """What an export would write for each photo: the image and each sidecar, with warnings.
 
     Why: the operator sees before exporting which sidecars are updated, left
@@ -138,18 +140,20 @@ def preview_export(ctx: RequestContext, photo_ids: list[PhotoId], mode: ExportMo
     out each way (images) and each photo note once with how many photos it is about (notes,
     CC-048). The Lightroom catalog note is in warnings only when a photo's XMP sidecar, written
     by Lightroom or Camera Raw, goes out.
-    sidecar_formats None means the archive's setting.
+    sidecar_formats None means the archive's setting. upright (CC-080): Turn photos upright for old
+    photo frames; a photo it draws upright counts as copy_edited.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs, unknown mode,
-    picture or sidecar format); unknown photos are left out and named in warnings.
+    picture or sidecar format, upright not true or false); unknown photos are left out and named in warnings.
     """
     from core.checkout import _export
-    return _export.preview(ctx, photo_ids, mode, sidecar_formats, picture)  # type: ignore[return-value]
+    return _export.preview(ctx, photo_ids, mode, sidecar_formats, picture, upright)  # type: ignore[return-value]
 
 
 @contract
 def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str,
                  mode: ExportMode = "enriched", check_out: bool = False,
-                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited") -> JobId:
+                 sidecar_formats: list[str] | None = None, picture: ExportPicture = "edited",
+                 upright: bool = False) -> JobId:
     """Export photos with their sidecars to a folder; with check_out, check each one out.
 
     Why: the way to edit a photo in another app, or to hand copies to someone.
@@ -157,12 +161,18 @@ def start_export(ctx: RequestContext, photo_ids: list[PhotoId], destination: str
     export log and, with check_out, records a check-out (status Out) with
     where and when. Its result is a BatchResult plus files written; a photo
     that cannot be exported is in failed (NOT_FOUND, EXTERNAL_FAILED).
+    Every copy carries its birth certificate (CC-080): the private XMP-pyphoto
+    PhotoID, LibraryID and Exported, in the image when the image is written, else
+    in the .xmp carrying the knowledge; a byte-for-byte copy with nothing beside
+    it carries none. upright (CC-080, Turn photos upright for old photo frames):
+    a photo with no edits and no turn of its own whose file has a camera
+    orientation flag other than 1 is drawn upright with flag 1; off, as before.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs, a destination
-    that is empty or not absolute, unknown mode, picture or sidecar format),
-    EXTERNAL_FAILED (the folder cannot be reached or written).
+    that is empty or not absolute, unknown mode, picture or sidecar format,
+    upright not true or false), EXTERNAL_FAILED (the folder cannot be reached or written).
     """
     from core.checkout import _export
-    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats, picture)
+    return _export.start(ctx, photo_ids, destination, mode, check_out, sidecar_formats, picture, upright)
 
 
 @contract
@@ -253,6 +263,25 @@ def reject_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResul
     """
     from core.checkout import _checkin
     return _checkin.decide(ctx, check_out_ids, approve=False)
+
+
+@contract
+def approve_new_version(ctx: RequestContext, file_ids: list[FileId]) -> BatchResult:
+    """Keep an exported copy that came back through an import, edited in another program, as a new
+    version of its photo (CC-080: "Keep as a new version of this photo").
+
+    Why: an import knows an exported copy by its birth certificate; when its picture changed since
+    the app wrote it, it is neither a new photo nor a copy to drop: the operator decides.
+    Outcome: as approving a checked-in copy whose picture changed: the file becomes the photo's new
+    archive file (archive.run_add_revision, reason check_in; the old one goes to the Prior Revision
+    Archive), and the edits drawn into the copy when it was exported are taken off the photo, its
+    turn left as it was shown. The import's file is left where it is.
+    Errors: INVALID_INPUT (empty list); per file NOT_FOUND (no such import file), CONFLICT (not an
+    exported copy edited in another program, or already the photo's file), EXTERNAL_FAILED (the
+    file can no longer be read or copied).
+    """
+    from core.checkout import _returned
+    return _returned.approve(ctx, file_ids)
 
 
 @contract

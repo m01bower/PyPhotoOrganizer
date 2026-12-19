@@ -91,6 +91,17 @@ def test_raw_without_a_sidecar_gets_a_companion_xmp(lib, ctx, tmp_path):
     assert _tags(tmp_path / "out" / "IMG_9.xmp")["XMP-xmp:Rating"] == 2
 
 
+def test_a_raw_files_birth_certificate_is_in_its_companion_xmp(lib, ctx, tmp_path):
+    """CC-080: the RAW file goes out untouched; the photo, the library and the export time go in the .xmp beside it."""
+    pid = lib.photo("IMG_9.NEF", data=RAW_BYTES)
+    _export(ctx, lib, [pid], tmp_path / "out")
+    assert sha(tmp_path / "out" / "IMG_9.NEF") == sha(lib.file(pid))
+    t = _tags(tmp_path / "out" / "IMG_9.xmp")
+    assert t["XMP-pyphoto:PhotoID"] == pid and t["XMP-pyphoto:LibraryID"] and t["XMP-pyphoto:Exported"]
+    row = lib.db.query_one("SELECT timestamp FROM ExportLog WHERE photo_id = ?", (pid,))
+    assert t["XMP-pyphoto:Exported"] == row["timestamp"]
+
+
 def test_original_mode_writes_nothing_into_any_file(lib, ctx, tmp_path):
     pid = lib.photo()
     lib.rating(pid, 5)

@@ -14,9 +14,9 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image
 
-from core.shared.image_hash import DECODE_ERRORS, phash
+from core.shared.image_hash import DECODE_ERRORS, content_hash, phash, upright_rgb
 
 _CHUNK = 1 << 20
 
@@ -41,9 +41,8 @@ def fingerprint(path: Path, is_video: bool, want_perceptual: bool) -> Fingerprin
     sha.update(data)
     try:
         with Image.open(io.BytesIO(data)) as raw:
-            img = ImageOps.exif_transpose(raw)
-            rgb = img if img.mode == "RGB" else img.convert("RGB")
-            content = hashlib.sha256(rgb.tobytes()).hexdigest()
+            rgb = upright_rgb(raw)
+            content = content_hash(rgb)
             perceptual = phash(rgb) if want_perceptual else None
     except DECODE_ERRORS:
         content = perceptual = None

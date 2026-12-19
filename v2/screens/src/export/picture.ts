@@ -10,6 +10,7 @@ import { makeFilter } from "../api/filters";
 import type { ExportPicture, PhotoSummary } from "../api/types";
 
 const PICTURE_KEY = "pyphoto.exportPicture";
+const UPRIGHT_KEY = "pyphoto.exportUpright";
 
 /** The same file kinds the engine copies as they are (core/checkout/_export.py RAW and WRITABLE). */
 const RAW = new Set([".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".orf", ".rw2", ".raf", ".pef",
@@ -32,6 +33,23 @@ export function readPicture(): ExportPicture {
 export function keepPicture(p: ExportPicture): void {
   try {
     localStorage.setItem(PICTURE_KEY, p);
+  } catch {
+    /* private mode: the choice lasts this visit */
+  }
+}
+
+/** Turn photos upright for old photo frames (CC-080): off unless it was ticked last time. */
+export function readUpright(): boolean {
+  try {
+    return localStorage.getItem(UPRIGHT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function keepUpright(on: boolean): void {
+  try {
+    localStorage.setItem(UPRIGHT_KEY, on ? "1" : "0");
   } catch {
     /* private mode: the choice lasts this visit */
   }

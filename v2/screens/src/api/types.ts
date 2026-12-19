@@ -38,6 +38,7 @@ export type EditKind = "quick_fix" | "auto_enhance" | "red_eye" | "straighten" |
 export type EvidenceOrigin = "file" | "sidecar" | "filename" | "folder" | "os";
 export type ExportMode = "enriched" | "original";
 export type ExportPicture = "edited" | "original";
+export type ExportedKind = "exported_copy" | "edited_elsewhere" | "new_version";
 export type Feature = "review_before_archive" | "date_names" | "similar_photos" | "map_places" | "holidays" | "ratings_labels" | "tags" | "underwater_fix" | "write_into_files" | "google_photos_export";
 export type FileStatus = "Unpaired" | "Skipped" | "Filtered" | "Staged" | "NotKept" | "Queued" | "Approved" | "Archived" | "Rejected";
 export type GroupBy = "folder" | "camera_batch" | "tag_or_album" | "import_session" | "duplicate_group" | "time";
@@ -563,6 +564,7 @@ export interface CopyMember {
   keep_reason: KeepReason | null;
   own_date_score: number | null;
   same_file: boolean;
+  exported: ExportedKind | null;
 }
 
 export interface CopyName {
@@ -1213,6 +1215,7 @@ export interface ImportFile {
   filter_reason: string | null;
   problem: string | null;
   went_to: string | null;
+  exported: ExportedKind | null;
 }
 
 /** One file an import found that did not become a photo. */
@@ -2789,6 +2792,8 @@ export interface ApiFunctions {
   "backup/start_restore": { params: { snapshot_id: string; location: string }; result: number };
   /** Accept the changes of check-outs waiting In review. */
   "checkout/approve_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
+  /** Keep an exported copy that came back through an import, edited in another program, as a new version of its photo (CC-080: "Keep as a new version of this photo"). */
+  "checkout/approve_new_version": { params: { file_ids: number[] }; result: BatchResult };
   /** One check-out with its status and outcome. */
   "checkout/get_check_out": { params: { check_out_id: number }; result: CheckOut };
   /** Where the newest export went (CC-061), for "Last export: <folder> · Show folder". */
@@ -2804,7 +2809,7 @@ export interface ApiFunctions {
   /** Every export, newest first, optionally for one photo. */
   "checkout/list_export_log": { params: { photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<ExportRecord> };
   /** What an export would write for each photo: the image and each sidecar, with warnings. */
-  "checkout/preview_export": { params: { photo_ids: number[]; mode?: ExportMode; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: ExportPreview };
+  "checkout/preview_export": { params: { photo_ids: number[]; mode?: ExportMode; sidecar_formats?: string[] | null; picture?: ExportPicture; upright?: boolean }; result: ExportPreview };
   /** Turn down the changes of check-outs waiting In review. */
   "checkout/reject_check_in": { params: { check_out_ids: number[] }; result: BatchResult };
   /** Choose the sidecar types written on export. */
@@ -2812,7 +2817,7 @@ export interface ApiFunctions {
   /** Check photos back in from where they were checked out. */
   "checkout/start_check_in": { params: { check_out_ids: number[] }; result: number };
   /** Export photos with their sidecars to a folder; with check_out, check each one out. */
-  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture }; result: number };
+  "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture; upright?: boolean }; result: number };
   /** Every copy of one photo ever found, kept first (details panel, Copies view). */
   "copies/get_copy_group": { params: { photo_id: number }; result: CopyGroup };
   /** The photo filter's settings, with the camera override (Settings, Import page). */

@@ -30,6 +30,7 @@ from typing import Literal, NotRequired, TypedDict
 from core.backup import _api
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, RootId
+from core.shared import runtime
 from core.shared.runtime import contract
 
 BackupState = Literal["not_set_up", "never_run", "running", "ok", "problem", "unreachable", "refused"]
@@ -286,3 +287,18 @@ def create_backup_line(ctx: RequestContext) -> BackupStatus:
     Errors: CONFLICT (no refusal that a new line answers), PRECONDITION_FAILED (no folder chosen).
     """
     return _api.create_line(ctx)
+
+
+# --- Engine-only (CC-080) ------------------------------------------------------------------
+
+@contract
+def run_get_library_id(ctx: RequestContext) -> str:
+    """This library's ID (DatabaseMetadata.library_id), given now if it has none yet; the same ID
+    the backup folder belongs to, never changed.
+
+    Why: every exported copy carries it in its birth certificate, so an import knows a copy that
+    came from this library from one made by another (CC-080).
+    Engine-only. Errors: none.
+    """
+    from core.backup import _identity
+    return _identity.ensure_id(runtime.db())

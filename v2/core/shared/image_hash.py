@@ -7,11 +7,15 @@ variance of the Laplacian of a grey copy at most 512 pixels wide, a plain calcul
 no AI, for the suggested pick of a similar group.
 Why: the import (C2, copies) and Find similar photos (L4) must make the same numbers, or a
 hash made at import and one made later would not agree.
-Outcome: one copy of the maths, used by core.copies and core.similar.
+Outcome: one copy of the maths, used by core.copies and core.similar. content_hash(upright_rgb(img)) is the
+import's content hash (SHA-256 of the pixels after the EXIF turn, as RGB); export (core.checkout)
+records it for each copy it writes, so a copy coming back through an import is known (CC-080).
 """
 from __future__ import annotations
 
 from pathlib import Path
+
+import hashlib
 
 import numpy as np
 import pillow_heif
@@ -25,6 +29,17 @@ DECODE_ERRORS = (OSError, ValueError, Image.DecompressionBombError)
 _N = 32
 # DCT-II basis (scale left out: only the order of coefficients matters against their median).
 _DCT = np.cos(np.pi * np.outer(np.arange(_N), 2 * np.arange(_N) + 1) / (2 * _N))
+
+
+def upright_rgb(img: Image.Image) -> Image.Image:
+    """The picture as shown (its EXIF turn applied), as RGB."""
+    upright = ImageOps.exif_transpose(img)
+    return upright if upright.mode == "RGB" else upright.convert("RGB")
+
+
+def content_hash(rgb: Image.Image) -> str:
+    """SHA-256 of upright_rgb's pixels: identical pictures, whatever their metadata."""
+    return hashlib.sha256(rgb.tobytes()).hexdigest()
 
 
 def to_signed(value: int) -> int:

@@ -5,6 +5,9 @@ hashes. Per file (Spec 3, Step 4; D-01):
 - a copy of an archived photo (same file or content hash as a UniquePhotos row) takes
   that photo's ID; its group key is the archived file hash; DuplicateMapping and a
   'duplicate detected' log row are written as today;
+- otherwise a file whose birth certificate (CC-080, _exported) names this library and an
+  archived photo is filed with that photo: its group key is the photo's current file hash,
+  and an 'exported copy' log row is written (no DuplicateMapping: it is not the same file);
 - otherwise the group key is the content hash when another copy in this import shares
   it, else the file's own hash; the photo ID is the one an earlier copy (in any import)
   already has, else a new PhotoIds row.
@@ -23,6 +26,7 @@ import numpy as np
 from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError
 from core.contracts.shapes import SessionId, StepProgress
+from core.copies import _exported
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, log_file, require_session, source_file
 from core.shared.image_hash import sharpness, to_unsigned
 from core.db.connection import Database, utc_now
@@ -70,11 +74,31 @@ def _photo_id(conn: sqlite3.Connection, row: sqlite3.Row) -> int:
     return int(cur.lastrowid)
 
 
-def _group_file(conn: sqlite3.Connection, session_id: str, row: sqlite3.Row) -> None:
+def _exported_copy(conn: sqlite3.Connection, session_id: str, row: sqlite3.Row,
+                   library: str | None) -> tuple[str, int] | None:
+    """(group key, photo ID) for a copy this library exported (CC-080), else None."""
+    found = _exported.marker(conn, row["id"], library)
+    if found is None:
+        return None
+    pid = found[0]
+    key = _exported.current_hash(conn, pid)
+    if key is None:
+        return None
+    what = _exported.kind(conn, pid, row["file_hash"], row["content_hash"])
+    log_file(conn, session_id, row["source_path"], "exported copy" if what == "exported_copy"
+             else "exported copy edited elsewhere", "duplicate", file_hash=row["file_hash"],
+             content_hash=row["content_hash"], file_size=row["file_size"])
+    return key, pid
+
+
+def _group_file(conn: sqlite3.Connection, session_id: str, row: sqlite3.Row, library: str | None = None) -> None:
     arch = _archived(conn, row["file_hash"], row["content_hash"])
+    exported = None if arch is not None else _exported_copy(conn, session_id, row, library)
     if arch is not None:
         key, photo_id = arch["file_hash"], int(arch["photo_id"])
         _record_duplicate(conn, session_id, row, arch)
+    elif exported is not None:
+        key, photo_id = exported
     else:
         shared = row["content_hash"] is not None and conn.execute(
             f"SELECT 1 FROM ImportStaging WHERE {_ACTIVE} AND step != 'failed' AND content_hash = ? AND id != ?",
@@ -219,8 +243,9 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
     similar = _similar_wanted(db, session)
 
     def write(conn: sqlite3.Connection) -> int:
+        library = _exported.library_id(conn)
         for r in rows:
-            _group_file(conn, session_id, r)
+            _group_file(conn, session_id, r, library)
         left = conn.execute(count + "= 'hashed'", (session_id,)).fetchone()[0]
         if not left and similar:
             _form_similar_groups(conn, db, session_id)

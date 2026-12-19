@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from core.contracts.errors import invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page, PhotoId, SessionId
+from core.copies import _exported
 from core.copies._common import require_session
 from core.db.connection import Database
 from core.shared import features
@@ -56,12 +57,14 @@ def _group(db: Database, photo_id: int, in_archive: bool) -> CopyGroup:
         same = {kept["file_hash"]}
     else:
         same = {r[0] for r in db.query("SELECT file_hash FROM UniquePhotos WHERE photo_id = ?", (photo_id,))}
+    exported = _exported.find(db.connection(), [r["id"] for r in rows])
     members: list[CopyMember] = [{
         "file_id": r["id"], "session_id": r["session_id"], "file_name": r["original_filename"],
         "original_folder": posixpath.dirname(r["source_path"].replace("\\", "/")), "file_size": r["file_size"],
         "status": r["status"], "is_kept": bool(r["is_kept"]),
         "keep_reason": r["keep_reason"] if r["is_kept"] else None, "own_date_score": r["own_date_score"],
-        "same_file": r["file_hash"] is not None and r["file_hash"] in same} for r in rows]
+        "same_file": r["file_hash"] is not None and r["file_hash"] in same,
+        "exported": exported[r["id"]]["kind"] if r["id"] in exported else None} for r in rows]
     return {"photo_id": photo_id, "kept_file_id": kept["id"] if kept else None, "keep_reason": reason,
             "why": why, "already_in_archive": in_archive, "copy_count": len(members), "members": members}
 

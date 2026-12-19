@@ -13,6 +13,7 @@ import { useNotices } from "../state/notices";
 import { originalsNote } from "./result";
 import { sessionFilter } from "./Running";
 import { plural, rateWords, tookWords, whenWords } from "./words";
+import { EXPORTED_RESULT, EXPORTED_WHY, KEEP_VERSION, keepAsNewVersion } from "./exported";
 
 type Show = "all" | "added" | "waiting" | "copies" | "skipped" | "filtered" | "problems" | "rejected";
 
@@ -74,6 +75,7 @@ export function resultWords(f: ImportFile): string {
     case "Approved":
       return "Approved";
     case "NotKept":
+      if (f.exported) return EXPORTED_RESULT[f.exported];
       return f.already_in_archive ? "Already in the archive" : "Copy, not kept";
     case "Filtered":
       return "Left out";
@@ -100,6 +102,7 @@ const FILTER_WORDS: Record<string, string> = {
 function whyWords(f: ImportFile): string {
   if (f.problem) return f.problem;
   if (f.filter_reason) return FILTER_WORDS[f.filter_reason] ?? f.filter_reason.replace(/_/g, " ");
+  if (f.status === "NotKept" && f.exported) return EXPORTED_WHY[f.exported];
   if (f.status === "NotKept") return f.already_in_archive ? "Exactly the same as a photo in the archive" : (KEEP_WORDS[f.keep_reason ?? ""] ?? "");
   if (f.status === "Skipped") return "Not a photo or video the app reads";
   return "";
@@ -225,6 +228,15 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
       onStarted(await call("jobs/get_job", { job_id: jobId }));
       notify(`${f.file_name}: on its way. Its line here changes when it is done.`, "done");
       setTimeout(() => void refresh().catch(() => undefined), 2500);
+    } catch (e) {
+      fail(e, f.file_name);
+    }
+  };
+
+  const keepVersion = async (f: ImportFile) => {
+    try {
+      notify(`${f.file_name}: ${await keepAsNewVersion(f.file_id)}`, "done");
+      await refresh();
     } catch (e) {
       fail(e, f.file_name);
     }
@@ -440,6 +452,10 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                           {f.problem ? (
                             <button className="link" onClick={() => void retry(f)}>
                               Try again
+                            </button>
+                          ) : f.status === "NotKept" && f.exported === "edited_elsewhere" ? (
+                            <button className="link" onClick={() => void keepVersion(f)}>
+                              {KEEP_VERSION}
                             </button>
                           ) : f.status === "Filtered" ? (
                             <button className="link" onClick={() => void retry(f)}>

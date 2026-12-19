@@ -162,7 +162,7 @@ def _state_of(p: fakes.FakePhoto) -> str:
     return hashlib.sha1(json.dumps(p.edits, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId) -> str:
+def run_get_edit_state(ctx: RequestContext, photo_id: PhotoId, upright: bool = False) -> str:
     return _state_of(_photo(photo_id))
 
 
@@ -173,7 +173,7 @@ def run_forget_thumbnails(ctx: RequestContext, file_hashes: list[str]) -> int:
     return 0
 
 
-def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str) -> str:
+def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: str, upright: bool = False) -> str:
     if not isinstance(destination, str) or not Path(destination).is_absolute():
         raise invalid("destination", "must be an absolute file path")
     p = _photo(photo_id)

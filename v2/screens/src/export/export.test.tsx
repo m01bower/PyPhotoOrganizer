@@ -61,7 +61,7 @@ describe("export dialog", () => {
     fireEvent.click(within(notice.closest(".notice") ?? document.body).getByRole("button", { name: "Bring back changes" }));
     expect(shown).toBe("Lightroom in");
     expect(engine.callsTo("checkout/start_export")).toEqual([
-      { photo_ids: [1], destination: "/media/Photos/Lightroom in", mode: "enriched", check_out: true, sidecar_formats: ["xmp"], picture: "edited" },
+      { photo_ids: [1], destination: "/media/Photos/Lightroom in", mode: "enriched", check_out: true, sidecar_formats: ["xmp"], picture: "edited", upright: false },
     ]);
   });
 
@@ -138,6 +138,26 @@ describe("export dialog: the pictures (CC-029)", () => {
     open();
     expect(await screen.findByRole("radio", { name: "The original files, without edits" })).toBeChecked();
     await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.picture).toBe("original"));
+  });
+
+  it("turns photos upright for old photo frames only when ticked, and remembers it (CC-080)", async () => {
+    const first = open();
+    const box = await screen.findByRole("checkbox", { name: "Turn photos upright for old photo frames" });
+    expect(box).not.toBeChecked();
+    await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.upright).toBe(false));
+    fireEvent.click(box);
+    await waitFor(() => expect(engine.callsTo("checkout/preview_export").at(-1)?.upright).toBe(true));
+    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/media/frame" } });
+    engine.on("checkout/start_export", () => 41);
+    engine.on("jobs/get_job", () => ({ job_id: 41, type: "export_photos", state: "succeeded", progress_done: 1, progress_total: 1,
+      message: null, result: { changed: 5, failed: [], files: 5 }, errors: [], created: "", started: null, finished: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Export 5 photos" }));
+    await waitFor(() => expect(engine.callsTo("checkout/start_export")[0]?.upright).toBe(true));
+    first.unmount();
+
+    open();
+    expect(await screen.findByRole("checkbox", { name: "Turn photos upright for old photo frames" })).toBeChecked();
+    localStorage.removeItem("pyphoto.exportUpright");
   });
 
   it("counts edited photos apart from RAW files and videos", () => {
