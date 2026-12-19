@@ -4,6 +4,7 @@
  */
 import { Fragment, useEffect, type ReactNode } from "react";
 import { useFitOnScreen } from "./useFitOnScreen";
+import { keepsOwnKeys } from "../state/keyScope";
 import { COLOURS } from "../api/filters";
 import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
@@ -49,7 +50,8 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
 export function Modal({ title, onClose, children, foot, className, back = false, overTop = false, backLabel }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean; overTop?: boolean; backLabel?: string }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // Esc in a control that keeps its own keys (the date picker's calendar) is that control's first
+      if (e.key === "Escape" && !keepsOwnKeys(e)) {
         e.stopPropagation();
         onClose();
       }
@@ -92,7 +94,8 @@ export interface ContextActions {
   /** Delete marked photos…: the red-X photos, or an offer to mark these. */
   deleteMarked: () => void;
   notBuilt: (what: string) => void;
-  /** Correct date…: one date for every photo the menu acts on, with the date picker (one Undo). */
+  /** Correct date… (D): one photo's date choice in the details panel, or one date for every photo the menu
+   * acts on, with the date picker (one Undo). */
   correctDate?: () => void;
   /** Edit (E), Underwater fix (U) and Compare side by side (C): Photo Review's photo actions. */
   edit?: () => void;
@@ -100,8 +103,14 @@ export interface ContextActions {
   compare?: () => void;
   /** Rotate (R) a quarter turn. */
   rotate: () => void;
-  /** Tag…: add tags to these photos (TagDialog). */
+  /** Tag… (T): add tags to these photos (TagDialog). */
   tag: () => void;
+  /** Title & caption… (I): the title and caption of these photos (TitleCaption). */
+  titleCaption?: () => void;
+  /** All file information… (Ctrl+I): every field in the files (FileInfoWindow). */
+  fileInfo?: () => void;
+  /** Deselect (Esc), when several photos are chosen. */
+  deselect?: () => void;
   /** Set owner… and Export… for these photos. */
   setOwner?: () => void;
   exportPhotos?: () => void;
@@ -170,18 +179,21 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {actions.underwater && item("Underwater fix", actions.underwater, "U")}
         <li className="sep" role="separator" />
         {item("Favourite", actions.favourite, "F")}
-        {item("Mark for delete (red X)", actions.redX, "D")}
-        {item("Correct date…", actions.correctDate ?? (() => actions.notBuilt("Correct date")))}
+        {item("Mark for delete (red X)", actions.redX, "X")}
+        {item("Correct date…", actions.correctDate ?? (() => actions.notBuilt("Correct date")), "D")}
+        {actions.titleCaption && item("Title & caption…", actions.titleCaption, "I")}
+        {item("Tag…", actions.tag, "T")}
         {item("Add to album…", actions.addToAlbum, "A")}
-        {item("Tag…", actions.tag)}
         {item("Rotate", actions.rotate, "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}
         {actions.exportPhotos && item("Export…", actions.exportPhotos)}
         {actions.more?.length ? <li className="sep" role="separator" /> : null}
         {actions.more?.map((m) => <Fragment key={m.label}>{item(m.label, m.run, m.keys)}</Fragment>)}
+        {actions.fileInfo && item("All file information…", actions.fileInfo, "Ctrl+I")}
         {count === 1 && photoId != null && photoFileOpener() && <PhotoFileMenuItems photoId={photoId} onClose={onClose} />}
         <li className="sep" role="separator" />
         {item("Delete marked photos…", actions.deleteMarked, "Del")}
+        {count > 1 && actions.deselect && item("Deselect all", actions.deselect, "Esc")}
       </ul>
     </div>
   );

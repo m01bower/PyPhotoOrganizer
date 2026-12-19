@@ -89,6 +89,9 @@ async function start() {
   await screen.findByRole("gridcell", { name: /IMG_1001/ });
 }
 
+/** The grid's chosen photos. */
+const chosen = () => screen.queryAllByRole("gridcell").filter((c) => c.getAttribute("aria-selected") === "true");
+
 describe("the sidebar's Trash counts", () => {
   it("come from the Trash window's own lists: marked, in the vault, and both together", async () => {
     library([1, 2], [7]);
@@ -126,14 +129,14 @@ describe("the sidebar's Trash counts", () => {
     expect(await sideCount(/^Trash/)).toBe("2");
   });
 
-  it("follow D in the grid at once", async () => {
+  it("follow X in the grid at once", async () => {
     library([], []);
     await start();
     await openTrash();
     expect(await sideCount(/^Marked with Red X/)).toBe("0");
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1003/ }));
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
     });
     await waitFor(async () => expect(await sideCount(/^Marked with Red X/)).toBe("1"));
     expect(await sideCount(/^Trash/)).toBe("1");
@@ -148,15 +151,15 @@ describe("the selection after photos leave the view", () => {
     expect(pruneSelection(sel, new Set([1, 2, 3]))).toBe(EMPTY_SELECTION);
   });
 
-  it("after a delete the selection bar counts only the photos left, then hides", async () => {
+  it("after a delete the selection holds only the photos left", async () => {
     library([], []);
     await start();
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1001/ }));
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1002/ }), { ctrlKey: true });
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1004/ }), { ctrlKey: true });
-    expect(await screen.findByText("3 selected")).toBeInTheDocument();
+    await waitFor(() => expect(chosen()).toHaveLength(3));
 
-    // two of them go to Trash (the third stays): the bar says 1 is left... and hides, as one photo is no selection bar
+    // two of them go to Trash (the third stays): one photo is left chosen
     await act(async () => {
       engine.on("ratings/list_red_x_photos", () => ({ photos: page([photo(1, { red_x: true }), photo(2, { red_x: true })]), count: 2, total_bytes: 2 }));
     });
@@ -165,7 +168,7 @@ describe("the selection after photos leave the view", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: /Delete 2 photos/ }));
     await waitFor(() => expect(screen.queryByRole("gridcell", { name: /IMG_1001/ })).toBeNull());
-    await waitFor(() => expect(screen.queryByText(/\d selected/)).toBeNull());
+    await waitFor(() => expect(chosen()).toHaveLength(1));
     expect(screen.getByRole("gridcell", { name: /IMG_1004/ })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -174,13 +177,12 @@ describe("the selection after photos leave the view", () => {
     await start();
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1005/ }));
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1006/ }), { ctrlKey: true });
-    expect(await screen.findByText("2 selected")).toBeInTheDocument();
+    await waitFor(() => expect(chosen()).toHaveLength(2));
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
     });
     fireEvent.click(await screen.findByRole("button", { name: "Mark these 2 photos and delete" }));
     await waitFor(() => expect(screen.queryByRole("gridcell", { name: /IMG_1005/ })).toBeNull());
-    await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
-    expect(screen.queryAllByRole("gridcell").filter((c) => c.getAttribute("aria-selected") === "true")).toHaveLength(0);
+    await waitFor(() => expect(chosen()).toHaveLength(0));
   });
 });

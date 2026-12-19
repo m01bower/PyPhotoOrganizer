@@ -38,7 +38,9 @@ _FIELD_TAGS: dict[str, tuple[str, ...]] = {
     "software": ("Software",),
     "orientation": ("Orientation",),
     "duration_seconds": ("Duration",),
-    "title": ("Title", "ObjectName"),
+    # XMP-dc:Title, IPTC ObjectName, XMP-photoshop:Headline (IPTC Headline), then Windows' XPTitle and
+    # XPSubject (Explorer's Title and Subject boxes) (CC-071)
+    "title": ("Title", "ObjectName", "Headline", "XPTitle", "XPSubject"),
     "caption": ("Description", "ImageDescription", "Caption-Abstract"),
     "taken_utc_offset": ("OffsetTimeOriginal", "OffsetTime"),
 }

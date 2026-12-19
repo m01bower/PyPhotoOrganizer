@@ -13,8 +13,8 @@ Nothing is chosen for you.
 ## Keys
 
 - `A` approves the chosen photos: they go into the archive.
-- `D` rejects them: they go to the delete vault, with **Undo**.
-- `C` corrects their date: type 1982-08-14, 1982-08 or 1982.
+- `X` rejects them: they go to the delete vault, with **Undo**.
+- `D` corrects their date: type 1982-08-14, 1982-08 or 1982.
 - `Space` opens the large view; `←` and `→` move; `Esc` clears the choice; `Ctrl+Z` undoes.
 
 Photos already approved are changed from Photo Review.

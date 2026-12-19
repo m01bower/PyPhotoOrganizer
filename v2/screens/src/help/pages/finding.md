@@ -1,6 +1,6 @@
 ## Search
 
-Type in the search box at the top (`Ctrl+K`): a place, a year, a tag, an album or a camera. The photos that match fill the grid.
+Type in the search box at the top (`Ctrl+K`): a place, a year, a tag, an album, a camera, or words from a photo's title or caption. The photos that match fill the grid.
 
 ## The sidebar
 

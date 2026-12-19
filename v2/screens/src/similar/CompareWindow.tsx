@@ -8,14 +8,14 @@
  * shows one short line (when, how big, and what this one has that others lack). I shows or hides the
  * full details; the photo under the mouse, or the chosen one, shows its details on the right.
  *
- * Keeping (D-48): K keeps, D marks to delete and unmarks, Enter or O keeps only this one, arrows
+ * Keeping (D-48): K keeps, X marks to delete and unmarks, Enter or O keeps only this one, arrows
  * move, Space opens it large, Esc goes back, Ctrl+Z undoes a mark, Ctrl+Enter applies. Right-click
- * gives the same choices. Once photos are marked with D, the others are the keepers; while only
+ * gives the same choices. Once photos are marked with X, the others are the keepers; while only
  * keepers are chosen, the others go. The status line says exactly what Apply does, and nothing
  * changes until Apply: one action with one Undo. All marked to delete asks once more, on screen.
  * The suggested pick is only marked, never chosen. Controls are never greyed out.
  *
- * Red X: a photo that already has the Red X opens marked to delete, as the grid shows it; D on it
+ * Red X: a photo that already has the Red X opens marked to delete, as the grid shows it; X on it
  * again means Apply takes the X off. The Apply button in the header says what it will do. Leaving
  * (Esc or Back) with marks not applied asks on screen: Apply, Leave without changes, or Stay.
  *
@@ -458,7 +458,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       else if (e.key === "ArrowDown") setFocus((f) => (f + st.perRow <= last ? f + st.perRow : f));
       else if (e.key === "ArrowUp") setFocus((f) => (f - st.perRow >= 0 ? f - st.perRow : f));
       else if (k === "k") st.decide(st.focus, "keep");
-      else if (k === "d") st.decide(st.focus, "delete");
+      else if (k === "x") st.decide(st.focus, "delete"); // X marks to delete, as in the grid (CC-071)
       else if (k === "o" || e.key === "Enter") st.decide(st.focus, "only");
       else if (k === "i") setDetailsChoice((d) => !(d ?? st.layout === "side"));
       else if (k === "g") st.pickLayout(st.layout === "grid" ? "side" : "grid");
@@ -587,7 +587,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
                           Keep <span className="kbd">K</span>
                         </button>
                         <button className={`btn${out === "trash" ? " trash-on" : ""}`} aria-pressed={out === "trash"} onClick={(e) => (e.stopPropagation(), decide(i, "delete"))}>
-                          Trash <span className="kbd">D</span>
+                          Trash <span className="kbd">X</span>
                         </button>
                       </div>
                     )}
@@ -642,21 +642,21 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
                     </button>
                   </>
                 ) : (
-                  <p className="small">Press D on a photo to keep it, or Ctrl+Z to undo the last mark.</p>
+                  <p className="small">Press X on a photo to keep it, or Ctrl+Z to undo the last mark.</p>
                 )}
               </div>
             ) : !kept.length && settled ? (
               <>
                 <h2>You kept these {photoCount}</h2>
                 <p className="muted">
-                  You decided this stack before; the photos it sent to Trash are not shown. To change your mind, press D on a photo you no longer want, then apply. Nothing changes until then.
+                  You decided this stack before; the photos it sent to Trash are not shown. To change your mind, press X on a photo you no longer want, then apply. Nothing changes until then.
                 </p>
               </>
             ) : !kept.length && selection ? (
               <>
                 <h2>Which do you want to keep?</h2>
                 <p className="muted">
-                  Press D on a photo you do not want; the others are kept. These photos are compared as you selected them, so nothing is merged: the ones you keep stay exactly as they are.
+                  Press X on a photo you do not want; the others are kept. These photos are compared as you selected them, so nothing is merged: the ones you keep stay exactly as they are.
                 </p>
               </>
             ) : selection && kept.length ? (
@@ -810,7 +810,7 @@ function CompareMenu({ x, y, letter, marked, onPick, onClose }: { x: number; y: 
       <ul>
         {item("Keep this one", "keep", "K")}
         {item("Keep only this one", "only", "Enter")}
-        {item("Mark to delete", "delete", "D")}
+        {item("Mark to delete", "delete", "X")}
         {item("Unmark", "unmark", marked ? undefined : "not marked")}
         <li className="sep" role="separator" />
         {item("Open large", "large", "Space")}

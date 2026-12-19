@@ -1737,3 +1737,82 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: albums (C9), filters (C8) in_album and album_folder, the Add to album picker, the Albums tab,
   the Photos sidebar, the photo menu.
 - Status: done
+### CC-071 · Titles quick as tags; one tree picker; one right-click menu; X, D, I, T; Expand all / Collapse all
+- Asked by: the operator through the orchestrator, 2026-12-19: "In option to Move to Folder (why did you not say
+  Album?) The folder tree is a list, it should be exactly as you did in the Left Panel allowing expansion"; "when I
+  select multiple I get the photo menu option in text at bottom ... Lets remove it. Right click works always"; "Maybe
+  we switch X For Delete. D for Dates, C for Compare?"; "we should have a Expand All/Collapse All button ... give it
+  a default viewing when opened Collapsed, Expanded"; "the ability to put a Title (subject) on these quickly. Same as
+  Tags". Built by a builder acting for the architect.
+- Change:
+  - PhotoSummary gains `title: NotRequired[str | None]` and `caption: NotRequired[str | None]` (PhotoFields), given
+    by filters' grid lists (list_photos, get_photo's summary, find_photos) and the stand-in, so a grid can show the
+    title under each photo and several photos' titles can be compared. Other lists may leave them out. types.ts
+    regenerated. No schema change.
+  - A photo's title at import (archive `_records._FIELD_TAGS`, merge `_TEXT_TAGS`): Title (XMP-dc), ObjectName
+    (IPTC), Headline (XMP-photoshop / IPTC), XPTitle, XPSubject (Windows' Title and Subject), best first. A title
+    already in PhotoFields (typed by the operator, or read before) is never replaced (the first write only fills
+    an empty PhotoFields; a re-read fills only empty fields), as before. Writes stay ratings.set_photo_text through
+    the write job (XMP-dc:Title, IPTC ObjectName; the caption as description).
+  - Search: the text chip already searched the title and caption; its words say so: "Title, caption or tag: …".
+- Screens:
+  - Title & caption: the details panel's top has Title and Caption, edited in place (Enter keeps, Esc puts back,
+    Undo in the notice); with several photos chosen, typing sets all of them ("Different titles: type to give all N
+    the same title" when they differ). Right-click › Title & caption… (I) for one or many (components/TitleCaption.tsx).
+    View › Titles: Under photos / Hidden (kept on this device) shows the title in a strip under each thumbnail in
+    every grid. The large view's top bar shows the title (the file name when none), with a Title (I) button.
+  - One right-click menu: the text bar under two or more chosen photos (SelectionBar) is gone. Everything it had is
+    in the right-click menu for one photo and many: Favourite, Red X, Edit, Compare, Underwater fix, Correct date…,
+    Add to album…, Delete marked…, the grid's own actions (Set as album cover, Move to album folder…, Remove from
+    album), and Deselect all (Esc). Stars and colours for several photos apply at once with Undo (the many-photo
+    details panel's stars and colours too), no Apply step.
+  - Keys: X = Red X on or off (was D); D = Dates (one photo: its details open on the date choice, Another date in
+    the Issues box for a date question, else Correct date; several: Correct date…); I = Title & caption…; T = Tag…;
+    C stays Compare; Ctrl+I = All file information (CC-072); Import moved to Ctrl+Shift+I. The same in the large
+    view (C no longer corrects the date there; Details is its button), the map's photo strip, compare (X marks to
+    delete) and Waiting for approval (A approve, X reject, D correct date). The desktop's development-only Developer
+    Tools moved from Ctrl+Shift+I to F12. Every menu hint, button key, the keys list (help/keys.ts: Settings › Keys,
+    the ? window, Help) and the Help pages say the new keys. Settings › Keys: red_x's standard key is X; new
+    changeable dates (D), title (I), tag (T), file_info (Ctrl+I); details (I) is gone (compare's I is fixed).
+  - One tree picker (albums/PickTree.tsx): Move to album folder… (renamed from Move to folder…) and Add to album…
+    show their albums and folders as the left panel shows its tree: closed at first (top level only), opened with
+    the ▸ / ▾ arrow, big lines; double-click a line to choose it and go. Add to album… loads a folder-tree album's
+    folders when its line opens.
+  - Groups: Expand all / Collapse all above every grouped list (Photos, and an album's List view), for every level.
+    "When opened: Groups expanded / Groups collapsed" (View in Photos; beside the buttons in an album's List view)
+    is kept on this device for the Photos view and per album (state/useGroupFolds.ts); expanded is the standard,
+    so CC-067's "every group starts open" stays the default.
+- Tests: contract test `test_grid_cells_carry_the_title_and_caption` (stand-in and real); tests/modules/imports/
+  test_titles.py (every title field best first, XPTitle and XPSubject; a typed title stays after another import;
+  grid cells carry title and caption; the search finds them); Vitest src/__tests__/titlesAndKeys.test.tsx and the
+  updated grid, album, compare, import and large-view tests; desktop test/security.test.js (F12).
+- Who is affected: filters (C8) PhotoSummary and search words, archive (C5) and merge (C4) title fields, every grid,
+  the details panel, the photo menu, the keys, the album pickers, the desktop wrapper's development keys.
+- Status: done (this commit).
+
+### CC-072 · All file information: every field in a photo's file, read only
+- Asked by: the operator through the orchestrator, 2026-12-19: "is there a way to see all the EXIF/IPTC data in a
+  file (Ctrl I). Not just the dates but to inspect the entire data? We need to add this". Built by a builder acting
+  for the architect.
+- Change:
+  - images, new and published: `get_file_info(photo_id) -> FileInfo` {photo_id, file_name, from_file, note,
+    groups: [FileInfoGroup {heading, family, rows: [FileInfoRow {name, value}]}]}. The photo's or video's current
+    file (archive copy, delete vault copy, or staging copy) read live with the bundled ExifTool (print conversion,
+    -G0:1 -a -u), strictly read only. Groups by family under plain headings: Camera (EXIF), IPTC, XMP, GPS, Maker
+    notes (<make>), Video (QuickTime), File, Composite (worked out by ExifTool), then any other family; then one
+    group per sidecar as read at import ("Sidecar: IMG_1.xmp (as read at import)", from MetadataEvidence). Binary
+    values are "(binary data, N bytes)", long values cut with their length; no path or folder of the file is
+    returned (SourceFile and Directory are left out). When the disk is not connected (or the root has no location
+    here, ExifTool is missing or the file cannot be read) from_file is false, the groups are what was read at
+    import, and note says why in plain words. Errors: NOT_FOUND, INVALID_INPUT. No schema change.
+  - Stand-in: made-up groups from the sample photo. types.ts regenerated.
+- Screens: components/FileInfoWindow.tsx, a large window: the file name, ← → (and buttons) through the chosen
+  photos, a box that finds rows by field or value, a heading per group with "Field — value" rows, the note when the
+  disk is away, Copy all (plain text). Opened by Ctrl+I in the grids, the large view and the map's strip,
+  right-click › All file information…, and the details panel's File and camera section.
+- Tests: contract test `test_all_file_information_reads_every_field` (stand-in and real); tests/modules/images/
+  test_file_info.py (headings and order, GPS apart from EXIF, binary words, the file unchanged byte for byte and its
+  modified time, a sidecar by name only, a video's QuickTime fields, the disk away); Vitest titlesAndKeys.test.tsx
+  (the window, its search, Copy all, stepping).
+- Who is affected: images (C7), the photo menu, the details panel, the large view, the keys.
+- Status: done (this commit).

@@ -179,7 +179,7 @@ def test_changing_a_saved_filter_never_changes_an_album(impl, ctx):
 
 def test_plain_words_search(impl, ctx):
     found = filters.find_photos(ctx, "Italy 2019 sunset")
-    assert [c["label"] for c in found["chips"]] == ["Place: Italy", "Taken in 2019", "Tag or caption: sunset"]
+    assert [c["label"] for c in found["chips"]] == ["Place: Italy", "Taken in 2019", "Title, caption or tag: sunset"]
     assert found["photos"]["total"] == 0
     assert filters.find_photos(ctx, "venice")["photos"]["total"] == 13     # 14, less photo 20 in review
     s = filters.find_search_suggestions(ctx, "ven")["items"]
@@ -398,3 +398,19 @@ def test_list_edited_photos_names_only_edited_ones(impl, ctx):
         with pytest.raises(ServiceError) as e:
             filters.list_edited_photos(ctx, bad)
         assert e.value.code == ErrorCode.INVALID_INPUT
+
+
+# --- CC-071: every grid cell carries the photo's title and caption -------------------------------
+
+def test_grid_cells_carry_the_title_and_caption(impl, ctx):
+    from core.ratings import service as ratings
+    ratings.set_photo_text(ctx, [1], title="Siena from the tower", caption="The square at ten in the morning")
+    detail = filters.get_photo(ctx, 1)
+    assert detail["title"] == "Siena from the tower"
+    cells = {p["photo_id"]: p for p in filters.list_photos(ctx, flt(group(rule("photo_ids", photo_ids=[1, 2]))))["items"]}
+    assert cells[1]["title"] == detail["title"] and cells[1]["caption"] == detail["caption"]
+    assert detail["summary"]["title"] == detail["title"]
+    other = filters.get_photo(ctx, 2)
+    assert cells[2]["title"] == other["title"] and cells[2]["caption"] == other["caption"]
+    found = filters.find_photos(ctx, "tower")
+    assert 1 in [p["photo_id"] for p in found["photos"]["items"]]

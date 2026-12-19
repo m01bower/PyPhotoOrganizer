@@ -95,7 +95,7 @@ describe("Correct date… in the right-click menu", () => {
     fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
     fireEvent.click(cell(6), { shiftKey: true });
     fireEvent.contextMenu(cell(5));
-    fireEvent.click(await screen.findByRole("button", { name: "Correct date…" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Correct date…/ }));
     const dialog = await screen.findByRole("dialog", { name: "Correct date for 3 photos" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Correct date" }), { target: { value: "1987-06-01" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^Use .* for 3 photos$/ }));

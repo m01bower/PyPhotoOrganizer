@@ -44,6 +44,8 @@ import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
 import { readShowMarks } from "./settings/appearance";
+import { useGroupFolds } from "./state/useGroupFolds";
+import { GroupFoldButtons } from "./components/GroupFoldButtons";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
@@ -85,7 +87,7 @@ function isTyping(t: EventTarget | null): boolean {
  * The commands other windows send as pyphoto:menu events (Help pages' "Open …" buttons, the
  * sidebar's Review lines, Settings, Utilities), each with the one place in the app it opens.
  * There are no menus: the top bar's tabs go to one place each, and every other action lives where
- * it is used (right-click on a photo, the selection bar, the sidebar, the keys).
+ * it is used (right-click on a photo, the sidebar, the keys).
  */
 /** The sidebar's Review › Similar photos line, marked while Similar photos is shown. */
 const SIMILAR_LINE = "review:similar";
@@ -127,7 +129,7 @@ export const COMMAND_HOMES: Record<string, string> = {
  * now: [old menu, old item, new home]. Nothing is left without a home (a test opens each one).
  */
 export const OLD_MENU_HOMES: [string, string, string][] = [
-  ["Import", "Import…", "the Import tab (Ctrl+I)"],
+  ["Import", "Import…", "the Import tab (Ctrl+Shift+I)"],
   ["Import", "Waiting for approval", "the Import tab › Waiting for approval"],
   ["Import", "Import history", "the Import tab › Import history"],
   ["Import", "Utilities…", "the Utilities tab"],
@@ -141,16 +143,16 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Review", "Location review", "the sidebar's Review › Location review"],
   ["Review", "Filter window…", "the filter bar's Filter button (Ctrl+F)"],
   ["Review", "Saved filters…", "the Albums tab: saved searches are smart albums now"],
-  ["Review", "Edit", "right-click a photo, the selection bar, or E"],
-  ["Review", "Underwater fix", "right-click a photo, the selection bar, or U"],
-  ["Review", "Compare side by side", "right-click a photo, the selection bar, or C"],
+  ["Review", "Edit", "right-click a photo (one or several), or E"],
+  ["Review", "Underwater fix", "right-click a photo (one or several), or U"],
+  ["Review", "Compare side by side", "right-click a photo (one or several), or C"],
   ["Review", "Set owner…", "right-click a photo › Set owner…"],
   ["Review", "Map", "the sidebar's Map, or M"],
-  ["Review", "Delete marked photos…", "Trash: right-click a photo, the selection bar, Del or Ctrl+Del"],
+  ["Review", "Delete marked photos…", "Trash: right-click a photo (one or several), Del or Ctrl+Del"],
   ["Review", "Delete vault", "Trash: the sidebar's Review › Trash › Delete vault"],
   ["Albums", "Album editor…", "the Albums tab"],
   ["Albums", "New album…", "the Albums tab's New album and New smart album"],
-  ["Albums", "Add to album…", "right-click a photo, the selection bar, or A"],
+  ["Albums", "Add to album…", "right-click a photo (one or several), or A"],
   ["Albums", "Save as album…", "the filter bar's Save as smart album"],
   ["Albums", "Export to a photo frame…", "the Albums tab's Export to a photo frame…, or an album's Set up export…"],
   ["Albums", "Export…", "right-click a photo › Export…"],
@@ -170,7 +172,8 @@ export function PhotoReview() {
   const [tabs, setTabs] = useState<ViewerTab[]>([]);
   const [activeTab, setActiveTab] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
-  const [folded, setFolded] = useState<Set<string>>(new Set());
+  /** D (Dates) with one photo: the details panel opens the date choice. */
+  const [datesToken, setDatesToken] = useState(0);
   const [large, setLarge] = useState<{ ids: number[]; start: number; back?: (last: number) => void } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dialog, setDialog] = useState<null | "keys">(null);
@@ -196,9 +199,10 @@ export function PhotoReview() {
   const pressed = useRef<number | null>(null);
 
   const filter = useMemo(() => combineFilters(view.nodeFilter, view.barFilter), [view.nodeFilter, view.barFilter]);
-  // Going into an album (or any other line, tab or search) opens every group again: folds last while you stay.
-  useEffect(() => setFolded(new Set()), [view.activeKey, view.title, activeTab]);
   const data = useGridData(filter, view.groupBy, view.newestFirst);
+  // Going into an album (or any other line, tab or search) starts the groups as View › When opened says
+  // (expanded unless collapsed was chosen; CC-071): folds last while you stay. Expand all / Collapse all above.
+  const folds = useGroupFolds(data.groups, "photos", [view.activeKey, view.title, activeTab]);
   // Photos that leave the view (deleted, restored, removed, imported over) leave the selection too.
   // After a photo's own change (a date set) a selection that leaves the view moves on to the next photo;
   // after a delete or other change it empties.
@@ -239,7 +243,7 @@ export function PhotoReview() {
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
   const act = albumSel ?? selection;
   const similar = useSimilar({ focusId: act.focus, selectedIds: targetIds(act), gridVersion: data.version, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }) });
-  // C12/C16 Edit view and Underwater fix: keys E and U, right-click and the selection bar (src/edit).
+  // C12/C16 Edit view and Underwater fix: keys E and U and right-click (src/edit).
   // Closing them goes back to the photo last shown, focused and in view (an album's grid gives its own way back).
   const editScreens = useEditScreens({ ids: targetIds(act), focus: act.focus, onChanged: changed, onReturn: (last) => !albumSel && setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last })) });
 
@@ -328,7 +332,6 @@ export function PhotoReview() {
         setActiveTab(id);
         setView(await viewFromTab(t));
         setSelection(t.selection.length ? { ...selectMany(t.selection), focus: t.scroll_anchor ?? t.selection[t.selection.length - 1] } : EMPTY_SELECTION);
-        grid.setStaged({});
       } catch (e) {
         fail(e, "Switching tab");
       }
@@ -399,7 +402,6 @@ export function PhotoReview() {
       else {
         setView(next);
         setSelection(EMPTY_SELECTION);
-        grid.setStaged({});
       }
     },
     [view, newTab, fail],
@@ -505,7 +507,11 @@ export function PhotoReview() {
     rotate: (ids) => rotate(ids),
     notBuilt,
     refresh: (ids) => void refreshPhotos(ids),
-    selectionButton: editScreens.selectionButton,
+    // D with one photo: the details panel (shown if it was hidden) opens its date choice
+    askDates: () => {
+      setShowDetails(true);
+      setDatesToken((t) => t + 1);
+    },
   };
   const albumScreens = useAlbumScreens({
     selectedIds: targetIds(act),
@@ -532,7 +538,7 @@ export function PhotoReview() {
   // Help: the ? at the top right, F1 in any window (src/help).
   const help = useHelp();
 
-  // The grid's controls (right-click, the selection bar, sizes, keys), shared with an album's photos.
+  // The grid's controls (right-click, sizes, keys), shared with an album's photos.
   const grid = usePhotoGridControls({
     actions: photoActions,
     selection,
@@ -542,7 +548,7 @@ export function PhotoReview() {
     filter,
     sort: sortFor(view.newestFirst),
   });
-  const { size, staged, setStaged, openLarge, nextIssue } = grid;
+  const { size, openLarge, nextIssue } = grid;
 
   // --- keys -------------------------------------------------------------------------------
   const keyState = useRef({ large, filterWindow, dialog, importView, albumTab: albumScreens.tabOpen });
@@ -550,12 +556,12 @@ export function PhotoReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .map-overlay, .ae-window")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .map-overlay, .ae-window, .modal-back")) return;
       const ctrl = e.ctrlKey || e.metaKey;
       let handled = true;
       if (ctrl && (e.key === "f" || e.key === "F")) setFilterWindow(true);
       else if (ctrl && (e.key === "k" || e.key === "K")) document.getElementById("search-box")?.focus();
-      else if (ctrl && (e.key === "i" || e.key === "I")) setImportView("start");
+      else if (ctrl && e.shiftKey && (e.key === "i" || e.key === "I")) setImportView("start");
       else if (st.albumTab) return; // the Albums tab's grid has its own keys: none reach the Photos grid behind it
       else if (!ctrl && e.key === "?") setDialog("keys");
       else if (!ctrl && (e.key === "m" || e.key === "M")) openMap(false);
@@ -659,6 +665,7 @@ export function PhotoReview() {
           <strong className="grid-title">{view.title}</strong>
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>
           <span className="spacer" />
+          {view.groupBy.length > 0 && <GroupFoldButtons folds={folds} />}
           <div className="view-bar" role="toolbar" aria-label="View">
             <ViewPicker
               open={groupPicker}
@@ -671,6 +678,8 @@ export function PhotoReview() {
               onNewestFirst={(n) => setView((v) => ({ ...v, newestFirst: n }))}
               onSubAlbums={(on) => setView((v) => (v.barFilter ? { ...v, barFilter: withSubAlbums(v.barFilter, on) } : v))}
               onShowMarks={setShowMarks}
+              groupsOpen={folds.choice}
+              onGroupsOpen={folds.setChoice}
               onSay={(t) => notify(t)}
             />
             {grid.sizeButtons}
@@ -721,18 +730,11 @@ export function PhotoReview() {
           <PhotoGrid
             data={data}
             selection={selection}
-            folded={folded}
+            folded={folds.folded}
             grouped={view.groupBy.length > 0}
             {...grid.gridProps}
             onOpen={(id) => openLarge(id)}
-            onFold={(k) =>
-              setFolded((f) => {
-                const n = new Set(f);
-                if (n.has(k)) n.delete(k);
-                else n.add(k);
-                return n;
-              })
-            }
+            onFold={folds.toggle}
             onSelectGroup={(g, on) => void onSelectGroup(g, on)}
             emptyState={
               <GridEmpty
@@ -749,19 +751,17 @@ export function PhotoReview() {
             }
           />
         </div>
-        {grid.selectionBar}
       </main>
       {showDetails && (
         <DetailsPanel
           ids={selectedIds}
           focus={selection.focus}
           marks={marks}
-          staged={staged}
-          onStage={setStaged}
           onOpenLarge={(id) => openLarge(id)}
           onNextIssue={() => void nextIssue()}
           onChanged={(ids) => void refreshPhotos(ids)}
           issueNav={issueNav}
+          datesToken={datesToken}
         />
       )}
       {large && (
@@ -771,6 +771,8 @@ export function PhotoReview() {
           marks={marks}
           onChanged={(ids) => void refreshPhotos(ids)}
           onDelete={(id) => deleteScreens.openDeleteMarked([id])}
+          onTitle={(id) => grid.openTitle([id])}
+          onFileInfo={(id) => grid.openFileInfo([id])}
           onClose={(last) => {
             setLarge(null);
             if (large.back) return large.back(last); // opened from the map: back to the map as it was

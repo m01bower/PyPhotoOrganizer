@@ -185,45 +185,50 @@ describe("large view", () => {
     expect(await within(large).findByText("Farmhouse at sunset")).toBeInTheDocument();
     expect(large).toHaveTextContent("Siena");
     expect(within(large).getByRole("button", { name: /Camera clock never set/ })).toBeInTheDocument();
+    // D opens the date choice in the details: this date question has nothing to choose from, so Enter the date
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
     });
-    expect(await within(large).findByRole("textbox", { name: "Correct date" })).toBeInTheDocument();
+    const issues = await within(large).findByRole("region", { name: "Issues" });
+    expect(await within(issues).findByRole("radio", { name: /Enter the date/ })).toBeChecked();
+    expect(within(issues).getByRole("textbox", { name: "The date" })).toBeInTheDocument();
     // the calendar keeps its keys: an arrow moves the day, never to the next photo
-    const picker = within(large).getByRole("textbox", { name: "Correct date" }).closest<HTMLElement>(".date-picker")!;
+    const picker = within(issues).getByRole("textbox", { name: "The date" }).closest<HTMLElement>(".date-picker")!;
     const days = within(picker).getByRole("grid", { name: "Days" });
     const cursor = days.querySelector<HTMLElement>('[data-cursor="true"]')!;
     cursor.focus();
     fireEvent.keyDown(cursor, { key: "ArrowRight" });
     expect(within(large).getByText("Farmhouse at sunset")).toBeInTheDocument();
-    expect(within(large).getByRole("textbox", { name: "Correct date" })).toBeInTheDocument();
+    expect(within(issues).getByRole("textbox", { name: "The date" })).toBeInTheDocument();
     expect(within(large).queryByRole("button", { name: "Open large" })).toBeNull();
   });
 });
 
-describe("selection bar", () => {
-  it("offers the selection's actions, and Correct date sets one date for all of them", async () => {
+describe("several photos chosen", () => {
+  it("right-click offers what the old selection bar had, and Correct date sets one date for all of them", async () => {
     engine.on("review/set_taken_date", () => ({ changed: 2, failed: [] }));
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     fireEvent.click(cell(1));
     fireEvent.click(cell(2), { ctrlKey: true });
-    const bar = await screen.findByRole("region", { name: "Selection" });
-    for (const name of [/Favourite/, /Red X/, /Underwater fix/, /Correct date/, /Add to album/, /More/, /Deselect/]) {
-      expect(within(bar).getByRole("button", { name })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+    fireEvent.contextMenu(cell(2));
+    const menu = await screen.findByRole("menu");
+    for (const name of [/Favourite/, /Mark for delete/, /Edit/, /Compare/, /Underwater fix/, /Correct date/, /Add to album/, /Delete marked/, /Deselect all/]) {
+      expect(within(menu).getByRole("button", { name })).toBeInTheDocument();
     }
-    fireEvent.click(within(bar).getByRole("button", { name: /Correct date/ }));
-    const pop = screen.getByRole("dialog", { name: "Correct date" });
+    fireEvent.click(within(menu).getByRole("button", { name: /Correct date/ }));
+    const pop = await screen.findByRole("dialog", { name: "Correct date for 2 photos" });
     fireEvent.click(within(pop).getByRole("button", { name: "Month" }));
     // drill up to the years from the months, then down: 2019, June
     fireEvent.click(within(pop).getByRole("button", { name: /choose another year/ }));
     fireEvent.change(within(pop).getByLabelText("Type a year"), { target: { value: "2019" } });
     fireEvent.click(within(pop).getByRole("gridcell", { name: "2019" }));
     fireEvent.click(within(pop).getByRole("gridcell", { name: "June 2019" }));
-    expect(within(pop).getByLabelText("The date")).toHaveValue("2019-06");
+    expect(within(pop).getByLabelText("Correct date")).toHaveValue("2019-06");
     // Esc in the calendar closes the calendar, not the box
     fireEvent.keyDown(within(pop).getByRole("gridcell", { name: "June 2019" }), { key: "Escape" });
-    expect(screen.getByRole("dialog", { name: "Correct date" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Correct date for 2 photos" })).toBeInTheDocument();
     fireEvent.click(within(pop).getByRole("button", { name: "Use June 2019 for 2 photos" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")).toEqual([{ photo_ids: [1, 2], date: { value: "2019-06", precision: "month" } }]));
     const details = screen.getByRole("complementary", { name: "Details" });

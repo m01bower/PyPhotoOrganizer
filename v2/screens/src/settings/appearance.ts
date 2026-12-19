@@ -91,3 +91,21 @@ export function saveTextSize(s: TextSize): void {
   write(TEXT_KEY, s);
   applyAppearance(readAccent(), s);
 }
+
+const TITLES_KEY = "pyphoto.titlesUnderPhotos";
+const titleListeners = new Set<() => void>();
+
+/** Show each photo's title under its thumbnail (CC-071; off unless turned on). Every grid hears a change at once. */
+export function readShowTitles(): boolean {
+  return read(TITLES_KEY) === "on";
+}
+
+export function saveShowTitles(on: boolean): void {
+  write(TITLES_KEY, on ? "on" : "off");
+  for (const fn of titleListeners) fn();
+}
+
+export function subscribeShowTitles(fn: () => void): () => void {
+  titleListeners.add(fn);
+  return () => titleListeners.delete(fn);
+}

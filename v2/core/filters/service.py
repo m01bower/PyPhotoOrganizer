@@ -91,7 +91,7 @@ RuleKind = Literal[
     "tag",               # tag_paths, include_below
     "camera",            # cameras (PhotoFields.camera)
     "import_session",    # session_ids
-    "text",              # text: words in title, caption or tags ("Tag or caption: sunset")
+    "text",              # text: words in title, caption or tags ("Title, caption or tag: sunset")
     "owner",             # person_ids: whose photos (CC-004, D-39); negate for "is not"
     "photo_ids",         # photo_ids: exactly these photos (CC-004; albums' check of filter albums)
     # CC-011: the filter window's Library line and its Date quality lines (Spec 3 review filters)
@@ -568,7 +568,7 @@ def find_photos(ctx: RequestContext, text: str, cursor: str | None = None,
     what you type").
     Outcome: words are matched to places, years, tags, albums, cameras and
     original folders, each becoming a chip ("Place: Italy", "Taken in 2019");
-    words that match nothing become one text chip ("Tag or caption: sunset").
+    words that match nothing become one text chip ("Title, caption or tag: sunset").
     The chips are joined with "and"; the filter is returned so a chip can be
     removed, the filter window opened, or Save as filter used.
     Errors: INVALID_INPUT (empty text).

@@ -2,13 +2,17 @@
  * The view choices above the grid (Spec 7, Grid; board PhotoReviewGroups; D-41: View choices are
  * buttons above the grid): one button, "View  By day, oldest first", opens a panel with Group by and
  * Then by (two levels at most) in the filter window's sections (When, Where, What, Marks, Date
- * quality), Order, Sub-albums and Marks on photos.
+ * quality), Order, Sub-albums, When opened (groups expanded or collapsed, CC-071), Marks on photos and
+ * Titles under photos (CC-071).
  */
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { GROUP_LEVEL_WORDS, GROUP_SECTIONS } from "../api/filters";
 import type { Filter, FilterRule, GroupLevel } from "../api/types";
 import { Popover } from "./Popover";
+import { useShowTitles } from "./PhotoCell";
+import { saveShowTitles } from "../settings/appearance";
+import type { GroupsOpen } from "../state/useGroupFolds";
 
 export interface ViewChoices {
   groupBy: GroupLevel[];
@@ -25,6 +29,9 @@ interface Props extends ViewChoices {
   onNewestFirst: (n: boolean) => void;
   onSubAlbums: (on: boolean) => void;
   onShowMarks: (on: boolean) => void;
+  /** Groups when this view is opened: all open (the standard) or all closed (CC-071). */
+  groupsOpen: GroupsOpen;
+  onGroupsOpen: (g: GroupsOpen) => void;
   /** A plain-words message (a choice that cannot apply here). */
   onSay: (text: string) => void;
 }
@@ -54,6 +61,7 @@ function Seg<T extends string | boolean>({ label, value, options, onPick }: { la
 
 export function ViewPicker(p: Props) {
   const [level, setLevel] = useState<0 | 1>(0);
+  const showTitles = useShowTitles();
   const current = p.groupBy[level];
 
   const choose = (lv: GroupLevel | null) => {
@@ -124,7 +132,17 @@ export function ViewPicker(p: Props) {
               options={[[true, "Included"], [false, "Not included"]]}
               onPick={(v) => (p.subAlbums === null ? p.onSay("Sub-albums apply when an album is shown: pick one in the sidebar first.") : p.onSubAlbums(v))}
             />
+            <Seg
+              label="When opened"
+              value={p.groupsOpen}
+              options={[["expanded", "Groups expanded"], ["collapsed", "Groups collapsed"]]}
+              onPick={(v) => {
+                p.onGroupsOpen(v);
+                if (!p.groupBy.length) p.onSay("This applies once the photos are in groups: choose Group by above.");
+              }}
+            />
             <Seg label="Marks" value={p.showMarks} options={[[true, "On photos"], [false, "Hidden"]]} onPick={p.onShowMarks} />
+            <Seg label="Titles" value={showTitles} options={[[true, "Under photos"], [false, "Hidden"]]} onPick={saveShowTitles} />
           </div>
         </Popover>
       )}

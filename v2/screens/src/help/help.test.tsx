@@ -118,7 +118,7 @@ describe("the pages", () => {
 
   it("the key list has the board's Review and compare keys, each one a real key of its window", () => {
     const words = KEYS.map(([k, w]) => `${k}: ${w}`);
-    for (const line of ["A, D, C: Approve, reject", "K, D, O: Keep, Trash, keep only this", "L: Leave this group for later", "Enter: Accept the suggested fix", "Ctrl+S: Write album changes", "Ctrl+Enter: Start the import"]) {
+    for (const line of ["A, X, D: Approve, reject", "K, X, O: Keep, Trash, keep only this", "L: Leave this group for later", "Enter: Accept the suggested fix", "Ctrl+S: Write album changes", "Ctrl+Enter: Start the import"]) {
       expect(words.some((w) => w.startsWith(line))).toBe(true);
     }
   });

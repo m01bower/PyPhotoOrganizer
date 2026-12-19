@@ -417,16 +417,6 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 /* The grid's X fades when pointed at; the large view's stays (the pointer rests on the photo there). */
 .cell:hover .red-x, .strip-cell:hover .red-x { opacity: 0.45; }
 
-.selection-bar {
-  display: flex;
-  flex-wrap: wrap; /* the photo actions (Edit, Compare, Underwater fix, Delete marked…) wrap on narrow windows */
-  align-items: center;
-  gap: 6px 10px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-
 /* Details panel */
 .details {
   grid-area: details;
@@ -786,7 +776,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .dates-check.ok svg { color: var(--green); }
 .popover.up { bottom: calc(100% + 6px); top: auto; }
 .correct-many { min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
-.selection-bar .btn.ghost { display: inline-flex; align-items: center; gap: 6px; }
 
 /* The close button of every window, dialog and panel (components/CloseButton): top right of the header. */
 .close-btn {
@@ -819,3 +808,42 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .tag-field { display: flex; flex-direction: column; gap: 10px; min-width: 420px; }
 .tag-field-input { font-size: 15px; min-height: 36px; }
 .tag-field-found { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* A photo's title under its thumbnail (View › Titles, CC-071): a readable strip along the bottom of the cell. */
+.cell-title { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 8px; font-size: 13px; line-height: 1.35; color: #fff; background: rgba(0, 0, 0, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; pointer-events: none; }
+.cell.titled .corner.bl, .cell.titled .corner.br { bottom: 28px; }
+
+/* Expand all / Collapse all over a grouped list (CC-071). */
+.group-folds { display: inline-flex; align-items: center; gap: 4px; }
+.group-folds .btn { min-height: 34px; }
+.group-choice { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; }
+.group-choice select { min-height: 34px; }
+
+/* Title and caption (CC-071): at the top of the details panel, and the Title & caption… window. */
+.title-fields { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 6px; }
+.text-in-place { width: 100%; background: transparent; border: 1px solid transparent; border-radius: var(--radius); padding: 5px 8px; color: var(--text); font: inherit; resize: vertical; }
+.text-in-place:hover { border-color: var(--line); }
+.text-in-place:focus { background: var(--surface-2); border-color: var(--accent); outline: none; }
+.text-in-place.title { font-size: 17px; font-weight: 700; }
+.text-in-place.caption { font-size: 14px; }
+.text-in-place.different::placeholder { font-style: italic; }
+.modal.title-dialog { width: min(620px, 94vw); }
+.title-dialog .field-label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.title-dialog .big-input { font-size: 16px; min-height: 40px; }
+.large-title { font-size: 15px; font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* All file information (CC-072): a large window of readable rows. */
+.modal.file-info { width: min(1100px, 96vw); height: min(88vh, 1000px); display: flex; flex-direction: column; }
+.file-info .modal-body { flex: 1; overflow: auto; }
+.fi-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.fi-name { font-size: 17px; }
+.fi-steps { display: inline-flex; align-items: center; gap: 6px; }
+.fi-find { display: inline-flex; align-items: center; gap: 6px; }
+.fi-find .input { min-width: 260px; min-height: 36px; font-size: 15px; }
+.fi-note { background: var(--surface-2); border-left: 4px solid var(--warn, #e3b341); padding: 8px 12px; border-radius: var(--radius); margin: 0 0 10px; }
+.fi-group { margin-bottom: 16px; }
+.fi-group h3 { font-size: 16px; margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.fi-rows { width: 100%; border-collapse: collapse; font-size: 15px; }
+.fi-rows th { text-align: left; font-weight: 600; width: 34%; padding: 4px 12px 4px 0; vertical-align: top; color: var(--text-2); word-break: break-word; }
+.fi-rows td { padding: 4px 0; word-break: break-word; white-space: pre-wrap; user-select: text; }
+.fi-rows tr:nth-child(even) { background: var(--surface-2); }

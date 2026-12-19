@@ -63,7 +63,7 @@ describe("Photo Review", () => {
     expect(screen.getByRole("button", { name: /Favourite/ })).toBeInTheDocument();
   });
 
-  it("click selects and the details panel follows; F, D and stars go to ratings", async () => {
+  it("click selects and the details panel follows; F, X and stars go to ratings", async () => {
     await start();
     fireEvent.click(cell(2));
     expect(cell(2)).toHaveAttribute("aria-selected", "true");
@@ -74,7 +74,7 @@ describe("Photo Review", () => {
     key("f");
     await waitFor(() => expect(engine.callsTo("ratings/toggle_favourite")).toEqual([{ photo_ids: [2] }]));
     await waitFor(() => expect(cell(2).querySelector('[title="Favourite"]')).not.toBeNull());
-    key("d");
+    key("x");
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [2] }]));
     key("4");
     await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toEqual([{ photo_ids: [2], rating: 4 }]));
@@ -91,17 +91,14 @@ describe("Photo Review", () => {
     expect(undo).toHaveAttribute("title", "Undo: 4 stars: 1 photo (Ctrl+Z)");
   });
 
-  it("ctrl and shift click select several; stars wait for Apply in the selection bar", async () => {
+  it("ctrl and shift click select several; stars go on all of them at once, with no bar under the grid", async () => {
     await start();
     fireEvent.click(cell(1));
     fireEvent.click(cell(3), { shiftKey: true });
     fireEvent.click(cell(5), { ctrlKey: true });
-    const bar = await screen.findByRole("region", { name: "Selection" });
-    expect(bar).toHaveTextContent("4 selected");
+    for (const id of [1, 2, 3, 5]) expect(cell(id)).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
     key("3");
-    expect(bar).toHaveTextContent("Change to 3 stars");
-    expect(engine.callsTo("ratings/set_rating")).toHaveLength(0);
-    fireEvent.click(within(bar).getByRole("button", { name: "Apply to 4 photos" }));
     await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toEqual([{ photo_ids: [1, 2, 3, 5], rating: 3 }]));
     // Favourite happens at once for the whole selection.
     key("f");
@@ -236,7 +233,7 @@ describe("Photo Review", () => {
     const bar = screen.getByRole("toolbar", { name: "View" });
     fireEvent.click(within(bar).getByRole("button", { name: /^View .*oldest first/ }));
     const panel = screen.getByRole("dialog", { name: "View" });
-    fireEvent.click(within(panel).getByRole("button", { name: "Hidden" }));
+    fireEvent.click(within(within(panel).getByRole("group", { name: "Marks" })).getByRole("button", { name: "Hidden" }));
     expect(cell(1).querySelector(".badge.rating")).toBeNull();
     fireEvent.click(within(panel).getByRole("button", { name: "Newest first" }));
     fireEvent.click(within(panel).getByRole("menuitemradio", { name: "Location" }));

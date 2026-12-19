@@ -1,10 +1,12 @@
 /**
  * The controls of a photo grid, shared by the Photos tab and the photos inside an album (the Albums
  * tab), so both grids behave alike:
- * - right-click a photo: the photo menu (PhotoMenu); right-click the empty grid: the next thumbnail size;
- * - the selection bar for two or more photos, with stars and colours waiting for Apply;
+ * - right-click a photo: the photo menu (PhotoMenu), the one menu for one photo or many (CC-071: the text bar
+ *   that came up under several chosen photos is gone; everything it had is in this menu);
+ *   right-click the empty grid: the next thumbnail size;
  * - the thumbnail sizes (the size buttons, Ctrl +, Ctrl − and Ctrl 0), kept on this device;
- * - the grid keys: arrows, Space, 0–5, F, D, E, U, R, C, A, N, Enter, Esc, Delete, Ctrl+A, Ctrl+Z.
+ * - the grid keys: arrows, Space, 0–5, F, X (red X), D (dates), T (tag), I (title and caption), E, U, R, C,
+ *   A, N, Esc, Delete, Ctrl+A, Ctrl+I (all file information), Ctrl+Z.
  * The photo screens themselves (Edit, Compare, Add to album, Delete marked, Set owner, Export) belong
  * to Photo Review; they act on the selection of the grid in front (PhotoActions).
  * A grid can add its own actions (an album's Remove from album) and its own meaning for Delete and Esc.
@@ -17,12 +19,12 @@ import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "../state/selection";
 import type { Marks } from "../state/useMarks";
-import type { Staged } from "./DetailsPanel";
 import { PhotoMenu, type MenuExtra } from "./Dialogs";
 import { CorrectDatesDialog } from "./CorrectDates";
 import { GRID_SIZES, type GridSize } from "./PhotoGrid";
-import { SelectionBar } from "./SelectionBar";
 import { TagDialog } from "./TagDialog";
+import { TitleDialog } from "./TitleCaption";
+import { FileInfoWindow } from "./FileInfoWindow";
 
 /** Every issue a photo can have: N goes to the next photo with one. */
 export const ALL_ISSUES = [
@@ -49,15 +51,14 @@ export interface PhotoActions {
   notBuilt: (what: string) => void;
   /** Photos changed (a date, a turn): load them again. */
   refresh: (ids: number[]) => void;
-  /** Buttons other screens add to the selection bar (Underwater fix). */
-  selectionButton?: ReactNode;
+  /** D with one photo chosen: its details panel opens the date choice (Another date, or Correct date).
+   * Without it (or with several photos), Correct date… opens for the chosen photos. */
+  askDates?: (id: number) => void;
 }
 
-/** An action a grid adds to the right-click menu and the selection bar. */
+/** An action a grid adds to the right-click menu. */
 export interface GridExtra extends MenuExtra {
   icon?: ReactNode;
-  /** In the right-click menu only, not on the selection bar. */
-  menuOnly?: boolean;
 }
 
 interface Options {
@@ -88,12 +89,15 @@ function readSize(key: string, fallback: GridSize): GridSize {
 export function usePhotoGridControls({ actions, selection, setSelection, order, openLargeIds, filter, sort, sizeKey = "pyphoto.gridSize", defaultSize = "medium", extras = [], onDelete, onEscape }: Options) {
   const { notify, fail } = useNotices();
   const [size, setSize] = useState<GridSize>(() => readSize(sizeKey, defaultSize));
-  const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   /** The photos Correct date… from the right-click menu acts on, while its window is open. */
   const [dating, setDating] = useState<number[] | null>(null);
   /** Tag… is open for these photos. */
   const [tagging, setTagging] = useState<number[] | null>(null);
+  /** Title & caption… is open for these photos. */
+  const [titling, setTitling] = useState<number[] | null>(null);
+  /** All file information is open on these photos. */
+  const [infoIds, setInfoIds] = useState<number[] | null>(null);
   const cols = useRef(4);
 
   /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
@@ -115,7 +119,6 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   const onPhotoClick = useCallback(
     (id: number, e: MouseEvent) => {
       setSelection((s) => clickSelect(s, id, order(), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey }));
-      setStaged({});
     },
     [order, setSelection],
   );
@@ -153,12 +156,20 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     }
   }, [filter, sort, order, selection.focus, setSelection, notify, fail]);
 
-  const applyStaged = useCallback(async () => {
-    const ids = [...selection.ids];
-    if (staged.rating !== undefined) await actions.marks.setRating(ids, staged.rating);
-    if (staged.colour !== undefined) await actions.marks.setColour(ids, staged.colour);
-    setStaged({});
-  }, [selection.ids, staged, actions.marks]);
+  /** D, and the menu's Correct date…: one photo opens its date choice in the details panel (as Another
+   * date or Correct date there); several photos, or no details panel, the Correct date… window. */
+  const dates = useCallback(
+    (ids: number[]) => {
+      if (!ids.length) return notify("Choose a photo first, then press D for its date.");
+      if (ids.length === 1 && actions.askDates) actions.askDates(ids[0]);
+      else setDating(ids);
+    },
+    [actions, notify],
+  );
+  const needOne = useCallback(
+    (what: string, run: (ids: number[]) => void) => (ids: number[]) => (ids.length ? run(ids) : notify(`Choose a photo first: click one in the grid, then choose ${what}.`)),
+    [notify],
+  );
 
   const onContextMenu = useCallback(
     (id: number, e: MouseEvent) => {
@@ -178,14 +189,13 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   };
 
   /** The grid's keys; true when the key was one of them (its default is then prevented). */
-  const latest = useRef({ selection, staged, actions, openLarge, nextIssue, applyStaged, changeSize, order, extras, onDelete, onEscape, setSelection });
-  latest.current = { selection, staged, actions, openLarge, nextIssue, applyStaged, changeSize, order, extras, onDelete, onEscape, setSelection };
+  const latest = useRef({ selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne });
+  latest.current = { selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne };
   const handleKey = useCallback((e: KeyboardEvent): boolean => {
     const st = latest.current;
     const a = st.actions;
     const ctrl = e.ctrlKey || e.metaKey;
     const ids = targetIds(st.selection);
-    const many = st.selection.ids.size > 1;
     const select = st.setSelection;
     if (e.key === "Delete") {
       // Delete and Ctrl+Delete: never without a window that asks first
@@ -199,6 +209,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       if (e.key === "+" || e.key === "=") st.changeSize(1);
       else if (e.key === "-" || e.key === "_") st.changeSize(-1);
       else if (e.key === "0") st.changeSize(0);
+      else if ((e.key === "i" || e.key === "I") && !e.shiftKey && !e.altKey) st.needOne("All file information", setInfoIds)(ids);
       // Ctrl+Z: the app's undo history takes back the newest change (state/notices.tsx), marks included.
       else if (e.key === "a" || e.key === "A") select(selectMany(st.order()));
       else handled = false;
@@ -207,62 +218,28 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     else if (e.key === "ArrowDown") select((s) => moveFocus(s, st.order(), cols.current, e.shiftKey));
     else if (e.key === "ArrowUp") select((s) => moveFocus(s, st.order(), -cols.current, e.shiftKey));
     else if (e.key === "Escape") {
-      const waiting = st.staged.rating !== undefined || st.staged.colour !== undefined;
-      if (st.onEscape && !st.selection.ids.size && !waiting) st.onEscape();
-      else {
-        select(EMPTY_SELECTION);
-        setStaged({});
-      }
-    } else if (e.key === " ") st.openLarge();
-    else if (/^[0-5]$/.test(e.key)) {
-      if (many) setStaged({ ...st.staged, rating: Number(e.key) });
-      else void a.marks.setRating(ids, Number(e.key));
-    } else if (e.key === "f" || e.key === "F") void a.marks.toggleFavourite(ids);
-    else if (e.key === "d" || e.key === "D") void a.marks.toggleRedX(ids);
+      if (st.onEscape && !st.selection.ids.size) st.onEscape();
+      else select(EMPTY_SELECTION);
+    } else if (e.altKey) handled = false;
+    else if (e.key === " ") st.openLarge();
+    else if (/^[0-5]$/.test(e.key)) void a.marks.setRating(ids, Number(e.key)); // every chosen photo at once, with Undo
+    else if (e.key === "f" || e.key === "F") void a.marks.toggleFavourite(ids);
+    else if (e.key === "x" || e.key === "X") void a.marks.toggleRedX(ids);
+    else if (e.key === "d" || e.key === "D") st.dates(ids);
+    else if (e.key === "t" || e.key === "T") st.needOne("Tag…", setTagging)(ids);
+    else if (e.key === "i" || e.key === "I") st.needOne("Title & caption…", setTitling)(ids);
     else if (e.key === "n" || e.key === "N") void st.nextIssue();
     else if (e.key === "e" || e.key === "E") a.openEdit();
     else if (e.key === "u" || e.key === "U") a.openUnderwater();
     else if (e.key === "r" || e.key === "R") a.rotate(ids);
     else if (e.key === "c" || e.key === "C") a.compare();
     else if (e.key === "a" || e.key === "A") a.addToAlbum();
-    else if (e.key === "Enter" && many && (st.staged.rating !== undefined || st.staged.colour !== undefined)) void st.applyStaged();
     else handled = false;
     if (handled) e.preventDefault();
     return handled;
   }, []);
 
-  const selectedIds = [...selection.ids];
   const ctxIds = targetIds(selection);
-
-  const selectionBar =
-    selection.ids.size >= 2 ? (
-      <SelectionBar
-        ids={selectedIds}
-        staged={staged}
-        extra={
-          <>
-            {actions.selectionButton}
-            {extras.filter((x) => !x.menuOnly).map((x) => (
-              <button key={x.label} className="btn ghost" onClick={x.run}>
-                {x.icon} {x.label}
-                {x.keys && <span className="kbd">{x.keys}</span>}
-              </button>
-            ))}
-          </>
-        }
-        onFavourite={() => void actions.marks.toggleFavourite(selectedIds)}
-        onRedX={() => void actions.marks.toggleRedX(selectedIds)}
-        onAddToAlbum={actions.addToAlbum}
-        onEdit={actions.openEdit}
-        onCompare={actions.compare}
-        onDeleteMarked={() => actions.deleteMarked(selectedIds)}
-        onMore={(x, y) => setMenu({ x, y })}
-        onDeselect={() => setSelection(EMPTY_SELECTION)}
-        onCancelStaged={() => setStaged({})}
-        onApply={() => void applyStaged()}
-        onChanged={actions.refresh}
-      />
-    ) : null;
 
   const menuElement = (
     <>
@@ -282,12 +259,15 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         addToAlbum: actions.addToAlbum,
         deleteMarked: () => actions.deleteMarked(ctxIds),
         notBuilt: actions.notBuilt,
-        correctDate: () => setDating(ctxIds),
+        correctDate: () => dates(ctxIds),
         edit: actions.openEdit,
         underwater: actions.openUnderwater,
         compare: actions.compare,
         rotate: () => actions.rotate(ctxIds),
         tag: () => setTagging(ctxIds),
+        titleCaption: () => setTitling(ctxIds),
+        fileInfo: () => setInfoIds(ctxIds),
+        deselect: () => setSelection(EMPTY_SELECTION),
         setOwner: actions.setOwner,
         exportPhotos: actions.exportPhotos,
         more: extras,
@@ -295,6 +275,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     />
       )}
       {tagging && <TagDialog ids={tagging} onClose={() => setTagging(null)} onDone={(ids) => actions.refresh(ids)} />}
+      {titling && <TitleDialog ids={titling} onClose={() => setTitling(null)} onDone={(ids) => actions.refresh(ids)} />}
+      {infoIds && <FileInfoWindow ids={infoIds} onClose={() => setInfoIds(null)} />}
     </>
   );
 
@@ -313,18 +295,18 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   return {
     size,
     changeSize,
-    staged,
-    setStaged,
     openLarge,
     nextIssue,
-    applyStaged,
     handleKey,
+    /** D's date choice, for the large view and other screens on these photos. */
+    dates,
+    openTitle: (ids: number[]) => setTitling(ids),
+    openFileInfo: (ids: number[]) => setInfoIds(ids),
     openMenu: (x: number, y: number) => setMenu({ x, y }),
     /** Props for PhotoGrid. */
     gridProps: { size, showMarks: actions.showMarks, onPhotoClick, onContextMenu, onColumns: (c: number) => (cols.current = c) },
     /** Props for the element around the grid: right-click between photos changes the size. */
     areaProps: { onContextMenu: onAreaContextMenu },
-    selectionBar,
     menu: menuElement || correctDates ? <>{menuElement}{correctDates}</>: null,
     sizeButtons,
   };

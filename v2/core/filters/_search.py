@@ -76,7 +76,7 @@ def read_words(text: str) -> list[SearchChip]:
             i += 1
     if leftover:
         text = " ".join(leftover)
-        chips.append({"label": f"Tag or caption: {text}", "rule": rule("text", text=text)})
+        chips.append({"label": f"Title, caption or tag: {text}", "rule": rule("text", text=text)})
     return chips
 
 

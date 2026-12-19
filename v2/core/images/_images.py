@@ -389,3 +389,6 @@ def set_thumbnail_cache_limit(ctx: RequestContext, limit_mb: int) -> ThumbnailCa
         db.write(record)
         _cache.evict(db)
     return get_thumbnail_cache(ctx)
+
+
+from core.images._fileinfo import get_file_info  # noqa: E402,F401  All file information (CC-072)

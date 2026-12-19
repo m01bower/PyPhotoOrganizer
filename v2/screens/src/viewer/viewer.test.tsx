@@ -132,7 +132,7 @@ describe("Open in its own window", () => {
     photoStore.put([photo(2)]);
     render(
       <NoticeProvider>
-        <DetailsPanel ids={[2]} focus={2} marks={marks} staged={{}} onStage={() => undefined} onNextIssue={() => undefined} onChanged={() => undefined} onOpenLarge={() => undefined} />
+        <DetailsPanel ids={[2]} focus={2} marks={marks} onNextIssue={() => undefined} onChanged={() => undefined} onOpenLarge={() => undefined} />
       </NoticeProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Open in its own window" }));

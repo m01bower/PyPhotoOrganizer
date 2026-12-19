@@ -3,14 +3,12 @@
  * - openEdit(): key E and Actions › Edit, on the focused photo (the selection, one after another);
  * - openUnderwater(): key U and Actions › Underwater fix, on the selection or the focused photo's dive;
  * - element: the open window, rendered once at the end of Photo Review;
- * - selectionButton: "Underwater fix U" for the selection bar (board UnderwaterStart).
  * The callbacks never change, so Photo Review's key handler can hold them.
  * On closing, the grid goes back to the photo last shown (onReturn, or the way back the opener gave:
  * an album's grid), focused and in view, wherever it was in the grid.
  * An edit screen that fails to draw never leaves a dead window: it says so, with the way back
  * (saved changes are in the engine already), and the error goes to the app's log.
  */
-import { Waves } from "lucide-react";
 import { Component, useCallback, useRef, useState, type ReactNode } from "react";
 import { call } from "../api/client";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -135,11 +133,5 @@ export function useEditScreens({ ids, focus, onChanged, onReturn }: Options) {
     </EditFailed>
   );
 
-  const selectionButton = (
-    <button className="btn ghost" onClick={openUnderwater} title="Fix the colours of underwater photos">
-      <Waves size={14} aria-hidden="true" /> Underwater fix <span className="kbd">U</span>
-    </button>
-  );
-
-  return { openEdit, openUnderwater, element, selectionButton };
+  return { openEdit, openUnderwater, element };
 }

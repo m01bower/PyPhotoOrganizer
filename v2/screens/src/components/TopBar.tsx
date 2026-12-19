@@ -5,7 +5,7 @@
  * - the search field (Ctrl+K);
  * - the status line: what just happened, in one slim line in the space kept for it (state/notices.tsx);
  * - far right: Utilities, Undo (the newest change; Ctrl+Z), a gear for Settings and ? for Help.
- * Everything else is where you use it: right-click on a photo, the selection bar, the sidebar and
+ * Everything else is where you use it: right-click on a photo, the sidebar and
  * the keys (see TOP_BAR_HOMES in PhotoReview.tsx). The tab whose place is open is shown as chosen.
  */
 import { useEffect, useRef, useState } from "react";

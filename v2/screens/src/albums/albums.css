@@ -218,3 +218,15 @@
 .al-pick-line .al-pick { flex: 1; min-width: 0; min-height: 32px; }
 .al-pick.cannot .al-pick-name { color: var(--muted); }
 .al-pick-folders { max-height: none; margin: 0; }
+
+/* The one tree picker (PickTree, CC-071): Move to album folder… and Add to album…, like the left panel's tree. */
+.pick-tree { list-style: none; margin: 0; padding: 0; }
+.pick-line { display: flex; align-items: center; gap: 2px; }
+.pick-arrow { flex: none; width: 36px; height: 40px; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; color: var(--text-2); border-radius: var(--radius); padding: 0; cursor: pointer; }
+button.pick-arrow:hover { background: var(--surface-3); color: var(--text); }
+.pick-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; font-size: 15px; background: none; border: none; border-left: 3px solid transparent; border-radius: var(--radius); color: var(--text); text-align: left; cursor: pointer; }
+.pick-row:hover { background: var(--surface-3); }
+.pick-row.on { background: var(--accent-soft); border-left-color: var(--accent); font-weight: 700; }
+.pick-row.muted-line .pick-name { color: var(--muted); }
+.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-note { flex: none; color: var(--muted); font-size: 13px; }

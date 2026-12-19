@@ -711,12 +711,13 @@ describe("Underwater fix", () => {
     expect(await within(view).findByText(/depth map is not ready yet/)).toBeInTheDocument();
   });
 
-  it("opens from the selection bar, and lists the fix under What you changed with its water type", async () => {
+  it("opens from the right-click menu on several photos, and lists the fix under What you changed with its water type", async () => {
     underwaterEngine();
     await start();
     fireEvent.click(cell(1));
     fireEvent.click(cell(2), { shiftKey: true });
-    fireEvent.click(within(screen.getByRole("region", { name: "Selection" })).getByRole("button", { name: /Underwater fix/ }));
+    fireEvent.contextMenu(cell(2));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: /Underwater fix/ }));
     const view = await screen.findByRole("dialog", { name: "Underwater fix" });
     expect(await within(view).findByText(/2 photos fixed/)).toBeInTheDocument();
     fireEvent.click(within(view).getByRole("button", { name: "Touch up IMG_1001.jpg" }));

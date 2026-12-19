@@ -6,7 +6,7 @@
  * With several photos selected it counts each kind and can apply all the suggested dates at once.
  */
 import { Check, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
 import { issueSeriousness, issueWords, plainDate, sortIssues } from "../api/filters";
 import type { DateAnswer, DateFlag, DateReview, PhotoDetail, TakenDate } from "../api/types";
@@ -18,7 +18,7 @@ import { IPhoneIssue } from "./IPhoneIssue";
 import { openStack } from "../similar/stacks";
 import { waitingLevel } from "./PhotoCell";
 
-const DATE_ISSUES = new Set([
+export const DATE_ISSUES = new Set([
   "no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date", "batch_stamped_time",
   "stale_sidecar", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "date_waiting",
 ]);
@@ -60,6 +60,8 @@ interface SingleProps {
   onChanged: (ids: number[]) => void;
   onNext: () => void;
   nav?: IssueNav | null;
+  /** Changes when D (Dates) is pressed: the date question opens on Another date (or Enter the date). */
+  otherToken?: number;
 }
 
 /** The box's heading for each kind of date question (Spec 7, Issues box). */
@@ -109,7 +111,7 @@ export function enteredAnswer(unit: Unit, value: string): DateAnswer | null {
   return /^\d{4}-\d\d-\d\d$/.test(value) ? { value, precision: "day" } : null;
 }
 
-export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
+export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: SingleProps) {
   const { fail, notify } = useNotices();
   const issues = sortIssues(detail.issues);
   const id = detail.summary.photo_id;
@@ -121,6 +123,9 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
   const [unit, setUnit] = useState<Unit>("day");
   const [entered, setEntered] = useState("");
   const [fixed, setFixed] = useState<string | null>(null);
+  /** D was pressed: open Another date once the suggestions are in. */
+  const wantOther = useRef(false);
+  const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setShown(null);
@@ -139,13 +144,25 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
         if (!live) return;
         setReview(r);
         const suggested = r.answers.findIndex((a) => a.is_suggestion);
-        setChoice(suggested >= 0 ? `a${suggested}` : r.answers.length ? "a0" : "enter");
+        if (wantOther.current) {
+          wantOther.current = false;
+          setChoice(r.answers.length ? "other" : "enter");
+        } else setChoice(suggested >= 0 ? `a${suggested}` : r.answers.length ? "a0" : "enter");
       })
       .catch((e) => live && setReviewError(e?.plain ?? String(e)));
     return () => {
       live = false;
     };
   }, [id, worst]);
+
+  // D (Dates): the same choice as clicking Another date, the box brought into view.
+  useEffect(() => {
+    if (!otherToken) return;
+    boxRef.current?.scrollIntoView?.({ block: "nearest" });
+    if (review) setChoice(review.answers.length ? "other" : "enter");
+    else wantOther.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otherToken]);
 
   if (!worst) return null;
   const tone = issueSeriousness(worst);
@@ -262,7 +279,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
   const question = isDate ? (nothingSays ? "Do you know the date?" : review?.question) : null;
 
   return (
-    <div className={`issues-box ${tone}`} role="region" aria-label="Issues">
+    <div ref={boxRef} className={`issues-box ${tone}`} role="region" aria-label="Issues">
       {head}
       <div className="issues-title">{title}</div>
       {why && <div className="issues-why">{why}</div>}
@@ -416,7 +433,7 @@ export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
       const withIssues: number[] = [];
       const withDateIssues: number[] = [];
       for (const d of details) {
-        if (!d) continue;
+        if (!d?.summary) continue;
         // A date waiting in Quick review or Needs review is a date question too, with or without an issue.
         const waiting = waitingLevel(d.summary) !== null;
         if (waiting || d.issues.some((i) => DATE_ISSUES.has(i))) withDateIssues.push(d.summary.photo_id);

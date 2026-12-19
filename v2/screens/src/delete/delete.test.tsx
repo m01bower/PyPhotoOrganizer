@@ -418,9 +418,9 @@ describe("in Photo Review", () => {
     key("Delete");
     expect(await screen.findByRole("listitem", { name: "IMG_1002.jpg: delete" })).toBeInTheDocument();
     expect(engine.callsTo("ratings/delete_red_x_photos")).toEqual([]);
-    // Keys inside the window stay there: D does not mark a photo in the grid.
+    // Keys inside the window stay there: X does not mark a photo in the grid.
     act(() => {
-      screen.getByRole("dialog", { name: "Trash" }).dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      screen.getByRole("dialog", { name: "Trash" }).dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
     });
     expect(engine.callsTo("ratings/toggle_red_x")).toEqual([]);
   });

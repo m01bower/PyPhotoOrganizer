@@ -298,20 +298,23 @@ describe("every item of the old menus has a home", () => {
     expect(COMMAND_HOMES[command]).toMatch(/sidebar/);
   });
 
-  it.each(Object.keys(BY_ITEM))("%s is on right-click and the selection bar", async (name) => {
+  it.each(Object.keys(BY_ITEM))("%s is on right-click, for one photo and for several", async (name) => {
     await start();
     fireEvent.contextMenu(cell(1));
     expect(within(document.querySelector(".popover.context") as HTMLElement).getByRole("button", { name: BY_ITEM[name] })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.click(cell(1));
     fireEvent.click(cell(2), { ctrlKey: true });
-    const bar = screen.getByRole("region", { name: "Selection" });
-    for (const b of [/^Edit/, /^Compare/, /^Underwater fix/, /^Add to album/, /^Delete marked/]) expect(within(bar).getByRole("button", { name: b })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+    fireEvent.contextMenu(cell(2));
+    const menu = document.querySelector(".popover.context") as HTMLElement;
+    expect(menu).toHaveTextContent("2 photos");
+    for (const b of [BY_ITEM[name], /^Edit/, /^Compare/, /^Underwater fix/, /^Add to album/, /^Delete marked/]) expect(within(menu).getByRole("button", { name: b })).toBeInTheDocument();
   });
 
-  it("Ctrl+F still opens the filter window, M the map's command, Ctrl+I the Import tab", async () => {
+  it("Ctrl+F still opens the filter window, M the map's command, Ctrl+Shift+I the Import tab", async () => {
     await start();
-    key("i", true);
+    act(() => void fireEvent.keyDown(window, { key: "I", ctrlKey: true, shiftKey: true }));
     expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
     expect(tab("Import")).toHaveAttribute("aria-current", "page");
     fireEvent.click(tab("Photos"));

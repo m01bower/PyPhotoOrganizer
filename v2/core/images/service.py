@@ -71,6 +71,33 @@ class VideoFile(TypedDict):
     media_type: str          # "video/mp4", "video/quicktime", "video/webm", ... from the file's type
 
 
+class FileInfoRow(TypedDict):
+    """One field of a file, as All file information shows it (CC-072): ExifTool's field name and its value
+    in words (binary data as "(binary data, N bytes)", never its bytes)."""
+    name: str
+    value: str
+
+
+class FileInfoGroup(TypedDict):
+    """The fields of one family under a plain heading ("Camera (EXIF)", "GPS", "Sidecar: IMG_1.xmp ...").
+    family is ExifTool's family name ("EXIF", "GPS", "IPTC", "XMP", "MakerNotes", "QuickTime", "File",
+    "Composite", ...) or "Sidecar"."""
+    heading: str
+    family: str
+    rows: list[FileInfoRow]
+
+
+class FileInfo(TypedDict):
+    """Every metadata field of a photo's or video's file (CC-072). from_file: read just now from the file;
+    False when the file could not be read (its disk not connected) and the groups are what was read at import,
+    with note saying why in plain words. No path of the file or its folder is ever given."""
+    photo_id: PhotoId
+    file_name: str
+    from_file: bool
+    note: str | None
+    groups: list[FileInfoGroup]
+
+
 class ThumbnailCacheInfo(TypedDict):
     """This machine's thumbnail cache."""
     used_bytes: int
@@ -137,6 +164,25 @@ def get_video(ctx: RequestContext, photo_id: PhotoId) -> VideoFile:
     EXTERNAL_FAILED (the file is not there now: its disk is not connected).
     """
     return _impl().get_video(ctx, photo_id)
+
+
+@contract
+def get_file_info(ctx: RequestContext, photo_id: PhotoId) -> FileInfo:
+    """Every metadata field in a photo's or video's file: All file information (Ctrl+I, CC-072).
+
+    Why: the details panel shows the dates and a few fields; the operator also
+    wants to inspect everything a file says (EXIF, IPTC, XMP, GPS, maker notes,
+    QuickTime) and what its sidecars said.
+    Outcome: the photo's current file (the archive copy, the delete vault copy,
+    or the staging copy while it waits) read now with ExifTool, strictly read
+    only (nothing is written, its dates are left alone), grouped by family under
+    plain headings, then one group per sidecar as read at import. When the file
+    cannot be read (its disk not connected, no location on this computer,
+    ExifTool missing) the groups are what was read from it at import, and note
+    says so. Never a path.
+    Errors: NOT_FOUND (no such photo, or erased), INVALID_INPUT (not a photo ID).
+    """
+    return _impl().get_file_info(ctx, photo_id)
 
 
 @contract

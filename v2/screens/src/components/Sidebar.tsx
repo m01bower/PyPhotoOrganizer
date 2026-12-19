@@ -579,7 +579,7 @@ export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged
         });
         done();
       } catch (e) {
-        fail(e, "Move to folder");
+        fail(e, "Move to album folder");
       }
     },
     [notify, fail, onChanged],

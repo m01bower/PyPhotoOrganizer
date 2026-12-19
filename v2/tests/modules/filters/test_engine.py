@@ -330,7 +330,7 @@ def test_tree_shapes(photos_db, ctx):
 
 def test_search_reads_phrases(photos_db, ctx):
     found_ = filters.find_photos(ctx, "best of spain 2020 beach")
-    assert [c["label"] for c in found_["chips"]] == ["Album: Best of Spain", "Taken in 2020", "Tag or caption: beach"]
+    assert [c["label"] for c in found_["chips"]] == ["Album: Best of Spain", "Taken in 2020", "Title, caption or tag: beach"]
     assert [p["photo_id"] for p in found_["photos"]["items"]] == [1]
     s = filters.find_search_suggestions(ctx, "spa")["items"]
     assert ("Place: Spain", 2) in [(x["label"], x["count"]) for x in s]

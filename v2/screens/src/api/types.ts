@@ -938,6 +938,28 @@ export interface FieldValue {
   value: string | null;
 }
 
+/** Every metadata field of a photo's or video's file (CC-072). from_file: read just now from the file; False when the file could not be read (its disk not connected) and the groups are what was read at import, with note saying why in plain words. No path of the file or its folder is ever given. */
+export interface FileInfo {
+  photo_id: number;
+  file_name: string;
+  from_file: boolean;
+  note: string | null;
+  groups: FileInfoGroup[];
+}
+
+/** The fields of one family under a plain heading ("Camera (EXIF)", "GPS", "Sidecar: IMG_1.xmp ..."). family is ExifTool's family name ("EXIF", "GPS", "IPTC", "XMP", "MakerNotes", "QuickTime", "File", "Composite", ...) or "Sidecar". */
+export interface FileInfoGroup {
+  heading: string;
+  family: string;
+  rows: FileInfoRow[];
+}
+
+/** One field of a file, as All file information shows it (CC-072): ExifTool's field name and its value in words (binary data as "(binary data, N bytes)", never its bytes). */
+export interface FileInfoRow {
+  name: string;
+  value: string;
+}
+
 export interface FilenameTemplate {
   template: string;
   placeholders: string[];
@@ -1712,6 +1734,8 @@ export interface PhotoSummary {
   has_issue: boolean;
   is_edited: boolean;
   stack_id: number | null;
+  title?: string | null;
+  caption?: string | null;
 }
 
 export interface PhotoTag {
@@ -2908,6 +2932,8 @@ export interface ApiFunctions {
   "filters/update_saved_filter": { params: { filter_id: number; name?: string | null; filter?: Filter | null; description?: string | null; group_by?: GroupLevel[] | null; sort?: SortKey[] | null }; result: SavedFilterSaved };
   /** Keep a tab's filter, grouping, sort, selection, scroll position, pin or place. */
   "filters/update_viewer_tab": { params: { tab_id: number; changes: ViewerTabChange }; result: ViewerTab };
+  /** Every metadata field in a photo's or video's file: All file information (Ctrl+I, CC-072). */
+  "images/get_file_info": { params: { photo_id: number }; result: FileInfo };
   /** A photo drawn at screen size for the large view, or at full size when zooming in. */
   "images/get_image": { params: { photo_id: number; size?: "screen" | "full" }; result: ImageData };
   /** A photo's thumbnail at a grid, strip or phone size. */
@@ -3310,6 +3336,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "filters/list_saved_filters",
   "filters/list_tree_nodes",
   "filters/list_viewer_tabs",
+  "images/get_file_info",
   "images/get_thumbnail_address",
   "images/get_thumbnail_cache",
   "imports/get_import_session",

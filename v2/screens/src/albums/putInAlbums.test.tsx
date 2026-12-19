@@ -111,7 +111,7 @@ describe("the photo menu", () => {
     render(<App />);
     const cell = await screen.findByRole("gridcell", { name: /IMG_1001/ });
     fireEvent.contextMenu(cell);
-    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: "Tag…" }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: /^Tag…/ }));
     const dialog = await screen.findByRole("dialog", { name: "Tag" });
     const field = within(dialog).getByLabelText("Tag to add");
     fireEvent.change(field, { target: { value: "Trips › Italy" } });

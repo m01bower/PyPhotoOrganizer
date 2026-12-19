@@ -2,19 +2,23 @@
  * The details panel on the right (Spec 7, Details panel): boxed, folding sections that follow the
  * selected photo. Issues (only with an issue), Preview, Dates, Marks, Quick edits, Location, Tags,
  * Albums, then Copies and File and camera folded with a summary in the heading.
- * Several photos selected: a short version; stars and colours wait for Apply (the selection bar),
- * Favourite and Red X happen at once.
+ * The title and caption sit at the top (CC-071): click and type.
+ * Several photos selected: a short version; the title, caption, stars, colours, Favourite and Red X go on
+ * all of them at once, each with Undo.
+ * "All file information…" shows every field in the photo's file (CC-072).
  */
+import { TitleFields } from "./TitleCaption";
+import { FileInfoWindow } from "./FileInfoWindow";
 import { tagPathOf, tagShown } from "./TagDialog";
 import { Check, Eye, ExternalLink, Waves, Heart, Maximize2, MousePointerClick, Pencil, Plus, RotateCw, Ruler, Star, Wand2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
-import { COLOURS, plainDate } from "../api/filters";
-import type { ColourLabel, DateFound, EditList, PhotoAlbum, PhotoDetail, TakenDate } from "../api/types";
+import { COLOURS, plainDate, sortIssues } from "../api/filters";
+import type { ColourLabel, DateFound, EditList, PhotoAlbum, PhotoDetail, PhotoSummary, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
-import { IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from "./IssuesBox";
+import { DATE_ISSUES, IssuesBox, IssuesSummary, parseAnswer, takenWords, type IssueNav } from "./IssuesBox";
 import { COLOUR_HEX, LEVEL_NAMES, waitingLevel } from "./PhotoCell";
 import { Section } from "./Section";
 import { DatePicker, type DatePrecision } from "./DatePicker";
@@ -23,17 +27,10 @@ import { PhotoFileLinks } from "./OpenFiles";
 import { openOwnWindow } from "../viewer/ownWindow";
 import { stackStore } from "../similar/stacks";
 
-export interface Staged {
-  rating?: number;
-  colour?: ColourLabel | null;
-}
-
 interface Props {
   ids: number[];
   focus: number | null;
   marks: Marks;
-  staged: Staged;
-  onStage: (s: Staged) => void;
   onOpenLarge: (id: number) => void;
   onNextIssue: () => void;
   /** Photos whose details changed in the engine (a date fixed): reload them. */
@@ -43,8 +40,9 @@ interface Props {
   issueNav?: IssueNav | null;
   /** In the large view: no preview, marks or quick edits (the view's own bars hold them). */
   inLarge?: boolean;
-  /** Changes when Correct date is asked for from outside (the large view's C): opens the date box. */
-  correctToken?: number;
+  /** Changes when the date choice is asked for from outside (D in the grid and the large view): a date
+   * question in the Issues box opens on Another date; otherwise Correct date opens in the Dates section. */
+  datesToken?: number;
 }
 
 /** Run a Photo Review command (COMMAND_HOMES) from a button here: it acts on the selection. */
@@ -177,6 +175,12 @@ function ManyDates({ ids }: { ids: number[] }) {
   );
 }
 
+/** The value every one of these photos shares, or undefined when they differ. */
+function sameOf<T>(ids: number[], get: (p: PhotoSummary) => T): T | undefined {
+  const values = new Set(ids.map((id) => { const p = photoStore.get(id); return p ? get(p) : undefined; }));
+  return values.size === 1 ? [...values][0] : undefined;
+}
+
 /** The photo's date as the date picker's starting value: as exact as the date is, a time kept to its day. */
 function startDate(t: TakenDate | null | undefined): { value: string; precision: DatePrecision } {
   if (!t) return { value: "", precision: "day" };
@@ -185,7 +189,7 @@ function startDate(t: TakenDate | null | undefined): { value: string; precision:
   return { value: t.value.slice(0, 10), precision: "day" };
 }
 
-export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, correctToken }: Props) {
+export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, datesToken }: Props) {
   usePhotoStoreVersion();
   const { notify, fail } = useNotices();
   const single = ids.length <= 1 ? (ids[0] ?? focus) : null;
@@ -198,6 +202,11 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   const [dateText, setDateText] = useState("");
   const [datePrecision, setDatePrecision] = useState<DatePrecision>("day");
   const [zoomed, setZoomed] = useState(false);
+  /** D asked for the date choice: waits for the photo's details, then opens it. */
+  const [askDates, setAskDates] = useState(0);
+  /** Passed to the Issues box: its date question opens on Another date. */
+  const [otherToken, setOtherToken] = useState(0);
+  const [infoOpen, setInfoOpen] = useState(false);
   const quickEdit = useQuickEdits(onChanged);
   // A stack decided, undone or changed elsewhere: the photo's issues (and its Compare N) are asked again.
   const stacks = useSyncExternalStore(stackStore.subscribe, stackStore.getVersion);
@@ -205,6 +214,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   useEffect(() => {
     setCorrecting(false);
     setZoomed(false);
+    setOtherToken(0);
     if (single === null) {
       setDetail(null);
       return;
@@ -226,18 +236,25 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
     };
   }, [single, refresh, stacks]);
 
-  // After the photo's own reset above, so a Correct date asked for on opening stays open.
+  // After the photo's own reset above, so a date choice asked for on opening stays open.
   useEffect(() => {
-    if (correctToken) {
-      setCorrecting(true);
-      if (!dateText) {
-        const start = startDate(photoStore.get(single ?? -1)?.taken);
-        setDateText(start.value);
-        setDatePrecision(start.precision);
-      }
+    if (datesToken) setAskDates(datesToken);
+  }, [datesToken]);
+  const detailId = detail?.summary.photo_id ?? null;
+  useEffect(() => {
+    if (!askDates || single === null || detailId !== single || !detail) return;
+    setAskDates(0);
+    const worst = sortIssues(detail.issues)[0];
+    if (worst && DATE_ISSUES.has(worst)) {
+      setOtherToken((t) => t + 1); // the same choice as clicking Another date in the Issues box
+      return;
     }
+    const start = startDate(photoStore.get(single)?.taken ?? detail.summary.taken);
+    setDateText(start.value);
+    setDatePrecision(start.precision);
+    setCorrecting(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [correctToken]);
+  }, [askDates, detailId, single]);
 
   const changed = useCallback(
     (changedIds: number[]) => {
@@ -264,6 +281,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
     const first = photoStore.get(ids[ids.length - 1]);
     return (
       <aside className="details" aria-label="Details">
+        <TitleFields ids={ids} onChanged={onChanged} />
         <IssuesSummary ids={ids} onChanged={changed} refresh={refresh} />
         {first && (
           <div className="preview">
@@ -282,18 +300,18 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
         <ManyDates ids={ids} />
         <Section id="d.marks" title="Marks" summary={`${ids.length} photos`}>
           <div className="marks-row">
-            <Stars value={staged.rating ?? 0} onSet={(n) => onStage({ ...staged, rating: n })} label="Stars for the selection" />
-            <Colours value={staged.colour} onSet={(c) => onStage({ ...staged, colour: c })} />
+            <Stars value={sameOf(ids, (p) => p.rating) ?? 0} onSet={(n) => void marks.setRating(ids, n)} label="Stars for the selection" />
+            <Colours value={sameOf(ids, (p) => p.colour_label)} onSet={(c) => void marks.setColour(ids, c)} />
           </div>
           <div className="row-gap">
             <button className="btn" onClick={() => void marks.toggleFavourite(ids)}>
               <Heart size={13} aria-hidden="true" /> Favourite <span className="kbd">F</span>
             </button>
             <button className="btn" onClick={() => void marks.toggleRedX(ids)}>
-              <X size={13} aria-hidden="true" /> Red X <span className="kbd">D</span>
+              <X size={13} aria-hidden="true" /> Red X <span className="kbd">X</span>
             </button>
           </div>
-          <div className="muted small">Stars and colours wait for Apply in the bar below.</div>
+          <div className="muted small">Stars and colours go on all {ids.length} photos at once; Undo takes them back.</div>
         </Section>
         <QuickEdits count={ids.length} onClick={(w) => void quickEdit(w, ids)} />
       </aside>
@@ -381,7 +399,8 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   };
   return (
     <aside className="details" aria-label="Details">
-      {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} />}
+      <TitleFields ids={ids1} onChanged={changed} />
+      {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} otherToken={otherToken} />}
       {!detail.issues.includes("similar_stack") && <SimilarAgain photoId={summary.photo_id} />}
       {!inLarge && (
         <div className={`preview${zoomed ? " zoomed" : ""}`}>
@@ -456,7 +475,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
               Accept date
             </button>
             <button className="btn" onClick={startCorrecting}>
-              Correct date
+              Correct date <span className="kbd">D</span>
             </button>
           </div>
         ) : (
@@ -481,7 +500,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             <Heart size={13} className={`heart-icon${summary.favourite ? " on" : ""}`} fill={summary.favourite ? "currentColor" : "none"} aria-hidden="true" /> Favourite <span className="kbd">F</span>
           </button>
           <button className={`btn${summary.red_x ? " on danger" : ""}`} aria-pressed={summary.red_x} onClick={() => void marks.toggleRedX(ids1)}>
-            <X size={13} aria-hidden="true" /> Red X <span className="kbd">D</span>
+            <X size={13} aria-hidden="true" /> Red X <span className="kbd">X</span>
           </button>
         </div>
       </Section>
@@ -586,8 +605,12 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             </>
           )}
         </dl>
+        <button className="link" onClick={() => setInfoOpen(true)} title="Every field in the file: camera, IPTC, XMP, GPS and more (Ctrl+I)">
+          All file information… <span className="kbd">Ctrl+I</span>
+        </button>
         <PhotoFileLinks photoId={summary.photo_id} />
       </Section>
+      {infoOpen && <FileInfoWindow ids={ids1} onClose={() => setInfoOpen(false)} />}
     </aside>
   );
 }

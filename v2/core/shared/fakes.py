@@ -180,7 +180,7 @@ def summary(p: FakePhoto) -> PhotoSummary:
         "favourite": p.favourite, "red_x": p.red_x, "review_status": p.review_status,  # type: ignore[typeddict-item]
         "date_level": p.date_level, "stage": p.stage, "thumbnail_version": p.thumbnail_version,  # type: ignore[typeddict-item]
         "file_hash": p.file_hash, "has_issue": bool(issues(p)), "is_edited": bool(p.edits),
-        "stack_id": p.stack_id,
+        "stack_id": p.stack_id, "title": p.title, "caption": p.caption,
     }
 
 

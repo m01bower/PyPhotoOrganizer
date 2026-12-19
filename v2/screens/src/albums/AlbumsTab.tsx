@@ -10,12 +10,12 @@
  *   as All photos (D-47), and says so above its photos; each rule added narrows it. New album
  *   starts a hand-picked album. Both are named in the right panel and made by Create.
  * - Esc or "All albums" goes back to the cover wall.
- * - The photos inside an album have every control of the Photos grid (usePhotoGridControls): right-click,
- *   the selection bar, the keys, sizes, marks, the large view and Edit. In a hand-picked album Remove from
+ * - The photos inside an album have every control of the Photos grid (usePhotoGridControls): right-click
+ *   (the one menu, for one photo or many), the keys, sizes, marks, the large view and Edit. In a hand-picked album Remove from
  *   album is added, and Delete asks to take the photos out of the album (they stay in the archive); a smart
  *   album's photos come from its rules, so it has none.
  * - The right panel always shows the album: this screen is for setting an album up, not for browsing.
- *   A photo's details show there only when asked for (right-click › Details, or I), under "Photo details"
+ *   A photo's details show there only when asked for (right-click › Details, or D for its date), under "Photo details"
  *   with a big "Back to album"; Esc goes back too. Opening another album shows the album again.
  *   After any change the photos and the count load again: a photo that no longer matches a smart album's
  *   rules leaves it.
@@ -53,6 +53,8 @@ import { nameProblem } from "./NewAlbumDialog";
 import { SORTS, albumPhotosFilter, allPhotosFilter, hasRules, loadAlbums, photoWords, sortChoice } from "./tree";
 import "./albumsTab.css";
 import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { useGroupFolds } from "../state/useGroupFolds";
+import { GroupFoldButtons } from "../components/GroupFoldButtons";
 
 export type AlbumsStart = { kind: "wall" } | { kind: "album"; id: number } | { kind: "new"; smart: boolean };
 
@@ -108,14 +110,16 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const [filterWindow, setFilterWindow] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [asking, setAsking] = useState<number[] | null>(null);
-  /** The chosen photos' details in the right panel, only when asked for (right-click › Details, or I). */
+  /** The chosen photos' details in the right panel, only when asked for (right-click › Details, or D). */
   const [showDetails, setShowDetails] = useState(false);
+  /** D (Dates) with one photo: the details show and open the date choice. */
+  const [datesToken, setDatesToken] = useState(0);
+  /** Opening an album again: its groups start as its "When opened" choice says (CC-071). */
+  const [entered, setEntered] = useState(0);
   /** Folder-tree albums whose folders show under them in the album list (CC-067); opening one opens it. */
   const [treeOpen, setTreeOpen] = useState<Set<number>>(new Set());
   /** A folder clicked in another album's tree: shown once that album is open. */
   const pendingFolder = useRef<string | null>(null);
-  /** List view headings folded by the operator. */
-  const [folded, setFolded] = useState<Set<string>>(new Set());
   const pressed = useRef<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -149,7 +153,6 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     setShowDetails(false);
     setConverting(false);
     setSortKey(null);
-    setFolded(new Set());
     if (albumId === null) {
       setDetail(null);
       return;
@@ -203,6 +206,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   // The cover wall and a new hand-picked album show no photos: nothing to ask the engine.
   const data = useGridData(mode.kind === "wall" ? NOTHING : shownFilter, groupBy, false, sort.sort as SortKey[], mode.kind === "wall" || gridFilter === NOTHING);
   reloadGrid.current = () => data.reload();
+  // The List view's headings: Expand all / Collapse all, and the album's own "When opened" choice.
+  const folds = useGroupFolds(data.groups, `album.${albumId ?? "new"}`, [albumId, entered, listView]);
   // Photos removed from the album (or deleted) leave the selection when the grid loads again.
   useSelectionPrune(shownFilter, data.loading, selection, setSelection, 0, mode.kind === "wall" || gridFilter === NOTHING);
   // Set as album cover (CC-062) loads the covers again.
@@ -238,7 +243,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     if (!anyChosen) setShowDetails(false);
   }, [anyChosen]);
   const openDetails = useCallback(() => {
-    if (!anyChosen) return notify("Choose a photo first: click one in the album, then press I for its details.");
+    if (!anyChosen) return notify("Choose a photo first: click one in the album, then choose Details.");
     setShowDetails(true);
   }, [anyChosen, notify]);
   // --- going between the wall and an album -------------------------------------------------
@@ -250,7 +255,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const open = (id: number) => {
     if (changed) return notify(`The rules of ${detail?.name} are changed but not saved: Save rules or Cancel first.`);
     if (id === albumId) setFolder("");
-    setFolded(new Set());   // every group open on entering an album, whatever was folded before
+    setEntered((n) => n + 1); // the groups start as the album's "When opened" says, whatever was folded before
     setMode({ kind: "album", id });
   };
   /** A folder clicked in an album's tree: that album, at that folder. */
@@ -274,8 +279,12 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     (last: number) => setSelection((s) => (s.ids.size > 1 ? { ...s, focus: last } : { ids: new Set([last]), anchor: last, focus: last })),
     [],
   );
+  const askDates = useCallback(() => {
+    setShowDetails(true);
+    setDatesToken((t) => t + 1);
+  }, []);
   const acts: PhotoActions = actions
-    ? { ...actions, openEdit: () => actions.openEdit(backToPhoto), openUnderwater: () => actions.openUnderwater(backToPhoto) }
+    ? { ...actions, openEdit: () => actions.openEdit(backToPhoto), openUnderwater: () => actions.openUnderwater(backToPhoto), askDates }
     : {
       marks: ownMarks,
       showMarks: true,
@@ -289,6 +298,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       rotate: elsewhere("Rotate"),
       notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
       refresh: () => data.reload(),
+      askDates,
     };
   /** A hand-picked album you can take photos out of (a smart album's rules decide what it holds). */
   const handPicked = mode.kind === "album" && !!detail && detail.membership === "hand_picked" && !converting;
@@ -374,9 +384,9 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   };
   const inAlbum = mode.kind === "album" && !!detail && !converting;
   const extras: GridExtra[] = [
-    { label: "Details", run: openDetails, keys: "I", menuOnly: true },
+    { label: "Details", run: openDetails },
     ...(inAlbum ? [{ label: "Set as album cover", run: () => void setCover(targetIds(selection)), icon: <ImageUp size={14} aria-hidden="true" /> }] : []),
-    ...(fa.isTree ? [{ label: "Move to folder…", run: () => fa.askMove(targetIds(selection)), icon: <FolderInput size={14} aria-hidden="true" /> }] : []),
+    ...(fa.isTree ? [{ label: "Move to album folder…", run: () => fa.askMove(targetIds(selection)), icon: <FolderInput size={14} aria-hidden="true" /> }] : []),
     ...(handPicked ? [{ label: "Remove from album", run: () => void removeFromAlbum(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }] : []),
     ...(fa.isTree ? [{ label: "Remove from album", run: () => void removeFromTree(targetIds(selection)), icon: <SquareMinus size={14} aria-hidden="true" /> }] : []),
   ];
@@ -401,7 +411,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
 
   // The album's photos have the Photos grid's keys; Esc with nothing chosen goes back to the cover wall.
   // Keys typed here stay out of the Photos grid behind, and out of the album's text fields.
-  // I shows the chosen photos' details (and I again, or Esc, goes back to the album) before the grid's keys.
+  // Esc with the photo details shown goes back to the album first.
   const keys = useRef({ toWall, mode, grid, showDetails, openDetails });
   keys.current = { toWall, mode, grid, showDetails, openDetails };
   useEffect(() => {
@@ -409,13 +419,6 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(OVER_ALBUM)) return;
       const k = keys.current;
       const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-      if (k.mode.kind !== "wall" && plain && (e.key === "i" || e.key === "I")) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (k.showDetails) setShowDetails(false);
-        else k.openDetails();
-        return;
-      }
       if (k.mode.kind !== "wall" && plain && e.key === "Escape" && k.showDetails) {
         e.preventDefault();
         e.stopPropagation();
@@ -862,6 +865,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           <div className="al-folderbar">
             <ViewSwitch view={fa.view} onView={fa.setView} />
             <FolderPath albumName={detail.name} folder={fa.folder} onGo={setFolder} onDropPhotos={(f, ids) => void fa.move(ids, f)} />
+            {listView && <GroupFoldButtons folds={folds} withChoice />}
           </div>
         )}
         <div className="grid-area al-grid" {...photoDrag} {...grid.areaProps}>
@@ -883,15 +887,10 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
             data={data}
             {...grid.gridProps}
             selection={selection}
-            folded={listView ? folded : NO_FOLDS}
+            folded={listView ? folds.folded : NO_FOLDS}
             grouped={listView}
             onOpen={(id) => grid.openLarge(id)}
-            onFold={(k) => setFolded((s) => {
-              const n = new Set(s);
-              if (n.has(k)) n.delete(k);
-              else n.add(k);
-              return n;
-            })}
+            onFold={folds.toggle}
             onSelectGroup={(g, on) => void selectGroup(g, on)}
             emptyState={
               fa.isTree && !changed && fa.view === "folders" ? (
@@ -900,7 +899,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
               ) : fa.isTree && !changed ? (
                 <div className="al-empty">
                   <strong>{fa.view === "folders" ? "No photos directly in this folder" : "No photos in this folder yet"}</strong>
-                  <p className="muted">Drag photos onto a folder in the list on the left, or right-click photos and choose Move to folder…</p>
+                  <p className="muted">Drag photos onto a folder in the list on the left, or right-click photos and choose Move to album folder…</p>
                 </div>
               ) : (
                 <AlbumEmpty smart={smart} isNew={isNew} rules={hasRules(draft)} />
@@ -908,7 +907,6 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
             }
           />
         </div>
-        {grid.selectionBar}
       </main>
 
       <div className="al-side">
@@ -926,11 +924,10 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           ids={[...selection.ids]}
           focus={selection.focus}
           marks={acts.marks}
-          staged={grid.staged}
-          onStage={grid.setStaged}
           onOpenLarge={(id) => grid.openLarge(id)}
           onNextIssue={() => void grid.nextIssue()}
           onChanged={acts.refresh}
+          datesToken={datesToken}
         />
         </>
       ) : (

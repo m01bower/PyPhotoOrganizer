@@ -104,7 +104,7 @@ describe("the grid's shape", () => {
 
 describe("the marks", () => {
   const cols = view().columns;
-  it("Keep only this one marks the other 11; D on 9 leaves 3 kept", () => {
+  it("Keep only this one marks the other 11; X on 9 leaves 3 kept", () => {
     const only = applyMark(cols, {}, 5, "only");
     expect(tally(cols, only)).toMatchObject({ keep: [5] });
     expect(tally(cols, only).trash).toHaveLength(11);
@@ -113,7 +113,7 @@ describe("the marks", () => {
     for (const id of [1, 2, 3, 4, 6, 7, 9, 10, 12]) d = applyMark(cols, d, id, "delete");
     expect(tally(cols, d).keep).toEqual([5, 8, 11]);
     expect(statusWords(tally(cols, d))).toBe("Keeping 3, 9 marked to delete.");
-    d = applyMark(cols, d, 1, "delete"); // D again unmarks: kept
+    d = applyMark(cols, d, 1, "delete"); // X again unmarks: kept
     expect(tally(cols, d).keep).toEqual([1, 5, 8, 11]);
   });
 
@@ -156,14 +156,14 @@ describe("compare with 12 photos", () => {
     expect(document.querySelectorAll(".compare-col .red-x")).toHaveLength(11);
   });
 
-  it("D on 9 photos keeps the other 3, says so, and Apply sends exactly those sets", async () => {
+  it("X on 9 photos keeps the other 3, says so, and Apply sends exactly those sets", async () => {
     const done = open();
     await screen.findByText("12 photos that are almost the same");
     fireEvent.click(cell("A"));
     for (const l of "ABCDEFGHIJKL") {
       if (!"EHK".includes(l)) {
         fireEvent.click(cell(l));
-        key("d");
+        key("x");
       }
     }
     expect(status()).toBe("Keeping 3, 9 marked to delete.");
@@ -182,7 +182,7 @@ describe("compare with 12 photos", () => {
   it("Ctrl+Z takes back the last mark; Enter keeps only the chosen photo", async () => {
     open();
     await screen.findByText("12 photos that are almost the same");
-    key("d"); // B, the sharpest, is chosen first
+    key("x"); // B, the sharpest, is chosen first
     expect(status()).toBe("Keeping 11, 1 marked to delete.");
     key("z", true);
     expect(status()).toMatch(/^Nothing marked yet/);
@@ -199,7 +199,7 @@ describe("compare with 12 photos", () => {
     await screen.findByText("12 photos that are almost the same");
     for (const l of LETTERS) {
       fireEvent.click(cell(l));
-      key("d");
+      key("x");
     }
     expect(status()).toBe("All 12 are marked to delete — nothing will be kept.");
     fireEvent.click(screen.getByRole("button", { name: "Delete all 12…" }));
@@ -262,22 +262,22 @@ describe("compare with 12 photos", () => {
     expect(screen.queryByText(/B, C, D, E, F/)).toBeNull();
   });
 
-  it("D again and again on the chosen photo turns its X and its Trash button on and off together", async () => {
+  it("X again and again on the chosen photo turns its X and its Trash button on and off together", async () => {
     window.localStorage.setItem("pyphoto.compare.layout", "side");
     open();
     await screen.findByText("12 photos that are almost the same");
     fireEvent.click(cell("C"));
     for (let i = 0; i < 5; i++) {
-      key("d");
+      key("x");
       const on = i % 2 === 0;
       expect(hasX("C")).toBe(on);
       expect(trashButton("C").classList.contains("trash-on")).toBe(on);
     }
-    key("k"); // after K the others go: D on one of them brings it back, X and button together
+    key("k"); // after K the others go: X on one of them brings it back, X and button together
     fireEvent.click(cell("D"));
     for (let i = 0; i < 4; i++) {
       const before = hasX("D");
-      key("d");
+      key("x");
       expect(hasX("D")).toBe(!before);
       expect(trashButton("D").classList.contains("trash-on")).toBe(!before);
     }

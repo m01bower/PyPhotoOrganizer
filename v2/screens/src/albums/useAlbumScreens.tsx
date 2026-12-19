@@ -1,6 +1,6 @@
 /**
  * Photo Review's hook into the album screens (D-44): the Albums tab (cover wall, album view, new
- * albums and smart albums), Add to album… (key A, right-click and the selection bar), and the filter
+ * albums and smart albums), Add to album… (key A and right-click), and the filter
  * bar's Save as smart album. After a change the grid and the sidebar's Albums section are reloaded.
  * tabOpen and close() let the top bar show and leave the Albums tab. A smart album's Open in Photos
  * puts its rules into the Photos filter bar; Save as smart album then also offers to update them.
@@ -20,7 +20,7 @@ type Shown = null | { kind: "tab"; start: AlbumsStart; photos: Filter | null } |
 
 export function useAlbumScreens({ selectedIds, filter, title, onChanged, onOpenLarge, onShowInPhotos, tabTools, actions, refreshToken, onSelection }: {
   selectedIds: number[];
-  /** Photo Review's photo screens, for the photos inside an album (right-click, selection bar, keys). */
+  /** Photo Review's photo screens, for the photos inside an album (right-click, keys). */
   actions?: PhotoActions;
   /** Changes after any change to photos: the album's photos and count load again. */
   refreshToken?: number;

@@ -153,13 +153,19 @@ describe("a folder-tree album in the Albums tab", () => {
     await waitFor(() => expect(engine.callsTo("albums/set_album_folder").at(-1)).toEqual({ album_id: 4, photo_ids: [1], folder: "Disk 4 - 1961-1965" }));
   });
 
-  it("right-click › Move to folder… opens the tree picker; Move here moves the chosen photos", async () => {
+  it("right-click › Move to album folder… opens the tree picker, closed at first; Move here moves the chosen photos", async () => {
     const region = await openTheAlbum();
     fireEvent.contextMenu(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
-    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: /Move to folder/ }));
-    const picker = await screen.findByRole("dialog", { name: "Move to folder" });
-    const rows = within(picker).getAllByRole("treeitem");
-    expect(rows.map((r) => r.getAttribute("aria-level"))).toEqual(["1", "2", "3", "4", "3", "2"]);
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: /Move to album folder/ }));
+    const picker = await screen.findByRole("dialog", { name: "Move to album folder" });
+    const levels = () => within(picker).getAllByRole("treeitem").map((r) => r.getAttribute("aria-level"));
+    // the album and its top folders only, as the left panel starts
+    expect(levels()).toEqual(["1", "2", "2"]);
+    expect(within(picker).queryByText("Lake")).toBeNull();
+    // opened with the arrows, at every depth
+    fireEvent.click(within(picker).getByRole("button", { name: "Open 1957" }));
+    fireEvent.click(within(picker).getByRole("button", { name: "Open (07) July" }));
+    expect(levels()).toEqual(["1", "2", "3", "4", "3", "2"]);
     fireEvent.click(within(picker).getByRole("button", { name: /Move here/ }));
     expect(await screen.findByText("Click the folder to move them to first.")).toBeInTheDocument();
     fireEvent.click(within(picker).getByText("Lake").closest("button")!);

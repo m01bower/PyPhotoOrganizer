@@ -102,12 +102,12 @@ describe("Set as album cover", () => {
     await waitFor(() => expect(coverSrc("Venice")).toBe(photoImage(photo(2), "medium")));
   });
 
-  it("works in a smart album too, from the selection bar, for one photo only", async () => {
+  it("works in a smart album too, from the right-click menu, for one photo only", async () => {
     const region = await openAlbum("Sunsets");
     fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1007/ }));
     fireEvent.click(within(region).getByRole("gridcell", { name: /IMG_1008/ }), { ctrlKey: true });
-    const bar = await within(region).findByRole("region", { name: "Selection" });
-    fireEvent.click(within(bar).getByRole("button", { name: /Set as album cover/ }));
+    fireEvent.contextMenu(within(region).getByRole("gridcell", { name: /IMG_1008/ }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("button", { name: /Set as album cover/ }));
     expect(await screen.findByText("Choose just one photo to be the cover of Sunsets.")).toBeInTheDocument();
     expect(engine.callsTo("albums/set_album_cover")).toEqual([]);
     fireEvent.click(within(region).getByRole("gridcell", { name: /IMG_1008/ }));

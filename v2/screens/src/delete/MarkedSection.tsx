@@ -217,7 +217,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
       return;
     }
     if (!ticked.length) {
-      notify(photos.length ? "Every photo is unmarked, so nothing would be deleted. Click a photo to mark it again." : "No photo has the red X. Press D on a photo in the grid to mark it.");
+      notify(photos.length ? "Every photo is unmarked, so nothing would be deleted. Click a photo to mark it again." : "No photo has the red X. Press X on a photo in the grid to mark it.");
       return;
     }
     const ids = ticked;
@@ -310,7 +310,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   ) : !photos.length ? (
     <div className="dl-foot-words">
       <span className="muted">
-        Nothing is marked to delete. Press <span className="kbd">D</span> on a photo in the grid to give it the red X.
+        Nothing is marked to delete. Press <span className="kbd">X</span> on a photo in the grid to give it the red X.
       </span>
     </div>
   ) : (
@@ -364,7 +364,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
         <p className="dl-none" role="status" aria-label="Nothing is marked to delete">
           <strong>Nothing is marked to delete.</strong>{" "}
           <span className="muted">
-            Press <span className="kbd">D</span> on a photo to give it the red X, or select photos and press <span className="kbd">Delete</span>. Marked photos wait
+            Press <span className="kbd">X</span> on a photo to give it the red X, or select photos and press <span className="kbd">Delete</span>. Marked photos wait
             here for a last look before they go to the delete vault.
           </span>
         </p>

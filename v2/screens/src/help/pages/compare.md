@@ -8,11 +8,11 @@ Side by side shows every detail under each photo; rows that differ are highlight
 
 - Click a photo to choose it; the arrow keys move between photos.
 - `K` keeps the photo.
-- `D` marks it to delete, with a red X. Press `D` again to unmark it.
+- `X` marks it to delete, with a red X. Press `X` again to unmark it.
 - `Enter` or `O` keeps only this one: every other photo is marked to delete.
 - Right-click a photo for **Keep this one**, **Keep only this one**, **Mark to delete**, **Unmark** and **Open large**.
 
-Once you have marked some photos with `D`, the photos left unmarked are the ones you keep: mark all but three, and those three are kept. While you have only chosen photos to keep, the others go. The line under the photos says exactly what will happen, for example "Keeping 3, 9 marked to delete".
+Once you have marked some photos with `X`, the photos left unmarked are the ones you keep: mark all but three, and those three are kept. While you have only chosen photos to keep, the others go. The line under the photos says exactly what will happen, for example "Keeping 3, 9 marked to delete".
 
 Nothing changes until you press the button on the right (`Ctrl+Enter`), which does it all as one step with one **Undo**. Before that, `Ctrl+Z` takes back your last mark. The panel on the right says what keeping will do, such as details filled in from the others. The suggested pick is marked, but never chosen for you.
 

@@ -113,3 +113,19 @@ def test_a_video_gives_its_own_file_to_stream(impl, ctx):    # CC-070
     assert v["media_type"] == "video/quicktime"            # the sample's video is a .mov
     assert _code(images.get_video, ctx, 1) is ErrorCode.INVALID_INPUT          # a photo, not a video
     assert _code(images.get_video, ctx, 999_999) is ErrorCode.NOT_FOUND
+
+
+def test_all_file_information_reads_every_field(impl, ctx):    # CC-072
+    import json
+    import re
+    info = images.get_file_info(ctx, 1)
+    assert info["photo_id"] == 1 and info["file_name"] and isinstance(info["from_file"], bool)
+    assert info["groups"] and all(g["heading"] and g["family"] and g["rows"] for g in info["groups"])
+    assert all(isinstance(r["name"], str) and isinstance(r["value"], str) for g in info["groups"] for r in g["rows"])
+    assert info["note"] is None if info["from_file"] else info["note"]
+    text = json.dumps(info)
+    assert not re.search(r'"(/|[A-Za-z]:\\\\)[^"]*/', text)                  # never a path of the file or its folder
+    video = images.get_file_info(ctx, 48)
+    if video["from_file"] and impl == "real":
+        assert "QuickTime" in {g["family"] for g in video["groups"]}
+    assert _code(images.get_file_info, ctx, 999_999) is ErrorCode.NOT_FOUND

@@ -34,7 +34,7 @@ If a folder cannot be made, nothing is set up and the screen says why. Nothing g
 
 ## 2. Your first import
 
-1. Click the **Import** tab at the top, or press `Ctrl+I`.
+1. Click the **Import** tab at the top, or press `Ctrl+Shift+I`.
 2. Under **Import from**, choose **Add camera, card or phone…** or **Add folder…**.
 3. Tick the sources to import from. On the right, **Ready to import** counts the new photos.
 4. Choose **Copy** (your originals stay where they are) or **Move**. See [Copy or Move: your originals](#copy-or-move).

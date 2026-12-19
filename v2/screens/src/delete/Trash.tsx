@@ -4,7 +4,7 @@
  *
  * Section 1, "Marked to delete" (MarkedSection): the photos with the red X, not deleted yet.
  * Section 2, "In the delete vault" (VaultSection): what Delete moved, to restore or erase.
- * The Delete key, the selection bar, right-click and Ctrl+Delete open it at section 1; the sidebar's
+ * The Delete key, right-click and Ctrl+Delete open it at section 1; the sidebar's
  * Review › Trash › Delete vault opens it at section 2. Both sections are always there.
  *
  * Every action stays within reach without scrolling ("the button to remove the new ones is way

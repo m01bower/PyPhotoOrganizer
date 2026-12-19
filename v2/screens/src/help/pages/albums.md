@@ -29,10 +29,11 @@ The **Albums** screen is for setting up an album: its name, who can see it, its 
 
 Browsing and editing photos is easiest in **Photos** (**Open in Photos** shows the album's photos there). In an album you can still act on photos:
 
-- **Right-click** a photo for what you can do with it: stars, Favourite, Edit, Add to album…, Tag…, Rotate and, in a hand-picked album, **Remove from album**. In an album made from a folder tree, **Remove from album** takes out photos you put in; photos that came from its folders on the drive stay (move them to another folder instead).
+- **Right-click** a photo for what you can do with it: stars, Favourite, Edit, Add to album…, Tag…, Rotate and, in a hand-picked album, **Remove from album**, and in an album made from a folder tree **Move to album folder…** (a tree like the one on the left: open a folder with its arrow). In an album made from a folder tree, **Remove from album** takes out photos you put in; photos that came from its folders on the drive stay (move them to another folder instead).
 - In an album made from a folder tree, the **Folders** view shows the folders inside this one first, then the photos in this folder, in one list you scroll, as in a file manager.
-- Choose two or more photos and the **bar** under them offers the same actions.
-- To see a photo's details, press `I` or right-click it and choose **Details**. They show on the right under **Photo details**. Press **Back to album** (or `Esc`, or `I` again) to see the album again.
+- Choose two or more photos and right-click one of them: what you pick there acts on all of them.
+- In the **List** view of an album made from a folder tree, **Expand all** and **Collapse all** open or close every folder heading; **When opened** chooses whether this album's headings start expanded or collapsed.
+- To see a photo's details, right-click it and choose **Details**, or press `D` to go straight to its date. They show on the right under **Photo details**. Press **Back to album** (or `Esc`) to see the album again.
 
 `Ctrl+Z` undoes the last change.
 

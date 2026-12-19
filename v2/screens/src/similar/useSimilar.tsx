@@ -1,6 +1,6 @@
 /**
  * Everything Photo Review needs from L4 in one hook, so its own code holds one small block:
- * - compare(): the C key, the selection bar and right-click › Compare side by side. Two or more
+ * - compare(): the C key and right-click › Compare side by side. Two or more
  *   photos selected: those photos, side by side, whether or not they are in a stack. One photo: its
  *   stack, open or already decided (CC-046: "Compare these 3 again");
  * - openList(): the sidebar's Review › Similar photos (the stacks and the look-alike search), shown in

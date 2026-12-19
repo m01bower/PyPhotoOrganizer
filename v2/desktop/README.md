@@ -120,8 +120,8 @@ every `npm run dist`.
 One menu bar (D-41): the page's (Import, Review, Albums, Settings, Help). The window has no menu
 of its own on Linux and Windows (`Menu.setApplicationMenu(null)`, `autoHideMenuBar`); a Mac keeps
 its app menu with Quit and the standard Edit roles (`src/menu.js`). The page handles every key
-(Ctrl+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1, the single letters); the wrapper keeps only Ctrl+Q
-(Quit), plus Ctrl+R (Reload) and Ctrl+Shift+I (Developer Tools) when not packaged, through the
+(Ctrl+I, Ctrl+Shift+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1, the single letters); the wrapper keeps only Ctrl+Q
+(Quit), plus Ctrl+R (Reload) and F12 (Developer Tools) when not packaged, through the
 window's `before-input-event`.
 
 ## Log and crash dumps

@@ -593,7 +593,10 @@ describe("Add to album", () => {
     engine.on("albums/remove_from_album", () => ({ changed: 1, failed: [] }));
     const done = vi.fn();
     shown(<AddToAlbum ids={[1, 2]} onDone={done} onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "Albums" });
+    const list = await screen.findByRole("tree", { name: "Albums" });
+    // a tree like the left panel's, closed at first: the albums inside Italy show once it is opened
+    expect(within(list).queryByText("Venice")).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "Open Italy" }));
     // smart albums are listed too: one that can't take photos says so, and why when clicked
     expect(within(list).getByText("Best of Italy")).toBeInTheDocument();
     expect(within(list).getByText("Can't take photos")).toBeInTheDocument();
@@ -622,7 +625,11 @@ describe("Add to album", () => {
     engine.on("albums/set_album_folder", () => ({ changed: 2, added: 2, failed: [], folder: "Italy/Scans", name: "Scans" }));
     engine.on("albums/undo_album_change", () => ({}));
     shown(<AddToAlbum ids={[1, 2]} onDone={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open the folders of Family houses" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Family houses" }));
+    // the folders come closed too: Italy's Scans shows once Italy is opened
+    expect(await screen.findByText("Italy")).toBeInTheDocument();
+    expect(screen.queryByText("Scans")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Italy" }));
     fireEvent.click(await screen.findByText("Scans"));
     fireEvent.click(screen.getByRole("button", { name: "Put 2 photos in Family houses › Italy › Scans" }));
     await waitFor(() => expect(engine.callsTo("albums/set_album_folder")).toEqual([{ album_id: 9, photo_ids: [1, 2], folder: "Italy/Scans" }]));
@@ -634,7 +641,7 @@ describe("Add to album", () => {
   it("+ New album makes a hand-picked album inside the one chosen", async () => {
     engine.on("filters/list_photos", () => page([]));
     shown(<AddToAlbum ids={[1]} onDone={vi.fn()} onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "Albums" });
+    const list = await screen.findByRole("tree", { name: "Albums" });
     fireEvent.click(within(list).getByText("Italy"));
     fireEvent.click(screen.getByRole("button", { name: /New album/ }));
     const dialog = await screen.findByRole("dialog", { name: "New album" });

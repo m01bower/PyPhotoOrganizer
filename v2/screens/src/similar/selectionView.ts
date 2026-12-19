@@ -1,5 +1,5 @@
 /**
- * Compare on a selection (the C key, the selection bar, right-click with 2+ selected): any photos,
+ * Compare on a selection (the C key, right-click with 2+ selected): any photos,
  * in a stack or not, side by side. The engine's merge view needs a stack, so the compare view is
  * built here from each photo's details (filters.get_photo): the same columns and rows, with nothing
  * filled in or merged. Apply moves the photos marked to delete to the delete vault (the Delete flow,

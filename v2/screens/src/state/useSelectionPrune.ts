@@ -2,7 +2,7 @@
  * The selection keeps only photos still in the view. After every load of the grid (a delete, a restore or
  * erase in Trash, an album removal, an import, a turn, a mark that takes a photo out of a filtered view) the
  * engine is asked which selected photos the view still holds, and the rest leave the selection, so
- * "N selected" counts only photos that are there and the selection bar hides when none is left.
+ * "N selected" counts only photos that are there and the details panel lets go when none is left.
  * The view is paged, so loaded rows cannot answer this: a selection may hold photos not drawn yet.
  */
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";

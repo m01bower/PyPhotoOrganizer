@@ -107,7 +107,7 @@ describe("compare again", () => {
     expect(screen.getAllByText("You kept this")).toHaveLength(3);
     key("ArrowRight");
     key("ArrowRight");
-    key("d"); // C goes after all
+    key("x"); // C goes after all
     fireEvent.click(await screen.findByRole("button", { name: "Keep A and B, move C to Trash" }));
     await waitFor(() => expect(engine.callsTo("merge/approve_merge")[0]).toMatchObject({ target_id: 10, kept_photo_ids: [1, 2] }));
   });
@@ -127,7 +127,7 @@ describe("compare on a selection", () => {
     expect(await screen.findByText("3 selected photos")).toBeTruthy();
     expect(screen.queryByText(/not in a stack/)).toBeNull();
     expect(engine.callsTo("merge/get_merge_view")).toHaveLength(0);
-    key("d"); // A (photo 4) goes
+    key("x"); // A (photo 4) goes
     fireEvent.click(await screen.findByRole("button", { name: "Keep B and C, move A to Trash" }));
     await waitFor(() => expect(engine.callsTo("ratings/delete_red_x_photos")[0]).toEqual({ photo_ids: [4] }));
     expect(await screen.findByText(/Kept B and C; 1 photo moved to the delete vault/)).toBeTruthy();

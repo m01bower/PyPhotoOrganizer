@@ -147,7 +147,8 @@ describe("back to the grid from the editor", () => {
     expect(scroll.top).toBeLessThan(VIEW_H);
     await waitFor(() => expectFocused(cellIn(grid, 5)));
     expect(within(grid).getAllByRole("gridcell", { selected: true }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/2 selected|2 photos selected|2 chosen/i)).toBeInTheDocument();
+    // both stay chosen: the details panel speaks of the two
+    expect(within(screen.getByRole("complementary", { name: "Details" })).getAllByText("2 photos").length).toBeGreaterThan(0);
   });
 });
 

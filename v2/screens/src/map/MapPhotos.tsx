@@ -4,7 +4,8 @@
  * click, Shift+click and Ctrl+click select, the arrow keys move (Shift extends), Ctrl+A selects
  * all, Space or double-click opens the large view, and the large view's Back returns here with
  * the selection and the scroll as they were (the panel stays open behind it). Right-click gives
- * the grid's menu; 0-5, F and D mark the selection as in the grid.
+ * the grid's menu; 0-5, F and X mark the selection as in the grid; D corrects the date, T tags, I gives the
+ * title and caption, Ctrl+I all file information, as in the grid (CC-071).
  */
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ColourLabel, PhotoSummary } from "../api/types";
@@ -13,6 +14,8 @@ import { call } from "../api/client";
 import { CorrectDatesDialog } from "../components/CorrectDates";
 import { PhotoMenu } from "../components/Dialogs";
 import { TagDialog } from "../components/TagDialog";
+import { TitleDialog } from "../components/TitleCaption";
+import { FileInfoWindow } from "../components/FileInfoWindow";
 import { PhotoCell } from "../components/PhotoCell";
 import { CELL_WIDTH, type GridSize } from "../components/PhotoGrid";
 import { useNotices } from "../state/notices";
@@ -51,6 +54,8 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
   const { notify, fail } = useNotices();
   /** Tag… is open for these photos. */
   const [tagging, setTagging] = useState<number[] | null>(null);
+  const [titling, setTitling] = useState<number[] | null>(null);
+  const [info, setInfo] = useState<number[] | null>(null);
   /** Photos changed (turned, tagged): their cells show it at once. */
   const refreshPhotos = async (ids: number[]) => {
     const details = await Promise.all(ids.slice(0, 60).map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
@@ -106,6 +111,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
       const ids = targetIds(s);
       let handled = true;
       if (ctrl && (e.key === "a" || e.key === "A")) setSel(selectMany(all));
+      else if (ctrl && !e.shiftKey && (e.key === "i" || e.key === "I") && ids.length) setInfo(ids);
       else if (ctrl) handled = false;
       else if (e.key === "ArrowRight") setSel((x) => moveFocus(x, all, 1, e.shiftKey));
       else if (e.key === "ArrowLeft") setSel((x) => moveFocus(x, all, -1, e.shiftKey));
@@ -114,7 +120,10 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
       else if (e.key === " " && t?.tagName !== "BUTTON") openLarge();
       else if (/^[0-5]$/.test(e.key) && ids.length) void marks.setRating(ids, Number(e.key));
       else if ((e.key === "f" || e.key === "F") && ids.length) void marks.toggleFavourite(ids);
-      else if ((e.key === "d" || e.key === "D") && ids.length) void marks.toggleRedX(ids);
+      else if ((e.key === "x" || e.key === "X") && ids.length) void marks.toggleRedX(ids);
+      else if ((e.key === "d" || e.key === "D") && ids.length) setDating(ids);
+      else if ((e.key === "t" || e.key === "T") && ids.length) setTagging(ids);
+      else if ((e.key === "i" || e.key === "I") && ids.length) setTitling(ids);
       else handled = false;
       if (handled) e.preventDefault();
     };
@@ -188,11 +197,16 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
                 (e) => fail(e, "Rotate"),
               ),
             tag: () => setTagging(ctxIds),
+            titleCaption: () => setTitling(ctxIds),
+            fileInfo: () => setInfo(ctxIds),
+            deselect: () => setSel(EMPTY_SELECTION),
           }}
         />
       )}
       {dating && <CorrectDatesDialog ids={dating} onClose={() => setDating(null)} onChanged={refreshDates} />}
       {tagging && <TagDialog ids={tagging} onClose={() => setTagging(null)} onDone={(ids) => void refreshPhotos(ids)} />}
+      {titling && <TitleDialog ids={titling} onClose={() => setTitling(null)} onDone={(ids) => void refreshPhotos(ids)} />}
+      {info && <FileInfoWindow ids={info} onClose={() => setInfo(null)} />}
       {album && <AddToAlbum ids={album} onClose={() => setAlbum(null)} onDone={() => undefined} />}
     </>
   );

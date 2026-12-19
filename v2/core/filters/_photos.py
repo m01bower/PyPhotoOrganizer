@@ -57,7 +57,7 @@ _SUMMARY = (f"SELECT p.photo_id, p.media_kind, p.taken_local, p.taken_utc_offset
             "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
             "EXISTS (SELECT 1 FROM ChangeLog c WHERE c.target_type = 'photo' AND c.target_id = CAST(p.photo_id AS TEXT) "
             "AND c.field IN ('orientation', 'applied_rotation')) AS turned, "
-            f"{STACK} AS stack_id "
+            f"{STACK} AS stack_id, p.title AS title, p.caption AS caption "
             "FROM PhotoFields p WHERE p.photo_id IN ({ids})")
 
 
@@ -117,7 +117,7 @@ def _summary(r: Any, edited: bool) -> PhotoSummary:
             "red_x": bool(r["red_x"]), "review_status": r["review"], "date_level": r["date_level"],
             "stage": "archived" if r["archived"] else "queued", "thumbnail_version": r["thumbnail_version"] or 1,
             "file_hash": r["file_hash"], "has_issue": bool(r["has_issue"]), "is_edited": edited,
-            "stack_id": r["stack_id"]}
+            "stack_id": r["stack_id"], "title": r["title"], "caption": r["caption"]}
 
 
 def find_next_issue(ctx: RequestContext, after_photo_id: Any) -> PhotoSummary | None:
@@ -619,7 +619,7 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
         return f"{no}owned by {whose}"
     if k == "photo_ids":
         return f"{no}one of {len(r['photo_ids'])} chosen photos"
-    return f"{no}with words {r['text']!r} in tag or caption"
+    return f"{no}with words {r['text']!r} in the title, caption or tags"
 
 
 def _describe_group(g: dict[str, Any], top: bool) -> str:

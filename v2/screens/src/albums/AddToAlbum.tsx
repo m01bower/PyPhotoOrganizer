@@ -2,23 +2,24 @@
  * Add to album (key A, Actions › Add to album…, right-click › Add to album…; Spec 7, Saved filters and Add
  * to album; board AddToAlbum; CC-069): every album, both kinds, as the album tree, recent albums first.
  * - A hand-picked album takes the photos (Undo takes out only the ones that were not in before).
- * - A folder-tree album opens with its arrow to its folders, at every depth: pick the album (its top folder)
+ * - The albums are a tree like the left panel's (PickTree, shared with Move to album folder…): closed at first,
+ * opened with the arrow. A folder-tree album opens with its arrow to its folders, at every depth: pick the album (its top folder)
  *   or a folder. The photos go into that folder as files into a folder: they get the album and the
  *   folder's tags; the original files never move.
  * - A smart album whose rules look for tags: the photos get those tags (the footer names them).
  * - A smart album whose rules can't be met that way (dates, places, folders…) is listed with the reason,
  *   and can't be chosen. + New album makes a hand-picked album inside the one chosen.
  */
-import { ChevronDown, ChevronRight, Folder, FolderOpen, Lock, Plus, Search } from "lucide-react";
+import { Folder, Lock, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../api/client";
-import type { AlbumDetail, AlbumTarget } from "../api/types";
+import type { AlbumDetail, AlbumFolder, AlbumTarget } from "../api/types";
 import { useNotices } from "../state/notices";
 import { AlbumIcon } from "./icons";
 import { NewAlbumDialog } from "./NewAlbumDialog";
 import { photoWords } from "./tree";
 import { CloseButton } from "../components/CloseButton";
-import { useAlbumFolders } from "./FolderTree";
+import { PickTree, useOpenLines, type PickNode } from "./PickTree";
 import { placeWords, putInAlbum, tagWords } from "./putIn";
 
 /** Up to this many photos, every album row says how many of them it holds ("All 3 in", "1 of 3 in"). */
@@ -36,7 +37,9 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
   const [recent, setRecent] = useState<number[]>([]);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
-  const [opened, setOpened] = useState<Set<number>>(new Set());
+  const { opened, toggle } = useOpenLines();
+  /** A folder-tree album's folders, loaded when its line is first opened. */
+  const [folderLists, setFolderLists] = useState<Map<number, AlbumFolder[]>>(new Map());
   const [making, setMaking] = useState<{ parent: number | null } | null>(null);
   const [token, setToken] = useState(0);
   const [held, setHeld] = useState<Map<number, number>>(new Map());
@@ -111,46 +114,82 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
     if (ok) onClose();
   };
 
-  const toggle = (id: number) =>
-    setOpened((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-
-  const row = (t: AlbumTarget, key: string, depth: number, label = t.name) => {
-    const on = picked?.target.album_id === t.album_id && (picked.folder === null || picked.folder === "");
+  const inWordsOf = (t: AlbumTarget) => {
     const n = held.get(t.album_id) ?? 0;
-    const inWords = n ? (n === ids.length ? `All ${ids.length} in` : `${n} of ${ids.length} in`) : "";
-    const tree = t.add_by === "folder";
-    const open = opened.has(t.album_id);
-    return (
-      <li key={key}>
-        <div className="al-pick-line" style={{ paddingLeft: depth * 16 }}>
-          {tree ? (
-            <button className="al-pick-arrow" aria-label={`${open ? "Close" : "Open"} the folders of ${t.name}`} aria-expanded={open} onClick={() => toggle(t.album_id)}>
-              {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
-            </button>
-          ) : (
-            <span className="al-pick-arrow" aria-hidden="true" />
-          )}
-          <button className={`al-pick${on ? " on" : ""}${t.add_by === "none" ? " cannot" : ""}`} aria-pressed={on} title={t.reason ?? undefined} onClick={() => choose(t, tree ? "" : null)}>
-            <AlbumIcon membership={t.membership} />
-            <span className="al-pick-name">{label}</span>
-            {t.is_protected && <Lock size={11} className="al-mark" aria-label="Protected" />}
-            {t.add_by === "none" ? (
-              <span className="small muted">Can't take photos</span>
-            ) : (
-              <span className={`small ${inWords.startsWith("All") ? "al-green" : "muted"}`}>{inWords}</span>
-            )}
-          </button>
-        </div>
-        {tree && open && <FolderRows target={t} depth={depth + 1} picked={picked} onPick={(f) => choose(t, f)} />}
-      </li>
-    );
+    return n ? (n === ids.length ? `All ${ids.length} in` : `${n} of ${ids.length} in`) : "";
   };
-
+  /** One album's line (and, when it is a folder-tree album, its folders' lines below it). */
+  const albumLines = (t: AlbumTarget, prefix: string, depth: number, label: string, children: boolean): PickNode[] => {
+    const tree = t.add_by === "folder";
+    const inWords = inWordsOf(t);
+    const out: PickNode[] = [
+      {
+        key: `${prefix}${t.album_id}`,
+        depth,
+        label,
+        hasChildren: children || tree,
+        icon: <AlbumIcon membership={t.membership} />,
+        after: t.is_protected ? <Lock size={11} className="al-mark" aria-label="Protected" /> : undefined,
+        note: t.add_by === "none" ? <span className="small muted">Can't take photos</span> : <span className={`small ${inWords.startsWith("All") ? "al-green" : "muted"}`}>{inWords}</span>,
+        muted: t.add_by === "none",
+        title: t.reason ?? undefined,
+      },
+    ];
+    if (tree && opened.has(`${prefix}${t.album_id}`)) {
+      const folders = folderLists.get(t.album_id);
+      if (!folders) out.push({ key: `${prefix}${t.album_id}\u0001loading`, depth: depth + 1, label: "Loading folders…", hasChildren: false, muted: true });
+      else
+        for (const f of folders)
+          if (f.depth > 0)
+            out.push({
+              key: `${prefix}${t.album_id}\u0001${f.folder}`,
+              depth: depth + f.depth,
+              label: f.name,
+              hasChildren: f.has_children,
+              icon: <Folder size={15} aria-hidden="true" />,
+              note: <span className="small muted">{f.total_count.toLocaleString()}</span>,
+            });
+    }
+    return out;
+  };
+  const treeNodes = useMemo<PickNode[]>(() => {
+    const list = found ?? targets ?? [];
+    const parents = new Set(list.map((t) => t.parent_id));
+    return list.flatMap((t) => (found ? albumLines(t, "a", 0, t.path.join(" › "), false) : albumLines(t, "a", t.depth, t.name, parents.has(t.album_id))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, targets, opened, folderLists, held]);
+  const recentNodes = useMemo<PickNode[]>(
+    () => recentRows.flatMap((t) => albumLines(t, "r", 0, t.path.join(" › "), false)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recentRows.map((t) => t.album_id).join(","), opened, folderLists, held],
+  );
+  /** A line's key → its album and folder. */
+  const lineOf = (key: string): { target: AlbumTarget; folder: string | null } | null => {
+    const [head, folder] = key.split("\u0001");
+    const t = byId.get(Number(head.slice(1)));
+    if (!t || folder === "loading") return null;
+    return { target: t, folder: folder ?? (t.add_by === "folder" ? "" : null) };
+  };
+  const pickedKey = picked ? `${picked.target.album_id}${picked.folder ? `\u0001${picked.folder}` : ""}` : null;
+  const openLine = (key: string) => {
+    toggle(key);
+    const line = lineOf(key);
+    if (!line || line.folder || line.target.add_by !== "folder" || folderLists.has(line.target.album_id)) return;
+    const id = line.target.album_id;
+    call("albums/list_album_folders", { album_id: id })
+      .then((f) => setFolderLists((m) => new Map(m).set(id, f)))
+      .catch(() => setFolderLists((m) => new Map(m).set(id, [])));
+  };
+  const pickLine = (key: string) => {
+    const line = lineOf(key);
+    if (line) choose(line.target, line.folder);
+  };
+  const confirmLine = (key: string) => {
+    const line = lineOf(key);
+    if (!line || line.target.add_by === "none") return;
+    setPicked({ target: line.target, folder: line.target.add_by === "folder" ? (line.folder ?? "") : null });
+    void putInAlbum(line.target, line.target.add_by === "folder" ? (line.folder ?? "") : null, ids, notify, fail, onDone).then((ok) => ok && onClose());
+  };
   if (making) {
     return (
       <NewAlbumDialog
@@ -187,9 +226,9 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
           {!found && recentRows.length > 0 && (
             <>
               <div className="al-label">Recent</div>
-              <ul className="al-picks al-recent" aria-label="Recent albums">
-                {recentRows.map((t) => row(t, `r${t.album_id}`, 0, t.path.join(" › ")))}
-              </ul>
+              <div className="al-recent">
+                <PickTree nodes={recentNodes} label="Recent albums" picked={pickedKey && `r${pickedKey}`} opened={opened} onToggle={openLine} onPick={pickLine} onConfirm={confirmLine} />
+              </div>
             </>
           )}
           {targets === null ? (
@@ -197,9 +236,7 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
           ) : !list.length ? (
             <p className="muted al-pad">{found ? "No album has that name." : "No albums yet. + New album makes one."}</p>
           ) : (
-            <ul className="al-picks" aria-label="Albums">
-              {list.map((t) => row(t, `a${t.album_id}`, found ? 0 : t.depth, found ? t.path.join(" › ") : t.name))}
-            </ul>
+            <PickTree nodes={treeNodes} label="Albums" picked={pickedKey && `a${pickedKey}`} opened={opened} onToggle={openLine} onPick={pickLine} onConfirm={confirmLine} />
           )}
         </div>
         <div className="al-pop-foot">
@@ -227,28 +264,4 @@ function footWords(p: Picked, where: string): string {
   if (t.add_by === "folder") return `They go in ${where} and get that folder's tags, like the photos that came from there. The original files stay where they are.`;
   if (t.add_by === "tags") return `${t.name} picks photos by their tags: these photos get the tag ${tagWords(t.tags)}.`;
   return `Writes the tag Albums › ${t.path.join(" › ")}`;
-}
-
-/** A folder-tree album's folders, nested at every depth, each one a place to put the photos. */
-function FolderRows({ target, depth, picked, onPick }: { target: AlbumTarget; depth: number; picked: Picked | null; onPick: (folder: string) => void }) {
-  const folders = useAlbumFolders(target.album_id, 0);
-  if (!folders) return <p className="muted small al-pad">Loading folders…</p>;
-  const rows = folders.filter((f) => f.depth > 0);
-  if (!rows.length) return <p className="muted small al-pad">No folders inside {target.name}: the photos go in its top folder.</p>;
-  return (
-    <ul className="al-picks al-pick-folders" role="group" aria-label={`Folders of ${target.name}`}>
-      {rows.map((f) => {
-        const on = picked?.target.album_id === target.album_id && picked.folder?.toLocaleLowerCase() === f.folder.toLocaleLowerCase();
-        return (
-          <li key={f.folder}>
-            <button className={`al-pick${on ? " on" : ""}`} style={{ paddingLeft: 10 + (depth + f.depth - 1) * 16 + 22 }} aria-pressed={on} onClick={() => onPick(f.folder)}>
-              {on ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}
-              <span className="al-pick-name">{f.name}</span>
-              <span className="small muted">{f.total_count.toLocaleString()}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
 }

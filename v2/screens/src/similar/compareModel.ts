@@ -3,7 +3,7 @@
  * component so they can be tested on their own.
  *
  * Marks: a photo is marked to keep, marked to delete, or not marked. A photo not marked follows
- * the others: once any photo is marked to delete, the ones not marked are the keepers ("D all but
+ * the others: once any photo is marked to delete, the ones not marked are the keepers ("X all but
  * three"); while only keepers are marked, the others go ("select one = keep it"); with nothing
  * marked nothing is decided. A change never flips another photo the operator can see: a photo whose
  * outcome would change only because of the rule is pinned to what it showed.
@@ -20,7 +20,7 @@ function ids(columns: MergeColumn[]): number[] {
   return columns.flatMap((c) => (c.photo ? [c.photo.photo_id] : []));
 }
 
-/** The marks after one action on the photo `id`: K keeps, D marks or unmarks, Enter/O keeps only it. */
+/** The marks after one action on the photo `id`: K keeps, X marks or unmarks, Enter/O keeps only it. */
 export function applyMark(columns: MergeColumn[], decisions: Record<number, Decision>, id: number, mark: Mark): Record<number, Decision> {
   const all = ids(columns);
   if (mark === "only") return Object.fromEntries(all.map((p) => [p, p === id ? "keep" : "trash"]));
@@ -32,7 +32,7 @@ export function applyMark(columns: MergeColumn[], decisions: Record<number, Deci
   else if (outcome(col, decisions) !== "trash") next[id] = "trash";
   else {
     delete next[id];
-    if (outcome(col, next) === "trash") next[id] = "keep"; // D again: no longer going
+    if (outcome(col, next) === "trash") next[id] = "keep"; // X again: no longer going
   }
   for (const c of columns) {
     const p = c.photo?.photo_id;
@@ -68,7 +68,7 @@ export function tally(columns: MergeColumn[], decisions: Record<number, Decision
 /** The quiet status line: exactly what Apply will do. */
 export function statusWords(t: Tally, off = 0): string {
   const x = off ? ` The Red X comes off ${off} photo${off === 1 ? "" : "s"}.` : "";
-  if (!t.keep.length && !t.trash.length) return off ? x.trim() : "Nothing marked yet. D marks a photo to delete; Enter keeps only that one. Right-click a photo for more.";
+  if (!t.keep.length && !t.trash.length) return off ? x.trim() : "Nothing marked yet. X marks a photo to delete; Enter keeps only that one. Right-click a photo for more.";
   if (!t.keep.length) return `All ${t.total} are marked to delete — nothing will be kept.`;
   if (!t.trash.length) return (t.total === 1 ? "Keeping it." : `Keeping all ${t.total}.`) + x;
   return `Keeping ${t.keep.length}, ${t.trash.length} marked to delete.${x}`;
@@ -244,4 +244,4 @@ export function applyWords(t: Tally, off: number): string {
 }
 
 /** What Apply says when nothing is marked: it never greys out, it explains. */
-export const NOTHING_TO_APPLY = "Nothing to apply yet: no photo is marked. D marks a photo to delete, K keeps it, Enter keeps only that one.";
+export const NOTHING_TO_APPLY = "Nothing to apply yet: no photo is marked. X marks a photo to delete, K keeps it, Enter keeps only that one.";

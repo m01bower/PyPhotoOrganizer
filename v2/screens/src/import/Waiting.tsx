@@ -331,8 +331,9 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
       if ((e.ctrlKey || e.metaKey) && k === "z") void undo();
       else if (e.ctrlKey || e.metaKey || e.altKey) handled = false;
       else if (k === "a") void runBatch("approve", st.waitingSelected);
-      else if (k === "d") void runBatch("reject", st.waitingSelected);
-      else if (k === "c") {
+      // the keys of the photo grid (CC-071): X rejects (as X marks to delete), D corrects the date
+      else if (k === "x") void runBatch("reject", st.waitingSelected);
+      else if (k === "d") {
         if (!st.waitingSelected.length) notify("Select the photos whose date you want to correct first.");
         else setCorrecting(true);
       } else if (e.key === " ") openLarge();
@@ -736,8 +737,8 @@ function Chosen({
         <dl className="iw-keys">
           {[
             ["A", "Approve"],
-            ["D", "Reject"],
-            ["C", "Correct date"],
+            ["X", "Reject"],
+            ["D", "Correct date"],
             ["Space", "Large view"],
             ["Ctrl+Z", "Undo"],
           ].map(([k, w]) => (
@@ -807,10 +808,10 @@ function Chosen({
           </button>
           <div className="row-gap iw-two">
             <button className="btn" onClick={onCorrect}>
-              <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">C</span>
+              <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">D</span>
             </button>
             <button className="btn danger" onClick={onReject}>
-              <Trash size={14} aria-hidden="true" /> Reject <span className="kbd">D</span>
+              <Trash size={14} aria-hidden="true" /> Reject <span className="kbd">X</span>
             </button>
           </div>
           {correcting && (

@@ -419,12 +419,12 @@ describe("Waiting for approval", () => {
     }
   });
 
-  it("corrects the date of the selected photos with C", async () => {
+  it("corrects the date of the selected photos with D", async () => {
     engine.on("review/set_taken_date", () => ({ changed: 1, failed: [] }));
     open("waiting");
     fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d" }));
     });
     const input = await screen.findByLabelText("The right date");
     fireEvent.change(input, { target: { value: "1982-08" } });
@@ -437,14 +437,14 @@ describe("Waiting for approval", () => {
     open("waiting");
     fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d" }));
     });
     const box = await screen.findByLabelText("The right date");
     const picker = box.closest(".date-picker") as HTMLElement;
     expect(picker).not.toBeNull();
     expect(within(picker).getByRole("group", { name: "How exact" })).toBeInTheDocument();
     // A, D and the arrows typed in the picker stay there: nothing approved, rejected or moved.
-    for (const key of ["a", "d", "ArrowRight", "c"]) fireEvent.keyDown(box, { key });
+    for (const key of ["a", "x", "ArrowRight", "d"]) fireEvent.keyDown(box, { key });
     expect(engine.callsTo("archive/approve_waiting_photos")).toEqual([]);
     expect(engine.callsTo("archive/reject_waiting_photos")).toEqual([]);
     // Nothing chosen yet: Use this date says what to do and asks nothing of the engine.
@@ -461,7 +461,7 @@ describe("Waiting for approval", () => {
     open("waiting");
     fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d" }));
     });
     const box = await screen.findByLabelText("The right date");
     fireEvent.keyDown(box, { key: "Escape" }); // the calendar closes
@@ -545,11 +545,11 @@ describe("Import history", () => {
 });
 
 describe("from Photo Review", () => {
-  it("Ctrl+I opens the Import window and × closes it", async () => {
+  it("Ctrl+Shift+I opens the Import window and × closes it", async () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", ctrlKey: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "I", ctrlKey: true, shiftKey: true }));
     });
     expect(await screen.findByRole("dialog", { name: "Import" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close the Import window" }));
@@ -561,7 +561,7 @@ describe("from Photo Review", () => {
     render(<App />);
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", ctrlKey: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "I", ctrlKey: true, shiftKey: true }));
     });
     fireEvent.click(await screen.findByRole("button", { name: /Open Utilities/ }));
     expect(await screen.findByRole("dialog", { name: "Utilities" })).toBeInTheDocument();

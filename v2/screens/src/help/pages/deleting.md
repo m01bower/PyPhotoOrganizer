@@ -4,7 +4,7 @@ Everything happens in one window, **Trash**, with two parts: **Marked to delete*
 
 ## Mark photos to delete
 
-Press `D` on a photo (or click **Red X** in the details panel) to mark it with a red X. Press `D` again to take the mark off. A mark changes nothing on the disk. The sidebar's **Review › Trash › Marked with Red X** shows every marked photo.
+Press `X` on a photo (or click **Red X** in the details panel) to mark it with a red X. Press `X` again to take the mark off. A mark changes nothing on the disk. The sidebar's **Review › Trash › Marked with Red X** shows every marked photo.
 
 ## Marked to delete
 

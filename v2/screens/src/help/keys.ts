@@ -1,7 +1,9 @@
 /**
  * Every Photo Review key, by task (board HelpKeys): the ? window, Help's Keyboard shortcuts page and
  * Settings › Keys all show this list. A key with an `id` is a single key that Settings › Keys can
- * change (CC-013); `std` is its standard key in the words the screens show ("Ctrl+F", "D").
+ * change (CC-013); `std` is its standard key in the words the screens show ("Ctrl+F", "X").
+ * CC-071: X is the red X (it was D), D is Dates, I is Title and caption, T is Tag…; Ctrl+I is All file
+ * information and Import moved to Ctrl+Shift+I.
  */
 export interface KeyItem {
   keys: string;
@@ -30,7 +32,10 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     items: [
       { keys: "1–5, 0", words: "Stars, or clear them" },
       { keys: "F", words: "Favourite on or off", id: "favourite", std: "F" },
-      { keys: "D", words: "Red X on or off (delete later)", id: "red_x", std: "D" },
+      { keys: "X", words: "Red X on or off (delete later)", id: "red_x", std: "X" },
+      { keys: "D", words: "Dates: the date choice for one photo (Another date or Correct date in the details); Correct date… for several", id: "dates", std: "D" },
+      { keys: "I", words: "Title and caption…", id: "title", std: "I" },
+      { keys: "T", words: "Tag…", id: "tag", std: "T" },
       { keys: "A", words: "Add to album", id: "add_to_album", std: "A" },
       { keys: "Enter", words: "Accept the suggested fix (Needs review)" },
     ],
@@ -40,7 +45,8 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     items: [
       { keys: "Ctrl+F", words: "Filter window (also the Filter button on the filter bar)", id: "filter_window", std: "Ctrl+F" },
       { keys: "Ctrl+K", words: "Search", id: "search", std: "Ctrl+K" },
-      { keys: "Ctrl+I", words: "Import (also the Import tab at the top)", id: "import", std: "Ctrl+I" },
+      { keys: "Ctrl+Shift+I", words: "Import (also the Import tab at the top)", id: "import", std: "Ctrl+Shift+I" },
+      { keys: "Ctrl+I", words: "All file information: every field in the photo's file (also on right-click)", id: "file_info", std: "Ctrl+I" },
       { keys: "M", words: "Map (also Map in the sidebar)", id: "map", std: "M" },
       { keys: "Ctrl+B", words: "Show or hide the sidebar", id: "sidebar", std: "Ctrl+B" },
       { keys: "E", words: "Edit the photo (also on right-click)", id: "edit", std: "E" },
@@ -53,7 +59,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
   {
     group: "Changing things",
     items: [
-      { keys: "Ctrl+Z", words: "Undo the newest change: marks, dates, albums, deleting (also Undo at the top right; again for the one before)", id: "undo", std: "Ctrl+Z" },
+      { keys: "Ctrl+Z", words: "Undo the newest change: marks, dates, titles, tags, albums, deleting (also Undo at the top right; again for the one before)", id: "undo", std: "Ctrl+Z" },
       { keys: "Ctrl+Del", words: "Trash: delete the marked photos", id: "delete_marked", std: "Ctrl+Delete" },
       { keys: "Delete", words: "Trash: delete the marked or selected photos (asks first)" },
       { keys: "Ctrl+S", words: "Write album changes (Albums tab)" },
@@ -77,16 +83,16 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
   {
     group: "Review and compare",
     items: [
-      { keys: "A, D, C", words: "Approve, reject, correct the date (Waiting for approval)" },
-      { keys: "K, D, O", words: "Keep, Trash, keep only this (compare)" },
-      { keys: "D again", words: "Unmark it (compare); once photos are marked to delete, the unmarked ones are kept" },
+      { keys: "A, X, D", words: "Approve, reject, correct the date (Waiting for approval)" },
+      { keys: "K, X, O", words: "Keep, Trash, keep only this (compare)" },
+      { keys: "X again", words: "Unmark it (compare); once photos are marked to delete, the unmarked ones are kept" },
       { keys: "Enter, O", words: "Keep only this one: every other photo is marked to delete (compare)" },
       { keys: "Ctrl+Enter", words: "Apply: keep and delete as the status line says (compare)" },
       { keys: "Ctrl+Z", words: "Undo the last mark (compare; Waiting for approval and the Edit view undo their own last step)" },
       { keys: "G", words: "Side by side or grid (compare)" },
       { keys: "Right-click", words: "Keep this one, Keep only this one, Mark to delete, Unmark, Open large (compare)" },
       { keys: "L", words: "Leave this group for later (Needs review)" },
-      { keys: "I", words: "Show or hide details (large view and compare)", id: "details", std: "I" },
+      { keys: "I", words: "Show or hide details (compare)" },
     ],
   },
 ];

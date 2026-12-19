@@ -14,7 +14,7 @@ from typing import Literal, get_args
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import ImageSize, JobId, PhotoId
-from core.images.service import ImageData, ThumbnailAddress, ThumbnailCacheInfo, VideoFile
+from core.images.service import FileInfo, FileInfoGroup, FileInfoRow, ImageData, ThumbnailAddress, ThumbnailCacheInfo, VideoFile
 from core.shared import fakes, runtime
 
 THUMB_SIZES: dict[str, int] = {"phone": 160, "small": 200, "medium": 400, "large": 800}
@@ -180,3 +180,38 @@ def run_write_edited_copy(ctx: RequestContext, photo_id: PhotoId, destination: s
     img = _render(p, IMAGE_SIZES["screen"], "JPEG", "full")
     Path(destination).write_bytes(img["data"])
     return _state_of(p)
+
+
+def get_file_info(ctx: RequestContext, photo_id: PhotoId) -> FileInfo:
+    """Stand-in: made-up groups from the sample photo's own fields, as if read from its file (CC-072)."""
+    p = _photo(photo_id)
+    exif: list[FileInfoRow] = []
+    if p.camera:
+        make, _, model = p.camera.partition(" ")
+        exif += [{"name": "Make", "value": make}, {"name": "Model", "value": model or p.camera}]
+    if p.taken and p.media_kind != "video":
+        exif.append({"name": "DateTimeOriginal", "value": p.taken.replace("-", ":", 2).replace("T", " ")})
+    exif.append({"name": "ThumbnailImage", "value": "(binary data, 5,120 bytes)"})
+    groups: list[FileInfoGroup] = []
+    if p.media_kind == "video":
+        groups.append({"heading": "Video (QuickTime)", "family": "QuickTime", "rows": [
+            {"name": "CreateDate", "value": (p.taken or "0000:00:00 00:00:00").replace("-", ":", 2).replace("T", " ")},
+            {"name": "Duration", "value": "0:00:12"}]})
+    else:
+        groups.append({"heading": "Camera (EXIF)", "family": "EXIF", "rows": exif})
+    xmp: list[FileInfoRow] = []
+    if p.title:
+        xmp.append({"name": "Title", "value": p.title})
+    if p.caption:
+        xmp.append({"name": "Description", "value": p.caption})
+    if p.tags:
+        xmp.append({"name": "Subject", "value": ", ".join(sorted(t.split("|")[-1] for t in p.tags))})
+    if xmp:
+        groups.append({"heading": "XMP", "family": "XMP", "rows": xmp})
+    if p.latlon:
+        groups.append({"heading": "GPS", "family": "GPS", "rows": [
+            {"name": "GPSLatitude", "value": f"{p.latlon[0]:.6f}"}, {"name": "GPSLongitude", "value": f"{p.latlon[1]:.6f}"}]})
+    groups.append({"heading": "File", "family": "File", "rows": [
+        {"name": "FileName", "value": p.file_name},
+        {"name": "MIMEType", "value": "video/quicktime" if p.media_kind == "video" else "image/jpeg"}]})
+    return {"photo_id": photo_id, "file_name": p.file_name, "from_file": True, "note": None, "groups": groups}

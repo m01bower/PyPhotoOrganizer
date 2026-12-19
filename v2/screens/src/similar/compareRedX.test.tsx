@@ -111,11 +111,11 @@ describe("compare and the Red X", () => {
     expect(engine.callsTo("ratings/toggle_red_x")).toHaveLength(0);
   });
 
-  it("D again on a photo that had the Red X, then Apply, takes the X off", async () => {
+  it("X again on a photo that had the Red X, then Apply, takes the X off", async () => {
     const { onFinished, onClose } = open([3]);
     await screen.findByText("4 photos that are almost the same");
     fireEvent.click(cell("C"));
-    key("d");
+    key("x");
     expect(cell("C").querySelector(".red-x")).toBeNull();
     expect(status()).toBe("The Red X comes off 1 photo.");
     expect(headerApply().textContent).toContain("Apply: take the Red X off 1 photo");
@@ -162,7 +162,7 @@ describe("leaving with marks not applied", () => {
   it("Back with changes shows the bar too", async () => {
     const { onClose } = open([]);
     await screen.findByText("4 photos that are almost the same");
-    key("d");
+    key("x");
     fireEvent.click(screen.getByRole("button", { name: /Back/ }));
     expect(screen.getByRole("alertdialog", { name: "Marks not applied" })).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();

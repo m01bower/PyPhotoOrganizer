@@ -1,6 +1,6 @@
 /**
  * Photo Review's hook into Trash (D-46; Spec 7, Delete marked photos): one window, two ways in.
- * The plain Delete key, the selection bar, right-click and Ctrl+Delete open it at "Marked to delete"
+ * The plain Delete key, right-click and Ctrl+Delete open it at "Marked to delete"
  * (the red-X photos, or an offer to mark the selection); the sidebar's Review › Trash › Delete vault
  * opens it at "In the delete vault". Nothing is deleted without the window.
  */

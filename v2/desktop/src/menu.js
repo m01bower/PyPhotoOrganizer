@@ -6,8 +6,9 @@
  * What: Linux and Windows show no native menu bar.
  * A Mac keeps its minimal app menu with Quit and the
  * standard Edit roles, so copy and paste work in text fields. The keys the old native menu
- * handled are the page's (Ctrl+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1); the wrapper keeps only
- * Ctrl+Q (Quit) and, in development, Reload and Toggle Developer Tools.
+ * handled are the page's (Ctrl+I, Ctrl+Shift+I, Ctrl+, , Ctrl+F, Ctrl+Delete, F1); the wrapper keeps only
+ * Ctrl+Q (Quit) and, in development, Reload (Ctrl+R) and Toggle Developer Tools (F12: Ctrl+Shift+I is the
+ * page's Import since CC-071).
  * Why: the packaged app showed two menu bars; the page owns every place, action and key.
  * Outcome: macAppMenu() for Menu.buildFromTemplate on a Mac; appKey(input, isDev) names the
  * wrapper's own key, if any, for a webContents 'before-input-event'.
@@ -35,7 +36,7 @@ function appKey(input, isDev = false, platform = process.platform) {
   const key = String(input.key || '').toLowerCase();
   if (ctrl && !input.shift && !input.alt && key === 'q' && platform !== 'darwin') return 'quit';
   if (isDev && ctrl && !input.alt && key === 'r' && !input.shift) return 'reload';
-  if (isDev && ctrl && input.shift && !input.alt && key === 'i') return 'devtools';
+  if (isDev && key === 'f12' && !ctrl && !input.alt) return 'devtools';
   return null;
 }
 

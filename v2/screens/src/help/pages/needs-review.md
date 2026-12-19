@@ -16,9 +16,9 @@ Keys: `↑` and `↓` or `N` change group, `Enter` accepts, `Space` shows the ph
 
 - The sidebar's **Needs review** section lists the photos by kind of problem; `N` goes to the next photo with an issue.
 - When the chosen photo has an issue, the **Issues** box comes first in the details panel. It says what is wrong; the worst issue colours the box red, orange or yellow. A good suggestion is already picked, and the button says what it will do. After a fix, **Undo** at the top right (or `Ctrl+Z`) takes it back. With several photos selected, it can use all the suggested dates at once.
-- Under **Dates** in the details panel, **Accept date** takes the suggested date, and **Correct date** lets you type your own, then **Use this date**.
+- Under **Dates** in the details panel, **Accept date** takes the suggested date, and **Correct date** lets you type your own, then **Use this date**. `D` goes straight to the date choice.
 
-Photos still waiting for approval have their own **Correct date** (`C`). See [Waiting for approval](#import-waiting).
+Photos still waiting for approval have their own **Correct date** (`D`). See [Waiting for approval](#import-waiting).
 
 ## 1 January dates from 1999 to 2012
 

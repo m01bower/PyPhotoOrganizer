@@ -104,22 +104,23 @@ describe("the photos inside an album", () => {
     expect(within(menu).queryByRole("button", { name: /Remove from album/ })).toBeNull();
   });
 
-  it("two or more chosen show the selection bar; the right panel keeps showing the album", async () => {
+  it("two or more chosen: right-click has every action, no bar comes up; the right panel keeps showing the album", async () => {
     const region = await openAlbum("Venice");
     fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
     fireEvent.click(albumCell(region, 2), { ctrlKey: true });
-    const bar = await within(region).findByRole("region", { name: "Selection" });
-    expect(bar).toHaveTextContent("2 selected");
-    for (const b of [/Favourite/, /Red X/, /Add to album/, /Correct date/, /Remove from album/, /More/]) expect(within(bar).getByRole("button", { name: b })).toBeInTheDocument();
-    // the album stays on the right: no details, no switch, and no Details button on the bar (as in Photos)
+    expect(within(region).queryByRole("region", { name: "Selection" })).toBeNull();
+    fireEvent.contextMenu(albumCell(region, 2));
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveTextContent("2 photos");
+    for (const b of [/Favourite/, /Mark for delete/, /Add to album/, /Correct date/, /Title & caption/, /Tag/, /Remove from album/, /Set as album cover/, /Deselect all/])
+      expect(within(menu).getByRole("button", { name: b })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    // the album stays on the right: no details
     expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
     expect(within(region).queryByRole("complementary", { name: "Details" })).toBeNull();
     expect(within(region).queryByText("Photo details")).toBeNull();
-    expect(within(bar).queryByRole("button", { name: /^Details/ })).toBeNull();
-    // stars wait for Apply, as in Photos
+    // stars go on both at once, as in Photos
     key("3");
-    expect(bar).toHaveTextContent("Change to 3 stars");
-    fireEvent.click(within(bar).getByRole("button", { name: "Apply to 2 photos" }));
     await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toEqual([{ photo_ids: [1, 2], rating: 3 }]));
   });
 
@@ -129,7 +130,7 @@ describe("the photos inside an album", () => {
     key("ArrowRight");
     expect(albumCell(region, 2)).toHaveAttribute("aria-selected", "true");
     const before = engine.callsTo("filters/list_photos").length;
-    key("d");
+    key("x");
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [2] }]));
     // a change loads the album's photos and count again
     await waitFor(() => expect(engine.callsTo("filters/list_photos").length).toBeGreaterThan(before));
@@ -141,7 +142,7 @@ describe("the photos inside an album", () => {
     await waitFor(() => expect(albumCell(region, 3)).toHaveAttribute("aria-selected", "true"));
     // typing in the album's name field is typing
     const name = within(region).getByLabelText("Name");
-    key("d", {}, name);
+    key("x", {}, name);
     key("f", {}, name);
     expect(engine.callsTo("ratings/toggle_red_x")).toHaveLength(1);
     expect(engine.callsTo("ratings/toggle_favourite")).toHaveLength(1);
@@ -160,7 +161,7 @@ describe("the photos inside an album", () => {
     expect(ask).toHaveTextContent(/Take 1 photo out of Venice\? It stays in your archive/);
     expect(screen.queryByRole("dialog", { name: "Trash" })).toBeNull();
     // keys go to the question, not the photos
-    key("d");
+    key("x");
     expect(engine.callsTo("ratings/toggle_red_x")).toHaveLength(0);
     fireEvent.click(within(ask).getByRole("button", { name: "Remove from album" }));
     await waitFor(() => expect(engine.callsTo("albums/remove_from_album")).toEqual([{ album_id: 4, photo_ids: [2] }]));
@@ -200,14 +201,14 @@ describe("the photos inside an album", () => {
     expect(albumCell(region, 3)).toHaveAttribute("aria-selected", "true");
   });
 
-  it("I shows the details; Esc goes back to the album first, then lets the photos go, then the wall", async () => {
+  it("D shows the details on the date; Esc goes back to the album first, then lets the photos go, then the wall", async () => {
     const region = await openAlbum("Venice");
-    key("i");
+    key("d");
     expect(await screen.findByText(/Choose a photo first/)).toBeInTheDocument();
     expect(within(region).queryByText("Photo details")).toBeNull();
     fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
-    key("i");
-    expect(within(region).getByText("Photo details")).toBeInTheDocument();
+    key("d");
+    expect(await within(region).findByText("Photo details")).toBeInTheDocument();
     key("Escape");
     expect(within(region).getByLabelText("Album settings")).toBeInTheDocument();
     expect(albumCell(region, 1)).toHaveAttribute("aria-selected", "true");
@@ -217,11 +218,23 @@ describe("the photos inside an album", () => {
     expect(await screen.findByRole("region", { name: "Not in a group" })).toBeInTheDocument();
   });
 
+  it("I gives the chosen photos a title and caption", async () => {
+    engine.on("ratings/set_photo_text", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+    const region = await openAlbum("Venice");
+    fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
+    fireEvent.click(albumCell(region, 2), { ctrlKey: true });
+    key("i");
+    const dialog = await screen.findByRole("dialog", { name: "Title and caption" });
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Gondolas" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save for 2 photos" }));
+    await waitFor(() => expect(engine.callsTo("ratings/set_photo_text")).toEqual([{ photo_ids: [1, 2], title: "Gondolas" }]));
+  });
+
   it("opening another album shows the album panel again", async () => {
     const region = await openAlbum("Venice");
     fireEvent.click(await within(region).findByRole("gridcell", { name: /IMG_1001/ }));
-    key("i");
-    expect(within(region).getByText("Photo details")).toBeInTheDocument();
+    key("d");
+    expect(await within(region).findByText("Photo details")).toBeInTheDocument();
     fireEvent.click(within(region).getByRole("button", { name: /Sunsets/ }));
     await within(region).findByRole("gridcell", { name: /IMG_1007/ });
     expect(within(region).queryByText("Photo details")).toBeNull();

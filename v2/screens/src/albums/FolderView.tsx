@@ -17,6 +17,7 @@ import { Modal } from "../components/Dialogs";
 import { useNotices } from "../state/notices";
 import { carriesPhotos, draggedPhotos, folderWords, subFolders, useAlbumFolders } from "./FolderTree";
 import { photoWords } from "./tree";
+import { PickTree, useOpenLines, type PickNode } from "./PickTree";
 import { folderPutWords } from "./putIn";
 import { reasonsWords } from "../state/failureWords";
 
@@ -72,7 +73,7 @@ export function useFolderAlbum({ detail, active, refreshToken, onMoved }: {
   const move = useCallback(
     async (ids: number[], to: string) => {
       if (albumId === null) return;
-      if (!ids.length) return notify("Choose photos first: click one, or Ctrl+A for all. Then drag them onto a folder, or right-click › Move to folder….");
+      if (!ids.length) return notify("Choose photos first: click one, or Ctrl+A for all. Then drag them onto a folder, or right-click › Move to album folder….");
       try {
         const r = await call("albums/set_album_folder", { album_id: albumId, photo_ids: ids, folder: to });
         const where = to ? r.name : name;
@@ -85,7 +86,7 @@ export function useFolderAlbum({ detail, active, refreshToken, onMoved }: {
         );
         changed();
       } catch (e) {
-        fail(e, "Move to folder");
+        fail(e, "Move to album folder");
       }
     },
     [albumId, name, notify, fail, undo, changed],
@@ -202,9 +203,9 @@ export function useFolderAlbum({ detail, active, refreshToken, onMoved }: {
     view: isTree ? view : ("list" as FolderViewKind),
     setView,
     move,
-    /** Right-click › Move to folder…: the tree picker. */
+    /** Right-click › Move to album folder…: the tree picker. */
     askMove: (ids: number[]) =>
-      ids.length ? setDialog({ kind: "move", ids }) : notify("Choose photos first: click one, or Ctrl+A for all. Then Move to folder… puts them in another folder of this album."),
+      ids.length ? setDialog({ kind: "move", ids }) : notify("Choose photos first: click one, or Ctrl+A for all. Then Move to album folder… puts them in another folder of this album."),
     askNewFolder: (parent: string) => setDialog({ kind: "new", parent }),
     openMenu: (f: string, x: number, y: number) => setMenu({ folder: f, x, y }),
     overlays,
@@ -426,13 +427,33 @@ function NameDialog({ title, words, start, action, onClose, onDone }: { title: s
   );
 }
 
-/** Move to folder…: the album's whole tree, a big row per folder; pick one and Move here. */
+/** Move to album folder…: the album's tree as the left panel shows it (PickTree), closed at first: the album
+ * and its top folders, each opened with its arrow. Pick a folder and Move here (or double-click it). */
 export function MovePicker({ albumName, folders, count, start, onClose, onMove }: { albumName: string; folders: AlbumFolder[]; count: number; start: string; onClose: () => void; onMove: (folder: string) => void }) {
   const { notify } = useNotices();
   const [picked, setPicked] = useState<string | null>(null);
+  const TOP = "\u0000top";
+  const { opened, toggle } = useOpenLines([TOP]);
+  const nodes = useMemo<PickNode[]>(
+    () =>
+      folders.map((f) => {
+        const here = f.folder.toLocaleLowerCase() === start.toLocaleLowerCase();
+        return {
+          key: f.depth === 0 ? TOP : f.folder,
+          depth: f.depth,
+          label: f.depth === 0 ? albumName : f.name,
+          hasChildren: f.depth === 0 ? folders.length > 1 : f.has_children,
+          icon: <Folder size={18} aria-hidden="true" />,
+          after: here ? <span className="muted small">(you are here)</span> : undefined,
+          note: f.total_count.toLocaleString(),
+        };
+      }),
+    [folders, albumName, start, TOP],
+  );
+  const folderOf = (key: string) => (key === TOP ? (folders.find((f) => f.depth === 0)?.folder ?? "") : key);
   return (
     <Modal
-      title="Move to folder"
+      title="Move to album folder"
       onClose={onClose}
       className="al-move-dialog"
       foot={
@@ -440,32 +461,19 @@ export function MovePicker({ albumName, folders, count, start, onClose, onMove }
           <button className="btn ghost" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" onClick={() => (picked === null ? notify("Click the folder to move them to first.") : onMove(picked))}>
+          <button className="btn primary" onClick={() => (picked === null ? notify("Click the folder to move them to first.") : onMove(folderOf(picked)))}>
             <FolderInput size={15} aria-hidden="true" /> Move here
           </button>
         </>
       }
     >
       <p>
-        Move {photoWords(count)} to another folder of <strong>{albumName}</strong>. Only this album changes: where the photos came from is kept, and their
-        tags follow the folder.
+        Move {photoWords(count)} to another folder of the album <strong>{albumName}</strong>. Only this album changes: where the photos came from is kept, and
+        their tags follow the folder. Open a folder with its arrow to see the folders inside it.
       </p>
-      <ul className="al-move-tree" role="tree" aria-label="Folders to move to">
-        {folders.map((f) => {
-          const on = picked === f.folder;
-          const here = f.folder.toLocaleLowerCase() === start.toLocaleLowerCase();
-          return (
-            <li key={f.folder} role="treeitem" aria-level={f.depth + 1} aria-selected={on}>
-              <button className={`al-move-row${on ? " on" : ""}`} style={{ paddingLeft: 10 + f.depth * 22 }} onClick={() => setPicked(f.folder)} onDoubleClick={() => onMove(f.folder)}>
-                <Folder size={18} aria-hidden="true" />
-                <span className="al-folder-name">{f.depth === 0 ? albumName : f.name}</span>
-                {here && <span className="muted small">(you are here)</span>}
-                <span className="al-li-count">{f.total_count.toLocaleString()}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="al-move-tree">
+        <PickTree nodes={nodes} label="Folders to move to" picked={picked} opened={opened} onToggle={toggle} onPick={setPicked} onConfirm={(k) => onMove(folderOf(k))} />
+      </div>
     </Modal>
   );
 }

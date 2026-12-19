@@ -68,7 +68,7 @@ describe("keys while a top window is open", () => {
     engine.on("imports/preview_import", () => ({ sources: [], straight_to_archive: 214, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 214 }));
     engine.on("imports/start_import", () => 7);
     await start();
-    key("i", { ctrlKey: true });
+    key("I", { ctrlKey: true, shiftKey: true });
     const win = await screen.findByRole("dialog", { name: "Import" });
     expect(await within(win).findByRole("button", { name: /Import 214 photos/ })).toBeInTheDocument();
 
@@ -82,13 +82,13 @@ describe("keys while a top window is open", () => {
     await waitFor(() => expect(engine.callsTo("imports/start_import")).toHaveLength(1));
   });
 
-  it("the grid: D, Ctrl+K and R do nothing under Settings, the keys window or Help; closed, they work again", async () => {
+  it("the grid: X, Ctrl+K and R do nothing under Settings, the keys window or Help; closed, they work again", async () => {
     await start();
     fireEvent.click(cell(2));
     const search = document.getElementById("search-box");
 
     const tryKeys = async () => {
-      key("d");
+      key("x");
       key("k", { ctrlKey: true });
       key("r");
       await settle();
@@ -114,7 +114,7 @@ describe("keys while a top window is open", () => {
     expect(engine.callsTo("ratings/toggle_red_x")).toHaveLength(0);
     expect(engine.callsTo("edits/update_orientation")).toHaveLength(0);
 
-    key("d");
+    key("x");
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [2] }]));
     key("r");
     await waitFor(() => expect(engine.callsTo("edits/update_orientation")).toEqual([{ photo_ids: [2], quarter_turns: 1 }]));

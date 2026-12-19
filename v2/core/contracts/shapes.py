@@ -103,6 +103,9 @@ class PhotoSummary(TypedDict):
                                    # question is open only until the date is settled (CC-068)
     is_edited: bool                # has edits: an active edit instruction, or a turn or flip of its own (CC-040)
     stack_id: int | None           # its open similar group (stack); None when not in a stack (CC-004)
+    title: NotRequired[str | None]    # the photo's title (XMP-dc:Title, IPTC ObjectName), shown under the
+                                      # thumbnail when asked for; given by every grid list (CC-071)
+    caption: NotRequired[str | None]  # its caption (description), so several photos' captions compare (CC-071)
 
 
 class DateFound(TypedDict):

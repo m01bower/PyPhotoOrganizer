@@ -5,7 +5,8 @@
  * photo and fades in the grid when pointed at. Badges keep a dark backing in both themes.
  */
 import { Check, Heart, Play, Star, TriangleAlert } from "lucide-react";
-import { memo, type MouseEvent } from "react";
+import { memo, useSyncExternalStore, type MouseEvent } from "react";
+import { readShowTitles, subscribeShowTitles } from "../settings/appearance";
 import { photoImage } from "../api/client";
 import type { ImageSize, PhotoSummary } from "../api/types";
 import { StackBadge } from "../similar/StackBadge";
@@ -94,14 +95,21 @@ export function waitingLevel(photo: PhotoSummary): number | null {
 /** Needs a date (CC-068): waiting with nothing usable that says when (No idea, level 5). */
 export const NEEDS_A_DATE_LEVEL = 5;
 
+/** Titles under photos (View › Titles, CC-071), the same in every grid. */
+export function useShowTitles(): boolean {
+  return useSyncExternalStore(subscribeShowTitles, readShowTitles);
+}
+
 function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = true, onClick, onDoubleClick, onContextMenu }: Props) {
+  const showTitles = useShowTitles();
   if (!photo) {
     return <div className="cell loading" aria-label="Loading photo" />;
   }
-  const label = `${photo.file_name}${photo.rating ? `, ${photo.rating} stars` : ""}${photo.favourite ? ", favourite" : ""}${photo.red_x ? ", red X" : ""}`;
+  const title = showTitles && photo.title ? photo.title : null;
+  const label = `${photo.title ? `${photo.title}, ` : ""}${photo.file_name}${photo.rating ? `, ${photo.rating} stars` : ""}${photo.favourite ? ", favourite" : ""}${photo.red_x ? ", red X" : ""}`;
   return (
     <div
-      className={`cell${selected ? " selected" : ""}${focused ? " focused" : ""}${photo.red_x ? " crossed" : ""}`}
+      className={`cell${selected ? " selected" : ""}${focused ? " focused" : ""}${photo.red_x ? " crossed" : ""}${title ? " titled" : ""}`}
       role="gridcell"
       aria-selected={selected}
       aria-label={label}
@@ -112,6 +120,11 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
     >
       <img src={photoImage(photo, size)} alt="" loading="lazy" draggable={false} />
       {photo.red_x && <RedX />}
+      {title && (
+        <div className="cell-title" title={title}>
+          {title}
+        </div>
+      )}
       {showMarks && (
         <>
           <div className="corner tl">

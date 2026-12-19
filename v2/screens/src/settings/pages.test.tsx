@@ -108,9 +108,9 @@ describe("Settings pages", () => {
     const row = (await screen.findByText("Red X on or off (delete later)")).closest("tr")!;
     fireEvent.click(within(row).getByRole("button", { name: "Change…" }));
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true }));
     });
-    await waitFor(() => expect(engine.callsTo("settings/set_key_bindings")).toEqual([{ bindings: { red_x: "X" } }]));
+    await waitFor(() => expect(engine.callsTo("settings/set_key_bindings")).toEqual([{ bindings: { red_x: "Z" } }]));
     // A key another action has is refused.
     fireEvent.click(within(row).getByRole("button", { name: "Change…" }));
     act(() => {
@@ -121,13 +121,13 @@ describe("Settings pages", () => {
     const seen: string[] = [];
     const listen = (e: KeyboardEvent) => seen.push(e.key);
     window.addEventListener("keydown", listen);
-    const pairs = aliases({ red_x: "X" });
-    const press = new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true });
+    const pairs = aliases({ red_x: "Z" });
+    const press = new KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true });
     const onKey = (e: KeyboardEvent) => void passOn(e, pairs);
     window.addEventListener("keydown", onKey, true);
     document.body.dispatchEvent(press);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("keydown", listen);
-    expect(seen).toEqual(["d"]);
+    expect(seen).toEqual(["x"]); // passed on as the standard key, X
   });
 });

@@ -2,15 +2,16 @@
  * The large photo view (Spec 7, boards LargePhoto and LargePhotoIssue): Space or double-click opens
  * it, Esc or Space goes back. Arrow keys, the side arrows or the strip step through the photos (only
  * the selected ones when several are selected). Ctrl + / Ctrl − zoom, Ctrl 0 fits, double-click
- * jumps to 300%, drag moves. 1–5, 0, F, D mark the photo shown; I shows the details; C corrects the
- * date; R turns it; E edits it; Del offers it for deleting.
+ * jumps to 300%, drag moves. 1–5, 0, F, X mark the photo shown; D opens its date choice in the details;
+ * I its title and caption; Ctrl+I all its file information; R turns it; E edits it; Del offers it for
+ * deleting (CC-071). The photo's title, when it has one, is the top bar's name.
  * The thin top bar: Back to photos, the photo's name, date and place, its issue as a coloured
  * button, n of m, zoom, Details and Open in its own window. The marks sit on the photo in the
  * grid's corners. Behind the photo follows the theme (D-42).
  */
 import {
   Calendar, ChevronLeft, ChevronRight, ExternalLink, Heart, Info, Pencil, RotateCw, SquarePlus, Trash2, TriangleAlert, Wand2,
-  X, ZoomIn, ZoomOut,
+  Type, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { call, photoImage } from "../api/client";
@@ -49,15 +50,19 @@ interface Props {
   onChanged: (ids: number[]) => void;
   /** Del: go back to the photos and offer this one in Delete marked photos. */
   onDelete?: (id: number) => void;
+  /** I: Title & caption… for this photo. */
+  onTitle?: (id: number) => void;
+  /** Ctrl+I: All file information for this photo. */
+  onFileInfo?: (id: number) => void;
 }
 
-export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }: Props) {
+export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, onTitle, onFileInfo }: Props) {
   usePhotoStoreVersion();
   const [current, setCurrent] = useState(startId);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [details, setDetails] = useState(false);
-  const [correctToken, setCorrectToken] = useState(0);
+  const [datesToken, setDatesToken] = useState(0);
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -124,9 +129,10 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
     [current, onClose],
   );
 
+  /** D: the details open on the date choice (Another date in the Issues box, or Correct date). */
   const correctDate = useCallback(() => {
     setDetails(true);
-    setCorrectToken((t) => t + 1);
+    setDatesToken((t) => t + 1);
   }, []);
 
   const del = useCallback(() => {
@@ -138,7 +144,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (topWindowOpen() || keepsOwnKeys(e) || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
+      // A window over the view (Title & caption…, All file information) has the keyboard.
+      if (topWindowOpen() || keepsOwnKeys(e) || document.querySelector(".modal-back") || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
       // A playing video keeps Space (play and pause) and the arrows (jump back and on) for itself; Esc still goes back.
       if (target?.tagName === "VIDEO" && (e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const ctrl = e.ctrlKey || e.metaKey;
@@ -147,6 +154,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
       if (ctrl && (e.key === "+" || e.key === "=")) setZoomStep(1);
       else if (ctrl && (e.key === "-" || e.key === "_")) setZoomStep(-1);
       else if (ctrl && e.key === "0") setZoomStep(0);
+      else if (ctrl && !e.shiftKey && (e.key === "i" || e.key === "I") && onFileInfo) onFileInfo(current);
       else if (ctrl) handled = false;
       else if (e.key === "Escape" || e.key === " ") onClose(current);
       else if (e.key === "ArrowRight" || e.key === "ArrowDown") go(1);
@@ -155,9 +163,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
       else if (e.key === "End") go(ids.length);
       else if (/^[0-5]$/.test(e.key)) void marks.setRating(one, Number(e.key));
       else if (e.key === "f" || e.key === "F") void marks.toggleFavourite(one);
-      else if (e.key === "d" || e.key === "D") void marks.toggleRedX(one);
-      else if (e.key === "i" || e.key === "I") setDetails((d) => !d);
-      else if (e.key === "c" || e.key === "C") correctDate();
+      else if (e.key === "x" || e.key === "X") void marks.toggleRedX(one);
+      else if (e.key === "d" || e.key === "D") correctDate();
+      else if ((e.key === "i" || e.key === "I") && onTitle) onTitle(current);
       else if (e.key === "r" || e.key === "R") void quickEdit("Rotate", one);
       else if (e.key === "e" || e.key === "E") thenMenu("review.edit");
       else if (e.key === "Delete") del();
@@ -169,7 +177,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [current, go, ids.length, marks, onClose, setZoomStep, correctDate, quickEdit, thenMenu, del]);
+  }, [current, go, ids.length, marks, onClose, setZoomStep, correctDate, quickEdit, thenMenu, del, onTitle, onFileInfo]);
 
   const stripStart = Math.max(0, at - STRIP_EACH_SIDE);
   const strip = ids.slice(stripStart, at + STRIP_EACH_SIDE + 1);
@@ -214,7 +222,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
         <button className="btn head-btn" onClick={() => onClose(current)}>
           <ChevronLeft size={20} aria-hidden="true" /> Back to photos <span className="kbd">Esc</span>
         </button>
-        <strong className="large-name" title={photo?.file_name}>
+        <strong className={`large-name${detail?.title ? " large-title" : ""}`} title={detail?.title ? `${detail.title} (${photo?.file_name ?? ""})` : photo?.file_name}>
           {name}
         </strong>
         <span className="muted">
@@ -223,7 +231,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
         </span>
         <span className="spacer" />
         {worst && !details && (
-          <button className={`btn issue-btn ${issueSeriousness(worst)}`} onClick={() => setDetails(true)} title="Show the Issues box (I)">
+          <button className={`btn issue-btn ${issueSeriousness(worst)}`} onClick={() => setDetails(true)} title="Show the Issues box">
             <TriangleAlert size={14} aria-hidden="true" /> {ISSUE_BUTTON[worst] ?? issueWords(worst)}
           </button>
         )}
@@ -244,7 +252,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           )}
         </span>
         <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetails((d) => !d)}>
-          <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
+          <Info size={14} aria-hidden="true" /> Details
         </button>
         {photo && (
           <button className="btn icon-only" onClick={() => void openOwnWindow(photo.photo_id, notify)} aria-label="Open in its own window" title="Open in its own window">
@@ -322,8 +330,6 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
             ids={one}
             focus={current}
             marks={marks}
-            staged={{}}
-            onStage={() => undefined}
             onOpenLarge={() => undefined}
             onNextIssue={() => {
               const next = ids.slice(at + 1).find((id) => photoStore.get(id)?.has_issue);
@@ -333,7 +339,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
             onChanged={onChanged}
             issueNav={issueNav}
             inLarge
-            correctToken={correctToken}
+            datesToken={datesToken}
           />
         )}
       </div>
@@ -358,7 +364,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           <Heart size={13} className={`heart-icon${photo?.favourite ? " on" : ""}`} fill={photo?.favourite ? "currentColor" : "none"} aria-hidden="true" /> Favourite <span className="kbd">F</span>
         </button>
         <button className={`btn${photo?.red_x ? " on danger" : ""}`} aria-pressed={!!photo?.red_x} onClick={() => void marks.toggleRedX(one)}>
-          <X size={13} aria-hidden="true" /> Red X <span className="kbd">D</span>
+          <X size={13} aria-hidden="true" /> Red X <span className="kbd">X</span>
         </button>
         <span className="bar-sep" />
         <button className="btn ghost" onClick={() => void quickEdit("Quick Fix", one)}>
@@ -371,8 +377,13 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete }:
           <Pencil size={14} aria-hidden="true" /> Edit <span className="kbd">E</span>
         </button>
         <span className="spacer" />
+        {onTitle && (
+          <button className="btn ghost" onClick={() => onTitle(current)}>
+            <Type size={14} aria-hidden="true" /> Title <span className="kbd">I</span>
+          </button>
+        )}
         <button className="btn ghost" onClick={correctDate}>
-          <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">C</span>
+          <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">D</span>
         </button>
         <button className="btn ghost" onClick={() => thenMenu("albums.add")}>
           <SquarePlus size={14} aria-hidden="true" /> Add to album

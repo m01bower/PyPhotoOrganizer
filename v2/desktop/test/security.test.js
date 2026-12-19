@@ -32,7 +32,9 @@ test('the wrapper keeps only Ctrl+Q, and Reload and Developer Tools in developme
   for (const k of ['i', ',', 'f', 'Delete', 'F1']) assert.strictEqual(appKey(down(k, { control: true }), false, 'linux'), null, `Ctrl+${k} is the page's`);
   assert.strictEqual(appKey(down('r', { control: true }), false, 'linux'), null);
   assert.strictEqual(appKey(down('r', { control: true }), true, 'linux'), 'reload');
-  assert.strictEqual(appKey(down('I', { control: true, shift: true }), true, 'linux'), 'devtools');
+  assert.strictEqual(appKey(down('I', { control: true, shift: true }), true, 'linux'), null, 'Ctrl+Shift+I is the page\'s Import (CC-071)');
+  assert.strictEqual(appKey(down('F12'), true, 'linux'), 'devtools');
+  assert.strictEqual(appKey(down('F12'), false, 'linux'), null, 'no developer tools when packaged');
 });
 
 test('Open in its own window: the engine page for one photo, made by the main process (CC-070)', () => {
