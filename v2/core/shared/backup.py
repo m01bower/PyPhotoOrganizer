@@ -30,7 +30,8 @@ def _backup_disk() -> str | None:
 def start_backup(ctx: RequestContext) -> JobId:
     """Back up the library now, in the background.
 
-    Errors: PRECONDITION_FAILED (no backup folder and no backup disk located here: reason no_backup_root),
+    Errors: PRECONDITION_FAILED (no backup folder and no backup disk located here: reason no_backup_root; the
+    screens then ask "Where should your backup go?" and start again, CC-077),
     CONFLICT (a backup, check or restore is already running), and set_backup_folder's errors when a backup
     disk becomes the backup folder.
     """
@@ -38,7 +39,7 @@ def start_backup(ctx: RequestContext) -> JobId:
     if not backup.get_backup_settings(ctx)["folder"]:
         disk = _backup_disk()
         if disk is None:
-            raise ServiceError(ErrorCode.PRECONDITION_FAILED, "there is no backup folder yet; choose one under "
-                               "Settings › Backup", {"reason": "no_backup_root"})
+            raise ServiceError(ErrorCode.PRECONDITION_FAILED, "There is no backup folder yet. Choose where your "
+                               "backup goes under Settings › Backup", {"reason": "no_backup_root"})
         backup.set_backup_folder(ctx, disk)
     return backup.start_backup_now(ctx)

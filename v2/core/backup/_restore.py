@@ -117,9 +117,10 @@ class DestinationError(ServiceError):
 
 
 def root_of(src: Path) -> Path:
-    """The backup folder (the one holding BACKUP.json) a file of the backup is in."""
+    """The backup folder (the one holding BACKUP.json) a file of the backup is in: any folder name (CC-078),
+    or the old layout's "PyPhotoOrganizer Backup"."""
     for p in src.parents:
-        if p.name == _layout.FOLDER_NAME:
+        if p.name == _layout.FOLDER_NAME or os.path.isfile(p / "BACKUP.json"):
             return p
     return src.parent
 

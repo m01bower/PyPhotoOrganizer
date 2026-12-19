@@ -65,7 +65,7 @@ def scenario(tmp_path, seed: int, steps: int) -> None:  # type: ignore[no-untype
     populate(lib, 10, sidecars=2)
     server = tmp_path / f"server-{seed}"
     server.mkdir()
-    root = server / _layout.FOLDER_NAME
+    root = server
     inv = Invariants(root)
     try:
         for _ in range(steps):

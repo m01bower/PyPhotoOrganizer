@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 10
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES).
 
@@ -44,7 +44,10 @@ Upgrade notes, one step each, every step one transaction that leaves the databas
   PhotoIssues 'iphone_edits' and the IPhoneEdits table (upgrade_v6.py).
 - 6 to 7 (CC-062): Albums.cover_photo_id.
 - 7 to 8 (CC-067): a folder-tree album's own folders, AlbumFolderPlaces and AlbumFolders, and the
-  AlbumHistory action 'folders' (upgrade_v8.py)."""
+  AlbumHistory action 'folders' (upgrade_v8.py).
+- 8 to 9: owned by another builder (merged before schema 10).
+- 9 to 10 (CC-077): WatchedFolders, the folders chosen under Utilities › Watched folders (upgrade_v10.py). No
+  row is added: sources imported before stay Import sources and are not watched."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 
@@ -404,7 +407,23 @@ def _upgrade_7_to_8(conn: sqlite3.Connection) -> None:
     upgrade(conn, _schema_sql())
 
 
+def _upgrade_9_to_10(conn: sqlite3.Connection) -> None:
+    """CC-077: watched folders are chosen one by one, with their own settings (WatchedFolders)."""
+    from core.db.upgrade_v10 import upgrade
+    upgrade(conn, _schema_sql())
+
+
+def _bridge_8_to_10(conn: sqlite3.Connection) -> None:
+    """Only while this branch has no schema 9 step: 8 goes straight to 10 (schema 10's own step, which is safe
+    to run on any version). Never used once _UPGRADES[8] is schema 9's step."""
+    from core.db.upgrade_v10 import upgrade
+    upgrade(conn, _schema_sql(), to_version=SCHEMA_VERSION)
+
+
 _UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3,
                                                               3: _upgrade_3_to_4, 4: _upgrade_4_to_5,
                                                               5: _upgrade_5_to_6, 6: _upgrade_6_to_7,
                                                               7: _upgrade_7_to_8}
+_UPGRADES[9] = _upgrade_9_to_10        # CC-077: schema 10 follows schema 9
+if 8 not in _UPGRADES:                  # pragma: no cover - only until schema 9's step is merged
+    _UPGRADES[8] = _bridge_8_to_10

@@ -5,9 +5,10 @@ ImportSession per source, then for each session: scans (step 1), reads every
 value (step 2) on a pool of worker threads, and drives steps 3 to 10 by
 calling each engine-only run_ function of C2, C3, C4 and C5 until it reports
 nothing remaining. Retrying failed files and "Import anyway" run the same job
-for chosen files of a finished session. Watched folders (CC-004 item 25) is
-an auto_import job: it picks every enabled, connected source with new files
-when it starts, then runs like an import with the saved settings.
+for chosen files of a finished session. Watched folders (CC-004 item 25, CC-077) is
+an auto_import job: it picks the watched folders that are on, connected and
+have new files when it starts, then runs like an import, each folder with its
+own settings (_watched.py).
 Why: one press imports every ticked source; Pause, Stop and a restart must
 never lose work or run a file twice.
 Outcome: between batches and step calls the job checks should_stop() and saves
@@ -138,34 +139,23 @@ def start_retry(ctx: RequestContext, session_id: str, file_ids: list[int], which
                                                  "file_ids": list(dict.fromkeys(file_ids)), "which": which})
 
 
-def start_watched(ctx: RequestContext) -> JobId:
+def start_watched(ctx: RequestContext, scheduled: bool = False) -> JobId:
+    if not isinstance(scheduled, bool):
+        raise invalid("scheduled", "must be true or false")
     if import_running():
         raise ServiceError(ErrorCode.CONFLICT, "an import is already running")
     ensure_registered()
-    return runtime.jobs().submit(ctx, "auto_import", {"kind": "watched"})
+    return runtime.jobs().submit(ctx, "auto_import", {"kind": "watched", "scheduled": scheduled})
 
 
-def _watched_params() -> tuple[dict[str, Any], list[Failure]]:
-    """The import a Watched folders run makes: each enabled source that is connected and has new files."""
-    review = _sources.review_default()
-    opts = _scan.WalkOptions.make(False, True, None)
-    chosen: list[dict[str, Any]] = []
-    unreachable: list[Failure] = []
-    for r in runtime.db().query("SELECT d.root_id, r.name, d.enable_sub_albums FROM SourceDirectories d "
-                                "JOIN StorageRoots r "
-                                "ON r.id = d.root_id WHERE COALESCE(d.enabled, 1) = 1 "
-                                "ORDER BY d.order_index, d.root_id"):
-        if not _sources.is_reachable(r["root_id"]):
-            unreachable.append(Failure(id=r["root_id"], code=str(ErrorCode.PRECONDITION_FAILED),
-                                       reason=f"{r['name']} is not connected to this machine"))
-            continue
-        counts = _sources.count_source(r["root_id"], opts)
-        if counts["photos"] + counts["videos"]:
-            chosen.append({"root_id": r["root_id"], "review_first": review,
-                           "make_album": r["enable_sub_albums"] == 1})
+def _watched_params(scheduled: bool = False) -> tuple[dict[str, Any], list[Failure], list[dict[str, Any]]]:
+    """The import a Watched folders run makes (CC-077): each watched folder that is on, can be reached and has
+    new files, with its own settings; a scheduled run only those set to run on the schedule."""
+    from core.imports import _watched
+    chosen, failed, words = _watched.run_params(scheduled)
     return {"kind": "watched", "sources": chosen, "originals": "copy", "skip_videos": False,
             "include_subfolders": True, "skip_folder_names": None, "min_file_size": None,
-            "speed": _settings.load().import_speed}, unreachable
+            "speed": _settings.load().import_speed}, failed, words
 
 
 # -- the job ------------------------------------------------------------------------
@@ -449,7 +439,7 @@ def _create_sessions(job: JobHandle, p: dict[str, Any]) -> list[str]:
         rid = choice["root_id"]
         sid = f"{now}-{rid}-{job.job_id}"
         _query.create_session(job.ctx, sid, rid, job.job_id, now, review=choice["review_first"],
-                              originals=p["originals"], speed=p["speed"], skip_videos=p["skip_videos"],
+                              originals=choice.get("originals", p["originals"]), speed=p["speed"], skip_videos=p["skip_videos"],
                               notes={"include_subfolders": p["include_subfolders"],
                                      "skip_folder_names": p["skip_folder_names"],
                                      "min_file_size": p["min_file_size"],
@@ -466,13 +456,23 @@ def handle(job: JobHandle) -> dict[str, Any] | None:
 
 
 def handle_watched(job: JobHandle) -> dict[str, Any] | None:
+    from core.imports import _watched
     if "params" not in (job.checkpoint or {}):
-        params, unreachable = _watched_params()
-        job.save_checkpoint({"params": params, "failed": unreachable})
-    return _run_sessions(job, (job.checkpoint or {})["params"])
+        params, unreachable, words = _watched_params(bool(job.params.get("scheduled", False)))
+        job.save_checkpoint({"params": params, "failed": unreachable, "words": words})
+    result = _run_sessions(job, (job.checkpoint or {})["params"], after=_watched.after_session)
+    if result is None:
+        return None
+    words = list((job.checkpoint or {}).get("words") or [])
+    _watched.record_words(words)
+    return {**result, "words": [w["words"] for w in words]}
 
 
-def _run_sessions(job: JobHandle, params: dict[str, Any]) -> dict[str, Any] | None:
+def _run_sessions(job: JobHandle, params: dict[str, Any],
+                  after: Callable[[RequestContext, dict[str, Any], str], dict[str, Any]] | None = None
+                  ) -> dict[str, Any] | None:
+    """after: called once a session has finished, with its source choice (watched folders: the album
+    picked and the run's words, kept in the checkpoint's "words")."""
     run = _Run(job)
     cp = job.checkpoint or {}
     sessions = cp.get("sessions")
@@ -485,6 +485,11 @@ def _run_sessions(job: JobHandle, params: dict[str, Any]) -> dict[str, Any] | No
             run.checkpoint(index=i, stage=stage)
             if not run.session(sessions[i], stage, params):
                 return _stopped(job, run, sessions[i:], sessions)
+            if after is not None:
+                said = after(job.ctx, params["sources"][i], sessions[i])
+                run.failed += said.pop("failed", [])
+                words = [w for w in (job.checkpoint or {}).get("words") or [] if w.get("watch_id") != said["watch_id"]]
+                run.checkpoint(words=[*words, said])
             stage = "scan"
     except Exception:
         for sid in sessions:

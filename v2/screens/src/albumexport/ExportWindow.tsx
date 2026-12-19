@@ -14,7 +14,8 @@ import { ApiCallError, call } from "../api/client";
 import type { AlbumExport, AlbumExportChange, AlbumNode, AllPhotos, CopyNamePreview, ExportPlan, GoogleAccount, JobStatus, LeftAlone, TargetType } from "../api/types";
 import { sizeWords } from "../import/words";
 import { Modal } from "../components/Dialogs";
-import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
+import { jobFailures, waitForJob } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 import "./albumexport.css";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -258,10 +259,10 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
   };
 
   const chooseFolder = async (target: Target) => {
-    const pick = desktopFolderPicker();
+    const pick = hasFolderPicker();
     if (!pick) return setTyping(true);
     try {
-      const folder = await pick({ title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
+      const folder = await chooseFolderPath({ lead: "The copies will go into this folder:", title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
       if (folder) await save({ target_type: target, folder, enabled: true });
     } catch (e) {
       fail(e, "Choosing a folder");

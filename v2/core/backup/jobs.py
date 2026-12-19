@@ -3,7 +3,8 @@
 What: register() gives the runner backup_database (a backup run; resumable: a run continues from
 the journal), backup_check (the whole-backup check; resumable from its cursor) and backup_restore.
 start_watcher() starts one thread per engine that, every WATCH_SECONDS, starts a backup when it is
-on (automatic), the folder can be reached, nothing of the backup is running, and the last attempt
+on (automatic), the folder can be reached, nothing of the backup is running (and, for the first backup,
+the first import has finished: CC-077), and the last attempt
 is older than every_hours (or than RETRY_MINUTES after a run that did not finish); then the
 whole-backup check when it is due. It stops with the engine.
 Why: the laptop is often away; the backup catches up whenever it is home (or on the VPN).
@@ -40,6 +41,16 @@ def _age_minutes(iso: str | None) -> float | None:
     return (datetime.now(timezone.utc) - t).total_seconds() / 60
 
 
+def first_import_done() -> bool:
+    """Something is in the archive and no import is running: until then a first backup would copy an empty
+    or half-made library (CC-077: the first backup starts after the first import, never during Setup)."""
+    db = runtime.db()
+    if db.query_one("SELECT 1 FROM Jobs WHERE type IN ('import', 'auto_import') "
+                    "AND state IN ('queued', 'running', 'paused', 'cancelling', 'interrupted') LIMIT 1"):
+        return False
+    return db.query_one("SELECT 1 FROM UniquePhotos LIMIT 1") is not None
+
+
 def due() -> str | None:
     """"backup" or "check" when one should start now, else None."""
     from core.backup import _api
@@ -50,6 +61,8 @@ def due() -> str | None:
     if _api._running()[0] is not None or j.get("refusal"):
         return None
     last = j.last_run("backup")
+    if last is None and not first_import_done():
+        return None                               # the first backup starts after the first import (CC-077)
     age = _age_minutes(last["finished"]) if last else None
     if last is None or age is None:
         return "backup"

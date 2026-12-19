@@ -49,7 +49,7 @@ def _import(ctx: RequestContext, o: dict[str, Any]) -> int:
 
 def _watched_folders(ctx: RequestContext, o: dict[str, Any]) -> int:
     import core.imports.service as imports
-    return imports.start_watched_folders(ctx)
+    return imports.start_watched_folders(ctx, scheduled=ctx.source == "job")
 
 
 def _check_archive(ctx: RequestContext, o: dict[str, Any]) -> int:
@@ -140,7 +140,8 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                "Imports from the sources chosen in the Import window; Run overnight schedules it.",
                _import, ("sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names", "min_file_size", "speed"), ("import",)),
     UtilityDef("watched_folders", "Watched folders", "Import", "C1 Import",
-               "Imports new files from watched folders, as today's auto-import does.",
+               "Brings in new photos from the folders you choose to watch, each with its own album, owner "
+               "and approval choice.",
                _watched_folders, job_types=("auto_import",)),
     UtilityDef("import_logs", "Import logs", "Import", "C1 Import",
                "Every import's log and totals.", None, can_schedule=False),

@@ -94,6 +94,32 @@ class BackupStatus(TypedDict):
     problem_count: int
     refusal: BackupRefusal | None
     warnings: list[str]             # the folder's quirks, told once ("names differ only by case here")
+    folder_asked: bool              # "Where should your backup go?" was answered (a folder, or Later): the
+                                    # window is not shown again at start (CC-077)
+
+
+class BackupPlace(TypedDict):
+    """The suggestion of "Where should your backup go?" (CC-077)."""
+    folder: str | None              # <a connected disk>/PyPhotoOrganizer-Backup; None: no other disk is connected
+    name: str                       # "PyPhotoOrganizer-Backup", the one folder made on that disk (CC-078)
+    disk: str | None                # the disk's top folder (pass it to set_backup_place with make_folder)
+    other_disk: bool                # the suggestion is on a different disk than the library
+    free_bytes: int | None
+    words: str                      # "Suggested: a folder named PyPhotoOrganizer-Backup on the disk Passport, …"
+    why: str                        # "Keep a second copy on a different disk, so one broken disk can't lose your photos."
+
+
+class BackupPlaceCheck(TypedDict):
+    """Whether a place can hold the backup, before it is chosen."""
+    folder: str
+    exists: bool                    # False: it is made when chosen
+    same_disk: bool                 # on a disk the photos or the database are on
+    warning: str | None             # the same-disk warning, in plain words (allowed after it)
+    problem: str | None             # why it cannot be used at all
+    free_bytes: int | None
+    backup_here: bool               # the place already holds this kind of backup: used as it is (CC-078)
+    whole_disk: bool                # a drive's top or the home folder: folder is <it>/PyPhotoOrganizer-Backup,
+                                    # made only with make_folder (CC-078)
 
 
 class BackupSettings(TypedDict):
@@ -198,16 +224,67 @@ def set_backup_settings(ctx: RequestContext, changes: BackupSettingsChanges) -> 
 def set_backup_folder(ctx: RequestContext, location: str) -> BackupStatus:
     """Choose the backup folder (a mounted share of the home server, or a disk).
 
-    Why: the one place backups go. Its own folder "PyPhotoOrganizer Backup" is made inside it
-    (or the chosen folder is used when it already is one).
+    Why: the one place backups go. The folder chosen IS the backup folder: BACKUP.json goes straight
+    into it and no folder is made inside it (CC-078). A backup made before in the old layout,
+    "<chosen>/PyPhotoOrganizer Backup", is still found and used there.
     Outcome: the folder is checked (it can be written, a renamed file really moves, read back
     equal) and bound to this library; the status. Choosing it again is no change.
     Errors: INVALID_INPUT (not an absolute folder; inside an archive disk; the database's own
-    folder), EXTERNAL_FAILED (cannot be found, read or written now), CONFLICT (it holds another
+    folder; a system or hidden folder; a whole disk or the home folder), EXTERNAL_FAILED (cannot be found, read or written now), CONFLICT (it holds another
     library's backup: details library_name), PRECONDITION_FAILED (it does not keep files safely:
     details reason).
     """
     return _api.set_folder(ctx, location)
+
+
+@contract
+def get_backup_suggestion(ctx: RequestContext) -> BackupPlace:
+    """Where the backup could go: a folder PyPhotoOrganizer-Backup at the top of the connected disk with the
+    most room that is not a disk the library is on (CC-077); made by set_backup_place(disk,
+    make_folder=True) (CC-078). Never writes."""
+    from core.backup import _place
+    return _place.get_suggestion(ctx)  # type: ignore[return-value]
+
+
+@contract
+def check_backup_place(ctx: RequestContext, location: str) -> BackupPlaceCheck:
+    """Whether a place can hold the backup, and whether it is on the library's own disk. Never writes.
+
+    Outcome (CC-078): the folder picked IS the backup folder, used as it is (BACKUP.json goes straight
+    into it; a backup made before in its "PyPhotoOrganizer Backup" folder is found and kept: backup_here).
+    Only a whole disk (a drive's top or the home folder) is not: whole_disk, and folder is
+    <it>/PyPhotoOrganizer-Backup, the one folder the app makes. Never two levels. System and hidden folders
+    ($Windows.~WS, .Trash-1000, Windows, /usr…) and a folder whose parent is not there are refused in problem.
+
+    Errors: none: a place that cannot be used says why in problem.
+    """
+    from core.backup import _place
+    return _place.check(ctx, location)  # type: ignore[return-value]
+
+
+@contract
+def set_backup_place(ctx: RequestContext, location: str, same_disk_ok: bool = False,
+                     make_folder: bool = False) -> BackupStatus:
+    """Answer "Which folder should the backup be in?": the folder check_backup_place names becomes the
+    backup folder, used exactly as it is (CC-078). The app makes a folder only for a whole disk with
+    make_folder (exactly one: <disk>/PyPhotoOrganizer-Backup), or the one folder typed whose parent is
+    there. Nothing is backed up by this call.
+
+    Errors: INVALID_INPUT (check_backup_place's problem), PRECONDITION_FAILED (a whole disk without
+    make_folder: details needs "make_folder", folder; on the library's own disk and same_disk_ok is false:
+    needs "confirm_same_disk", folder), EXTERNAL_FAILED (the folder cannot be made), and
+    set_backup_folder's errors (a folder this call made is taken away again).
+    """
+    from core.backup import _place
+    return _place.choose(ctx, location, same_disk_ok, make_folder)  # type: ignore[return-value]
+
+
+@contract
+def set_backup_later(ctx: RequestContext) -> BackupStatus:
+    """Later, in "Where should your backup go?": the window is not shown again at start, and the main
+    window's reminder shows (status remind) until a folder is chosen."""
+    from core.backup import _place
+    return _place.later(ctx)  # type: ignore[return-value]
 
 
 @contract

@@ -28,6 +28,7 @@ from core.db.connection import utc_now
 from core.imports import _scan
 from core.imports.service import ImportPreview, ImportRequest, ImportSource, SourcePreview
 from core.shared import audit_route, exiftool, features, runtime, storage
+from core.shared.places import system_folder_reason
 
 REQUEST_KEYS = frozenset({"sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names",
                           "min_file_size", "speed"})
@@ -135,6 +136,8 @@ def _inside(a: Path, b: Path) -> bool:
 def add_source(ctx: RequestContext, folder: str, name: str | None, kind: str) -> ImportSource:
     if not isinstance(folder, str) or not os.path.isabs(folder):
         raise invalid("folder", "must be a full path chosen in the folder picker")
+    if (why := system_folder_reason(folder)) is not None:
+        raise invalid("folder", why)
     if not os.path.isdir(folder):
         raise invalid("folder", "is not a folder on this machine")
     if kind not in SOURCE_KINDS:

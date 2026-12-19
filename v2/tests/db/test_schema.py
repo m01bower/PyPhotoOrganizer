@@ -113,8 +113,8 @@ def test_a_version_1_database_is_upgraded_for_large_sidecars(tmp_path):
     """)
     con.close()
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 8
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 8
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == SCHEMA_VERSION
     cols = _columns(db, "Sidecars")
     assert cols["content"]["notnull"] == 0 and {"root_id", "relative_path"} <= set(cols)
     assert tuple(db.query_one("SELECT source_path, content FROM Sidecars")) == ("a.xmp", b"\x01")
@@ -149,12 +149,54 @@ def test_a_version_7_database_is_upgraded_for_album_folders(tmp_path):
     """)
     con.close()
     db = open_database(path)
-    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION == 8
-    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 8
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == SCHEMA_VERSION
     assert [tuple(r) for r in db.query("SELECT album_id, action, new_name FROM AlbumHistory")] == [(3, "create", "Xmas")]
     assert {"album_id", "photo_id", "folder"} <= set(_columns(db, "AlbumFolderPlaces"))
     assert {"album_id", "folder"} <= set(_columns(db, "AlbumFolders"))
     db.write(lambda c: c.execute("INSERT INTO AlbumHistory (album_id, action, old_name, new_name, timestamp) VALUES (3, 'folders', 'Xmas', 'moved', 't')"))
     assert db.query("PRAGMA foreign_key_check") == []
-    assert [c.name for c in safety_copy.copies(path)][0].startswith("old.before-schema-8-")
+    assert [c.name for c in safety_copy.copies(path)][0].startswith(f"old.before-schema-{SCHEMA_VERSION}-")
     db.close()
+
+
+@pytest.mark.parametrize("old_version", [8, 9])
+def test_watched_folders_upgrade_keeps_every_source_unwatched(tmp_path, old_version):
+    """CC-077: schema 10 adds WatchedFolders and nothing else; a source imported before is not watched."""
+    from core.db import safety_copy
+    path = tmp_path / "old.db"
+    create_database(path).close()
+    con = sqlite3.connect(path)
+    con.executescript(f"""
+        PRAGMA foreign_keys = OFF;
+        DROP TABLE WatchedFolders;
+        INSERT INTO StorageRoots (id, kind, name, status, created_timestamp) VALUES (7, 'source', 'Card', 'active', 't');
+        INSERT INTO SourceDirectories (root_id, order_index, added_date, enabled) VALUES (7, 1, 't', 1);
+        PRAGMA user_version = {old_version};
+        UPDATE DatabaseMetadata SET schema_version = {old_version};
+    """)
+    con.close()
+    if old_version == 8 and 8 not in __import__("core.db.connection", fromlist=["_UPGRADES"])._UPGRADES:
+        pytest.skip("no step from schema 8 in this build")
+    db = open_database(path)
+    assert db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
+    assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == SCHEMA_VERSION
+    assert {"root_id", "album_mode", "originals", "review_first", "run_when", "enabled"} <= set(_columns(db, "WatchedFolders"))
+    assert db.query_one("SELECT COUNT(*) FROM WatchedFolders")[0] == 0
+    assert db.query_one("SELECT COUNT(*) FROM SourceDirectories")[0] == 1
+    assert [c.name for c in safety_copy.copies(path)][0].startswith(f"old.before-schema-{SCHEMA_VERSION}-")
+    db.close()
+
+
+def test_the_watched_folders_step_is_one_transaction(tmp_path):
+    """Interrupted, schema 10's step leaves the database as it was (schema 9, no WatchedFolders)."""
+    from core.db import upgrade_v10
+    path = tmp_path / "old.db"
+    create_database(path).close()
+    con = sqlite3.connect(path, isolation_level=None)
+    con.executescript("DROP TABLE WatchedFolders; PRAGMA user_version = 9; UPDATE DatabaseMetadata SET schema_version = 9;")
+    with pytest.raises(ValueError):
+        upgrade_v10.upgrade(con, "no table here")
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert con.execute("SELECT 1 FROM sqlite_master WHERE name = 'WatchedFolders'").fetchone() is None
+    con.close()

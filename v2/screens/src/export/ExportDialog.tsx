@@ -16,7 +16,8 @@ import { useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import type { ExportMode, ExportPicture, ExportPreview, PhotoSummary } from "../api/types";
 import { Modal } from "../components/Dialogs";
-import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
+import { jobFailures, waitForJob } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 import { PICTURE_WORDS, keepPicture, readPicture, readSelection, type SelectionKinds } from "./picture";
 import { photoLines, summarise } from "./summary";
@@ -45,7 +46,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
   const [folder, setFolder] = useState("");
   const [preview, setPreview] = useState<ExportPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
 
   useEffect(() => {
     call("checkout/get_sidecar_formats", {}).then(setFormats).catch(() => setFormats(["xmp"]));
@@ -97,7 +98,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       return;
     }
     try {
-      const f = await pick({ title: "Choose the folder to export to" });
+      const f = await chooseFolderPath({ lead: "The photos will be exported into this folder:", title: "Choose the folder to export to" });
       if (f) setFolder(f);
     } catch (e) {
       fail(e, "Choosing a folder");

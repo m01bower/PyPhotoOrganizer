@@ -6,6 +6,7 @@ import { ImportWindow } from "../import/ImportWindow";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { ArchiveDisks } from "./ArchiveDisks";
+import { yesThisFolder } from "../test/folderConfirm";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
 let engine: FakeEngine;
@@ -109,6 +110,7 @@ describe("Settings › Archive and disks", () => {
     expect(screen.queryByLabelText("Fill limit")).toBeNull();
     fireEvent.change(screen.getByLabelText("Disk name"), { target: { value: "Backup" } });
     fireEvent.click(screen.getByRole("button", { name: /Choose folder/ }));
+    await yesThisFolder();
     expect(await screen.findByText("/media/photos/archive")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add the disk" }));
     await waitFor(() => expect(engine.callsTo("storage/set_root_location")).toHaveLength(1));

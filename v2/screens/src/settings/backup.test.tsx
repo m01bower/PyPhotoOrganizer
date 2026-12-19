@@ -5,7 +5,9 @@ import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { BackupReminder, REMINDER_POLL_MS } from "./BackupReminder";
 import { lineWords } from "./backupWords";
+import { BackupWhereAtStart } from "./BackupWhere";
 import { SettingsWindow } from "./SettingsWindow";
+import { yesThisFolder } from "../test/folderConfirm";
 
 let engine: FakeEngine;
 let status: BackupStatus;
@@ -35,6 +37,7 @@ function makeStatus(extra: Partial<BackupStatus> = {}): BackupStatus {
     problem_count: 0,
     refusal: null,
     warnings: [],
+    folder_asked: true,
     ...extra,
   };
 }
@@ -113,21 +116,33 @@ describe("Settings › Backup: how it stands", () => {
     expect(screen.queryByRole("region", { name: "The first backup" })).toBeNull();
   });
 
-  it("not set up: Back up now explains a folder is needed, and calls nothing", async () => {
+  it("not set up: Back up now asks where the backup goes, then starts it (CC-077)", async () => {
     status = makeStatus({
       state: "not_set_up",
       folder: null,
       reachable: false,
       first_backup_done: false,
-      words: "No backup yet: choose a backup folder on your home server or a disk.",
+      folder_asked: false,
+      words: "Your photos are not backed up yet. Choose where the backup goes under Settings › Backup.",
     });
+    engine.on("backup/get_backup_suggestion", () => ({
+      folder: "/media/me/Passport/PyPhotoOrganizer-Backup", other_disk: true, free_bytes: 9e11, words: "", why: "",
+    }));
+    engine.on("backup/check_backup_place", (p) => ({ folder: p.location, exists: false, same_disk: false, warning: null, problem: null, free_bytes: 9e11, backup_here: false, whole_disk: false }));
+    engine.on("backup/set_backup_place", (p) => (status = makeStatus({ state: "never_run", folder: p.location as string, first_backup_done: false })));
+    engine.on("backup/start_backup_now", () => 9);
     openBackup();
     expect(await screen.findByText("No folder chosen yet")).toBeInTheDocument();
     expect(statusBox()).toHaveAttribute("data-state", "not_set_up");
-    fireEvent.click(within(statusBox()).getByRole("button", { name: /Back up now/ }));
-    expect(await screen.findByText(/Choose a backup folder first/)).toBeInTheDocument();
-    expect(engine.callsTo("backup/start_backup_now")).toEqual([]);
     expect(engine.callsTo("backup/preview_backup")).toEqual([]);
+    fireEvent.click(within(statusBox()).getByRole("button", { name: /Back up now/ }));
+    const ask = await screen.findByRole("dialog", { name: "Where should your backup go?" });
+    expect(screen.queryByText(/Choose a backup folder first/)).toBeNull();
+    fireEvent.click(await within(ask).findByRole("button", { name: "Use this place" }));
+    await yesThisFolder();
+    await waitFor(() => expect(engine.callsTo("backup/start_backup_now")).toHaveLength(1));
+    expect(engine.callsTo("backup/set_backup_place")[0]).toEqual({ location: "/media/me/Passport/PyPhotoOrganizer-Backup", same_disk_ok: false, make_folder: false });
+    expect(screen.queryByRole("dialog", { name: "Where should your backup go?" })).toBeNull();
   });
 
   it("never run: the first backup's estimate in words, size, time and free space; Back up now starts it", async () => {
@@ -328,11 +343,15 @@ describe("Settings › Backup: problems and refusals", () => {
   });
 });
 
-describe("Settings › Backup: the folder", () => {
+describe("Settings › Backup: the folder (CC-078: confirmed, used as it is)", () => {
+  const checked = (p: Record<string, unknown>) => ({
+    folder: p.location as string, exists: true, same_disk: false, warning: null, problem: null, free_bytes: 1, backup_here: false, whole_disk: false,
+  });
   const choose = async (path: string) => {
     fireEvent.change(await screen.findByLabelText("Backup folder on this computer"), { target: { value: path } });
     fireEvent.click(screen.getByRole("button", { name: /Choose/ }));
   };
+  beforeEach(() => engine.on("backup/check_backup_place", checked));
 
   it("an empty Choose… says what to type", async () => {
     openBackup();
@@ -340,21 +359,26 @@ describe("Settings › Backup: the folder", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Type the full path of the folder first");
   });
 
-  it("a good folder is saved and shown", async () => {
+  it("a good folder is confirmed, saved as it is and shown in large text", async () => {
     status = makeStatus({ state: "not_set_up", folder: null });
-    engine.on(
-      "backup/set_backup_folder",
-      (p) =>
-        (status = makeStatus({
-          state: "never_run",
-          folder: p.location as string,
-          first_backup_done: false,
-        })),
-    );
+    engine.on("backup/set_backup_place", (p) => (status = makeStatus({ state: "never_run", folder: p.location as string, first_backup_done: false })));
     openBackup();
     await choose("/mnt/server/photos");
-    await waitFor(() => expect(engine.callsTo("backup/set_backup_folder")).toEqual([{ location: "/mnt/server/photos" }]));
-    expect(await screen.findByText("/mnt/server/photos")).toBeInTheDocument();
+    expect(await screen.findByTestId("folder-confirm-path")).toHaveTextContent("/mnt/server/photos");
+    expect(engine.callsTo("backup/set_backup_place")).toEqual([]);
+    await yesThisFolder();
+    await waitFor(() => expect(engine.callsTo("backup/set_backup_place")).toEqual([{ location: "/mnt/server/photos", same_disk_ok: false, make_folder: false }]));
+    const shownFolder = await screen.findByText("/mnt/server/photos", { selector: ".bk-folder-big" });
+    expect(shownFolder).toBeInTheDocument();
+    expect(engine.callsTo("backup/set_backup_folder")).toEqual([]);
+  });
+
+  it("a hidden or system folder is refused before anything is asked", async () => {
+    openBackup();
+    await choose("/media/me/Windows-SSD/$Windows.~WS");
+    expect(await screen.findByText(/hidden or system folder/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Yes, use this folder/ })).toBeNull();
+    expect(engine.callsTo("backup/check_backup_place")).toEqual([]);
   });
 
   it.each([
@@ -367,11 +391,12 @@ describe("Settings › Backup: the folder", () => {
       /does not keep files safely: a renamed file did not really move/,
     ],
   ])("%s is explained in plain words", async (code, message, details, words) => {
-    engine.on("backup/set_backup_folder", () => {
+    engine.on("backup/set_backup_place", () => {
       throw new FakeError(409, code, message, details);
     });
     openBackup();
     await choose("/mnt/server/other");
+    await yesThisFolder();
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
   });
 });
@@ -568,16 +593,18 @@ describe("the main window's backup reminder", () => {
     expect(screen.queryByRole("status", { name: "Backup reminder" })).toBeNull();
   });
 
-  it("never for a library with no backup folder, nor when remind is false", async () => {
-    status = makeStatus({ state: "not_set_up", folder: null, remind: true });
+  it("with no folder yet after Later: says so and asks where the backup goes; never when remind is false", async () => {
+    status = makeStatus({ state: "not_set_up", folder: null, remind: false, folder_asked: false });
     const { unmount } = render(<BackupReminder />);
     await waitFor(() => expect(engine.callsTo("backup/get_backup_status")).toHaveLength(1));
     expect(screen.queryByRole("status", { name: "Backup reminder" })).toBeNull();
     unmount();
-    status = makeStatus({ remind: false });
+    status = makeStatus({ state: "not_set_up", folder: null, remind: true, folder_asked: true, days_since_good: null });
+    engine.on("backup/get_backup_suggestion", () => ({ folder: null, other_disk: false, free_bytes: null, words: "No other disk is connected now.", why: "" }));
     render(<BackupReminder />);
-    await waitFor(() => expect(engine.callsTo("backup/get_backup_status")).toHaveLength(2));
-    expect(screen.queryByRole("status", { name: "Backup reminder" })).toBeNull();
+    expect(await screen.findByText("Your photos are not backed up yet. Choose where the backup goes.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose where the backup goes…" }));
+    expect(await screen.findByRole("dialog", { name: "Where should your backup go?" })).toBeInTheDocument();
   });
 
   it("asks again every ten minutes", async () => {
@@ -594,5 +621,31 @@ describe("the main window's backup reminder", () => {
       await vi.advanceTimersByTimeAsync(REMINDER_POLL_MS + 100);
     });
     expect(await screen.findByText(/Your last good backup is 4 days old\. The backup folder cannot be reached/)).toBeInTheDocument();
+  });
+});
+
+describe("asked once at start (CC-077)", () => {
+  it("a set-up library with no backup folder is asked once; Later is remembered", async () => {
+    status = makeStatus({ state: "not_set_up", folder: null, folder_asked: false, remind: false });
+    engine.on("storage/list_storage_roots", () => ({ items: [{ root_id: 1 }], next_cursor: "" }));
+    engine.on("backup/get_backup_suggestion", () => ({ folder: null, other_disk: false, free_bytes: null, words: "No other disk is connected now.", why: "" }));
+    engine.on("backup/set_backup_later", () => (status = makeStatus({ state: "not_set_up", folder: null, folder_asked: true, remind: true })));
+    const { unmount } = render(<BackupWhereAtStart />);
+    const ask = await screen.findByRole("dialog", { name: "Where should your backup go?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Later" }));
+    await waitFor(() => expect(engine.callsTo("backup/set_backup_later")).toHaveLength(1));
+    expect(screen.queryByRole("dialog", { name: "Where should your backup go?" })).toBeNull();
+    unmount();
+    render(<BackupWhereAtStart />);
+    await waitFor(() => expect(engine.callsTo("backup/get_backup_status").length).toBeGreaterThan(1));
+    expect(screen.queryByRole("dialog", { name: "Where should your backup go?" })).toBeNull();
+  });
+
+  it("not before Setup has made the folders", async () => {
+    status = makeStatus({ state: "not_set_up", folder: null, folder_asked: false });
+    engine.on("storage/list_storage_roots", () => ({ items: [], next_cursor: "" }));
+    render(<BackupWhereAtStart />);
+    await waitFor(() => expect(engine.callsTo("storage/list_storage_roots")).toHaveLength(1));
+    expect(screen.queryByRole("dialog", { name: "Where should your backup go?" })).toBeNull();
   });
 });

@@ -34,6 +34,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page, RootId
 from core.db.connection import utc_now
 from core.shared import audit_route, runtime, storage
+from core.shared.places import system_folder_reason
 
 if TYPE_CHECKING:
     from core.storage.service import StorageRoot, StorageRootChanges, StorageRootSpec
@@ -300,6 +301,8 @@ def set_location(ctx: RequestContext, root_id: RootId, location: str) -> Storage
     if not _is_absolute(text):
         raise invalid("location", "choose a folder: the full path of a folder is needed")
     path = Path(os.path.normpath(text))
+    if (why := system_folder_reason(str(path))) is not None:
+        raise invalid("location", why)
     if path.exists() and not path.is_dir():
         raise invalid("location", "that is a file, not a folder")
     if not path.is_dir() or not os.access(path, os.R_OK | os.X_OK):

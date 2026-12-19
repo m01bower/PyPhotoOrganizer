@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiCallError, call, callAll } from "../api/client";
 import type { RootKind, SpecialKind, StorageRoot, StorageRootChanges, TidyPreview } from "../api/types";
-import { desktopFolderPicker } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 import { PlaceChooser } from "./PlaceChooser";
 import { useSetupScreen } from "../setup/SetupGate";
@@ -171,11 +171,11 @@ export function ArchiveDisks() {
 /** A folder from the desktop folder picker, or typed in a browser. */
 function FolderField({ value, onChange, label, title }: { value: string; onChange: (v: string) => void; label: string; title: string }) {
   const { fail } = useNotices();
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const choose = async () => {
     if (!pick) return;
     try {
-      const folder = await pick({ title });
+      const folder = await chooseFolderPath({ lead: "This folder will be used:", title });
       if (folder) onChange(folder);
     } catch (e) {
       fail(e, "Choosing a folder");

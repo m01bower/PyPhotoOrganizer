@@ -26,3 +26,8 @@ Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: tru
 Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 1000 });
 Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
 Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+
+// "Is this the right folder?" (components/FolderChooser) is shown outside the rendered tree: close any left open.
+import { afterEach } from "vitest";
+import { closeFolderConfirms } from "../components/FolderChooser";
+afterEach(() => closeFolderConfirms());

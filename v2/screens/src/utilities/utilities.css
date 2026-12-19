@@ -56,3 +56,31 @@
 .ut-title + .ut-facts, .ut-rule + .ut-facts { border-top: 0; padding-top: 0; }
 .ut-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border: 1.5px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
 .ut-empty p { margin: 0; color: var(--text-2); }
+
+/* Watched folders (CC-077): the folders and their choices at the top, Run now and the last run below. */
+.ut-wf { display: flex; flex-direction: column; gap: 18px; font-size: 15px; }
+.ut-wf h3 { margin: 0; font-size: 17px; }
+.ut-wf-list { display: flex; flex-direction: column; gap: 12px; }
+.ut-wf-list > p { margin: 0; }
+.ut-wf-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1.5px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.ut-wf-card.paused { border-style: dashed; opacity: 0.85; }
+.ut-wf-head { display: flex; align-items: center; gap: 12px; }
+.ut-wf-head > svg { flex: none; color: var(--accent); }
+.ut-wf-title { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ut-wf-title strong { font-size: 16px; }
+.ut-wf-path { word-break: break-all; font-size: 13px; }
+.btn.ut-wf-onoff { min-width: 92px; min-height: 40px; font-weight: 600; }
+.btn.ut-wf-onoff.on { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+.ut-wf-grid { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px 14px; align-items: start; }
+.ut-wf-label { color: var(--text-2); font-weight: 600; padding-top: 3px; }
+.ut-wf-choices { display: flex; flex-direction: column; gap: 6px; }
+.ut-wf-choices .check-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; }
+.ut-wf-choices input[type="radio"] { width: 18px; height: 18px; }
+.ut-wf-choices select { max-width: 360px; }
+.ut-wf-warn { margin: 0; padding: 8px 10px; border: 1px solid var(--amber); border-radius: var(--radius); background: var(--amber-soft); }
+.ut-wf-add { display: flex; gap: 8px; align-items: center; }
+.ut-wf-add .input { flex: 1; max-width: 520px; }
+.btn.ut-wf-big { min-height: 44px; padding: 0 18px; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; }
+.ut-wf-run { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.ut-wf-last ul { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.ut-wf-last p { margin: 6px 0; }

@@ -13,7 +13,8 @@ import { Section } from "../components/Section";
 import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
 import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
-import { desktopFolderPicker, type AfterImport } from "./engine";
+import { type AfterImport } from "./engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { dayWords, plural, sizeWords } from "./words";
 import { topWindowOpen } from "../state/keyScope";
 import { useSetupScreen } from "../setup/SetupGate";
@@ -320,13 +321,13 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   };
 
   const addFolder = async (kind: SourceKind) => {
-    const pick = desktopFolderPicker();
+    const pick = hasFolderPicker();
     if (!pick || kind !== "folder") {
       setAdding(kind);
       return;
     }
     try {
-      const folder = await pick({ title: "Choose a folder to import from" });
+      const folder = await chooseFolderPath({ lead: "Photos will be imported from this folder:", title: "Choose a folder to import from" });
       if (folder) await addSource(folder, null, kind);
     } catch (e) {
       fail(e, "Choosing a folder");
@@ -902,7 +903,7 @@ function AddSource({ kind: firstKind, onClose, onAdd }: { kind: SourceKind; onCl
   const [kind, setKind] = useState<SourceKind>(firstKind);
   const [folder, setFolder] = useState("");
   const [name, setName] = useState("");
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const kinds: SourceKind[] = firstKind === "folder" ? ["folder", "card", "phone"] : ["card", "phone", "folder"];
 
   const choose = async () => {
@@ -911,7 +912,7 @@ function AddSource({ kind: firstKind, onClose, onAdd }: { kind: SourceKind; onCl
       return;
     }
     try {
-      const f = await pick({ title: kind === "folder" ? "Choose a folder to import from" : "Choose the card or phone's photo folder" });
+      const f = await chooseFolderPath({ lead: "Photos will be imported from this folder:", title: kind === "folder" ? "Choose a folder to import from" : "Choose the card or phone's photo folder" });
       if (f) setFolder(f);
     } catch (e) {
       fail(e, "Choosing a folder");

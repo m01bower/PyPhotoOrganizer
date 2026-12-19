@@ -3,7 +3,7 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
 ## Start an import
 
 1. Under **Import from**, add a source once: **Add camera, card or phone…** or **Add folder…**. It stays on the list for next time.
-2. Tick the sources to import from. Each is checked for new photos only.
+2. Tick the sources to import from. Each is checked for new photos only. An import is one-time: to look at a source again, tick it and import again (only new photos come in). To have a folder looked at by itself, watch it under **Utilities › Watched folders**.
 3. Look at **Ready to import** on the right: how many go straight into the archive, how many wait for your approval, and how many are already in the archive.
 4. Choose **Copy** or **Move** under Originals, and a speed.
 5. Press the import button, or `Ctrl+Enter`.

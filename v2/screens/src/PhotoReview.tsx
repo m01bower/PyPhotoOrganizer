@@ -51,6 +51,7 @@ import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
 import { BackupReminder } from "./settings/BackupReminder";
+import { BackupWhereAtStart } from "./settings/BackupWhere";
 import { JustImportedBanner } from "./import/JustImportedNote";
 import { printKeyTaken, topWindowOpen } from "./state/keyScope";
 
@@ -697,6 +698,7 @@ export function PhotoReview() {
           saveAs={albumScreens.saveAs}
         />
         <BackupReminder />
+        <BackupWhereAtStart />
         <div className="grid-head">
           <strong className="grid-title">{view.title}</strong>
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>

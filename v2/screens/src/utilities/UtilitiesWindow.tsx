@@ -17,6 +17,7 @@ import "./utilities.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
+import { BackupWhereWindow, needsBackupFolder } from "../settings/BackupWhere";
 
 const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and places", "Export and backup"];
 const POLL_MS = 1000;
@@ -87,7 +88,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".ut-schedule-dialog")) {
+      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".ut-schedule-dialog, .bk-where-window")) {
         e.stopPropagation();
         onClose();
       }
@@ -215,6 +216,8 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
   const pane = UTILITY_PANES[utility.utility] ?? {};
   const [options, setOptions] = useState<Options>(pane.defaults ?? {});
   const [scheduling, setScheduling] = useState<Schedule | "new" | null>(null);
+  /** No backup folder yet: "Where should your backup go?", then the run starts (CC-077). */
+  const [askWhere, setAskWhere] = useState(false);
   const starting = useRef(false);
   const running = job != null && ACTIVE_STATES.includes(job.state);
 
@@ -231,7 +234,8 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
       onStarted(await call("jobs/get_job", { job_id: id }));
       notify(`${utility.name} started. You can close this window; Photo Review shows its progress at the bottom.`, "done");
     } catch (e) {
-      fail(e, `Starting ${utility.name}`);
+      if (needsBackupFolder(e)) setAskWhere(true);
+      else fail(e, `Starting ${utility.name}`);
     } finally {
       starting.current = false;
     }
@@ -289,7 +293,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
         </div>
       )}
       {pane.full ? (
-        pane.full({ selectedIds, openImportHistory: onOpenImportHistory, openImport: onOpenImport })
+        pane.full({ selectedIds, openImportHistory: onOpenImportHistory, openImport: onOpenImport, runNow: () => void runNow(), job, onChanged })
       ) : (
         <>
           {pane.Settings && <pane.Settings options={options} setOptions={setOptions} selectedIds={selectedIds} />}
@@ -363,6 +367,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
           {schedules.length > 1 && <span className="muted"> · all of them under Schedules</span>}
         </dd>
       </dl>
+      {askWhere && <BackupWhereWindow onClose={() => setAskWhere(false)} then={() => void runNow()} />}
       {scheduling && (
         <ScheduleDialog
           utility={utility.utility}

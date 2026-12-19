@@ -6,6 +6,7 @@ import { App } from "../App";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
 import { parentOf, joinPath, SetupScreen } from "./SetupScreen";
+import { yesThisFolder } from "../test/folderConfirm";
 
 const BASE = "/home/you/PyPhotoOrganizer";
 const DB_DIR = "/home/you/PyPhotoOrganizer-DB";
@@ -43,6 +44,10 @@ beforeEach(() => {
   engine.on("storage/get_setup", () => ({ needed: true, archived_files: 0, base: BASE, folders: defaults().map(checked), database: DB }));
   engine.on("storage/preview_setup", (p) => (p.folders as SetupFolder[]).map(checked));
   engine.on("storage/set_up_folders", () => []);
+  engine.on("backup/get_backup_suggestion", () => ({
+    folder: "/media/me/Passport/PyPhotoOrganizer-Backup", name: "PyPhotoOrganizer-Backup", disk: "/media/me/Passport", other_disk: true, free_bytes: 9e11, words: "", why: "",
+  }));
+  engine.on("backup/set_backup_later", () => ({}));
   engine.on("storage/preview_database_place", (p) => dbChecked(String(p.folder), (p.photo_folders as string[]) ?? []));
   engine.on("storage/set_database_place", (p) => ({ path: `${p.folder}/PyPhotoOrganizer.pyphoto.db`, restarting: false }));
 });
@@ -50,6 +55,15 @@ afterEach(() => {
   engine.restore();
   delete (window as unknown as { pyphotoDesktop?: unknown }).pyphotoDesktop;
 });
+
+async function laterIsThere() {
+  await screen.findByRole("button", { name: "Later" });
+}
+
+/** The last step, "Where should your backup go?" (CC-077): Later. */
+async function laterForTheBackup() {
+  fireEvent.click(await screen.findByRole("button", { name: "Later" }));
+}
 
 function shown(onDone = vi.fn(), onLater = vi.fn()) {
   render(
@@ -81,6 +95,7 @@ describe("the Setup screen", () => {
     for (const n of NAMES) expect(screen.getByText(`${BASE}/${n}`)).toBeInTheDocument();
     expect(within(rowOf(/^PhotoVault/)).getByText("New folder · 400 GB free")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterForTheBackup();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(engine.callsTo("storage/set_up_folders")).toEqual([{ folders: defaults(), use_anyway: [] }]);
     expect(engine.callsTo("storage/set_database_place")).toEqual([{ folder: DB_DIR }]);
@@ -92,6 +107,7 @@ describe("the Setup screen", () => {
     fireEvent.change(screen.getByLabelText("Base folder"), { target: { value: "/media/big/Family" } });
     expect(await screen.findByText("/media/big/Family/VideoVault")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterForTheBackup();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(engine.callsTo("storage/set_up_folders")[0].folders).toEqual(defaults("/media/big/Family"));
   });
@@ -105,11 +121,19 @@ describe("the Setup screen", () => {
     expect(await screen.findByText(`${BASE}/Family photos`)).toBeInTheDocument();
     expect(screen.getByText("/media/other disk/VideoVault")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterForTheBackup();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     const sent = engine.callsTo("storage/set_up_folders")[0].folders as SetupFolder[];
     expect(sent[0]).toEqual({ kind: "archive", name: "Family photos", path: `${BASE}/Family photos` });
     expect(sent[1]).toEqual({ kind: "video", name: "VideoVault", path: "/media/other disk/VideoVault" });
-    // back inside the base folder
+  });
+
+  it("Back inside the base folder puts a moved folder back", async () => {
+    shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.click(screen.getByRole("button", { name: "Change names or places" }));
+    fireEvent.change(screen.getByLabelText("Where the videos folder goes"), { target: { value: "/media/other disk" } });
+    expect(await screen.findByText("/media/other disk/VideoVault")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back inside the base folder" }));
     expect(await screen.findByText(`${BASE}/VideoVault`)).toBeInTheDocument();
   });
@@ -121,8 +145,13 @@ describe("the Setup screen", () => {
     await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
     fireEvent.click(screen.getByRole("button", { name: "Change names or places" }));
     fireEvent.click(within(rowOf(/^VideoVault/)).getByRole("button", { name: /Put it somewhere else/ }));
+    // the exact folder is shown before anything is used (CC-078): the VideoVault picked, not one inside it
+    expect(await screen.findByTestId("folder-confirm-path")).toHaveTextContent(/^\/media\/big\/VideoVault$/);
+    await yesThisFolder();
     expect(await screen.findByText("/media/big/VideoVault")).toBeInTheDocument();       // not /media/big/VideoVault/VideoVault
     fireEvent.click(within(rowOf(/^DeletedVault/)).getByRole("button", { name: /Put it somewhere else/ }));
+    expect(await screen.findByTestId("folder-confirm-path")).toHaveTextContent(/^\/mnt\/disk2\/DeletedVault$/);
+    await yesThisFolder();
     expect(await screen.findByText("/mnt/disk2/DeletedVault")).toBeInTheDocument();
     expect(pickFolder).toHaveBeenCalledTimes(2);
   });
@@ -136,6 +165,7 @@ describe("the Setup screen", () => {
     expect(within(ask).getByRole("heading", { name: "PhotoVault already has 1,234 files in it" })).toBeInTheDocument();
     expect(engine.callsTo("storage/set_up_folders")).toEqual([]);                      // nothing before the answer
     fireEvent.click(within(ask).getByRole("button", { name: "Use it anyway" }));
+    await laterForTheBackup();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(engine.callsTo("storage/set_up_folders")[0].use_anyway).toEqual(["archive"]);
   });
@@ -242,6 +272,7 @@ describe("the database's place on the Setup screen", () => {
     const { onDone } = shown();
     expect(await screen.findByText("It stays where it is: this database was opened by name.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterForTheBackup();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(engine.callsTo("storage/set_database_place")).toEqual([]);
   });
@@ -256,6 +287,99 @@ describe("the database's place on the Setup screen", () => {
     expect(await screen.findByText(/Your folders are set up, but the database could not be moved/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go on to the photos" }));
     expect(onDone).toHaveBeenCalled();
+  });
+});
+
+describe("Setup's last step: where the backup goes (CC-077)", () => {
+  it("suggests another disk; Use this place shows the exact folder, and only Yes chooses it; no backup starts", async () => {
+    engine.on("backup/check_backup_place", (p) => ({
+      folder: p.location, exists: false, same_disk: false, warning: null, problem: null, free_bytes: 9e11, backup_here: false, whole_disk: false,
+    }));
+    engine.on("backup/set_backup_place", (p) => ({ state: "never_run", folder: p.location }));
+    const { onDone } = shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    expect(await screen.findByRole("heading", { name: "Where should your backup go?" })).toBeInTheDocument();
+    expect(screen.getByText("Keep a second copy on a different disk, so one broken disk can't lose your photos.")).toBeInTheDocument();
+    expect(await screen.findByText("/media/me/Passport/PyPhotoOrganizer-Backup")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use this place" }));
+    expect(await screen.findByTestId("folder-confirm-path")).toHaveTextContent("/media/me/Passport/PyPhotoOrganizer-Backup");
+    expect(screen.getByText("This folder is made when you say Yes.")).toBeInTheDocument();
+    expect(engine.callsTo("backup/set_backup_place")).toEqual([]);
+    await yesThisFolder();
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(engine.callsTo("backup/set_backup_place")).toEqual([
+      { location: "/media/me/Passport/PyPhotoOrganizer-Backup", same_disk_ok: false, make_folder: false },
+    ]);
+    expect(engine.callsTo("backup/start_backup_now")).toEqual([]);
+  });
+
+  it("warns about the photos' own disk in the question, and Yes uses it anyway", async () => {
+    engine.on("backup/get_backup_suggestion", () => ({ folder: null, name: "PyPhotoOrganizer-Backup", disk: null, other_disk: false, free_bytes: null, words: "No other disk is connected now.", why: "" }));
+    engine.on("backup/check_backup_place", (p) => ({
+      folder: p.location, exists: true, same_disk: true, warning: "This place is on the same disk as your photos.", problem: null, free_bytes: 1,
+      backup_here: false, whole_disk: false,
+    }));
+    engine.on("backup/set_backup_place", (p) => ({ state: "never_run", folder: p.location }));
+    const { onDone } = shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    expect(await screen.findByText("No other disk is connected now.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Backup folder on this computer"), { target: { value: "/home/me/Backup" } });
+    fireEvent.click(screen.getByRole("button", { name: /Choose a place/ }));
+    expect(await screen.findByText("This place is on the same disk as your photos.")).toBeInTheDocument();
+    expect(engine.callsTo("backup/set_backup_place")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, use this folder anyway" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(engine.callsTo("backup/set_backup_place")).toEqual([{ location: "/home/me/Backup", same_disk_ok: true, make_folder: false }]);
+  });
+
+  it("a whole disk picked: the one folder it makes is shown, and made only with that button", async () => {
+    (window as unknown as { pyphotoDesktop: unknown }).pyphotoDesktop = { pickFolder: vi.fn(async () => "/media/me/Windows-SSD") };
+    engine.on("backup/check_backup_place", (p) => ({
+      folder: `${p.location}/PyPhotoOrganizer-Backup`, exists: false, same_disk: false, warning: "whole disk", problem: null, free_bytes: 1,
+      backup_here: false, whole_disk: true,
+    }));
+    engine.on("backup/set_backup_place", (p) => ({ state: "never_run", folder: p.location }));
+    const { onDone } = shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterIsThere();
+    fireEvent.click(screen.getByRole("button", { name: /Choose another place|Choose a place/ }));
+    expect(await screen.findByTestId("folder-confirm-path")).toHaveTextContent("/media/me/Windows-SSD/PyPhotoOrganizer-Backup");
+    expect(screen.getByText("You picked the whole disk. Backups need a folder of their own.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Yes, use this folder/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Make the folder PyPhotoOrganizer-Backup here" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(engine.callsTo("backup/set_backup_place")).toEqual([{ location: "/media/me/Windows-SSD", same_disk_ok: false, make_folder: true }]);
+  });
+
+  it("the picker handing back $Windows.~WS is refused; Up one level, then the one folder", async () => {
+    (window as unknown as { pyphotoDesktop: unknown }).pyphotoDesktop = { pickFolder: vi.fn(async () => "/media/me/Windows-SSD/$Windows.~WS") };
+    engine.on("backup/check_backup_place", (p) => ({
+      folder: `${p.location}/PyPhotoOrganizer-Backup`, exists: false, same_disk: false, warning: null, problem: null, free_bytes: 1,
+      backup_here: false, whole_disk: true,
+    }));
+    engine.on("backup/set_backup_place", (p) => ({ state: "never_run", folder: p.location }));
+    shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterIsThere();
+    fireEvent.click(screen.getByRole("button", { name: /Choose another place|Choose a place/ }));
+    expect(await screen.findByText(/"\$Windows\.~WS" is a hidden or system folder/)).toBeInTheDocument();
+    expect(engine.callsTo("backup/check_backup_place")).toEqual([]);                  // refused before the engine is asked
+    fireEvent.click(screen.getByRole("button", { name: /Up one level/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make the folder PyPhotoOrganizer-Backup here" }));
+    await waitFor(() => expect(engine.callsTo("backup/set_backup_place")).toEqual([{ location: "/media/me/Windows-SSD", same_disk_ok: false, make_folder: true }]));
+  });
+
+  it("Later is remembered and goes on to the photos", async () => {
+    const { onDone } = shown();
+    await waitFor(() => expect(screen.getByLabelText("Base folder")).toHaveValue(BASE));
+    fireEvent.click(screen.getByRole("button", { name: "Set up and start" }));
+    await laterForTheBackup();
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(engine.callsTo("backup/set_backup_later")).toHaveLength(1);
   });
 });
 
