@@ -129,7 +129,7 @@ export function PhotoToolBar({ ids, actions }: { ids: number[]; actions: ToolBar
             onClick={() => click(t)}
           >
             <span className="quick-icon">
-              <t.Icon size={22} aria-hidden="true" />
+              <t.Icon size={18} aria-hidden="true" />
               {t.keyHint && t.keyHint.length === 1 && <span className="kbd">{t.keyHint}</span>}
             </span>
             <span>{t.name}</span>
