@@ -16,6 +16,7 @@ from core.db.connection import open_database, utc_now
 from core.edits import service as edits
 from core.imports import _absorb, service as imports
 from core.shared import fakes, runtime, sidecars
+from tests import real_import
 from tests.modules.edits.iphone_kit import myb, record, save_jpeg, textured
 from tests.modules.imports.conftest import add_archive_root
 
@@ -38,6 +39,7 @@ def _import(ctx, folder: Path) -> tuple[str, dict]:
         rid = e.details["root_id"]
     job = imports.start_import(ctx, {"sources": [{"root_id": rid}], "skip_folder_names": []})
     assert runtime.jobs().wait(job, timeout=120) == "succeeded"
+    real_import.wait_for_background_jobs(job)                              # the file write job it started
     sid = runtime.db().query_one("SELECT session_id FROM ImportSession WHERE job_id = ? ORDER BY rowid DESC",
                                  (job,))[0]
     return sid, imports.get_import_session(ctx, sid)["totals"]
@@ -178,7 +180,9 @@ def _old_rows(tmp: Path, ctx, where: str) -> tuple[int, Path, Path]:
     pid = _pid("IMG_0005.JPG")
     bundle = myb(card / "IMG_0005.myb", photo, plist=record(crop=(120, 90, 600, 450)), video=os.urandom(200_000))
     db = runtime.db()
-    rel = db.query_one("SELECT relative_path, root_id FROM UniquePhotos WHERE photo_id = ?", (pid,))
+    rel = db.query_one("SELECT u.relative_path, u.root_id FROM UniquePhotos u WHERE u.photo_id = ? AND u.relative_path "
+                       "IS NOT NULL AND NOT EXISTS (SELECT 1 FROM UniquePhotos r WHERE r.revised_photo = u.file_hash)",
+                       (pid,))                                             # its file now (a tag write revises it)
     copy_rel = rel[0].rsplit(".", 1)[0] + ".myb"
     copy = tmp / "archive" / copy_rel
     copy.write_bytes(bundle.read_bytes())

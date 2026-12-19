@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -423,44 +424,49 @@ def differences(a: dict[str, list[tuple]], b: dict[str, list[tuple]]) -> list[st
 # --- a killed run: the job's process dies, a new engine resumes it ---------------------------
 
 CHILD = """
-import sys, time
+import os, signal, sys, time
 sys.path.insert(0, sys.argv[1])
 from core.contracts.context import RequestContext
 from core.db import open_database
 from core.migration import service as migration
-from core.shared import runtime
+from core.shared import jobs, runtime
+when, after_done = sys.argv[4], int(sys.argv[5])
+original = jobs.JobHandle.progress
+
+def progress(self, done, total=None, message=None):
+    original(self, done, total, message)                 # written to the database first, as it would be
+    if (message or "").startswith(when) and done >= after_done:
+        os.kill(os.getpid(), signal.SIGKILL)             # the process dies right here, in the job's thread
+
+jobs.JobHandle.progress = progress
 runtime.start_engine(open_database(sys.argv[2]), standins=set())
-print(migration.start_migration(RequestContext.new("test"), sys.argv[3]), flush=True)
-time.sleep(3600)
+job_id = migration.start_migration(RequestContext.new("test"), sys.argv[3])
+print(job_id, flush=True)
+while runtime.jobs().wait(job_id, timeout=3600) in ("queued", "running", "cancelling"):
+    pass
+print(runtime.db().query_one("SELECT state FROM Jobs WHERE id = ?", (job_id,))[0], flush=True)
 """
 
 
 def kill_midway(v2_db: Path, big: Big, when: str, after_done: int = 0, timeout: float = 3600) -> int:
-    """Start the migration in a separate process and kill it (SIGKILL) once its progress message starts
-    with when and has passed after_done. Returns the job ID; the job is left 'running' for a new engine."""
-    env = dict(os.environ)
+    """Run the migration in a separate process that dies (SIGKILL) the moment the job reports progress whose
+    message starts with when, once it has passed after_done. Killed from inside the job's own progress call,
+    so even a stage that lasts a few milliseconds is caught, whatever the load (watching the database from
+    outside missed short stages on a busy machine). Returns the job ID; the job is left 'running' for a new
+    engine."""
     child = subprocess.Popen([sys.executable, "-c", CHILD, str(Path(__file__).resolve().parents[3]), str(v2_db),
-                              str(big.db)], stdout=subprocess.PIPE, env=env, text=True)
+                              str(big.db), when, str(after_done)], stdout=subprocess.PIPE, env=dict(os.environ),
+                             text=True)
     try:
-        job_id = int(child.stdout.readline())       # type: ignore[union-attr]
-        t0 = time.monotonic()
-        while True:
-            conn = sqlite3.connect(f"file:{v2_db}?mode=ro", uri=True, timeout=10)
-            try:
-                row = conn.execute("SELECT state, message, progress_done FROM Jobs WHERE id = ?", (job_id,)).fetchone()
-            finally:
-                conn.close()
-            if row[0] not in ACTIVE:
-                raise RuntimeError(f"the job ended ({row[0]}) before it could be killed at {when!r}")
-            if (row[1] or "").startswith(when) and row[2] >= after_done:
-                break
-            if time.monotonic() - t0 > timeout:
-                raise TimeoutError(f"never reached {when!r}")
-            time.sleep(0.05)
-    finally:
+        out, _ = child.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
         child.kill()
         child.wait()
-    return job_id
+        raise TimeoutError(f"never reached {when!r}") from None
+    lines = out.split()
+    if child.returncode != -signal.SIGKILL:
+        raise RuntimeError(f"the job ended ({lines[1:] or child.returncode}) before it could be killed at {when!r}")
+    return int(lines[0])
 
 
 # --- the command line -------------------------------------------------------------------------

@@ -1,7 +1,9 @@
 """Pause, Stop, a restart in the middle, Try again, and a step that stops moving files."""
 from __future__ import annotations
 
+import sqlite3
 import threading
+from contextlib import closing
 
 import pytest
 
@@ -114,9 +116,11 @@ def test_resume_after_a_restart(engine, source, ctx, gate, monkeypatch, tmp_path
     job_id, sid = _stop_at_gate(ctx, gate, jobs.pause_job)
     assert _steps(sid) == {"read": 2, "found": 5}
 
-    # the process dies: the job is left 'running' in the database
-    engine.write(lambda c: c.execute("UPDATE Jobs SET state = 'running' WHERE id = ?", (job_id,)))
+    # the process dies: the job is left 'running' in the database. Written once this engine's runs have
+    # ended (stop_engine waits for them), so the paused run's own last write cannot overwrite it.
     runtime.stop_engine()
+    with closing(sqlite3.connect(tmp_path / "c1.db")) as conn, conn:
+        conn.execute("UPDATE Jobs SET state = 'running' WHERE id = ?", (job_id,))
     runtime.start_engine(open_database(tmp_path / "c1.db"), standins=set(OTHER_MODULES))
     assert jobs.get_job(ctx, job_id)["state"] == "interrupted"
     assert imports.get_import_session(ctx, sid)["state"] == "interrupted"
