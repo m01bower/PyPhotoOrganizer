@@ -19,8 +19,10 @@ import { openStack } from "../similar/stacks";
 
 const DATE_ISSUES = new Set([
   "no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date", "batch_stamped_time",
-  "stale_sidecar", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier",
+  "stale_sidecar", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "date_waiting",
 ]);
+/** Several photos selected: a date waiting in Quick review or Needs review with no other issue. */
+const WAITING_WORDS = "Date waiting for a look";
 
 export function takenWords(t: TakenDate | null | undefined): string {
   if (!t) return "No date";
@@ -235,6 +237,11 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
         words = `Date set to ${plainDate(typedAnswer.value)}`;
       }
       setFixed(words);
+      // The box goes once the date is settled; the confirmation and its Undo stay in the notices.
+      notify(words, "done", {
+        label: "Undo",
+        run: () => void call("review/undo_last_decision", {}).then(() => onChanged([id]), (e) => fail(e, "Undo")),
+      });
       onChanged([id]);
     } catch (e) {
       fail(e, "Fixing the date");
@@ -375,13 +382,28 @@ export function IssuesBox({ detail, onChanged, onNext, nav }: SingleProps) {
 interface ManyProps {
   ids: number[];
   onChanged: (ids: number[]) => void;
+  /** Changes when the photos changed in the engine, so their issues are counted again. */
+  refresh?: number;
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** What "Use the suggested dates" did, in plain words: "Set 8 dates. 2 photos had no suggested date and
+ * were left as they were." */
+export function suggestedWords(changed: number, failed: { reason: string }[]): string {
+  const none = failed.filter((f) => /suggest|limit/i.test(f.reason)).length;
+  const other = failed.length - none;
+  const words = [`Set ${changed} ${plural(changed, "date", "dates")}.`];
+  if (none) words.push(`${none} ${plural(none, "photo had no suggested date and was left as it was", "photos had no suggested date and were left as they were")}.`);
+  if (other) words.push(`${other} ${plural(other, "photo could not be changed", "photos could not be changed")}.`);
+  return words.join(" ");
 }
 
 /** Several photos selected: each kind of issue counted, and the suggested dates applied at once. */
-export function IssuesSummary({ ids, onChanged }: ManyProps) {
+export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
   const { fail, notify } = useNotices();
-  const [counts, setCounts] = useState<{ withIssues: number[]; byKind: [string, number][] } | null>(null);
-  const key = ids.join(",");
+  const [counts, setCounts] = useState<{ withIssues: number[]; withDateIssues: number[]; byKind: [string, number][] } | null>(null);
+  const key = `${ids.join(",")}|${refresh}`;
 
   useEffect(() => {
     let live = true;
@@ -391,12 +413,21 @@ export function IssuesSummary({ ids, onChanged }: ManyProps) {
       if (!live) return;
       const by = new Map<string, number>();
       const withIssues: number[] = [];
+      const withDateIssues: number[] = [];
       for (const d of details) {
-        if (!d || !d.issues.length) continue;
+        if (!d) continue;
+        // A date waiting in Quick review or Needs review is a date question too, with or without an issue.
+        const waiting = d.summary.review_status === "Pending" && (d.summary.date_level ?? 0) >= 2;
+        if (waiting || d.issues.some((i) => DATE_ISSUES.has(i))) withDateIssues.push(d.summary.photo_id);
+        if (waiting && !d.issues.length) by.set("date_waiting", (by.get("date_waiting") ?? 0) + 1);
+        if (!d.issues.length && !waiting) continue;
         withIssues.push(d.summary.photo_id);
         for (const i of d.issues) by.set(i, (by.get(i) ?? 0) + 1);
       }
-      setCounts({ withIssues, byKind: sortIssues([...by.keys()]).map((k) => [k, by.get(k) ?? 0]) });
+      // More selected than were looked at (100): every selected photo is offered; the engine skips the
+      // ones already decided and names the ones with no suggestion.
+      if (ids.length > some.length && withDateIssues.length) withDateIssues.splice(0, withDateIssues.length, ...ids);
+      setCounts({ withIssues, withDateIssues, byKind: sortIssues([...by.keys()]).map((k) => [k, by.get(k) ?? 0]) });
     });
     return () => {
       live = false;
@@ -418,7 +449,7 @@ export function IssuesSummary({ ids, onChanged }: ManyProps) {
       <ul className="issues-counts">
         {counts.byKind.map(([k, n]) => (
           <li key={k}>
-            <span className={`dot ${issueSeriousness(k)}`} /> {issueWords(k)} <span className="count">{n}</span>
+            <span className={`dot ${issueSeriousness(k)}`} /> {k === "date_waiting" ? WAITING_WORDS : issueWords(k)} <span className="count">{n}</span>
           </li>
         ))}
       </ul>
@@ -437,23 +468,24 @@ export function IssuesSummary({ ids, onChanged }: ManyProps) {
       <button
         className="btn primary wide"
         onClick={async () => {
+          // Each photo gets its own suggested date (a day, a month or a year), in one step that one Undo takes back.
+          const dated = counts.withDateIssues;
           try {
-            const r = await call("review/set_taken_date", { photo_ids: counts.withIssues, use_suggestion: true });
+            const r = await call("review/set_taken_date", { photo_ids: dated, use_suggestion: true });
             notify(
-              `Suggested dates used for ${r.changed} photo${r.changed === 1 ? "" : "s"}${r.failed.length ? `; ${r.failed.length} had no suggestion` : ""}`,
-              "done",
-              {
-                label: "Undo",
-                run: () => void call("review/undo_last_decision", {}).then(() => onChanged(counts.withIssues)).catch((e) => fail(e, "Undo")),
-              },
+              suggestedWords(r.changed, r.failed),
+              r.changed ? "done" : "info",
+              r.changed
+                ? { label: "Undo", run: () => void call("review/undo_last_decision", {}).then(() => onChanged(dated)).catch((e) => fail(e, "Undo")) }
+                : undefined,
             );
-            onChanged(counts.withIssues);
+            onChanged(dated);
           } catch (e) {
             fail(e, "Using the suggested dates");
           }
         }}
       >
-        Use the suggested dates for {counts.withIssues.length} photo{counts.withIssues.length === 1 ? "" : "s"}
+        Use the suggested dates for {counts.withDateIssues.length} photo{counts.withDateIssues.length === 1 ? "" : "s"}
       </button>
       )}
     </div>

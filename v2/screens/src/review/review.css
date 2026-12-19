@@ -24,6 +24,8 @@
 .rv-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; }
 .rv-head-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rv-title { font-size: 16px; }
+/* Quick review: one big button accepts every suggested date in the list. */
+.rv-accept-all { font-size: 15px; font-weight: 600; padding: 8px 16px; }
 .rv-why { color: var(--text-2); }
 .rv-key { display: inline-flex; align-items: center; gap: 3px; color: var(--text-2); font-size: 12px; }
 .rv-key .kbd { display: inline-flex; align-items: center; min-height: 16px; }

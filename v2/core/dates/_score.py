@@ -21,14 +21,26 @@ Rules, in order:
    after_disk_penalty and is a conflict.
 5. Names alone never score above names_cap. Before needs_person_before the
    photo always needs a person (never Level 1).
+6. The photo's own dates agree (CC-066): when two or more of its own date
+   fields from different places (EXIF, IPTC, XMP, a sidecar, the file name)
+   say the same date, it is the suggestion and waits at least at Quick
+   review (Level 2, score at least level_2_min), even before the digital
+   era, so the operator accepts them all at once; their doubts (a camera
+   date before the digital era, a lone date, midnight) are answered. The
+   date is the exact one when they agree exactly, else the day all that have
+   a day agree on (not the 1st), else the month. A day is never made up. A
+   modern date beside them on an older print is the copy date (a limit).
+   Dates that disagree, 1 January 1999-2012 with nothing else from the camera,
+   and a conflict from any other source stay where they were.
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from core.dates._evidence import PRECISION_RANK, Cand
+from core.dates._evidence import PRECISION_RANK, Cand, iso, span
 from core.dates.service import ScoreWeights
 
 NAMES = ("filename", "folder")
@@ -104,16 +116,95 @@ def _prepare(cands: list[Cand], w: ScoreWeights) -> None:
             o.role, o.key, o.note = "candidate", "os_alone", "a file date that stands on its own"
 
 
+OWN = ("camera", "iptc", "xmp", "sidecar", "filename")
+"""Where a photo's own dates are written: inside the file, beside it, and in its name."""
+FAMILY_WORDS = {"camera": "EXIF", "iptc": "IPTC", "xmp": "XMP", "sidecar": "the sidecar", "filename": "the file name"}
+_NOT_OWN_DATE = {"unset_clock", "sidecar_date_from_modified", "app_renamed"}
+
+
+def _agreement(cands: list[Cand], w: ScoreWeights) -> tuple[Cand, list[Cand]] | None:
+    """Rule 6: the photo's own dates agree. Returns (the date they agree on, the dates that agree), or None.
+
+    A camera date ignored only for being before the digital era counts; a 1 January 1999-2012 date with
+    nothing else from the camera, a sidecar copied from the file's modified date, an app's import name and a
+    UTC clock (a timestamp name, Google Takeout) do not. Dates are grouped by year and month; any other own
+    date of month precision or finer disagrees, unless it is a modern date beside an older group (the copy
+    date, made a limit here)."""
+    era = w["digital_era_year"]
+    own = [c for c in cands if c.family in OWN and "UTC" not in c.label and not c.flags & _NOT_OWN_DATE
+           and (c.role == "candidate" or "before_digital_era" in c.flags)]
+    if not own:
+        return None
+    groups: dict[tuple[int, int], list[Cand]] = {}
+    for c in own:
+        if c.precision != "year":
+            groups.setdefault((c.start.year, c.start.month), []).append(c)
+    if not groups:
+        return None
+    (year, month), group = max(groups.items(), key=lambda kv: (len({c.family for c in kv[1]}), len(kv[1])))
+    copies: list[Cand] = []
+    for c in own:
+        if c in group or (c.precision == "year" and c.start.year == year):
+            continue
+        if year < era <= c.start.year:
+            copies.append(c)
+            continue
+        return None                                   # a real disagreement: review decides
+    members = group + [c for c in own if c.precision == "year" and c.start.year == year]
+    if len({c.family for c in members}) < 2:
+        return None
+    dayed = [c for c in group if c.precision in ("day", "time")]
+    days = {c.start.date() for c in dayed}
+    if len({(c.value, c.precision) for c in members}) == 1:
+        precision = members[0].precision              # they agree exactly
+    elif dayed and len(days) == 1 and next(iter(days)).day != 1:
+        times = {c.value for c in dayed if c.precision == "time"}
+        precision = "time" if len(times) == 1 else "day"   # the time too, when every time given agrees
+    else:
+        precision = "month"                           # the day differs, is blank or is the 1st
+    pool = [c for c in dayed if c.precision == precision] if precision in ("day", "time") else group
+    base = max(pool, key=lambda c: (PRECISION_RANK[c.precision], c.role == "candidate", c.standalone or 0))
+    for c in copies:
+        c.role, c.note = "limit", "a modern date on an older print: the copy date"
+    for c in members:
+        if c.role != "candidate":
+            c.role, c.note = "candidate", "agrees with the other dates of the photo"
+    if PRECISION_RANK[base.precision] > PRECISION_RANK[precision]:
+        base.precision, base.value = precision, iso(base.start, precision)
+        base.start, base.end = span(base.start, precision)
+    families = []
+    for c in sorted(members, key=lambda c: OWN.index(c.family)):
+        if FAMILY_WORDS[c.family] not in families:
+            families.append(FAMILY_WORDS[c.family])
+    where = "in the file" if "the file name" not in families else "in the file and its name"
+    words = f"{len(families)} dates {where} agree ({', '.join(families[:-1])} and {families[-1]})"
+    base.note = words
+    return base, members
+
+
 def score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int] = (0, 0)) -> Result:
-    """Score a photo's pooled dates. folder_ratio: (matching, dated) of its folder, for outliers."""
+    """Score a photo's pooled dates. folder_ratio: (matching, dated) of its folder, for outliers.
+    Rule 6 never touches a photo the other rules accept (Level 1), and never moves one to a worse level."""
+    plain = _score(copy.deepcopy(cands), w, folder_ratio, False)
+    if plain.level == 1:
+        return plain
+    agreed = _score(cands, w, folder_ratio, True)
+    return agreed if agreed.level <= plain.level else plain
+
+
+def _score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int], own_agree: bool) -> Result:
     _prepare(cands, w)
     for c in cands:
         c.standalone = _standalone(c, w) if c.key else None
         c.points, c.is_conflict = None, False
+    agreed = _agreement(cands, w) if own_agree else None
+    settled = {id(c) for c in agreed[1]} if agreed else set()
     live = [c for c in cands if c.role == "candidate"]
     limits = sorted((c for c in cands if c.role == "limit"), key=lambda c: c.start)
     issues: dict[str, str] = {}
     for c in cands:
+        if id(c) in settled:                          # the dates agree: their doubts are answered
+            continue
         for f in c.flags & {"midnight", "lone_date", "batch_stamped_time", "sidecar_date_from_modified",
                             "unset_clock", "impossible_date"}:
             issues.setdefault(f, c.note or c.label)
@@ -127,7 +218,8 @@ def score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int] = (0
                           0, issues)
         return Result(cands, 0, level_for(0, None, False, w), None, None, 0, issues)
 
-    base = max(live, key=lambda c: (c.standalone or 0, PRECISION_RANK[c.precision], not c.from_copy))
+    base = agreed[0] if agreed else \
+        max(live, key=lambda c: (c.standalone or 0, PRECISION_RANK[c.precision], not c.from_copy))
     base.points = float(base.standalone or 0)
     total = base.points
     names_only = base.family in NAMES
@@ -191,6 +283,8 @@ def score(cands: list[Cand], w: ScoreWeights, folder_ratio: tuple[int, int] = (0
         total = float(w["names_cap"])
     final = max(0, min(100, _round(total)))
     conflicts = sum(1 for c in cands if c.is_conflict)
+    if agreed and not conflicts:
+        final = max(final, w["level_2_min"])            # at least Quick review
     if conflicts:
         issues["dates_disagree"] = "; ".join(c.note or c.label for c in cands if c.is_conflict)
     if base.precision in ("year", "month"):

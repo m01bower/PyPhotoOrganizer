@@ -17,7 +17,7 @@ from core.dates.service import (ClockShiftBatch, DateEvidence, DateEvidenceRow, 
 from core.shared import fakes, runtime
 from core.contracts.shapes import StepProgress  # CC-001
 
-RULES_VERSION = 1
+RULES_VERSION = 2                   # as core.dates._weights.RULES_VERSION
 SESSION_ID = "2026-11-30_001"
 
 STANDARD: ScoreWeights = {

@@ -16,6 +16,7 @@ import pytest
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.dates import service as dates
+from core.dates._weights import RULES_VERSION
 from core.db import create_database
 from core.db.connection import utc_now
 from core.shared import exiftool, fakes, runtime
@@ -98,7 +99,7 @@ def test_camera_photo_is_level_1(lib, ctx):
     assert (row["step"], row["date_level"], row["date_precision"]) == ("scored", 1, "time")
     assert row["suggested_date"] == "2019-06-14T10:00:00" and row["date_score"] >= 90
     ev = dates.get_date_evidence(ctx, pid)
-    assert ev["date_level"] == 1 and ev["suggested"]["source"] == "camera" and ev["rules_version"] == 1
+    assert ev["date_level"] == 1 and ev["suggested"]["source"] == "camera" and ev["rules_version"] == RULES_VERSION
     assert ev["dates_found"][0]["writer"] == "camera" and ev["reasons"][0].startswith("EXIF (complete camera)")
     assert ev["folder"]["folder"].endswith("/src/2019 Tuscany") and ev["folder"]["dated"] == 1
     assert lib.db.query_one("SELECT COUNT(*) FROM DateEvidence WHERE photo_id = ?", (pid,))[0] >= 2

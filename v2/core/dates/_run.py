@@ -10,6 +10,7 @@ Outcome: StepProgress for the import job; a 'rescore' job with
 """
 from __future__ import annotations
 
+import logging
 import sqlite3
 from typing import Any
 
@@ -22,6 +23,8 @@ from core.dates._data import SCORED_STEPS, Loader, Scored, write_folders, write_
 from core.dates.service import ScoreWeights, WeightsPreview
 from core.shared import audit_route, runtime
 from core.shared.jobs import JobHandle
+
+_log = logging.getLogger(__name__)
 
 CHECKPOINT_EVERY = 100
 
@@ -231,6 +234,31 @@ def _rescore_handler(handle: JobHandle) -> dict[str, Any]:
         if handle.should_stop():
             break
     return {"changed": changed, "failed": failed, "skipped": skipped, "rules_version": _weights.RULES_VERSION}
+
+
+def rescore_older_rules_at_start() -> JobId | None:
+    """At engine start: score again the photos waiting in Needs review that were scored under older rules
+    (DateEvidence.rules_version below RULES_VERSION), so a new rule reaches them. The rescore only touches
+    photos not yet decided: a date the operator gave or accepted is never changed. Logged; a failure never
+    stops the engine."""
+    if runtime.uses_standin("dates"):
+        return None
+    try:
+        db = runtime.db()
+        ids = [r[0] for r in db.query(
+            "SELECT DISTINCT ud.photo_id FROM UnreliableDates ud WHERE ud.review_status = 'Pending' "
+            "AND ud.photo_id IS NOT NULL AND (SELECT MAX(d.rules_version) FROM DateEvidence d "
+            "WHERE d.photo_id = ud.photo_id) < ? ORDER BY ud.photo_id", (_weights.RULES_VERSION,))]
+        ids = [pid for pid in ids if photo_state(db, pid) == "open"]
+        if not ids:
+            return None
+        job = submit_rescore(RequestContext.new("job"), None, ids)
+        _log.info("Scoring %d photos in Needs review again under date rules version %d (rescore job %s)",
+                  len(ids), _weights.RULES_VERSION, job)
+        return job
+    except Exception:  # noqa: BLE001 - start-up goes on; the next start tries again
+        _log.exception("scoring photos again under the new date rules failed")
+        return None
 
 
 def submit_rescore(ctx: RequestContext, session_id: SessionId | None, photo_ids: list[PhotoId] | None) -> JobId:

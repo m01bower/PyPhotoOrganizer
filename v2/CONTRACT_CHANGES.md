@@ -1436,3 +1436,79 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: imports (C1), archive (C5) finish step, albums (C9), filters (C8) grouping and search, the
   Import window, the Albums tab, the search field.
 - Status: done (this commit).
+
+### CC-065 · A date decision answers the photo's date questions: review clears C3's date issues, and Undo puts them back
+- Asked by: the operator through the orchestrator, 2026-12-18, reviewing old photos dated only by a year or a month
+  and year from their folders: "when I select 10 and press the button ... it gives an error: Impossible date and
+  does nothing"; "I select ... 1967, month not known (folder name) ... It does nothing and if I click off the photo
+  and back on it lost the date I just picked"; "it sets it, but it does not clear it from the grid". Built by a
+  builder acting for the architect.
+- Why: review.set_taken_date saved every date (each photo's own suggestion, a year-only date found), but the
+  photo's date questions in PhotoIssues (partial_date, impossible_date, midnight, lone_date, dates_disagree, ...)
+  were written only by the scorer (C3), and the scorer never scores a decided photo again. So a settled photo kept
+  its Issues box, its warning sign and its place in Needs a date; the box asked again with the scorer's old
+  suggestion picked, which looked like the chosen date was lost, and "Accept date" there put the old suggestion
+  back.
+- Change (behaviour only; no signature, shape, schema, flag or job type changes):
+  - Ownership: review (C11) also writes PhotoIssues rows of C3's date kinds (no_date, partial_date,
+    dates_disagree, before_1900, midnight, lone_date, batch_stamped_time, sidecar_date_from_modified, unset_clock,
+    impossible_date, outlier) for the photos it decides. C3 still adds and clears them when it scores.
+  - A decision (a date typed, a suggestion or a date found accepted, No date, a time shift) clears the photo's
+    date issues in the same transaction; they are part of the decision's ChangeLog snapshot ("issues", each with
+    its detail and time), so Undo puts them back exactly. Decisions recorded before this change have no "issues"
+    in their snapshot: their Undo leaves the issues as they are.
+  - use_suggestion on a photo whose date the operator already gave or confirmed changes nothing (not counted,
+    not failed); it no longer puts the scorer's suggestion back.
+  - At engine start (review's job registration) the date issues of photos already settled before this change
+    (date source operator, or No date) are cleared once; it finds nothing afterwards.
+  - Screens: a change to a photo (a date set) loads the grid again, so a photo that no longer belongs (Needs a
+    date) leaves it at once with the sidebar counts, and the selection moves on to the next photo; several
+    photos selected: "Use the suggested dates" asks only for the photos with a date question, each gets its own
+    date, and the notice says "Set 8 dates. 2 photos had no suggested date and were left as they were." with
+    Undo; the Issues box's own fix also goes into the notices with Undo.
+- Tests: tests/modules/review/test_settled_dates.py (a bulk accept of a time, a month and a year with a "before"
+  limit and two with nothing: each its own date, the skipped ones untouched, questions cleared and put back by one
+  Undo; a year-only folder date chosen, read back twice, filed in 1967/00/00, kept by a later Accept; questions
+  left from before cleared); Vitest datesSettle.test.tsx.
+- Who is affected: review (C11); filters, the grid, the Issues box and Needs a date read the cleared rows.
+- Status: done (this commit).
+
+### CC-066 · The photo's own dates agree: Quick review, not Needs review, and one button accepts them all
+- Asked by: the operator through the orchestrator, 2026-12-18: "When you have many dates in the EXIF that basically
+  agree (YYYY, MM agree, DD is blank or 1), these are right ... three times, that is enough", then "set them to
+  Quick Review and I can select them all, knowing them all, and Approve it. But they all sit in Needs Review and
+  that is 746." Built by a builder acting for the architect.
+- Why: Spec 3 has no such rule. Its weights count a copy of the same date (IPTC or XMP equal to EXIF) as only
+  copy_agree (3 points), a typed date before the digital era as 40, and a named-camera date before 1995 as
+  impossible, so scans dated by hand in three fields scored 40-50 and waited in Needs review (Level 3).
+- Change (behaviour; no signature, shape, schema, weight or job type changes):
+  - core/dates/_score.py rule 6: when two or more of the photo's own date fields from different places (EXIF,
+    IPTC, XMP, a sidecar, the file name) agree, that date is the suggestion and the photo waits at most at Quick
+    review (score at least level_2_min). A photo the other rules accept (Level 1) is scored exactly as before,
+    and the rule never moves a photo to a worse level. The date: exact when every field agrees
+    exactly; else the day all that give a day agree on, with their time when every time given agrees, unless that
+    day is the 1st; else the month. A day is never made up; a year alone is not an agreement.
+  - The agreeing fields' doubts are answered: a named-camera date before the digital era counts as one of them
+    (new evidence flag before_digital_era), and their impossible_date, lone_date and midnight issues are not raised.
+    A modern date beside an older agreeing group is the copy date (a limit), as Spec 3 says for people-given dates.
+  - Unchanged: fields that disagree stay where they were; a 1 January 1999-2012 date with nothing else from the
+    camera (CC-063), a sidecar copied from the file's modified date, an app's import name and UTC clocks never
+    count; partial_date stays on a month-only date; a conflict from any other source is Level 4.
+  - The reason in plain words is the base date's note: "3 dates in the file agree (EXIF, IPTC and XMP)", "4 dates
+    in the file and its name agree (...)", shown with the dates found.
+  - RULES_VERSION 2 (the dates stand-in too). At engine start (dates' job registration) photos still Pending in
+    review whose DateEvidence is from older rules are scored again by a logged rescore job; the rescore never
+    touches a photo the operator decided (photo_state 'open' only).
+  - Screens: Quick review in the Needs review window has a big "Accept all N suggested dates" button: every photo in
+    the list gets its own suggestion in one call (one Undo step), and the notice names the ones with none.
+    Several photos selected in a grid: photos waiting in Quick review or Needs review count as date questions
+    ("Date waiting for a look"), and with more than 100 selected every selected photo is offered.
+- Count on a scratch copy of the operator's library: of 751 photos waiting at Level 3, 664 move to Quick review;
+  6 at Level 4 too (their only conflict was the modern copy date).
+- Tests: tests/modules/dates/test_agreeing_dates.py (ExifTool-written files: three fields agreeing exactly before
+  1995, month with the 1st or blank, the 1st with a time, a real day, a modern copy date, disagreeing fields,
+  one field alone, the 1999 marker in every field, a modern camera photo unchanged; the start-up rescore takes
+  only waiting photos and leaves a hand-set date alone); Vitest datesSettle.test.tsx (Accept all).
+- Who is affected: dates (C3) scoring and start-up; review lists and the Needs review window; the Details panel's
+  many-photo summary.
+- Status: done (this commit).
