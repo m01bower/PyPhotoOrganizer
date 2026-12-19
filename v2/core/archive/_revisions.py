@@ -30,7 +30,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import BatchResult, Failure
 from core.db.connection import utc_now
-from core.shared import audit_route, runtime, storage
+from core.shared import audit_route, photo_files, runtime, storage
 
 if TYPE_CHECKING:
     from core.archive.service import ArchiveMove
@@ -117,6 +117,19 @@ def add_revision(ctx: RequestContext, photo_id: Any, root_id: Any, relative_path
     rel_given = storage.check_relative_path(relative_path)
     if reason not in REASONS:
         raise invalid("reason", f"must be one of {', '.join(REASONS)}")
+    with photo_files.held([photo_id] if isinstance(photo_id, int) else []):    # no write or move meanwhile
+        new_hash, changed = _add_revision(ctx, photo_id, root_id, rel_given, reason)
+    if changed:
+        for after in (lambda: images.run_make_thumbnails(ctx, [photo_id]),
+                      lambda: filewriter.run_queue_writes(ctx, [photo_id], ["photo_id"])):
+            try:
+                after()
+            except ServiceError:
+                pass                                      # never undoes the revision
+    return new_hash
+
+
+def _add_revision(ctx: RequestContext, photo_id: Any, root_id: Any, rel_given: str, reason: str) -> tuple[str, bool]:
     db = runtime.db()
     cur = _current_for_revision(db, photo_id)
     given = storage.resolve(db, root_id, rel_given)          # NOT_FOUND root, PRECONDITION_FAILED no location
@@ -129,7 +142,7 @@ def add_revision(ctx: RequestContext, photo_id: Any, root_id: Any, relative_path
     try:
         new_hash = _store.sha256(given)
         if new_hash == cur["file_hash"]:
-            return str(cur["file_hash"])
+            return str(cur["file_hash"]), False
         if db.query_one("SELECT 1 FROM UniquePhotos WHERE file_hash = ?", (new_hash,)) is not None:
             raise ServiceError(ErrorCode.CONFLICT, "that file is already in the archive", {"file_hash": new_hash})
         prior_id = _prior_root(ctx)
@@ -150,8 +163,15 @@ def add_revision(ctx: RequestContext, photo_id: Any, root_id: Any, relative_path
     size = old_path.stat().st_size
 
     def record(conn: Any) -> None:
+        # the row as it is now, inside this transaction: a decision (a date...) made while the file was
+        # copied is carried over to the new revision, never left behind on the old one
+        now = conn.execute("SELECT * FROM UniquePhotos WHERE file_hash = ?", (cur["file_hash"],)).fetchone()
+        if now is None or (now["root_id"], now["relative_path"]) != (cur["root_id"], cur["relative_path"]) \
+                or conn.execute("SELECT 1 FROM UniquePhotos WHERE revised_photo = ?", (cur["file_hash"],)).fetchone():
+            raise ServiceError(ErrorCode.CONFLICT, "the photo's file changed while its new revision was made",
+                               {"photo_id": photo_id})
         cols = [r[1] for r in conn.execute("PRAGMA table_info(UniquePhotos)")]
-        new = {c: cur[c] for c in cols}
+        new = {c: now[c] for c in cols}
         new.update(file_hash=new_hash, file_size=size, revised_photo=cur["file_hash"], revision_reason=reason,
                    revision_timestamp=utc_now(), content_hash=None, perceptual_hash=None, video_content_hash=None)
         conn.execute(f"INSERT INTO UniquePhotos ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
@@ -172,13 +192,7 @@ def add_revision(ctx: RequestContext, photo_id: Any, root_id: Any, relative_path
     except BaseException:
         os.replace(prior_path, old_path)                  # the old file back where it was
         raise
-    for after in (lambda: images.run_make_thumbnails(ctx, [photo_id]),
-                  lambda: filewriter.run_queue_writes(ctx, [photo_id], ["photo_id"])):
-        try:
-            after()
-        except ServiceError:
-            pass                                          # never undoes the revision
-    return new_hash
+    return new_hash, True
 
 
 # -- pure folder moves -----------------------------------------------------------------------
@@ -190,46 +204,53 @@ def move_files(ctx: RequestContext, moves: Any) -> BatchResult:
     changed, failed = 0, []
     for m in moves:
         pid = m.get("photo_id") if isinstance(m, dict) else None
-        try:
-            folder = storage.check_relative_path(m.get("folder") if isinstance(m, dict) else None)
-        except ServiceError as exc:
-            failed.append(_fail(pid, ErrorCode.INVALID_INPUT, exc.message))
-            continue
-        cur = db.query_one(_CURRENT, (pid,)) if isinstance(pid, int) and not _in_vault(db, pid) else None
-        if cur is None or cur["root_id"] is None or cur["relative_path"] is None:
-            failed.append(_fail(pid, ErrorCode.NOT_FOUND, "no archived photo with that ID"))
-            continue
-        old_rel = cur["relative_path"]
-        old_folder, _, name = old_rel.rpartition("/")
-        if old_folder == folder:
-            continue
-        new_rel = storage.join_relative(folder, name)
-        try:
-            old, new = storage.resolve(db, cur["root_id"], old_rel), storage.resolve(db, cur["root_id"], new_rel)
-            if new.exists() or name.lower() in _store.used_names(db, cur["root_id"], folder):
-                raise ServiceError(ErrorCode.CONFLICT, f"another file is already named {name} there")
-            if not old.is_file():
-                raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the archive file is missing")
-            new.parent.mkdir(parents=True, exist_ok=True)
-            os.rename(old, new)
-        except (ServiceError, OSError) as exc:
-            code = exc.code if isinstance(exc, ServiceError) else ErrorCode.EXTERNAL_FAILED
-            failed.append(_fail(pid, code, getattr(exc, "message", None) or str(exc)))
-            continue
-
-        def record(conn: Any, cur: Any = cur, new_rel: str = new_rel) -> None:
-            conn.execute("UPDATE UniquePhotos SET relative_path = ? WHERE file_hash = ?", (new_rel, cur["file_hash"]))
-            conn.execute("UPDATE UnreliableDates SET relative_archive_path = ? WHERE file_hash = ?",
-                         (new_rel, cur["file_hash"]))
-            conn.execute("INSERT INTO FileRenameHistory (file_hash, original_filename, renamed_filename, "
-                         "rename_timestamp) VALUES (?,?,?,?)", (cur["file_hash"], cur["relative_path"], new_rel,
-                                                                 utc_now()))
-            audit_route.record_change(ctx, conn, "photo", cur["photo_id"], "relative_path", cur["relative_path"],
-                                      new_rel)
-        try:
-            db.write(record)
-        except BaseException:
-            os.rename(new, old)
-            raise
-        changed += 1
+        with photo_files.held([pid] if isinstance(pid, int) else []):   # no write into the file meanwhile
+            if _move_one(ctx, db, m, pid, failed):
+                changed += 1
     return {"changed": changed, "failed": failed}
+
+
+def _move_one(ctx: RequestContext, db: Any, m: Any, pid: Any, failed: list[Failure]) -> bool:
+    """One folder move; False when it failed (listed in failed) or there was nothing to do."""
+    try:
+        folder = storage.check_relative_path(m.get("folder") if isinstance(m, dict) else None)
+    except ServiceError as exc:
+        failed.append(_fail(pid, ErrorCode.INVALID_INPUT, exc.message))
+        return False
+    cur = db.query_one(_CURRENT, (pid,)) if isinstance(pid, int) and not _in_vault(db, pid) else None
+    if cur is None or cur["root_id"] is None or cur["relative_path"] is None:
+        failed.append(_fail(pid, ErrorCode.NOT_FOUND, "no archived photo with that ID"))
+        return False
+    old_rel = cur["relative_path"]
+    old_folder, _, name = old_rel.rpartition("/")
+    if old_folder == folder:
+        return False
+    new_rel = storage.join_relative(folder, name)
+    try:
+        old, new = storage.resolve(db, cur["root_id"], old_rel), storage.resolve(db, cur["root_id"], new_rel)
+        if new.exists() or name.lower() in _store.used_names(db, cur["root_id"], folder):
+            raise ServiceError(ErrorCode.CONFLICT, f"another file is already named {name} there")
+        if not old.is_file():
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the archive file is missing")
+        new.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(old, new)
+    except (ServiceError, OSError) as exc:
+        code = exc.code if isinstance(exc, ServiceError) else ErrorCode.EXTERNAL_FAILED
+        failed.append(_fail(pid, code, getattr(exc, "message", None) or str(exc)))
+        return False
+
+    def record(conn: Any) -> None:
+        conn.execute("UPDATE UniquePhotos SET relative_path = ? WHERE file_hash = ?", (new_rel, cur["file_hash"]))
+        conn.execute("UPDATE UnreliableDates SET relative_archive_path = ? WHERE file_hash = ?",
+                     (new_rel, cur["file_hash"]))
+        conn.execute("INSERT INTO FileRenameHistory (file_hash, original_filename, renamed_filename, "
+                     "rename_timestamp) VALUES (?,?,?,?)", (cur["file_hash"], cur["relative_path"], new_rel,
+                                                             utc_now()))
+        audit_route.record_change(ctx, conn, "photo", cur["photo_id"], "relative_path", cur["relative_path"],
+                                  new_rel)
+    try:
+        db.write(record)
+    except BaseException:
+        os.rename(new, old)
+        raise
+    return True

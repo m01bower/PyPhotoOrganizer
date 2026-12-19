@@ -146,9 +146,25 @@ def on_reset(fn) -> None:  # type: ignore[no-untyped-def]
         _reset_hooks.append(fn)
 
 
+def _load_standins() -> None:
+    """Import every module's stand-in, so each has registered its reset (on_reset). A stand-in registers when
+    it is first imported, and some put their sample data into the shared library then (the delete vault's
+    photos 9001-9003): before, a test that read that data first in a fresh process (one pytest-xdist worker)
+    found none, depending only on which tests that worker had run before it."""
+    import importlib
+    from core import MODULES
+    for name in MODULES:
+        try:
+            importlib.import_module(f"core.{name}.standin")
+        except ModuleNotFoundError as exc:
+            if exc.name != f"core.{name}.standin":
+                raise
+
+
 def reset() -> None:
     """Put the sample library, and every stand-in's own sample data, back to its starting state."""
     global _library
+    _load_standins()
     with _lock:
         _library = copy.deepcopy(_pristine)
         for fn in list(_reset_hooks):

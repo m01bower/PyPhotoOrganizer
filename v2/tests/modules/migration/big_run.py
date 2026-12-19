@@ -67,6 +67,57 @@ class Watch:
     rss_start_mb: float = 0.0
     rss_peak_mb: float = 0.0
     total: float = 0.0
+    calls: list[tuple[str, float, float]] = field(default_factory=list)    # (name, start, end), monotonic
+    machine: list[tuple[float, float]] = field(default_factory=list)       # (end, seconds) of the probe's work
+
+    def machine_slowdown(self, start: float, end: float) -> float:
+        """How much slower this computer ran a fixed piece of work, in another process, around [start, end]
+        than at its best in this run (1.0: as fast as it can). Other programs (other tests in parallel) take
+        the processors; this process's own work (the migration, its database locks) does not slow the probe."""
+        if not self.machine:
+            return 1.0
+        best = min(d for _, d in self.machine)
+        near = [d for t, d in self.machine if t >= start and t - d <= end] or \
+            [min(self.machine, key=lambda m: min(abs(m[0] - start), abs(m[0] - end)))[1]]
+        return max(1.0, sorted(near)[len(near) // 2] / best)
+
+    def too_slow(self, limit: float, scaled: bool = True) -> list[tuple[str, float, float]]:
+        """Calls that took longer than limit seconds (scaled: times how much slower the computer itself ran
+        then), as (name, seconds, allowed)."""
+        out = []
+        for name, start, end in self.calls:
+            allowed = limit * (self.machine_slowdown(start, end) if scaled else 1.0)
+            if end - start > allowed:
+                out.append((name, end - start, allowed))
+        return out
+
+
+_PROBE = """
+import sys, time
+while True:
+    t = time.perf_counter()
+    n = 0
+    for i in range(300_000):
+        n += i
+    end = time.monotonic()
+    print(f"{end} {time.perf_counter() - t}", flush=True)
+    time.sleep(0.05)
+"""
+"""A fixed piece of work, timed again and again in a process of its own (CLOCK_MONOTONIC is shared)."""
+
+
+def _probe(w: Watch, stop: threading.Event) -> subprocess.Popen[str]:
+    proc = subprocess.Popen([sys.executable, "-I", "-c", _PROBE], stdout=subprocess.PIPE, text=True)
+
+    def read() -> None:
+        assert proc.stdout
+        for line in proc.stdout:
+            end, secs = line.split()
+            w.machine.append((float(end), float(secs)))
+            if stop.is_set():
+                break
+    threading.Thread(target=read, daemon=True).start()
+    return proc
 
 
 def _stage(message: str | None) -> str:
@@ -86,6 +137,7 @@ def run(ctx: RequestContext, big: Big, timeout: float = 3600) -> tuple[dict[str,
             time.sleep(0.05)
     sampler = threading.Thread(target=sample, daemon=True)
     sampler.start()
+    probe = _probe(w, stop)
     t0 = time.monotonic()
     job_id = migration.start_migration(ctx, str(big.db))
     last = (None, -1)
@@ -100,7 +152,9 @@ def run(ctx: RequestContext, big: Big, timeout: float = 3600) -> tuple[dict[str,
             for name, call in calls.items():
                 s = time.monotonic()
                 out = call()
-                w.slowest_call[name] = max(w.slowest_call.get(name, 0.0), time.monotonic() - s)
+                e = time.monotonic()
+                w.slowest_call[name] = max(w.slowest_call.get(name, 0.0), e - s)
+                w.calls.append((name, s, e))
                 if name == "get_job":
                     job = out
             now = time.monotonic()
@@ -128,6 +182,8 @@ def run(ctx: RequestContext, big: Big, timeout: float = 3600) -> tuple[dict[str,
     finally:
         stop.set()
         sampler.join()
+        probe.kill()
+        probe.wait()
     return jobs.get_job(ctx, job_id), migration.get_migration_report(ctx, job_id), w
 
 

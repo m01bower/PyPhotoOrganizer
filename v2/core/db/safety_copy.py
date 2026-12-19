@@ -136,12 +136,23 @@ def make(source: sqlite3.Connection, db_path: Path, from_version: int, to_versio
         _say(f"making a safety copy before the schema {from_version} to {to_version} update ({_mb(size)}): {final}")
         report = _Progress(f"safety copy before the schema {to_version} update")
         target = sqlite3.connect(partial)
+        # One read transaction on the source for the whole copy: SQLite's backup starts again from the first
+        # page whenever the source changes between two steps, so a database that anything wrote to while it
+        # was copied (another connection, another program) went round at the first few percent for ever.
+        # Inside one read transaction every step reads the same state of the database (WAL keeps it), and
+        # the copy is of that moment.
+        own = not source.in_transaction
+        if own:
+            source.execute("BEGIN")
+            source.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()     # the read starts here
         try:
             source.backup(target, pages=PAGES_PER_STEP, progress=lambda _s, remaining, total: report(
                 f"{100 * (total - remaining) // max(total, 1)}% ({total - remaining} of {total} pages)"))
             target.execute("PRAGMA journal_mode = DELETE")   # one self-contained file, no -wal beside it
         finally:
             target.close()
+            if own and source.in_transaction:
+                source.execute("COMMIT")
         _fsync(partial)
         _check(partial, from_version)
         os.replace(partial, final)

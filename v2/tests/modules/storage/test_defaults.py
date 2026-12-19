@@ -15,6 +15,7 @@ from core.db import create_database
 from core.shared import fakes, runtime
 from core.shared import storage as shared_storage
 from core.storage import _defaults
+from core.storage import _find
 from core.storage import service as storage
 from core.vault import service as vault
 
@@ -188,7 +189,8 @@ def test_tidy_moves_only_the_vault_files_and_restore_still_works(sample, ctx):
     place = _untidy(sample, ctx)
     sent = sample.query_one("SELECT relative_vault_path FROM DeletedFiles WHERE photo_id = 1")[0]
     year = place / sent.split("/")[0]
-    others = sorted(p for p in place.rglob("*") if p.is_file() and p.relative_to(place).as_posix() != sent)
+    others = sorted(p for p in place.rglob("*") if p.is_file() and p.relative_to(place).as_posix() != sent
+                    and p.name != _find.MARKER)
     assert storage.get_root_in_use(ctx, "delete_vault")["untidy"]
     p = storage.preview_vault_own_folder(ctx, 5)
     assert p["needed"] and p["files"] == 3 and p["missing"] == 0           # 9001, 9002 and photo 1; 9003 was erased
@@ -197,7 +199,8 @@ def test_tidy_moves_only_the_vault_files_and_restore_still_works(sample, ctx):
     assert _where(sample, 5) == place / "Delete vault" and (place / "Delete vault" / sent).is_file()
     assert (place / "notes.txt").read_text() == "mine" and (place / "2019" / "own.jpg").read_bytes() == b"mine"
     left = sorted(p for p in place.rglob("*") if p.is_file() and "Delete vault" not in p.parts)
-    assert left == sorted(o for o in others if o.name in ("notes.txt", "own.jpg"))
+    assert left == sorted(o for o in others if o.name in ("notes.txt", "own.jpg"))      # the vault's mark went too
+    assert _find._read_mark(place / "Delete vault")["root_id"] == 5
     assert year == place / "2019" or not year.exists()                     # an emptied year folder is gone
     tidied = sample.query("SELECT target_id, new_value FROM ChangeLog WHERE field = 'vault_tidied'")
     assert sorted(int(t[0]) for t in tidied) == [1, 9001, 9002]

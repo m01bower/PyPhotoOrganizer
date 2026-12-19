@@ -99,6 +99,8 @@ def kind_of(ending: str) -> str:
 
 def _classify(name: str, opts: WalkOptions) -> tuple[str, str | None] | None:
     """('sidecar', ending), ('media', photo/video), ('skipped', kind) or None for a hidden file to ignore."""
+    if storage.is_app_file(name):
+        return None                       # the app's own: a folder's mark, ExifTool's temporary file
     ending = sidecar_ending(name, opts.sidecar_endings)
     if ending:
         return "sidecar", ending

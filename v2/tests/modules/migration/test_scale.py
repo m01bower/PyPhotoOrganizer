@@ -35,11 +35,12 @@ def test_two_thousand_photos_and_sixty_albums(engine, ctx, big):
     assert seen["albums"] == 60 and seen["big_album_photos"] > 900 and seen["with_gps"] > 300
     assert report["archive_read"]["filed_elsewhere"] > 0          # misfiled photos are found
     assert big_run.fingerprint(big.folder) == before               # no file of the old archive touched
-    # The screens keep answering while it runs: no answer waits more than 2 s (about 1 s asked), or, when a
-    # busy machine slows the whole run down, more than a fifth of the run; a call held up by the migration
-    # for a whole stage still fails. The plain 2 s limit alone: PYPHOTO_PERF=1.
-    slowest = max(watch.slowest_call.values())
-    assert watch.updates > 5 and slowest < (2.0 if PERF else max(2.0, watch.total / 5)), watch
+    # The screens keep answering while it runs: no answer waits more than 2 s (about 1 s asked). When other
+    # programs (other tests run in parallel) take the processors, the limit grows by how much slower a fixed
+    # piece of work ran in a process of its own at that moment; what the migration itself holds up (its
+    # database writes, its own processor time) never raises it. The plain 2 s limit alone: PYPHOTO_PERF=1.
+    assert watch.updates > 5 and len(watch.machine) > 5, watch
+    assert watch.too_slow(2.0, scaled=not PERF) == [], (watch.slowest_call, watch.total)
 
 
 def test_a_rerun_gives_the_same_result(engine, ctx, tmp_path):
@@ -96,3 +97,11 @@ def test_ten_thousand_photos_rerun_killed_runs_and_blocker(tmp_path, capsys):
     out = capsys.readouterr().out
     print(out)
     assert rc == 0, out
+
+
+def test_a_held_up_answer_fails_unless_the_computer_itself_was_that_much_slower():
+    w = big_run.Watch(machine=[(t / 10, 0.01) for t in range(1, 200)])       # the computer at its best throughout
+    w.calls = [("get_job", 3.0, 3.1), ("list_albums", 5.0, 8.0)]             # one answer held up 3 s
+    assert [c[0] for c in w.too_slow(2.0)] == ["list_albums"]
+    w.machine = [(t, d * 5 if 4.0 <= t <= 9.0 else d) for t, d in w.machine]  # others took the processors then
+    assert w.too_slow(2.0) == [] and [c[0] for c in w.too_slow(2.0, scaled=False)] == ["list_albums"]

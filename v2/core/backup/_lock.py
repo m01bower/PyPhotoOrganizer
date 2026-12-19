@@ -212,6 +212,8 @@ class Lock:
     def _beat(self) -> None:
         while not self._stop.wait(self.heartbeat):
             with self._io:
+                if self._stop.is_set():   # released (or the run ended) while this beat waited: write nothing more
+                    return
                 try:
                     if not self._is_mine():
                         self._lost = True

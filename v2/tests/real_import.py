@@ -42,8 +42,16 @@ def run(ctx: RequestContext, source: Path) -> dict[str, int]:
 
 def wait_for_background_jobs(after: int = 0, timeout: float = 120) -> None:
     """Wait for the jobs an import started on its way (the file write job, placing photos...): they change
-    archive files (ExifTool writes through a temporary file beside the photo), so a test looks once they end."""
-    for (job_id,) in runtime.db().query("SELECT id FROM Jobs WHERE id > ? AND state IN ('queued', 'running', "
-                                        "'cancelling') ORDER BY id", (after,)):
-        state = runtime.jobs().wait(job_id, timeout=timeout)
-        assert state not in ("queued", "running", "cancelling"), f"job {job_id} still {state}"
+    archive files (ExifTool writes through a temporary file beside the photo), so a test looks once they end.
+    A job may start another as it ends (placing photos queues a write; a write started while another ran
+    waits for it): the list is read again until no job is left running."""
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        active = runtime.db().query("SELECT id FROM Jobs WHERE id > ? AND state IN ('queued', 'running', "
+                                    "'cancelling') ORDER BY id", (after,))
+        if not active:
+            return
+        for (job_id,) in active:
+            state = runtime.jobs().wait(job_id, timeout=max(0.1, end - time.monotonic()))
+            assert state not in ("queued", "running", "cancelling"), f"job {job_id} still {state}"

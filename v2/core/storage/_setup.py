@@ -107,7 +107,7 @@ def _count(path: Path) -> tuple[int, int, bool]:
     """(files, folders, counted all) inside a folder, stopping at COUNT_LIMIT."""
     files = folders = 0
     for _, dirs, names in os.walk(path):
-        files += len(names)
+        files += sum(1 for n in names if not storage.is_app_file(n))     # the folder's mark is not a file of yours
         folders += len(dirs)
         if files + folders >= COUNT_LIMIT:
             return files, folders, False

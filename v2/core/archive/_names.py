@@ -28,7 +28,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import BatchResult, Failure, JobId, PhotoId
 from core.db.connection import utc_now
-from core.shared import audit_route, runtime, storage
+from core.shared import audit_route, photo_files, runtime, storage
 from core.shared.jobs import ACTIVE_STATES, JobHandle
 
 if TYPE_CHECKING:
@@ -147,6 +147,15 @@ def _rename_folder(ctx: RequestContext, root_id: int, folder: str,
                    changes: list[tuple[Any, str]]) -> tuple[int, list[Failure]]:
     """Rename the files of one folder in two passes. Returns (renamed, failed)."""
     db = runtime.db()
+    # the rows as they are now (the caller holds these photos' file locks): a file written since the plan
+    # is a new revision with the same place, and that revision is the one renamed; a file moved since
+    # the plan is left for the next run
+    fresh = []
+    for row, name in changes:
+        now = db.query_one(_CURRENT + " AND u.photo_id = ?", (row["photo_id"],))
+        if now is not None and now["root_id"] == root_id and now["relative_path"] == row["relative_path"]:
+            fresh.append((now, name))
+    changes = fresh
     failed: list[Failure] = []
     moved: list[tuple[Any, str, Any]] = []                  # (row, final name, temporary path)
     on_disk = {n.lower() for n in os.listdir(storage.resolve(db, root_id, folder))} \
@@ -200,7 +209,8 @@ def _rename_job(handle: JobHandle) -> dict[str, Any]:
         if handle.should_stop():
             break
         try:
-            n, bad = _rename_folder(handle.ctx, key[0], key[1], changes)
+            with photo_files.held([r["photo_id"] for r, _ in changes]):   # no file of the folder written meanwhile
+                n, bad = _rename_folder(handle.ctx, key[0], key[1], changes)
         except (ServiceError, OSError) as exc:
             n, bad = 0, [_failure(r["photo_id"], exc) for r, _ in changes]
         changed += n
@@ -231,26 +241,35 @@ def refile(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     s = _store.settings(db)
     changed, failed = 0, []
     for pid in dict.fromkeys(photo_ids):
-        row = db.query_one(_CURRENT + " AND u.photo_id = ?", (pid,))
-        if row is None:
-            failed.append({"id": pid, "code": str(ErrorCode.NOT_FOUND), "reason": "no archived photo with that ID"})
-            continue
-        value = photo_date(row)
-        folder = _naming.date_folder(value, s["layout"])
-        if s["names_on"]:
-            stem, ext = _naming.archive_name(s["template"], value, row["file_name"])
-        else:
-            stem, ext = _naming.split_name(row["relative_path"].rpartition("/")[2])
-        try:
-            new_rel = _store.move_within(db, row["root_id"], row["relative_path"], folder, stem, ext)
-            if new_rel == row["relative_path"]:
-                continue
-            try:
-                db.write(lambda c, row=row, new_rel=new_rel: _record_rename(ctx, c, row, new_rel))
-            except BaseException:
-                _store.undo_move(db, row["root_id"], new_rel, row["relative_path"])
-                raise
+        with photo_files.held([pid] if isinstance(pid, int) else []):     # never while its file is written
+            outcome = _refile_one(ctx, db, s, pid)
+        if outcome is True:
             changed += 1
-        except (ServiceError, OSError) as exc:
-            failed.append(_failure(pid, exc))
+        elif outcome:
+            failed.append(outcome)
     return {"changed": changed, "failed": failed}
+
+
+def _refile_one(ctx: RequestContext, db: Any, s: Any, pid: Any) -> bool | Failure:
+    """Move one photo to its date folder and name: True when moved, False when already there, or its failure."""
+    row = db.query_one(_CURRENT + " AND u.photo_id = ?", (pid,))
+    if row is None:
+        return {"id": pid, "code": str(ErrorCode.NOT_FOUND), "reason": "no archived photo with that ID"}
+    value = photo_date(row)
+    folder = _naming.date_folder(value, s["layout"])
+    if s["names_on"]:
+        stem, ext = _naming.archive_name(s["template"], value, row["file_name"])
+    else:
+        stem, ext = _naming.split_name(row["relative_path"].rpartition("/")[2])
+    try:
+        new_rel = _store.move_within(db, row["root_id"], row["relative_path"], folder, stem, ext)
+        if new_rel == row["relative_path"]:
+            return False
+        try:
+            db.write(lambda c: _record_rename(ctx, c, row, new_rel))
+        except BaseException:
+            _store.undo_move(db, row["root_id"], new_rel, row["relative_path"])
+            raise
+        return True
+    except (ServiceError, OSError) as exc:
+        return _failure(pid, exc)

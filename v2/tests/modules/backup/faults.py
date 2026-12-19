@@ -246,9 +246,14 @@ class FaultyFS(FS):
 
 
 def crash(monkeypatch: Any) -> None:
-    """Make Lock.release behave as a killed process: the heartbeat stops, the lock file stays."""
+    """Make Lock.release behave as a killed process: the heartbeat stops, the lock file stays. A killed
+    process writes nothing more, so the heartbeat thread is waited for: a beat it was in the middle of must
+    not land after the "kill" (power_cut would see the share change under it)."""
     def dead_release(self: _lock.Lock) -> None:
-        self._stop.set()
+        with self._io:
+            self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
         _lock._LIVE.discard(self.nonce)
     monkeypatch.setattr(_lock.Lock, "release", dead_release)
 

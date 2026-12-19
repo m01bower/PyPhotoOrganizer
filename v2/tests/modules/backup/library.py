@@ -156,7 +156,8 @@ class Lib:
         out = {}
         for rid, d in self.dirs.items():
             for p in d.rglob("*"):
-                if p.is_file() and not (p.name.startswith(".") and p.name.endswith(".part")):
+                if p.is_file() and not (p.name.startswith(".") and p.name.endswith(".part")) \
+                        and not storage.is_app_file(p.name):           # the folder's mark is not backed up
                     out[(rid, p.relative_to(d).as_posix())] = sha(p.read_bytes())
         return out
 

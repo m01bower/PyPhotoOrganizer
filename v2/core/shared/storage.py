@@ -28,6 +28,18 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f
 
 MACHINE_ID_ENV = "PYPHOTO_MACHINE_ID_FILE"
 
+FOLDER_MARK = ".pyphotoorganizer-folder.json"
+"""The library's mark in each of its four folders (CC-083; written by core/storage/_find.py)."""
+EXIFTOOL_TMP = "_exiftool_tmp"
+"""ExifTool writes <name>_exiftool_tmp beside a file, then puts it in the file's place."""
+
+
+def is_app_file(name: str) -> bool:
+    """A file the app itself keeps in its folders, never a photo: the folder's mark (and its half-written
+    .part) and ExifTool's temporary file. Every scan of the archive, video, revisions and vault folders
+    leaves these out (CC-083)."""
+    return name in (FOLDER_MARK, FOLDER_MARK + ".part") or name.endswith(EXIFTOOL_TMP)
+
 
 def app_settings_dir() -> Path:
     """This machine's settings folder for the engine (not the archive, not the database)."""
