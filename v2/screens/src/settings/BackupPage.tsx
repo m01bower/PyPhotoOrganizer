@@ -25,11 +25,14 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { BackupEstimate, BackupProblem, BackupSettings, BackupSettingsChanges, BackupState, BackupStatus, JobStatus } from "../api/types";
-import { desktopFolderPicker, ENDED } from "../import/engine";
+import { chooseFolder, confirmFolder, hasFolderPicker, type Chosen } from "../components/FolderChooser";
+import { ENDED } from "../import/engine";
+import { BACKUP_FOLDER_OPTIONS } from "./BackupWhere";
 import { useNotices } from "../state/notices";
 import { Page, Radios, Row, SaveOnBlur, Section, SwitchLine } from "./parts";
 import { BACKUP_POLL_MS, bytesWords, dayWords, durationWords } from "./backupWords";
 import { RestorePicker } from "./RestorePicker";
+import { BackupWhereWindow } from "./BackupWhere";
 import "./backup.css";
 
 const plain = (e: unknown): string => (e instanceof ApiCallError ? e.plain : e instanceof Error ? e.message : String(e));
@@ -119,6 +122,8 @@ export function BackupPage() {
   const [job, setJob] = useState<JobStatus | null>(null);
   const [estimate, setEstimate] = useState<BackupEstimate | "working" | string | null>(null);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  /** "Where should your backup go?", opened by Back up now while no folder is chosen (CC-077). */
+  const [askWhere, setAskWhere] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
 
@@ -200,9 +205,24 @@ export function BackupPage() {
     }
   };
 
+  const startNow = async (first: boolean) => {
+    try {
+      await call("backup/start_backup_now", {});
+      notify(
+        first
+          ? "The first backup started. You can keep working, close the app or take the laptop away: it carries on next time."
+          : "Backing up. You can keep working; it runs in the background.",
+        "done",
+      );
+      void load();
+    } catch (e) {
+      fail(e, "Backing up");
+    }
+  };
+
   const backUpNow = async () => {
     if (!status) return;
-    if (status.state === "not_set_up") return notify("Choose a backup folder first (Backup folder, below): the backup needs a place to go.", "warn");
+    if (status.state === "not_set_up") return setAskWhere(true);
     if (status.state === "running")
       return notify("A backup, check or restore is running now; its progress is shown at the top. Back up now again when it has finished.", "warn");
     if (status.state === "refused") return notify("Backups into this folder are stopped; the red box says why and what to do.", "warn");
@@ -210,18 +230,7 @@ export function BackupPage() {
       return notify("The backup folder cannot be reached now. Connect to your home network (or the VPN), then click Back up now again.", "warn");
     if (estimate && typeof estimate === "object" && !estimate.fits)
       notify("The backup folder looks too small; the backup starts anyway and stops cleanly if it fills up.", "warn");
-    try {
-      await call("backup/start_backup_now", {});
-      notify(
-        status.first_backup_done
-          ? "Backing up. You can keep working; it runs in the background."
-          : "The first backup started. You can keep working, close the app or take the laptop away: it carries on next time.",
-        "done",
-      );
-      void load();
-    } catch (e) {
-      fail(e, "Backing up");
-    }
+    await startNow(!status.first_backup_done);
   };
 
   const checkNow = async () => {
@@ -411,6 +420,18 @@ export function BackupPage() {
         </Section>
       </Page>
       {/* outside the page's column, so the window covers the whole Settings window */}
+      {askWhere && (
+        <BackupWhereWindow
+          onClose={() => {
+            setAskWhere(false);
+            void load();
+          }}
+          then={(s) => {
+            setStatus(s);
+            void startNow(true);
+          }}
+        />
+      )}
       {restoreOpen && <RestorePicker onClose={() => setRestoreOpen(false)} onStarted={() => void load()} />}
     </>
   );
@@ -573,20 +594,25 @@ const SERIOUS = new Set(["damaged_here", "damaged_in_backup", "test_restore_fail
 function FolderChooser({ status, onChosen }: { status: BackupStatus; onChosen: (s: BackupStatus) => void }) {
   const chosen = status.folder;
   const { notify } = useNotices();
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const use = async (folder: string) => {
+  const [sameDisk, setSameDisk] = useState<{ chosen: Chosen; warning: string } | null>(null);
+  // Nothing is saved before Yes in "Is this the right folder?" (CC-078); the folder is used as it is.
+  const use = async (folder: Chosen | null, sameDiskOk = folder?.warned ?? false) => {
+    if (!folder) return;
     setError(null);
+    setSameDisk(null);
     setBusy(true);
     try {
-      const s = await call("backup/set_backup_folder", { location: folder });
+      const s = await call("backup/set_backup_place", { location: folder.folder, same_disk_ok: sameDiskOk, make_folder: folder.makeFolder });
       onChosen(s);
       setTyped("");
       notify(chosen === s.folder ? "That is already the backup folder." : `Backups will go to ${s.folder}.`, "done");
     } catch (e) {
-      setError(folderErrorWords(e));
+      if (e instanceof ApiCallError && e.details.needs === "confirm_same_disk") setSameDisk({ chosen: folder, warning: e.message });
+      else setError(folderErrorWords(e));
     } finally {
       setBusy(false);
     }
@@ -595,12 +621,11 @@ function FolderChooser({ status, onChosen }: { status: BackupStatus; onChosen: (
     if (busy) return;
     if (!pick) {
       if (!typed.trim()) setError("Type the full path of the folder first, such as /mnt/homeserver/photos-backup or \\\\SERVER\\Backup.");
-      else await use(typed.trim());
+      else await use(await confirmFolder(typed.trim(), BACKUP_FOLDER_OPTIONS));
       return;
     }
     try {
-      const folder = await pick({ title: "Choose the backup folder" });
-      if (folder) await use(folder);
+      await use(await chooseFolder(BACKUP_FOLDER_OPTIONS));
     } catch (e) {
       setError(`The folder picker did not open: ${plain(e)}.`);
     }
@@ -613,7 +638,7 @@ function FolderChooser({ status, onChosen }: { status: BackupStatus; onChosen: (
   return (
     <>
       <Row
-        label={chosen ? <span className="mono bk-folder">{chosen}</span> : "No folder chosen yet"}
+        label={chosen ? <span className="bk-folder-big">{chosen}</span> : "No folder chosen yet"}
         note={
           chosen
             ? status.reachable
@@ -635,6 +660,23 @@ function FolderChooser({ status, onChosen }: { status: BackupStatus; onChosen: (
             onKeyDown={(e) => e.key === "Enter" && void choose()}
           />
           {button}
+        </div>
+      )}
+      {sameDisk && (
+        <div className="bk-where-warn" role="alert">
+          <div className="bk-where-words">
+            <strong>Same disk as your photos</strong>
+            <span>{sameDisk.warning}</span>
+            <span className="bk-folder-big">{sameDisk.chosen.final}</span>
+            <div className="bk-buttons">
+              <button className="btn bk-where-go" onClick={() => void use(sameDisk.chosen, true)}>
+                Use it anyway
+              </button>
+              <button className="btn primary bk-where-go" onClick={() => void choose()}>
+                Choose another place…
+              </button>
+            </div>
+          </div>
         </div>
       )}
       {error && (

@@ -12,7 +12,8 @@ import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { AlbumExport, AlbumExportChange, CopyNamePreview, ExportPlan, JobStatus } from "../api/types";
 import { GoogleBox, MIRROR_WORDS, NoRulesWarning, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords } from "../albumexport/ExportWindow";
-import { desktopFolderPicker, jobFailures, waitForJob } from "../import/engine";
+import { jobFailures, waitForJob } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
 
 const TARGET_WORDS = { folder: "Folder", meural: "Meural card", google_photos: "Google Photos album" } as const;
@@ -86,13 +87,13 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   };
 
   const chooseFolder = async (target: Target) => {
-    const pick = desktopFolderPicker();
+    const pick = hasFolderPicker();
     if (!pick) {
       setTyping(target);
       return;
     }
     try {
-      const f = await pick({ title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
+      const f = await chooseFolderPath({ lead: "The copies will go into this folder:", title: target === "meural" ? "Choose the Meural card" : "Choose where the copies go" });
       if (f) await save({ target_type: target, folder: f, enabled: true });
     } catch (e) {
       fail(e, "Choosing a folder");

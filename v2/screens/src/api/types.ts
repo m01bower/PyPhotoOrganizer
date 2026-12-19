@@ -91,6 +91,8 @@ export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_a
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
 export type VideoConverterState = "ready" | "not_found" | "no_hevc" | "no_h264" | "no_aac";
 export type VideoSize = "small" | "full";
+export type WatchedAlbumMode = "none" | "album" | "folder_tree";
+export type WatchedWhen = "schedule" | "manual";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
 
@@ -359,6 +361,29 @@ export interface BackupEstimate {
   words: string;
 }
 
+/** The suggestion of "Where should your backup go?" (CC-077). */
+export interface BackupPlace {
+  folder: string | null;
+  name: string;
+  disk: string | null;
+  other_disk: boolean;
+  free_bytes: number | null;
+  words: string;
+  why: string;
+}
+
+/** Whether a place can hold the backup, before it is chosen. */
+export interface BackupPlaceCheck {
+  folder: string;
+  exists: boolean;
+  same_disk: boolean;
+  warning: string | null;
+  problem: string | null;
+  free_bytes: number | null;
+  backup_here: boolean;
+  whole_disk: boolean;
+}
+
 /** One thing that is wrong, in plain words, with what to do. */
 export interface BackupProblem {
   kind: ProblemKind;
@@ -439,6 +464,7 @@ export interface BackupStatus {
   problem_count: number;
   refusal: BackupRefusal | null;
   warnings: string[];
+  folder_asked: boolean;
 }
 
 /** Result of every batch change: how many changed, plus any that failed and why. Items that already had the value count as neither changed nor failed. */
@@ -2596,6 +2622,48 @@ export interface WaitingWork {
   count: number;
 }
 
+/** A folder chosen under Utilities › Watched folders, with its own settings (CC-077). */
+export interface WatchedFolder {
+  watch_id: number;
+  root_id: number;
+  name: string;
+  folder: string | null;
+  is_reachable: boolean;
+  new_photo_count: number | null;
+  album_mode: WatchedAlbumMode;
+  album_id: number | null;
+  album_name: string | null;
+  album_clash: AlbumClash | null;
+  originals: OriginalsMode;
+  owner_id: number;
+  review_first: boolean;
+  run_when: WatchedWhen;
+  enabled: boolean;
+  last_run: string | null;
+  last_run_words: string | null;
+}
+
+/** Any of a watched folder's settings; keys left out are not changed. */
+export interface WatchedFolderChanges {
+  name?: string;
+  album_mode?: WatchedAlbumMode;
+  album_id?: number | null;
+  originals?: OriginalsMode;
+  owner_id?: number;
+  review_first?: boolean;
+  run_when?: WatchedWhen;
+  enabled?: boolean;
+}
+
+/** The Watched folders utility's list and its last run. */
+export interface WatchedFolders {
+  folders: WatchedFolder[];
+  review_available: boolean;
+  last_job_id: number | null;
+  last_run: string | null;
+  last_run_words: string[];
+}
+
 /** What new weights would do, before anything changes. */
 export interface WeightsPreview {
   photos_rescored: number;
@@ -2818,12 +2886,16 @@ export interface ApiFunctions {
   "audit/start_export_audit": { params: { cutoff: string }; result: number };
   /** Remove audit entries and import log rows before a cutoff day, after they were exported. */
   "audit/start_purge_audit": { params: { cutoff: string; export_job_id: number }; result: number };
+  /** Whether a place can hold the backup, and whether it is on the library's own disk. Never writes. */
+  "backup/check_backup_place": { params: { location: string }; result: BackupPlaceCheck };
   /** After a refusal (older or different database): keep everything in the backup folder and back this database up as a separate line of snapshots from now on. */
   "backup/create_backup_line": { params: {  }; result: BackupStatus };
   /** This computer's backup settings (the folder, schedule, speed and history). */
   "backup/get_backup_settings": { params: {  }; result: BackupSettings };
   /** How the backup stands, in plain words. */
   "backup/get_backup_status": { params: {  }; result: BackupStatus };
+  /** Where the backup could go: a folder PyPhotoOrganizer-Backup at the top of the connected disk with the most room that is not a disk the library is on (CC-077); made by set_backup_place(disk, make_folder=True) (CC-078). Never writes. */
+  "backup/get_backup_suggestion": { params: {  }; result: BackupPlace };
   /** The snapshots in the backup folder, newest first (every line), for Restore…. */
   "backup/list_backup_snapshots": { params: { cursor?: string | null; page_size?: number | null }; result: Page<BackupSnapshot> };
   /** What the next backup would copy, and how long it may take (the first backup's estimate). */
@@ -2832,6 +2904,10 @@ export interface ApiFunctions {
   "backup/restore_file_from_backup": { params: { root_id: number; relative_path: string }; result: RestoredFile };
   /** Choose the backup folder (a mounted share of the home server, or a disk). */
   "backup/set_backup_folder": { params: { location: string }; result: BackupStatus };
+  /** Later, in "Where should your backup go?": the window is not shown again at start, and the main window's reminder shows (status remind) until a folder is chosen. */
+  "backup/set_backup_later": { params: {  }; result: BackupStatus };
+  /** Answer "Which folder should the backup be in?": the folder check_backup_place names becomes the backup folder, used exactly as it is (CC-078). The app makes a folder only for a whole disk with make_folder (exactly one: <disk>/PyPhotoOrganizer-Backup), or the one folder typed whose parent is there. Nothing is backed up by this call. */
+  "backup/set_backup_place": { params: { location: string; same_disk_ok?: boolean; make_folder?: boolean }; result: BackupStatus };
   /** Change the schedule, speed, history kept, deleted-file grace, check interval or reminder. */
   "backup/set_backup_settings": { params: { changes: BackupSettingsChanges }; result: BackupSettings };
   /** Check the whole backup now: read every file in the backup folder and compare its SHA-256 (job backup_check; resumable). A damaged or missing file is copied again from this computer when it still has it, and reported. */
@@ -3040,6 +3116,8 @@ export interface ApiFunctions {
   "images/start_rebuild_thumbnails": { params: { photo_ids?: number[] | null }; result: number };
   /** Add a folder, card or phone to import from, as chosen in the folder picker. */
   "imports/add_import_source": { params: { folder: string; name?: string | null; kind?: SourceKind }; result: ImportSource };
+  /** Watch a folder chosen in the folder picker (Add a watched folder), with its settings. */
+  "imports/add_watched_folder": { params: { folder: string; changes?: WatchedFolderChanges | null }; result: WatchedFolder };
   /** One import: its choices, state, totals and the "Safe to delete the originals" line. */
   "imports/get_import_session": { params: { session_id: string }; result: ImportSession };
   /** The import settings: media file endings, sidecar endings, speed and folder names to skip. */
@@ -3056,10 +3134,14 @@ export interface ApiFunctions {
   "imports/list_metadata_evidence": { params: { photo_id: number; origin?: EvidenceOrigin | null; sidecar_id?: number | null; text?: string | null; cursor?: string | null; page_size?: number | null }; result: Page<EvidenceLine> };
   /** Every sidecar of a photo with its link strength and stale flag, and each version written on export or read on check-in (never more than a few dozen). */
   "imports/list_sidecars": { params: { photo_id: number }; result: SidecarInfo[] };
+  /** The watched folders, in name order, with their settings and the last run's result (CC-077). */
+  "imports/list_watched_folders": { params: {  }; result: WatchedFolders };
   /** What an import with these choices would find, without importing (Ready to import). */
   "imports/preview_import": { params: { request: ImportRequest }; result: ImportPreview };
   /** Take a source off the list. Its past imports and their history stay. */
   "imports/remove_import_source": { params: { root_id: number }; result: null };
+  /** Stop watching a folder. Its import source, past imports and history stay. */
+  "imports/remove_watched_folder": { params: { watch_id: number }; result: null };
   /** Which file endings are media (D-21). Endings are stored lower case with the dot. */
   "imports/set_file_endings": { params: { endings: string[] }; result: string[] };
   /** The default speed: Background, Normal or Full. */
@@ -3074,8 +3156,10 @@ export interface ApiFunctions {
   "imports/start_import": { params: { request: ImportRequest }; result: number };
   /** Run the import again for failed files of a session (Try again in Import history). */
   "imports/start_retry_import_files": { params: { session_id: string; file_ids: number[]; which?: "failed" | "filtered" }; result: number };
-  /** Import what is new in every enabled source that can be reached now (Watched folders utility). */
-  "imports/start_watched_folders": { params: {  }; result: number };
+  /** Import what is new in each watched folder that is on and can be reached now (Watched folders utility). */
+  "imports/start_watched_folders": { params: { scheduled?: boolean }; result: number };
+  /** Change a watched folder's settings; each change is recorded through the audit route. */
+  "imports/update_watched_folder": { params: { watch_id: number; changes: WatchedFolderChanges }; result: WatchedFolder };
   /** Stop a job. A queued or paused job stops at once; a running one after its current batch, keeping everything already saved. */
   "jobs/cancel_job": { params: { job_id: number }; result: JobStatus };
   /** One job's state, progress and result. */
@@ -3399,6 +3483,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "audit/list_import_log",
   "backup/get_backup_settings",
   "backup/get_backup_status",
+  "backup/get_backup_suggestion",
   "backup/list_backup_snapshots",
   "checkout/get_check_out",
   "checkout/get_last_export",
@@ -3451,6 +3536,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "imports/list_import_sources",
   "imports/list_metadata_evidence",
   "imports/list_sidecars",
+  "imports/list_watched_folders",
   "jobs/get_job",
   "jobs/list_jobs",
   "merge/get_duplicate_rules",

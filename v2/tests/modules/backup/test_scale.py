@@ -36,7 +36,7 @@ def test_many_small_files(tmp_path, files):
         populate(lib, files, sidecars=0, size=300)
         server = tmp_path / "server"
         server.mkdir()
-        root = server / _layout.FOLDER_NAME
+        root = server
         first, took, peak = _measure(f"first backup of {files:,} files", lambda: _run.run(lib.env(server)))
         assert first["outcome"] == "checked" and first["files_copied"] == files
         assert peak < 400 * 2**20

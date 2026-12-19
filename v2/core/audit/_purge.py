@@ -1,7 +1,8 @@
 """Purge audit history and the reminder (Spec 3, Change audit; Spec 7, Utilities > Purge audit history).
 
 What: preview what a cutoff day would remove, export it to a JSON Lines file in
-the backup storage root (Q-45), purge it only after that export, and remind
+the backup storage root (Q-45), or else the backup folder chosen under Settings ›
+Backup (CC-077), purge it only after that export, and remind
 when old entries have built up.
 Why: the operator, not a rolling rule, decides when history goes, and nothing
 goes before it was exported.
@@ -18,6 +19,7 @@ import contextlib
 import json
 import os
 from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from core.audit import _read
@@ -56,28 +58,48 @@ def preview(ctx: RequestContext, cutoff: str) -> AuditPurgePreview:
 
 
 # -- export -------------------------------------------------------------------------------
-def _backup_root() -> int:
+NO_BACKUP = "There is no backup folder yet. Choose where your backup goes under Settings › Backup"
+FOLDER_EXPORTS = "PyPhotoOrganizer Audit exports"
+"""The folder made beside the backup's own folder when the export goes to the backup folder (CC-077)."""
+
+
+def _backup_target(ctx: RequestContext) -> dict[str, Any]:
+    """Where the export goes: the backup storage root located here, else the backup folder chosen under
+    Settings › Backup (CC-077)."""
     db = runtime.db()
     row = db.query_one("SELECT id FROM StorageRoots WHERE kind = 'backup' AND status = 'active' "
                        "ORDER BY position, id LIMIT 1")
-    if row is None:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "there is no backup disk; add one under Settings › Archive and disks")
-    storage.root_location(db, row[0])          # PRECONDITION_FAILED when not located on this machine
-    return int(row[0])
+    if row is not None:
+        try:
+            storage.root_location(db, row[0])
+            return {"root_id": int(row[0]), "folder": None}
+        except ServiceError:
+            pass
+    import core.backup.service as backup
+    folder = backup.get_backup_settings(ctx)["folder"]
+    if folder and os.path.isdir(folder):
+        return {"root_id": None, "folder": folder}
+    if folder:
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "The backup folder can't be reached now. Connect its disk "
+                           "or server, then try again", {"reason": "backup_unreachable"})
+    raise ServiceError(ErrorCode.PRECONDITION_FAILED, NO_BACKUP, {"reason": "no_backup_folder"})
 
 
 def start_export(ctx: RequestContext, cutoff: str) -> int:
     day = cutoff_day(cutoff)
-    root_id = _backup_root()
-    return runtime.jobs().submit(ctx, "export_audit", {"cutoff": day, "root_id": root_id})
+    return runtime.jobs().submit(ctx, "export_audit", {"cutoff": day, **_backup_target(ctx)})
 
 
 def _export(handle: JobHandle) -> dict[str, Any]:
-    day, root_id = handle.params["cutoff"], handle.params["root_id"]
+    day, root_id = handle.params["cutoff"], handle.params.get("root_id")
     db = runtime.db()
     stamp = utc_now().replace(":", "").replace("-", "")
     rel = storage.join_relative(EXPORT_FOLDER, f"audit-before-{day}-{stamp}.jsonl")
-    path = storage.resolve(db, root_id, rel)
+    if root_id is None:                       # the backup folder of Settings › Backup (CC-077)
+        rel = f"{FOLDER_EXPORTS}/audit-before-{day}-{stamp}.jsonl"
+        path = Path(handle.params["folder"]) / FOLDER_EXPORTS / f"audit-before-{day}-{stamp}.jsonl"
+    else:
+        path = storage.resolve(db, root_id, rel)
     tmp = path.with_name(path.name + ".part")
     changes = log = 0
     try:

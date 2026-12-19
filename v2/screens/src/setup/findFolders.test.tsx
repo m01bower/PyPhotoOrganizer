@@ -46,6 +46,9 @@ function picks(...folders: string[]) {
   return pickFolder;
 }
 
+/** CC-078: every folder choice is confirmed first ("Is this the right folder?"). */
+const confirmYes = async () => fireEvent.click(await screen.findByRole("button", { name: /^Yes, use this folder/ }));
+
 describe("We can't find your folders", () => {
   it("comes before the photos, and one Find it… finds all four from the renamed folder", async () => {
     picks(NEW);
@@ -55,6 +58,7 @@ describe("We can't find your folders", () => {
     expect(within(page).getByText(`${OLD}/PhotoVault`)).toBeInTheDocument();          // where it was
     expect(screen.queryByRole("gridcell")).toBeNull();
     fireEvent.click(within(page).getByRole("button", { name: /^Find it…$/ }));
+    await confirmYes();
     expect(await within(page).findByText(`${NEW}/PhotoVault`)).toBeInTheDocument();
     expect(within(page).getAllByText(/recognised by the note PyPhotoOrganizer keeps in it/)).toHaveLength(4);
     expect(engine.callsTo("storage/set_found_folders")).toHaveLength(0);                 // only looked so far
@@ -70,12 +74,14 @@ describe("We can't find your folders", () => {
     render(<App />);
     const page = await screen.findByRole("main", { name: "Find your folders" });
     fireEvent.click(within(page).getByRole("button", { name: /^Find it…$/ }));
+    await confirmYes();
     fireEvent.click(await within(page).findByRole("button", { name: "Use these folders" }));
     expect(await within(page).findByText(/One is still missing/)).toBeInTheDocument();
     const list = within(page).getByRole("list", { name: "Missing folders" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(within(list).getByText("DeletedVault")).toBeInTheDocument();
     fireEvent.click(within(page).getByRole("button", { name: /^Find it…$/ }));
+    await confirmYes();
     fireEvent.click(await within(page).findByRole("button", { name: "Use these folders" }));
     await screen.findByRole("gridcell", { name: /IMG_1001/ });
   });
@@ -85,6 +91,7 @@ describe("We can't find your folders", () => {
     render(<App />);
     const page = await screen.findByRole("main", { name: "Find your folders" });
     fireEvent.click(within(page).getByRole("button", { name: /^Find it…$/ }));
+    await confirmYes();
     expect(await within(page).findByRole("alert")).toHaveTextContent("None of your folders are in /home/you/Downloads");
     fireEvent.click(within(page).getByRole("button", { name: "Not now" }));
     await waitFor(() => expect(screen.queryByRole("main", { name: "Find your folders" })).toBeNull());

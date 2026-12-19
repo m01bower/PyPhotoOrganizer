@@ -24,6 +24,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.db.connection import utc_now
 from core.shared import runtime, storage
 from core.shared.jobs import JobHandle
+from core.shared.places import is_whole_disk, system_folder_reason
 
 JOB_BACKUP, JOB_CHECK, JOB_RESTORE = "backup_database", "backup_check", "backup_restore"
 JOB_TYPES = (JOB_BACKUP, JOB_CHECK, JOB_RESTORE)
@@ -92,6 +93,8 @@ def _check_place(text: Any, field: str) -> Path:
     if not isinstance(text, str) or not text.strip() or not os.path.isabs(text.strip()):
         raise invalid(field, "choose a folder: the full path of a folder is needed")
     path = Path(os.path.normpath(text.strip()))
+    if (why := system_folder_reason(str(path))) is not None:
+        raise invalid(field, why)
     db_folder = Path(runtime.db().path).resolve().parent
     for row in runtime.db().query("SELECT r.kind, l.path FROM RootLocations l JOIN StorageRoots r ON r.id = l.root_id "
                                   "WHERE l.machine_id = ? AND r.kind IN ('archive', 'video', 'prior_revision', "
@@ -120,7 +123,11 @@ def set_folder(ctx: RequestContext, location: str) -> dict[str, Any]:
                            "server share, connect to it first", {"field": "location"})
     db = runtime.db()
     library_id = _identity.ensure_id(db)
-    tgt = Target(fs, Target.find_root(fs, path), journal())
+    root = Target.find_root(fs, path)              # CC-078: the folder itself; an old backup inside it is kept
+    if root == path and not fs.exists(path / "BACKUP.json") and is_whole_disk(path):
+        raise invalid("location", "that is the whole disk; choose a folder on it, or make one in the folder "
+                                  "picker, for the backup")
+    tgt = Target(fs, root, journal())
     try:
         tgt.open(library_id, _identity.identity(db).name, storage.machine_id(), create=True)
         tgt.probe()
@@ -147,11 +154,14 @@ def set_folder(ctx: RequestContext, location: str) -> dict[str, Any]:
     return get_status(ctx)
 
 
+NO_FOLDER = "There is no backup folder yet. Choose where your backup goes under Settings › Backup"
+"""The words when a backup has no folder yet (CC-077): the screens open "Where should your backup go?"."""
+
+
 def _need_folder() -> str:
     folder = journal().settings().get("folder")
     if not folder:
-        raise ServiceError(ErrorCode.PRECONDITION_FAILED, "no backup folder has been chosen; choose one under "
-                           "Settings › Backup", {"reason": "no_backup_folder"})
+        raise ServiceError(ErrorCode.PRECONDITION_FAILED, NO_FOLDER, {"reason": "no_backup_folder"})
     return str(folder)
 
 
@@ -203,8 +213,11 @@ def get_status(ctx: RequestContext) -> dict[str, Any]:
     full = j.get(f"full_check:{target_id}") if target_id else None
     days = _days(pub["made"]) if pub else None
     since_chosen = _days(j.get("folder_set_at"))
-    remind = bool(folder) and ((days is not None and days >= int(st["remind_after_days"]))
-                               or (pub is None and since_chosen is not None and since_chosen >= int(st["remind_after_days"])))
+    asked = bool(j.get("folder_asked")) or bool(folder)
+    limit = int(st["remind_after_days"])
+    remind = (not folder and asked) or (bool(folder) and ((days is not None and days >= limit)
+                                                          or (pub is None and since_chosen is not None
+                                                              and since_chosen >= limit)))
     full_due = bool(pub) and (full is None or (_days(full) or 0) >= int(st["full_check_days"]))
     rows = sorted(j.problems(), key=lambda r: (SEVERITY.index(r["kind"]) if r["kind"] in SEVERITY else 99, r["since"]))
     problems = [{"kind": r["kind"], "words": r["words"], "what_to_do": r["what_to_do"], "root_id": r["root_id"],
@@ -219,7 +232,8 @@ def get_status(ctx: RequestContext) -> dict[str, Any]:
     last_line = f"Last backup: {_when(pub['made'])}" if pub else "No backup yet"
     serious = [p for p in problems if p["kind"] not in ("changing",)]
     if not folder:
-        state, words = "not_set_up", "No backup yet: choose a backup folder on your home server or a disk."
+        state, words = "not_set_up", ("Your photos are not backed up yet. Choose where the backup goes under "
+                                      "Settings › Backup.")
     elif job_id is not None:
         state = "running"
         words = {"backup": "Backing up now…" if pub else "The first backup is running…",
@@ -246,7 +260,8 @@ def get_status(ctx: RequestContext) -> dict[str, Any]:
             "first_backup_done": pub is not None, "running_job_id": job_id, "running_kind": job_kind,
             "last_full_check": full, "full_check_due": full_due, "line": line, "days_since_good": days,
             "remind": remind, "problems": problems[:50], "problem_count": len(problems),
-            "refusal": refusal if refusal else None, "warnings": list(j.get("warnings") or [])}
+            "refusal": refusal if refusal else None, "warnings": list(j.get("warnings") or []),
+            "folder_asked": asked}
 
 
 # -- preview -----------------------------------------------------------------------------------

@@ -66,7 +66,7 @@ def lib(tmp_path):
 def test_torn_pointer_falls_back_to_the_newest_sealed_snapshot(lib, tmp_path):
     server = tmp_path / "server"
     server.mkdir()
-    root = server / _layout.FOLDER_NAME
+    root = server
     sid = _run.run(lib.env(server))["snapshot_id"]
     (root / "lines" / "main" / "latest.json").write_bytes(b'{"snapshot_id": "half')
     ref = _layout.find_latest(FS(), root)
@@ -97,13 +97,13 @@ def test_a_lost_or_damaged_journal_is_rebuilt_from_the_folder(lib, tmp_path, how
     assert result["verified"] >= first["files_copied"]                              # everything read back first
     if how == "damaged":
         assert list(folder.glob("journal.db.damaged-*"))
-    Invariants(server / _layout.FOLDER_NAME).check()
+    Invariants(server).check()
 
 
 def test_deleted_files_stay_through_the_vault_and_the_grace_period(lib, tmp_path):
     server = tmp_path / "server"
     server.mkdir()
-    root = server / _layout.FOLDER_NAME
+    root = server
     gone = lib.current(3)["file_hash"]
     clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
 
@@ -136,7 +136,7 @@ def test_the_grace_period_needs_backups_on_different_days(lib, tmp_path):
     or two days (a clock that leapt): the bytes stay."""
     server = tmp_path / "server"
     server.mkdir()
-    root = server / _layout.FOLDER_NAME
+    root = server
     gone = lib.current(3)["file_hash"]
     clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
 
@@ -181,7 +181,7 @@ def test_pruning_is_capped_and_keeps_the_newest_ten(lib, tmp_path):
     e = lib.env(server, keep_all_days=0, keep_daily_days=0, keep_monthly_months=0)
     e.now = lambda: day + timedelta(days=25)
     assert _run.run(e)["outcome"] == "checked"
-    left = _layout.list_snapshots(FS(), server / _layout.FOLDER_NAME, "main")
+    left = _layout.list_snapshots(FS(), server, "main")
     assert len(left) == 26 - _prune.MAX_PRUNE_PER_RUN                 # one run removed at most ten
 
 
@@ -198,7 +198,7 @@ def test_a_file_rewritten_in_place_is_hashed_again(lib, tmp_path):
         f.write(b"b" * 100)
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    m = manifest_of(_layout.find_latest(FS(), server / _layout.FOLDER_NAME))
+    m = manifest_of(_layout.find_latest(FS(), server))
     assert m[(ARCHIVE, "2001/05/notes.xmp")] == sha(b"b" * 100)
 
 
@@ -315,7 +315,7 @@ def test_a_separate_line_after_an_older_database(engine, ctx, tmp_path):
     backup.set_backup_folder(ctx, str(server))
     _wait(ctx, backup.start_backup_now(ctx))
     # Make the backup newer than this database: another snapshot of the line this database never made.
-    root = server / _layout.FOLDER_NAME
+    root = server
     latest = _layout.find_latest(FS(), root)
     fake = latest.folder.with_name(latest.snapshot_id.replace("-g1-", "-g9-")[:-8] + "abcdef12")
     shutil.copytree(latest.folder, fake)
@@ -417,7 +417,7 @@ def test_on_a_caching_share_the_status_never_says_everything_checked(engine, ctx
     s = backup.get_backup_status(ctx)
     assert s["state"] == "ok" and "everything checked" not in s["words"] and "checked on this computer" in s["words"]
     assert any("rclone" in w for w in s["warnings"])
-    readme = (server / _layout.FOLDER_NAME / "README.txt").read_text()
+    readme = (server / "README.txt").read_text()
     assert "cache=loose" in readme
 
 
@@ -428,7 +428,7 @@ def test_store_as_found_keeps_its_copy_until_the_one_there_is_known_good(lib, tm
     server = tmp_path / "server"
     server.mkdir()
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    root = server / _layout.FOLDER_NAME
+    root = server
     data = b"found as it is" * 50
     src = tmp_path / "found.bin"
     src.write_bytes(data)

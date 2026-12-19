@@ -24,6 +24,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.db.connection import utc_now
 from core.shared import audit_route, features, runtime, storage
+from core.shared.places import system_folder_reason
 
 KEYS = {"enabled", "target_type", "folder", "google_album_title", "shape", "copy_name_mode", "copy_name_template",
         "sync_deletions"}
@@ -96,6 +97,8 @@ def _check_folder(folder: Any) -> Path:
     if not isinstance(folder, str) or not folder.strip() or not _is_absolute(folder):
         raise invalid("folder", "choose a folder (an absolute place on disk) with the folder picker")
     path = Path(folder)
+    if (why := system_folder_reason(folder)) is not None:
+        raise invalid("folder", why)
     try:
         if not path.is_dir():
             path.mkdir()                                  # a new folder on a card or stick that is there

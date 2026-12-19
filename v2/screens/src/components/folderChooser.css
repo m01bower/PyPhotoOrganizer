@@ -1,0 +1,18 @@
+/* "Is this the right folder?" (components/FolderChooser.tsx, CC-078): the full path large and plain. */
+.fc-window { max-width: 760px; }
+.fc-lead { font-size: 17px; margin: 4px 0 6px; }
+.fc-path {
+  font-size: 22px; font-weight: 600; line-height: 1.35; word-break: break-all; color: var(--text);
+  padding: 12px 14px; border: 1.5px solid var(--line-strong); border-radius: var(--radius); background: var(--surface);
+  margin: 0 0 12px;
+}
+.fc-problem, .fc-note {
+  display: flex; gap: 10px; align-items: flex-start; font-size: 16px; line-height: 1.4; color: var(--text);
+  padding: 10px 12px; border-radius: var(--radius); margin: 0 0 12px;
+}
+.fc-problem { background: var(--red-soft); border: 1.5px solid var(--red); }
+.fc-problem > svg { flex: none; color: var(--red); margin-top: 2px; }
+.fc-note { background: var(--amber-soft); border: 1.5px solid var(--amber); }
+.fc-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn.fc-big { min-height: 44px; font-size: 16px; padding: 0 18px; display: inline-flex; align-items: center; gap: 8px; }
+.fc-up { margin-top: 8px; }

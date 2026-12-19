@@ -18,7 +18,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, Database, Film, FolderOpen, History, Trash2 } from "lucide-react";
 import { ApiCallError, call } from "../api/client";
 import type { DatabaseCheck, DatabasePlace, SetupFolder, SetupFolderCheck, SetupKind } from "../api/types";
-import { desktopFolderPicker } from "../import/engine";
+import { BackupWhereChooser, WHERE_TITLE } from "../settings/BackupWhere";
+import { chooseFolder, chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { sizeWords } from "../import/words";
 import "./setup.css";
 
@@ -114,7 +115,7 @@ export function SetupScreen({ onDone, onLater }: {
   /** Not now: look around first. */
   onLater: () => void;
 }) {
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const [loaded, setLoaded] = useState(false);
   const [alreadySet, setAlreadySet] = useState(false);
   const [base, setBase] = useState("");
@@ -130,6 +131,8 @@ export function SetupScreen({ onDone, onLater }: {
   const [dbCheck, setDbCheck] = useState<DatabaseCheck | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [movedNot, setMovedNot] = useState<string | null>(null);
+  /** The last step (CC-077): "Where should your backup go?", once the folders are made. */
+  const [askBackup, setAskBackup] = useState(false);
   const useAnyway = useRef<Set<SetupKind>>(new Set());
   const asked = useRef(0);
 
@@ -201,7 +204,7 @@ export function SetupScreen({ onDone, onLater }: {
   const chooseDbPlace = async () => {
     if (!pick) return;
     try {
-      const folder = await pick({ title: "Choose the folder for the database: not inside a photo folder", defaultPath: dbFolder ?? base });
+      const folder = await chooseFolderPath({ lead: "The database will be kept in this folder:", title: "Choose the folder for the database: not inside a photo folder", defaultPath: dbFolder ?? base });
       if (folder) {
         setError(null);
         setDbFolder(folder);
@@ -223,7 +226,11 @@ export function SetupScreen({ onDone, onLater }: {
       return;
     }
     try {
-      const folder = await pick({ title: "Choose the base folder: the four folders are made inside it", defaultPath: base || undefined });
+      const folder = await chooseFolderPath({
+        lead: "Your four folders (photos, videos, earlier versions, deleted photos) will be made inside this folder:",
+        title: "Choose the base folder: the four folders are made inside it",
+        defaultPath: base || undefined,
+      });
       if (folder) {
         useAnyway.current.clear();
         setError(null);
@@ -237,11 +244,17 @@ export function SetupScreen({ onDone, onLater }: {
   const choosePlace = async (r: Row) => {
     if (!pick) return;
     try {
-      const folder = await pick({ title: `Choose where ${r.name} goes: it is made inside the folder you choose`, defaultPath: r.place ?? base });
-      if (!folder) return;
-      // picking the folder itself (an existing VideoVault) means it goes there, not inside it
-      const same = lastPart(folder).toLowerCase() === r.name.trim().toLowerCase();
-      change(r.kind, { place: same ? parentOf(folder) : folder });
+      // picking the folder itself (an existing VideoVault) means it goes there, not inside it: never two levels
+      const isIt = (f: string) => lastPart(f).toLowerCase() === r.name.trim().toLowerCase();
+      const chosen = await chooseFolder({
+        lead: `${r.name} will be this folder:`,
+        title: `Choose where ${r.name} goes: it is made inside the folder you choose`,
+        defaultPath: r.place ?? base,
+        // the exact folder used or made, shown before anything is made (CC-078)
+        check: async (f) => ({ final: isIt(f) ? f : joinPath(f, r.name) }),
+      });
+      if (!chosen) return;
+      change(r.kind, { place: isIt(chosen.folder) ? parentOf(chosen.folder) : chosen.folder });
     } catch (e) {
       setError(`The folder picker did not open: ${plain(e)}.`);
     }
@@ -288,7 +301,7 @@ export function SetupScreen({ onDone, onLater }: {
           return;
         }
       }
-      onDone();
+      setAskBackup(true);
     } catch (e) {
       if (e instanceof ApiCallError && e.code === "PRECONDITION_FAILED" && e.details.needs === "confirm") {
         const c = (checks ?? []).find((x) => x.kind === e.details.kind);
@@ -326,6 +339,26 @@ export function SetupScreen({ onDone, onLater }: {
           <p className="setup-lead">PyPhotoOrganizer now closes and opens again to move the database to:</p>
           <p className="setup-path">{moving}</p>
           <p>This takes a moment. Nothing needs doing.</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (askBackup) {
+    return (
+      <main className="setup" aria-label="Set up your folders">
+        <section className="setup-card">
+          <h1>{WHERE_TITLE}</h1>
+          <p className="setup-lead">Your folders are ready. One last step.</p>
+          <BackupWhereChooser
+            onChosen={onDone}
+            onLater={() => {
+              void call("backup/set_backup_later", {}).catch(() => undefined);
+              onDone();
+            }}
+            laterNote="A reminder stays in the main window until you choose."
+          />
+          <p className="muted">The first backup starts by itself after your first import.</p>
         </section>
       </main>
     );

@@ -10,7 +10,8 @@ import { useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { BackupSnapshot, JobStatus } from "../api/types";
 import { Modal } from "../components/Dialogs";
-import { desktopFolderPicker, ENDED } from "../import/engine";
+import { ENDED } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { BACKUP_POLL_MS, bytesWords, dayWords, lineWords } from "./backupWords";
 
 const plain = (e: unknown): string => (e instanceof ApiCallError ? e.plain : e instanceof Error ? e.message : String(e));
@@ -30,7 +31,7 @@ interface RestoreProof {
 }
 
 export function RestorePicker({ onClose, onStarted }: { onClose: () => void; onStarted: () => void }) {
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const [snapshots, setSnapshots] = useState<BackupSnapshot[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -76,7 +77,7 @@ export function RestorePicker({ onClose, onStarted }: { onClose: () => void; onS
   const chooseFolder = async () => {
     if (!pick) return;
     try {
-      const f = await pick({ title: "Choose an empty folder to restore into" });
+      const f = await chooseFolderPath({ lead: "The restore will go into this folder:", title: "Choose an empty folder to restore into" });
       if (f) setFolder(f);
     } catch (e) {
       setError(`The folder picker did not open: ${plain(e)}.`);

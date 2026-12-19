@@ -73,3 +73,18 @@
 .bk-reminder > svg { flex: none; color: var(--amber); }
 .bk-reminder > span { flex: 1; min-width: 0; }
 .bk-reminder .btn { flex: none; }
+
+/* "Where should your backup go?" (CC-077): big, plain, one question. */
+.modal.bk-where-window { width: min(720px, 94vw); }
+.bk-where { display: flex; flex-direction: column; gap: 14px; font-size: 16px; }
+.bk-where-why { margin: 0; font-size: 17px; }
+.bk-where-suggest, .bk-where-warn { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
+.bk-where-suggest > svg { flex: none; color: var(--accent); }
+.bk-where-warn { align-items: flex-start; border-color: var(--amber); background: var(--amber-soft); }
+.bk-where-warn > svg { flex: none; color: var(--amber); margin-top: 2px; }
+.bk-where-words { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-where-none { margin: 0; padding: 12px 14px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); }
+.bk-where-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.btn.bk-where-go { min-height: 44px; padding: 0 18px; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; }
+.bk-reminder .btn { white-space: nowrap; }
+.bk-folder-big { font-size: 18px; font-weight: 600; word-break: break-all; line-height: 1.35; }

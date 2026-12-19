@@ -118,6 +118,19 @@ def test_export_needs_a_located_backup_root(db, ctx):
     assert _code(audit.start_export_audit, ctx, "2022-01-01") is ErrorCode.PRECONDITION_FAILED
 
 
+def test_without_a_backup_disk_the_export_goes_to_the_backup_folder(db, ctx, tmp_path):     # CC-077
+    import core.backup.service as backup
+    db.write(lambda c: c.execute("DELETE FROM RootLocations WHERE root_id = ?", (BACKUP,)))
+    with pytest.raises(ServiceError) as e:
+        audit.start_export_audit(ctx, "2022-01-01")
+    assert "Settings › Backup" in e.value.message and "Archive and disks" not in e.value.message
+    folder = tmp_path / "Backup disk"
+    folder.mkdir()
+    backup.set_backup_folder(ctx, str(folder))
+    result = _result(ctx, audit.start_export_audit(ctx, "2022-01-01"))
+    assert (folder / "PyPhotoOrganizer Audit exports" / result["file_name"]).read_text("utf-8").count("\n") >= 6
+
+
 def test_export_fails_when_the_file_cannot_be_written(db, ctx, backup):
     (backup / "audit").write_text("a file where the folder should be")
     result = _result(ctx, audit.start_export_audit(ctx, "2022-01-01"), "failed")

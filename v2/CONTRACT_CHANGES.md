@@ -2082,4 +2082,100 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: images (C7), filters (C8/C9), albums, places, ratings, similar, merge, review, archive, vault,
   checkout, imports (one stage), the web layer, the desktop wrapper and packaging, every grid, the large view,
   the video player, Export.
+### CC-077 · Import is one-time; watched folders are chosen one by one with their own settings (schema 10); "Where should your backup go?" instead of a missing-folder error
+- Asked by: the operator through the orchestrator, 2026-12-19 ("Import… one time"; "in the Utility watched folder and
+  define part at top"; "it must also follow the wait for Approval"; backup never an error for a folder not chosen
+  yet). Built by the watched-folders and backup-place builder, acting for the architect.
+- Change:
+  - Schema 10 (follows schema 9, owned by another builder): new table `WatchedFolders` (root_id unique → its import
+    source; album_mode none | album | folder_tree; album_id; originals copy | move; review_first; run_when
+    schedule | manual; enabled; added/last_run timestamps; last_run_words). `core/db/upgrade_v10.py`, one
+    transaction after the checked safety copy, adds the table only: every source imported before stays an Import
+    source and is NOT watched. `connection._UPGRADES[9]` is the step; until schema 9's step is merged,
+    `_UPGRADES[8]` is a bridge to 10 (used only when no 8 → 9 step is registered; it does nothing once it is).
+  - imports: `start_watched_folders(ctx, scheduled=False)` no longer picks every enabled source: it looks only at
+    watched folders that are on (scheduled: those with run_when schedule; the utilities scheduler passes
+    scheduled=True), one session each with that folder's album, Copy or Move, owner and review choice. A folder
+    that cannot be reached, waits for approval while Waiting for approval is off (NOT_AVAILABLE, never sent
+    straight in) or has an album name clash is skipped and listed in failed. The result gains `words`, one plain
+    line per folder ("12 new photos from 'Xmas/2026' added to Old Bower Pictures › Xmas › 2026.", "… are waiting for
+    approval (Waiting for approval); once approved they go to …", "Nothing new in 'X'."), also kept as the
+    folder's last_run_words. New: `list_watched_folders`, `add_watched_folder(folder, changes=None)` (an existing
+    Import source is reused), `update_watched_folder(watch_id, changes)`, `remove_watched_folder(watch_id)` (the
+    source and its history stay); shapes `WatchedFolder`, `WatchedFolderChanges`, `WatchedFolders`, Literals
+    `WatchedAlbumMode`, `WatchedWhen`. Each change goes through the audit route (fields watched_<column>).
+    folder_tree is CC-064's ticked make_album (one album, new subfolders become its folders with path tags; a
+    clash is CONFLICT with details album_id/name when set; album_id names the clash album to add to). album:
+    the session's photos (waiting ones too) go into the picked album through albums.add_to_album. Move is the
+    import's Move: deleted only after read-back verify and after the whole run; photos waiting for approval
+    keep their originals in the folder.
+  - backup: `get_backup_suggestion` (BackupPlace: a PyPhotoOrganizer-Backup folder at the top of the connected disk
+    with the most room that the library is not on), `check_backup_place(location)` (BackupPlaceCheck: same_disk,
+    warning, problem), `set_backup_place(location, same_disk_ok=False)` (changed by CC-078; makes the folder, PRECONDITION_FAILED
+    needs confirm_same_disk on the library's own disk, then as set_backup_folder; starts nothing),
+    `set_backup_later`. BackupStatus gains `folder_asked`; `remind` is also true with no folder once asked
+    (Later). The watcher's first backup waits until something is archived and no import is running.
+  - Words: every "no backup folder" message says "Choose where your backup goes under Settings › Backup"
+    (core.shared.backup, core.backup, audit's export, which now also writes to the backup folder of Settings ›
+    Backup, in "PyPhotoOrganizer Audit exports", when no backup disk is located here).
+  - Screens: Utilities › Watched folders (src/utilities/WatchedFolders.tsx, a full pane: the folders and Add at the
+    top, Run now and the last run below); "Where should your backup go?" (src/settings/BackupWhere.tsx) opened by
+    Utilities' Back up the database, Settings › Backup's Back up now and the reminder, as Setup's last step (with
+    Later), and once at start for a library without a backup folder.
+- Tests: tests/db/test_schema.py (8 or 9 → 10 keeps every source unwatched; the step is one transaction),
+  tests/modules/imports/test_watched_folders.py (every module real: a folder dropped into a watched folder-tree
+  folder waits for approval, then joins Old Bower Pictures › Xmas › 2026 with path tags once approved; Move
+  deletes verified originals; a picked album and owner; scheduled vs manual, paused, unreachable and Import
+  sources not looked at; waiting never skipped when Waiting for approval is off; a tree name clash),
+  tests/modules/imports/test_owners_and_watched.py, tests/contracts/test_imports.py, tests/modules/backup/
+  test_place.py, tests/contracts/test_backup.py, tests/modules/audit/test_audit.py; Vitest
+  utilities/watchedFolders.test.tsx, setup/setup.test.tsx, settings/backup.test.tsx. A scratch copy of the real
+  library upgraded 8 → 10 with its two sources unwatched.
+- Who is affected: imports (C1), utilities (L2, the scheduler's hand-over), backup, audit (export place), the
+  Utilities window, Setup, Settings › Backup, the main window's reminder. Help: utilities.md, importing.md,
+  where-kept.md; Spec 7.
+- Status: done (this commit).
+
+### CC-078 · One folder chooser; the folder chosen is the place (never two levels); system and hidden folders refused
+- Asked by: the operator through the orchestrator, 2026-12-19, after the same mistake three times (Setup's
+  PhotoVault; a backup chosen at the top of a Windows disk written into "$Windows.~WS/PyPhotoOrganizer Backup";
+  a name typed on top of a picked folder making a second level). Built by the watched-folders and backup-place
+  builder, acting for the architect.
+- Cause: the Linux (GTK) folder picker returns the highlighted subfolder instead of the folder the operator is
+  in; set_backup_folder always made its own "PyPhotoOrganizer Backup" inside the folder chosen; the final path
+  was never shown before it was used.
+- Change:
+  - core/shared/places.py: system_folder_reason(path) (a part starting with "$" or ".", System Volume
+    Information; Windows, Program Files…, ProgramData, Recovery at the top of a disk; /, /usr, /etc, /proc,
+    /sys, /boot, /var…, exactly /home, /media, /mnt, /run) and is_whole_disk(path) (a mount point, a drive's
+    top, the home folder). Refused, INVALID_INPUT or the check's problem, in: backup (set_backup_folder,
+    check/set_backup_place), storage (preview_setup/set_up_folders, preview_database_place/move,
+    set_root_location), imports (add_import_source, add_watched_folder), albumexport (folder), checkout
+    (export destination).
+  - backup: the folder chosen IS the backup folder: BACKUP.json goes straight into it (_layout.backup_folder);
+    "<chosen>/PyPhotoOrganizer Backup" is never made again, and a backup already there in that old layout is
+    still found and used (restore, restore_without_the_app.py, root_of all read both). set_backup_folder
+    refuses a whole disk. check_backup_place(location) gains backup_here and whole_disk (folder is then
+    <disk>/PyPhotoOrganizer-Backup); set_backup_place(location, same_disk_ok=False, make_folder=False) makes a
+    folder only for a whole disk with make_folder (exactly one), or the one typed folder whose parent is there.
+    get_backup_suggestion gains name and disk.
+  - Screens: src/components/FolderChooser.tsx is the only code that reaches the desktop picker (an
+    architecture test fails otherwise); every choice shows "Is this the right folder?" with the exact full path
+    in large text and Yes, use this folder / Up one level / Choose again / Cancel; nothing is made or saved
+    before Yes; system and hidden folders are refused there too (folderRules.ts, the engine's rule); a whole
+    disk offers one button, "Make the folder PyPhotoOrganizer-Backup here". The 11 places moved onto it:
+    Setup (base, each folder, database), Your folders (database), Settings › Archive and disks, the place
+    chooser, Settings › Backup (now set_backup_place, the folder in large text), Restore, Import (two),
+    Watched folders, album export (two), Export.
+  - Desktop: main.js pickFolder unchanged (it passes defaultPath); the GTK portal was not used: the
+    confirmation makes the result right whatever the picker hands back.
+- Tests: tests/shared/test_places.py; tests/modules/test_system_folders.py (setup, database place, root
+  location, import source, watched folder, album export, checkout export, backup: refused, nothing made);
+  tests/modules/backup/test_place.py (BACKUP.json straight in the folder, no second level anywhere; a whole
+  disk gets exactly one folder, only with make_folder; a typed folder one level only; the old layout kept);
+  the backup suites now use the one-level layout; Vitest components/folderChooser.test.tsx (the architecture
+  rule; a GTK-style picker returning "$Windows.~WS"; Up one level; Choose again; a whole disk; nothing before
+  Yes) and the confirm step in setup, backup, settings, import, outcome and watched-folder tests.
+- Who is affected: backup, storage, imports, albumexport, checkout; every screen that chooses a folder.
+  Help: utilities.md, where-kept.md; Spec 7.
 - Status: done (this commit).

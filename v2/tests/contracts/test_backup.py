@@ -101,3 +101,27 @@ def test_one_job_at_a_time(impl, ctx, tmp_path):
         second_refused = e.code is ErrorCode.CONFLICT
     runtime.jobs().wait(first, timeout=60)
     assert second_refused or jobs.get_job(ctx, first)["state"] == "succeeded"
+
+
+def test_where_should_your_backup_go(impl, ctx, tmp_path):                     # CC-077
+    s = backup.get_backup_suggestion(ctx)
+    assert set(s) == {"folder", "name", "disk", "other_disk", "free_bytes", "words", "why"} and s["why"]
+    assert backup.check_backup_place(ctx, "relative/folder")["problem"]
+    hidden = backup.check_backup_place(ctx, str(tmp_path / "$Windows.~WS"))                 # CC-078
+    assert hidden["problem"] and "$Windows.~WS" in hidden["problem"]
+    assert set(hidden) == {"folder", "exists", "same_disk", "warning", "problem", "free_bytes", "backup_here",
+                           "whole_disk"}
+    first = backup.get_backup_status(ctx)
+    if first["state"] == "not_set_up":
+        assert not first["folder_asked"] and not first["remind"]
+        later = backup.set_backup_later(ctx)
+        assert later["folder_asked"] and later["remind"] and later["state"] == "not_set_up"
+    place = tmp_path / "PyPhotoOrganizer-Backup"
+    with pytest.raises(ServiceError) as e:
+        backup.set_backup_place(ctx, str(place), same_disk_ok="yes")  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT
+    status = backup.set_backup_place(ctx, str(place), same_disk_ok=True)
+    assert status["folder"] == str(place) and status["folder_asked"] and not status["remind"]
+    with pytest.raises(ServiceError) as e:
+        backup.set_backup_place(ctx, str(place), True, "yes")  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT

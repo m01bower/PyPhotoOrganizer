@@ -727,6 +727,24 @@ CREATE TABLE SourceDirectorySubAlbums (
 CREATE INDEX idx_subalbums_parent_album ON SourceDirectorySubAlbums(parent_album_id);
 CREATE INDEX idx_subalbums_source_dir ON SourceDirectorySubAlbums(source_directory_id);
 
+-- WatchedFolders: new [CC-077, schema 10]. The folders the operator chose under Utilities › Watched folders,
+-- each an import source (root_id), with its own settings. An import source is looked at again only when it is
+-- here (or ticked in the Import window): sources imported before schema 10 are not watched.
+CREATE TABLE WatchedFolders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    root_id INTEGER NOT NULL UNIQUE REFERENCES StorageRoots(id),
+    album_mode TEXT NOT NULL DEFAULT 'none' CHECK (album_mode IN ('none', 'album', 'folder_tree')),
+    album_id INTEGER REFERENCES Albums(id) ON DELETE SET NULL,   -- 'album': the album picked; 'folder_tree': one
+                                                                -- with the folder's name it adds to (D-23)
+    originals TEXT NOT NULL DEFAULT 'copy' CHECK (originals IN ('copy', 'move')),
+    review_first INTEGER NOT NULL DEFAULT 1,                    -- 1: new photos wait for approval
+    run_when TEXT NOT NULL DEFAULT 'schedule' CHECK (run_when IN ('schedule', 'manual')),
+    enabled INTEGER NOT NULL DEFAULT 1,                         -- 0: paused, settings kept
+    added_timestamp TEXT NOT NULL,
+    last_run_timestamp TEXT,
+    last_run_words TEXT                                         -- the last run's result in plain words
+);
+
 -- =========================================================================
 -- 4. Dates and review
 -- =========================================================================

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FolderSearch as SearchIcon } from "lucide-react";
 import { ApiCallError, call } from "../api/client";
 import type { FolderSearch, MissingFolder } from "../api/types";
-import { desktopFolderPicker } from "../import/engine";
+import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { FOLDER_WORDS } from "./SetupScreen";
 import "./setup.css";
 
@@ -33,7 +33,7 @@ export function FindFolders({ missing, onFound, onLater }: {
   onFound: () => void;
   onLater: () => void;
 }) {
-  const pick = desktopFolderPicker();
+  const pick = hasFolderPicker();
   const [lost, setLost] = useState<MissingFolder[]>(missing);
   const [typed, setTyped] = useState("");
   const [seen, setSeen] = useState<FolderSearch | null>(null);
@@ -69,7 +69,7 @@ export function FindFolders({ missing, onFound, onLater }: {
         ? `Where is ${which.name} now? Choose that folder, or the folder it is in`
         : "Where are your folders now? Choose the folder that holds them";
       const near = which?.last_path ?? lost[0]?.last_path ?? undefined;
-      const folder = await pick({ title, defaultPath: near ?? undefined });
+      const folder = await chooseFolderPath({ title, defaultPath: near ?? undefined, lead: "Look for your folders in:" });
       if (folder) await look(folder);
     } catch (e) {
       setError(`The folder picker did not open: ${plain(e)}.`);

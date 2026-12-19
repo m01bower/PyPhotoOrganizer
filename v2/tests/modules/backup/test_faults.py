@@ -28,7 +28,7 @@ def setup(tmp_path):
     populate(lib, 25)
     server = tmp_path / "server"
     server.mkdir()
-    yield lib, server, Invariants(server / _layout.FOLDER_NAME)
+    yield lib, server, Invariants(server)
     _fs.set_point_hook(None)
     lib.close()
 
@@ -153,7 +153,7 @@ def test_disk_fills_part_way_through_a_file(setup):
     result = _run.run(lib.env(server, fs))
     assert result["outcome"] == "stopped"
     assert inv.latest().snapshot_id == before                       # the pointer did not move
-    assert not [p for p in (server / _layout.FOLDER_NAME / "objects").rglob("*") if p.is_file()
+    assert not [p for p in (server / "objects").rglob("*") if p.is_file()
                 and p.stat().st_size not in (0,) and p.name.endswith(".part")]
     kinds = {p["kind"] for p in lib.journal().problems()}
     assert "folder_full" in kinds
@@ -168,7 +168,7 @@ def test_too_little_free_space_stops_before_writing(setup):
     fs.free = 10
     result = _run.run(lib.env(server, fs))
     assert result["outcome"] == "stopped" and "full" in result["error"]
-    assert not list((server / _layout.FOLDER_NAME / "objects").rglob("*.part"))
+    assert not list((server / "objects").rglob("*.part"))
     inv.check()
     converge(lib, server, inv)
 
@@ -250,14 +250,14 @@ def test_a_file_changing_while_it_is_copied(setup):
 def test_bit_flip_in_the_backup_is_repaired(setup, monkeypatch):
     lib, server, inv = setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    victim = sorted((server / _layout.FOLDER_NAME / "objects").rglob("*"))[-1]
+    victim = sorted((server / "objects").rglob("*"))[-1]
     good = victim.name
     flip_byte(victim)
     monkeypatch.setattr(_run, "SPOT_MIN", 10_000)                      # this run's sample covers everything
     result = _run.run(lib.env(server))
     assert result["outcome"] == "nothing_new"
-    assert sha(_layout.object_path(server / _layout.FOLDER_NAME, good).read_bytes()) == good
-    assert list((server / _layout.FOLDER_NAME / "quarantine").iterdir())        # the damaged copy is kept
+    assert sha(_layout.object_path(server, good).read_bytes()) == good
+    assert list((server / "quarantine").iterdir())        # the damaged copy is kept
     inv.check()
     converge(lib, server, inv)
 
@@ -265,7 +265,7 @@ def test_bit_flip_in_the_backup_is_repaired(setup, monkeypatch):
 def test_bit_flip_in_the_backup_found_by_the_whole_check(setup):
     lib, server, inv = setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    objs = sorted(p for p in (server / _layout.FOLDER_NAME / "objects").rglob("*") if p.is_file())
+    objs = sorted(p for p in (server / "objects").rglob("*") if p.is_file())
     flip_byte(objs[0])
     old_db = inv.latest().folder / "library.db"
     result = _check.run(lib.env(server))
@@ -296,10 +296,10 @@ def test_bit_flip_on_the_laptop_is_never_propagated(setup, monkeypatch, keep_mti
         _run.run(lib.env(server))
         inv.check()
         assert manifest_of(inv.latest())[(ARCHIVE, cur["relative_path"])] == good
-        assert sha(_layout.object_path(server / _layout.FOLDER_NAME, good).read_bytes()) == good
+        assert sha(_layout.object_path(server, good).read_bytes()) == good
     problems = [p for p in lib.journal().problems() if p["kind"] == "damaged_here"]
     assert problems and problems[0]["can_restore"] == 1 and problems[0]["rel"] == cur["relative_path"]
-    damaged = _restore.restore_file(FS(), server / _layout.FOLDER_NAME, path, good)
+    damaged = _restore.restore_file(FS(), server, path, good)
     assert sha(path.read_bytes()) == good and damaged and (path.parent / damaged).exists()
 
 
@@ -331,7 +331,7 @@ def test_clock_skew_between_runs(setup):
     assert _run.run(past)["outcome"] == "checked"
     inv.check()
     assert len(inv.snapshots()) == 2                  # nothing pruned on a clock that went back
-    os.utime(server / _layout.FOLDER_NAME / "BACKUP.json", (0, 0))     # the folder's clocks are never used
+    os.utime(server / "BACKUP.json", (0, 0))     # the folder's clocks are never used
     converge(lib, server, inv)
 
 
@@ -365,7 +365,7 @@ def test_unicode_forms(setup):
 def test_two_machines_never_interleave(setup):
     lib, server, inv = setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    root = server / _layout.FOLDER_NAME
+    root = server
     other = Lock(FS(), root, lib.journal(), "machine-b", "x", heartbeat=0.05, wait=0.3, stale=60)
     other.acquire()                                                     # B is backing up now (heartbeat runs)
     try:
@@ -382,7 +382,7 @@ def test_two_machines_never_interleave(setup):
 def test_a_stale_lock_of_another_machine_is_taken_over(setup):
     lib, server, inv = setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    root = server / _layout.FOLDER_NAME
+    root = server
     other = Lock(FS(), root, lib.journal(), "machine-b", "x", heartbeat=60, wait=0.1, stale=60)
     other.acquire()
     other._stop.set()                                                    # B crashed: its lock stays, unchanged
@@ -506,7 +506,7 @@ def test_another_library_is_refused(setup, tmp_path):
 
 def test_a_pre_seeded_folder_is_recognised_by_contents(setup):
     lib, server, inv = setup
-    seed = server / _layout.FOLDER_NAME / "seed"
+    seed = server / "seed"
     shutil.copytree(lib.files_dir, seed / "by hand")                    # rsync / USB copy before the first backup
     fs = FaultyFS(server)
     result = _run.run(lib.env(server, fs))
@@ -543,7 +543,7 @@ def test_a_folder_that_ignores_renames_never_hangs_on_an_old_lock(setup):
     once looped for ever)."""
     lib, server, inv = setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
-    root = server / _layout.FOLDER_NAME
+    root = server
     (root / "lock.json").write_text('{"machine_id": "%s", "pid": "gone"}' % lib.env(server).machine_id)
     fs = FaultyFS(server)
     fs.rename_noop = True
@@ -560,7 +560,7 @@ def test_a_lock_that_cannot_be_written_is_not_left_behind(setup):
     fs = FaultyFS(server)
     fs.write_errno = errno.EIO
     assert _run.run(lib.env(server, fs))["outcome"] == "stopped"
-    assert not (server / _layout.FOLDER_NAME / "lock.json").exists()
+    assert not (server / "lock.json").exists()
     assert _run.run(lib.env(server))["outcome"] == "checked"          # no wait for a stale lock of its own
 
 
@@ -570,7 +570,7 @@ def test_a_lock_whose_heartbeat_stops_getting_through_is_given_up(setup):
     lib, server, inv = setup
     assert _run.run(lib.env(server))["outcome"] == "checked"
     changes(lib)
-    root = server / _layout.FOLDER_NAME
+    root = server
     lock = Lock(FS(), root, lib.journal(), "machine-x", "x", heartbeat=0.05, wait=0.3, stale=1.0)
     lock.acquire()
     try:
