@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from core.filters._check import make_filter, rule
 from core.filters.service import Filter
+from core.shared.date_queue import NEEDS_A_DATE_LEVEL
 
 
 def _issues(*issues: str) -> Filter:
@@ -19,7 +20,7 @@ def _pending_level(level: int) -> Filter:
 
 
 SYSTEM_FILTERS: list[tuple[str, str, Filter]] = [
-    ("Needs a date", "Photos with no date, or only a month or year", _issues("no_date", "partial_date")),
+    ("Needs a date", "Photos with nothing that says when they were taken", _pending_level(NEEDS_A_DATE_LEVEL)),
     ("Level 2 dates", "Waiting for review: probably right", _pending_level(2)),
     ("Level 3 dates", "Waiting for review: a fair guess", _pending_level(3)),
     ("Level 4 dates", "Waiting for review: weak clues", _pending_level(4)),
@@ -38,4 +39,7 @@ SYSTEM_FILTERS: list[tuple[str, str, Filter]] = [
 ]
 ADDED_LATER = ("iPhone edits",)
 """System filters a library made before them gets at its next start (CC-058)."""
+REDEFINED = ("Needs a date",)
+"""System filters whose shipped rules changed: a library that has an older copy gets the new rules and words at its
+next start (CC-068: Needs a date is the photos waiting with nothing that says when, not every month-only date)."""
 """The Needs review lists, shipped as locked saved filters (Spec 3, System filters)."""

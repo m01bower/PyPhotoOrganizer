@@ -21,7 +21,7 @@ from typing import Any
 from core.filters._check import COLOURS, moment
 from core.filters._foldertree import folder_rules
 from core.filters.service import Filter
-from core.shared import runtime
+from core.shared import date_queue, runtime
 
 Sql = tuple[str, list[Any]]
 
@@ -36,18 +36,23 @@ def among(select: str) -> str:
 ARCHIVED = "EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = p.photo_id)"
 WAITING = "EXISTS (SELECT 1 FROM ImportStaging s WHERE s.photo_id = p.photo_id AND s.status = 'Queued')"
 PENDING = ("EXISTS (SELECT 1 FROM UnreliableDates ud WHERE ud.photo_id = p.photo_id "
-           "AND ud.review_status = 'Pending')")
+           f"AND ud.review_status = 'Pending' AND {date_queue.newest('ud')})")
 IN_VAULT = ("EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = p.photo_id "
             "AND IFNULL(d.is_restored, 0) = 0)")
 LATEST_REVIEW = ("(SELECT ud.review_status FROM UnreliableDates ud WHERE ud.photo_id = p.photo_id "
                  "ORDER BY ud.id DESC LIMIT 1)")
-REVIEW_STATUS = (f"CASE WHEN {PENDING} THEN 'Pending' ELSE COALESCE({LATEST_REVIEW}, "
-                 f"CASE WHEN {WAITING} AND NOT {ARCHIVED} THEN 'Pending' END) END")
+# The review status rule and grouping: a photo still waiting for import approval has no review yet (its date
+# is decided in the import), so the Needs review lines count what the Needs review window can show: the
+# archive's review rows (core.shared.date_queue, CC-068).
+REVIEW_STATUS = f"CASE WHEN {PENDING} THEN 'Pending' ELSE {LATEST_REVIEW} END"
+# A grid cell's review status: a photo waiting for import approval shows as Pending (its stage says where).
+SUMMARY_REVIEW_STATUS = (f"CASE WHEN {PENDING} THEN 'Pending' ELSE COALESCE({LATEST_REVIEW}, "
+                         f"CASE WHEN {WAITING} AND NOT {ARCHIVED} THEN 'Pending' END) END")
 # The same conditions as sets, for counting: building each set once beats a lookup per photo when every
 # photo is visited, while the lookups win when a page stops after a few hundred photos.
 _SETS = {ARCHIVED: among("SELECT photo_id FROM UniquePhotos WHERE 1"),
          WAITING: among("SELECT photo_id FROM ImportStaging WHERE status = 'Queued'"),
-         PENDING: among("SELECT photo_id FROM UnreliableDates WHERE review_status = 'Pending'"),
+         PENDING: f"p.photo_id IN ({date_queue.PENDING_IDS})",
          IN_VAULT: among("SELECT photo_id FROM DeletedFiles WHERE IFNULL(is_restored, 0) = 0")}
 
 
@@ -86,7 +91,8 @@ def _basename(expr: str) -> str:
     return f"substr({x}, length(rtrim({x}, replace({x}, '/', ''))) + 1)"
 
 
-DATE_LEVEL = f"COALESCE({current('date_level')}, {_waiting('date_level')})"
+# While a photo waits for a date decision its level is the review queue's (core.shared.date_queue, CC-068).
+DATE_LEVEL = f"COALESCE({date_queue.waiting_level('p.photo_id')}, {current('date_level')}, {_waiting('date_level')})"
 DATE_SCORE = f"COALESCE({current('date_score')}, {_waiting('date_score')})"
 RATING = "IFNULL((SELECT m.rating FROM PhotoMarks m WHERE m.photo_id = p.photo_id), 0)"
 LABEL = "(SELECT m.color_label FROM PhotoMarks m WHERE m.photo_id = p.photo_id)"
@@ -102,6 +108,13 @@ SPAN_START = (f"CASE length({T}) WHEN 4 THEN {T} || '-01-01T00:00:00' WHEN 7 THE
 SPAN_END = (f"CASE length({T}) WHEN 4 THEN {T} || '-12-31T23:59:59' "
             f"WHEN 7 THEN date({T} || '-01', '+1 month', '-1 day') || 'T23:59:59' "
             f"WHEN 10 THEN {T} || 'T23:59:59' ELSE substr({T}, 1, 19) END")
+
+
+def open_issues(kinds: str = "") -> str:
+    """The photo IDs with an open issue (a date question only until the photo's date is settled, CC-068),
+    optionally only the kinds of an SQL condition on i.issue."""
+    return (f"SELECT i.photo_id AS photo_id FROM PhotoIssues i WHERE {date_queue.open_issue('i.issue', 'i.photo_id')}"
+            + (f" AND {kinds}" if kinds else ""))
 
 
 def flag(action: str) -> str:
@@ -371,8 +384,7 @@ class Compiler:
         if k == "review_status":
             return f"(IFNULL({REVIEW_STATUS}, '') IN ({_marks(len(r['statuses']))}))", list(r["statuses"])
         if k == "issue":
-            return among(f"SELECT photo_id FROM PhotoIssues WHERE issue IN ({_marks(len(r['issues']))})"), \
-                list(r["issues"])
+            return among(open_issues(f"i.issue IN ({_marks(len(r['issues']))})")), list(r["issues"])
         if k == "in_album":
             if not r["album_ids"]:
                 sql, params = self.in_any_album()
@@ -471,6 +483,7 @@ def _date_conflict(_r: dict[str, Any]) -> Sql:
 
 
 def _date_flag(r: dict[str, Any]) -> Sql:
+    # The evidence, settled photos included: what the scorer noticed, not a question still open (CC-068).
     return among(f"SELECT photo_id FROM PhotoIssues WHERE issue IN ({_marks(len(r['issues']))})"), list(r["issues"])
 
 
@@ -591,7 +604,9 @@ def level(name: str, compiler: Compiler) -> Level:
         return Level(src="PhotoTags {a}", on="{a}.photo_id = p.photo_id AND {a}.removed_timestamp IS NULL",
                      key="{a}.tag_path")
     if name == "issue":
-        return Level(src="PhotoIssues {a}", on="{a}.photo_id = p.photo_id", key="{a}.issue")
+        return Level(src="PhotoIssues {a}",
+                     on="{a}.photo_id = p.photo_id AND " + date_queue.open_issue("{a}.issue", "{a}.photo_id"),
+                     key="{a}.issue")
     if name == "holiday":
         return Level(src="HolidayDates {a}",
                      on=f"{T} IS NOT NULL AND {{a}}.holiday_id IN (SELECT id FROM Holidays WHERE enabled = 1) "

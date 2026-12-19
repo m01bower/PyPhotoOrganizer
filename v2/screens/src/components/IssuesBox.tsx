@@ -16,6 +16,7 @@ import { openCopies } from "../review/copies";
 import { SimilarIssue } from "../similar/SimilarIssue";
 import { IPhoneIssue } from "./IPhoneIssue";
 import { openStack } from "../similar/stacks";
+import { waitingLevel } from "./PhotoCell";
 
 const DATE_ISSUES = new Set([
   "no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date", "batch_stamped_time",
@@ -417,7 +418,7 @@ export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
       for (const d of details) {
         if (!d) continue;
         // A date waiting in Quick review or Needs review is a date question too, with or without an issue.
-        const waiting = d.summary.review_status === "Pending" && (d.summary.date_level ?? 0) >= 2;
+        const waiting = waitingLevel(d.summary) !== null;
         if (waiting || d.issues.some((i) => DATE_ISSUES.has(i))) withDateIssues.push(d.summary.photo_id);
         if (waiting && !d.issues.length) by.set("date_waiting", (by.get("date_waiting") ?? 0) + 1);
         if (!d.issues.length && !waiting) continue;

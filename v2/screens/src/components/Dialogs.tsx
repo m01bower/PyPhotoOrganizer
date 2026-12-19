@@ -92,6 +92,8 @@ export interface ContextActions {
   /** Delete marked photos…: the red-X photos, or an offer to mark these. */
   deleteMarked: () => void;
   notBuilt: (what: string) => void;
+  /** Correct date…: one date for every photo the menu acts on, with the date picker (one Undo). */
+  correctDate?: () => void;
   /** Edit (E), Underwater fix (U) and Compare side by side (C): Photo Review's photo actions. */
   edit?: () => void;
   underwater?: () => void;
@@ -167,7 +169,7 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         <li className="sep" role="separator" />
         {item("Favourite", actions.favourite, "F")}
         {item("Mark for delete (red X)", actions.redX, "D")}
-        {item("Correct date", () => actions.notBuilt("Correct date for several photos"))}
+        {item("Correct date…", actions.correctDate ?? (() => actions.notBuilt("Correct date")))}
         {item("Add to album…", actions.addToAlbum, "A")}
         {item("Tag…", () => actions.notBuilt("Tagging several photos"))}
         {item("Rotate", actions.rotate ?? (() => actions.notBuilt("Rotate")), "R")}

@@ -151,9 +151,10 @@ function ManyDates({ ids }: { ids: number[] }) {
   }, [key]);
   const days = [...new Set(ids.map((id) => photoStore.get(id)?.taken?.value.slice(0, 10) ?? ""))].sort();
   const dated = days.filter(Boolean);
+  // The engine's one definition of a date to check (waitingLevel), the same the sidebar and Needs review count.
   const toCheck = ids.filter((id) => {
     const p = photoStore.get(id);
-    return !!p && (!!waitingLevel(p) || !p.taken);
+    return !!p && !!waitingLevel(p);
   }).length;
   const words =
     days.length === 1 ? (days[0] ? plainDate(days[0]) : "No date") : dated.length ? `${plainDate(dated[0])} to ${plainDate(dated[dated.length - 1])}` : "No date";
@@ -359,6 +360,16 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
   };
 
   const ids1 = [summary.photo_id];
+  // Accept and Correct are asked only while the date waits for a decision (the engine's one definition,
+  // CC-068), or for a spot-check pick; a settled date shows as settled and can still be changed.
+  const waiting = waitingLevel(summary);
+  const asks = waiting !== null || (summary.stage === "archived" && summary.review_status === "Pending");
+  const startCorrecting = () => {
+    const start = startDate(summary.taken);
+    setDateText(start.value);
+    setDatePrecision(start.precision);
+    setCorrecting(true);
+  };
   return (
     <aside className="details" aria-label="Details">
       {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} />}
@@ -388,7 +399,7 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
         <div className="big">{takenWords(summary.taken)}</div>
         <div className="muted">
           {summary.taken ? `From the ${summary.taken.source}` : "Nothing says when it was taken"}
-          {summary.date_level ? ` · review level ${summary.date_level}` : ""}
+          {waiting ? ` · ${LEVEL_NAMES[waiting]}` : ""}
         </div>
         {detail.dates_found.length > 0 && (
           <ul className="dates-found">
@@ -419,14 +430,21 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
               Use this date
             </button>
           </div>
-        ) : (
+        ) : asks ? (
           <div className="row-gap">
             <button
               className="btn"
               onClick={async () => {
                 try {
-                  await call("review/set_taken_date", { photo_ids: ids1, use_suggestion: true });
-                  notify("Date accepted", "done");
+                  const r = await call("review/set_taken_date", { photo_ids: ids1, use_suggestion: true });
+                  if (r.failed.length) {
+                    notify(`The date could not be accepted: ${r.failed[0].reason}. Use Correct date to give it.`, "warn");
+                    return;
+                  }
+                  notify("Date accepted", "done", {
+                    label: "Undo",
+                    run: () => void call("review/undo_last_decision", {}).then(() => changed(ids1), (e) => fail(e, "Undo")),
+                  });
                   changed(ids1);
                 } catch (e) {
                   fail(e, "Accept date");
@@ -435,16 +453,17 @@ export function DetailsPanel({ ids, focus, marks, staged, onStage, onOpenLarge, 
             >
               Accept date
             </button>
-            <button
-              className="btn"
-              onClick={() => {
-                const start = startDate(summary.taken);
-                setDateText(start.value);
-                setDatePrecision(start.precision);
-                setCorrecting(true);
-              }}
-            >
+            <button className="btn" onClick={startCorrecting}>
               Correct date
+            </button>
+          </div>
+        ) : (
+          <div className="row-gap">
+            <span className="dates-check ok">
+              <Check size={14} aria-hidden="true" /> Date settled: nothing to check
+            </span>
+            <button className="link" onClick={startCorrecting}>
+              Change the date
             </button>
           </div>
         )}

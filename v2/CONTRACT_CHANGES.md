@@ -1558,3 +1558,56 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: albums (C9), filters (C8) rule and grouping, the schema (every module opens schema 8), the Albums
   tab, the Photos sidebar.
 - Status: done
+
+### CC-068 · One definition of "a date to check": every count agrees; settled dates ask nothing; Correct date for many
+- Asked by: the operator through the orchestrator, 2026-12-18, after testing the real app: the Photos window said
+  "Needs a date 253" in the sidebar, "Needs a date: 389" over the grid and "345 dates to check" in the details panel,
+  while Needs review said Quick review 445 and Needs review 507; a photo whose camera, IPTC, XMP, GPS and file name
+  dates all agree (only the file's copy date later) showed Accept and Correct; a photo with 4 agreeing dates was under
+  Needs a date; Accept date "did not stick"; right-click › Correct date with several photos said it was not built.
+  Built by a builder acting for the architect.
+- Why: each place counted its own way. Needs a date was the issues no_date and partial_date, so every month-only date
+  (CC-066 puts photos whose own fields agree on a month at Quick review) was also "Needs a date"; the sidebar was
+  counted once and not again after the start-up rescore (CC-066) changed the issues; the details panel counted every
+  undated photo and every level 2+ photo with no review row; the filter engine's level was the archive's, not the
+  review list's, and its Pending took any review row and photos still waiting for import approval; a date question
+  (midnight, batch-stamped time...) on a photo accepted at import kept its issue badge, its Issues box and its place in
+  "Dates that look wrong"; and the details panel showed Accept date and Correct date on every photo.
+- Change (behaviour; no signature, schema, weight or job type changes; types.ts unchanged):
+  - New shared part `core/shared/date_queue.py`: a photo waits for a date decision when its newest UnreliableDates row
+    (one per photo, whatever its revisions) is Pending and it is not only a spot-check pick; while it waits its level
+    is the review row's; queues 2 Quick review, 3 Needs review, 4 Problems, 5 No idea. Review's lists and counts and
+    the filter engine use it: the `date_level` rule and grouping give a waiting photo its review list's level; the
+    `review_status` rule and grouping read the newest review row and no longer call a photo waiting for import
+    approval Pending (its PhotoSummary.review_status still says Pending; its stage says where it waits).
+  - Needs a date (system filter) is the photos waiting at No idea: nothing usable says when (at most a copy date that
+    only says "taken before"). Rules: review status Pending and level 5. A library with the older definition gets the
+    new one in place at its next start (`_system.REDEFINED`; same ID, so albums and tabs keep pointing to it; the
+    change is in ChangeLog). partial_date stays on month-only dates as before.
+  - A date question (C3's issue kinds) is open only until the photo's date is settled: decided in review, a spot-check
+    pick, or accepted at import (Level 1 or the operator's date, no review row). Settled photos' date questions are
+    left out of the `issue` rule and grouping, PhotoSummary.has_issue (the badge), get_photo's issues (the Issues box)
+    and find_next_issue. The rows stay; the Date quality `date_flag` rule still finds what the scorer noticed.
+  - review.set_taken_date with use_suggestion queues the date to be written into the files for every photo it decided,
+    also when the date itself did not change (a suggestion already filed), as its docstring says.
+  - Stand-ins: filters' sample Needs a date, level and review status as above; review unchanged.
+- Screens: one rule (PhotoCell `waitingLevel`, the engine's) for the badge, the selection's "N dates to check", the
+  Issues summary and the details panel. The details panel asks Accept date / Correct date only while the date waits
+  (or for a spot-check pick); a settled date shows "Date settled: nothing to check" and a quiet "Change the date".
+  Accept date has Undo and a plain message when it cannot accept. After Accept or Correct the panel, the grid, the
+  sidebar and an open Needs review window ask again; a background date job (the start-up rescore, a time shift)
+  finishing has them ask again too. Right-click › Correct date… (one or many photos, grids and the map's photo strip):
+  the same date picker, one call for all, one Undo; the selection bar's Correct date uses the same code.
+- Count on a scratch copy of the operator's library (before → after): sidebar Needs a date 387 → 39 (= No idea 39);
+  Quick review 776, Needs review 192, Problems 21, No idea 39 in the sidebar, the grid and the Needs review window
+  alike; "Dates that look wrong" 374 → 43 (331 were date questions on photos accepted at import); issue badges on
+  photos accepted at import with agreeing dates: gone. The CC-066 rescore puts no photo whose own dates agree (with
+  nothing disagreeing) below Quick review.
+- Tests: tests/modules/review/test_one_date_queue.py (every count agrees, a two-revision photo counted once; Needs a
+  date; the older Needs a date redefined in place; a settled photo asks nothing; Accept sticks and is written into the
+  file; Correct date for many is one Undo); contract test `test_one_definition_of_a_date_to_check` (stand-in and
+  real); tests/contracts/test_filters.py and tests/modules/filters/test_engine.py updated to the new Needs a date and
+  review status; Vitest src/__tests__/oneDateQueue.test.tsx.
+- Who is affected: review (C11) lists and decisions, filters (C8) rules, badges and system filters, the details panel,
+  the right-click menu, the sidebar and the Needs review window.
+- Status: done (this commit).

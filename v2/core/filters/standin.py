@@ -71,7 +71,8 @@ def _filter(*rules: FilterRule, include_in_review: bool = False, join: str = "an
 
 
 SAMPLE_QUERIES: dict[int, Filter] = {
-    1: _filter(_rule("issue", issues=["no_date", "partial_date"]), include_in_review=True),
+    # Needs a date (CC-068): waiting in review with nothing that says when (No idea)
+    1: _filter(_rule("review_status", statuses=["Pending"]), _rule("date_level", levels=[5]), include_in_review=True),
     2: _filter(_rule("gps_area", area={"shape": "place", "place_level": "city", "place_name": "Venice"})),
     3: _filter(_rule("rating", number_ranges=[{"min": 4, "max": None}])),
 }
@@ -410,6 +411,23 @@ def _session(p: fakes.FakePhoto) -> str:
 REVIEW_PENDING = {20}
 
 
+REVIEW_LEVEL = {20: 4}
+"""The review stand-in's level for its extra Pending photo (the level the Needs review lists count it at)."""
+
+
+def _level(p: fakes.FakePhoto) -> int | None:
+    """The photo's date level; while it waits in review, its review list's level (CC-068)."""
+    return REVIEW_LEVEL.get(p.photo_id, p.date_level) if _review_status(p) == "Pending" else p.date_level
+
+
+def _review_status(p: fakes.FakePhoto) -> str | None:
+    """The review status the rules and groupings see: a photo waiting for import approval has no review yet
+    (CC-068); the review stand-in's extra Pending photo is Pending."""
+    if p.stage == "queued":
+        return None
+    return "Pending" if p.photo_id in REVIEW_PENDING else p.review_status
+
+
 def _in_review(p: fakes.FakePhoto) -> bool:
     return p.review_status == "Pending" or p.stage == "queued" or p.photo_id in REVIEW_PENDING
 
@@ -584,9 +602,9 @@ class _Eval:
         if k == "red_x":
             return p.red_x
         if k == "date_level":
-            return p.date_level in r["levels"]
+            return _level(p) in r["levels"]
         if k == "review_status":
-            return p.review_status in r["statuses"]
+            return _review_status(p) in r["statuses"]
         if k == "issue":
             return bool(set(_issues(p)) & set(r["issues"]))
         if k == "in_album":
@@ -611,7 +629,7 @@ class _Eval:
         if k == "library":
             return _library(p) in r["root_ids"]
         if k == "date_conflict":
-            return p.date_level == 4 or "dates_disagree" in _issues(p)
+            return _level(p) == 4 or "dates_disagree" in _issues(p)
         if k == "date_flag":
             return bool(set(_issues(p)) & set(r["issues"]))
         if k == "folder_reliability":
@@ -756,11 +774,11 @@ def _group_values(ev: _Eval, level: str, p: fakes.FakePhoto) -> list[tuple[str, 
     if level == "colour_label":
         return [(p.colour_label, p.colour_label)] if p.colour_label else []
     if level == "date_level":
-        return [(str(p.date_level), f"Level {p.date_level}")] if p.date_level else []
+        return [(str(_level(p)), f"Level {_level(p)}")] if _level(p) else []
     if level == "issue":
         return [(i, i.replace("_", " ").capitalize()) for i in _issues(p)]
     if level == "review_status":
-        return [(p.review_status, p.review_status)] if p.review_status else []
+        return [(_review_status(p), _review_status(p))] if _review_status(p) else []
     return []   # duplicate_group: the sample library has none
 
 

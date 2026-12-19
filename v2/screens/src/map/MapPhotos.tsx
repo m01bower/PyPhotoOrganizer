@@ -9,6 +9,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ColourLabel, PhotoSummary } from "../api/types";
 import { AddToAlbum } from "../albums/AddToAlbum";
+import { call } from "../api/client";
+import { CorrectDatesDialog } from "../components/CorrectDates";
 import { PhotoMenu } from "../components/Dialogs";
 import { PhotoCell } from "../components/PhotoCell";
 import { CELL_WIDTH, type GridSize } from "../components/PhotoGrid";
@@ -48,8 +50,15 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
   const { notify } = useNotices();
   usePhotoStoreVersion();
   const [sel, setSel] = useState<Selection>(EMPTY_SELECTION);
+  /** Dates changed (Correct date…): the photos' cells show their new dates. */
+  const refreshDates = useCallback((ids: number[]) => {
+    void Promise.all(ids.slice(0, 60).map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null))).then((ds) =>
+      photoStore.put(ds.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary)),
+    );
+  }, []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [album, setAlbum] = useState<number[] | null>(null);
+  const [dating, setDating] = useState<number[] | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const order = photos.map((p) => p.photo_id);
   const cols = panelColumns(width, size);
@@ -164,9 +173,11 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
             deleteMarked: () =>
               onDeleteMarked ? onDeleteMarked(ctxIds) : notify("Trash opens from the photo grid: right-click a photo › Delete marked photos…"),
             notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
+            correctDate: () => setDating(ctxIds),
           }}
         />
       )}
+      {dating && <CorrectDatesDialog ids={dating} onClose={() => setDating(null)} onChanged={refreshDates} />}
       {album && <AddToAlbum ids={album} onClose={() => setAlbum(null)} onDone={() => undefined} />}
     </>
   );

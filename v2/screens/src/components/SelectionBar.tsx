@@ -7,13 +7,12 @@
  */
 import { Calendar, ChevronDown, Columns2, Heart, Pencil, SquarePlus, Trash2, X } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
-import { call } from "../api/client";
 import { plainDate } from "../api/filters";
 import type { ColourLabel } from "../api/types";
-import { useNotices } from "../state/notices";
 import { enteredAnswer } from "./IssuesBox";
 import { DatePicker } from "./DatePicker";
 import { Popover } from "./Popover";
+import { useCorrectDates } from "./CorrectDates";
 
 interface Props {
   ids: number[];
@@ -38,30 +37,17 @@ interface Props {
 type Unit = "day" | "month" | "year";
 
 export function SelectionBar({ ids, staged, extra, onFavourite, onRedX, onAddToAlbum, onEdit, onCompare, onDeleteMarked, onMore, onDeselect, onCancelStaged, onApply, onChanged }: Props) {
-  const { notify, fail } = useNotices();
   const [dating, setDating] = useState(false);
   const [unit, setUnit] = useState<Unit>("day");
   const [value, setValue] = useState("");
   const waiting = staged.rating !== undefined || staged.colour !== undefined;
   const n = ids.length;
 
+  const save = useCorrectDates(onChanged);
   const useDate = async () => {
-    const answer = enteredAnswer(unit, value);
-    if (!answer) {
-      notify("Enter the day, the month or the year first.", "info");
-      return;
-    }
-    try {
-      const r = await call("review/set_taken_date", { photo_ids: ids, date: answer });
+    if (await save(ids, unit, value)) {
       setDating(false);
       setValue("");
-      onChanged(ids);
-      notify(`Date set to ${plainDate(answer.value)} for ${r.changed} photo${r.changed === 1 ? "" : "s"}`, "done", {
-        label: "Undo",
-        run: () => void call("review/undo_last_decision", {}).then(() => onChanged(ids)),
-      });
-    } catch (e) {
-      fail(e, "Correct date");
     }
   };
 

@@ -14,7 +14,7 @@ from core.contracts.shapes import FilterId, Page
 from core.db.connection import utc_now
 from core.filters import _query as q
 from core.filters._check import KINDS, check_filter, check_levels, check_sort, small_page
-from core.filters._system import ADDED_LATER, SYSTEM_FILTERS
+from core.filters._system import ADDED_LATER, REDEFINED, SYSTEM_FILTERS
 from core.filters.service import (DEFAULT_SHORTCUTS, AlbumEffect, Filter, FilterBarShortcuts, FilterDefaults,
                                   FilterDefaultsChange, FilterUsage, SavedFilter, SavedFilterInfo, SavedFilterSaved,
                                   SortKey)
@@ -36,6 +36,7 @@ def ensure_system_filters(ctx: RequestContext) -> None:
     """A database without system filters gets the shipped ones (a migrated database brings its own); one
     that has them gets those shipped later (ADDED_LATER) that it lacks."""
     later = [n for n in ADDED_LATER if not _db().query_one("SELECT 1 FROM SavedQueries WHERE name = ?", (n,))]
+    _redefine(ctx)
     if _db().query_one("SELECT 1 FROM SavedQueries WHERE is_system = 1 LIMIT 1") and not later:
         return
 
@@ -52,6 +53,28 @@ def ensure_system_filters(ctx: RequestContext) -> None:
             record_change(ctx, conn, "saved_filter", cur.lastrowid, "saved_filter", None,
                           {"name": name, "filter": f, "is_system": True})
     _db().write(seed)
+
+
+def _redefine(ctx: RequestContext) -> None:
+    """A locked system filter whose shipped rules changed (REDEFINED) takes the new rules and words, in place:
+    its ID, and so every album and tab that points to it, stays. Copies the operator made are not touched."""
+    shipped = {name: (description, f) for name, description, f in SYSTEM_FILTERS if name in REDEFINED}
+    stale = [r for r in _db().query(
+        f"SELECT id, name, description, query_json FROM SavedQueries WHERE is_system = 1 AND name IN "
+        f"({','.join('?' * len(shipped))})", tuple(shipped))
+        if (r["description"], r["query_json"]) != (shipped[r["name"]][0], _stored(shipped[r["name"]][1], [], []))]
+    if not stale:
+        return
+
+    def fix(conn: sqlite3.Connection) -> None:
+        for r in stale:
+            description, f = shipped[r["name"]]
+            conn.execute("UPDATE SavedQueries SET description = ?, query_json = ? WHERE id = ?",
+                         (description, _stored(f, [], []), r["id"]))
+            record_change(ctx, conn, "saved_filter", r["id"], "saved_filter",
+                          {"name": r["name"], "filter": json.loads(r["query_json"])},
+                          {"name": r["name"], "filter": f, "is_system": True})
+    _db().write(fix)
 
 
 def _stored(f: Filter, group_by: list[str], sort: list[SortKey]) -> str:

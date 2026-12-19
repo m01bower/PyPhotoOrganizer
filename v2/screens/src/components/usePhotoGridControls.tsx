@@ -19,6 +19,7 @@ import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Se
 import type { Marks } from "../state/useMarks";
 import type { Staged } from "./DetailsPanel";
 import { PhotoMenu, type MenuExtra } from "./Dialogs";
+import { CorrectDatesDialog } from "./CorrectDates";
 import { GRID_SIZES, type GridSize } from "./PhotoGrid";
 import { SelectionBar } from "./SelectionBar";
 
@@ -88,6 +89,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   const [size, setSize] = useState<GridSize>(() => readSize(sizeKey, defaultSize));
   const [staged, setStaged] = useState<Staged>({});
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** The photos Correct date… from the right-click menu acts on, while its window is open. */
+  const [dating, setDating] = useState<number[] | null>(null);
   const cols = useRef(4);
 
   /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
@@ -274,6 +277,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         addToAlbum: actions.addToAlbum,
         deleteMarked: () => actions.deleteMarked(ctxIds),
         notBuilt: actions.notBuilt,
+        correctDate: () => setDating(ctxIds),
         edit: actions.openEdit,
         underwater: actions.openUnderwater,
         compare: actions.compare,
@@ -284,6 +288,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       }}
     />
   ) : null;
+
+  const correctDates = dating ? <CorrectDatesDialog ids={dating} onClose={() => setDating(null)} onChanged={actions.refresh} /> : null;
 
   const sizeButtons = (
     <div className="seg sizes" role="group" aria-label="Thumbnail size">
@@ -310,7 +316,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     /** Props for the element around the grid: right-click between photos changes the size. */
     areaProps: { onContextMenu: onAreaContextMenu },
     selectionBar,
-    menu: menuElement,
+    menu: menuElement || correctDates ? <>{menuElement}{correctDates}</>: null,
     sizeButtons,
   };
 }
