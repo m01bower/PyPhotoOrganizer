@@ -1893,3 +1893,66 @@ the engine-only `run_set_review_status`. Owners to build:
   Vitest panelPrintSidecar.test.tsx.
 - Who is affected: merge (C4), the Issues box.
 - Status: done (this commit).
+### CC-079 · Check my library; Apply rotations under Advanced, with a warning; export upright; copies still recognised after Apply rotations; the straighten note
+- Asked by: the operator through the orchestrator, 2026-12-19 (approved list: Check my library with five checks, Fix it, a
+  disk that is not connected said plainly; Apply rotations in an Advanced group with a WARNING: label and a warning window;
+  Export always upright; later copies still recognised; a note the first time someone straightens). Built by a builder
+  acting for the architect.
+- Change:
+  - dates (C3): `start_check_archive(ctx, checks: list[LibraryCheck] | None = None)`; LibraryCheck "files" | "in_files" |
+    "live_photos" | "complete" | "counts" (None: all). Same job type check_archive, now Check my library
+    (core/dates/_library.py; Check the archive is its part "files"). Its result keeps changed 0, failed and the totals
+    checked, missing, changed_files, unreachable, and adds `checks: list[LibraryCheckLine]` {check, name, outcome
+    all_good|found|not_available, summary}, `findings: list[LibraryFinding]` {finding_id, check, kind, title, detail, count,
+    photo_ids (at most 50,000), examples (up to 5), fix (button words or None), what_to_do (plain words or None)} and
+    `all_good`. Behaviour change: a disk whose folder is not there ("isn't connected") or that this computer has no
+    location for is one finding (disk_not_connected / disk_unknown); its files are counted unreachable and no longer
+    listed one by one as PRECONDITION_FAILED failures. Errors: CONFLICT (one at a time), INVALID_INPUT (unknown part, none).
+  - The parts: files (fingerprints, as CC-004 item 25); in_files: changes waiting (the file writer's summary), accepted
+    dates never sent to the files (a date decision newer than the photo's last date write, with no date write waiting:
+    before CC-068 an accepted suggestion that did not change the date queued no write), titles never sent, and, where the
+    disk is connected and ExifTool is there, each file's date (settled photos only), tags (those marked written) and title
+    against the library; live_photos: a module that pairs Live Photos plugs in by adding
+    `run_check_live_photo_pairs(ctx) -> list[LibraryFinding]` to its service (found by name; engine-only, never published);
+    until one does, "Not available yet"; complete: every current photo's file is there, and no file in an archive or video
+    vault folder (outside _Work and _Import; hidden files, Thumbs.db, desktop.ini and the .xmp beside a read-only video
+    left out) is unknown; counts: every library and Needs review line against what opening it shows, review's counts
+    against the sidebar's Level lines, every album (photo_count_with_sub_albums) and every folder of a folder-tree album
+    (total_count) against the same filters the screens open them with (CC-068, CC-069).
+  - dates, new and published: `start_library_fix(ctx, job_id, finding_id) -> LibraryFix` {finding_id, done, job_id,
+    message}: changes waiting, dates and titles never sent, and files not holding the library's date, tags or title are
+    queued (filewriter.run_queue_writes) and written (start_write_to_files, pending); counts_disagree on albums starts
+    Refresh filter albums. Errors: NOT_FOUND (job, finding), INVALID_INPUT (not a check run), PRECONDITION_FAILED (the
+    app cannot fix it: the message says what to do), NOT_AVAILABLE (write_into_files off). Read only otherwise.
+  - filewriter (C6) run_queue_writes takes the field `tags_again`: every current tag of the photos is marked unwritten,
+    so the write job writes them again (a file found without its tags). Engine-only; no schema change.
+  - utilities (L2): UtilityGroup gains "Advanced" (last). check_archive is named "Check my library" and takes the option
+    `checks`; apply_rotations moves to Advanced with the description "WARNING: Makes a new copy of each photo with the
+    turn drawn in. Most people never need this." Stand-ins of dates and utilities follow. types.ts regenerated.
+  - copies (C2) similar shots at import compare an archived photo by every revision's perceptual hash, a photo counted
+    once in a group: after Apply rotations the new file's pixels are turned, while a copy arriving later is usually the
+    photo as it was (its hash stays on the prior revision). Exact copies of the old file were already recognised: the
+    prior revision keeps its file hash and content hash, which the import matches.
+  - Export (verified, unchanged): picture "edited" (the default) draws turns, straightening and every other edit into
+    the copy, upright with orientation flag 1; the archive file is only read. A photo with no edit and no turn of its
+    own is copied byte for byte, so a camera's own turn stays its orientation flag (CC-029, unchanged).
+- Screens: utilities/CheckLibrary.tsx (the Report pane: big tick boxes, Check all, Check, the report with All good, the
+  part lines, findings with Fix it / What to do / Show the first photo); utilities/RotationWarning.tsx (Continue / Cancel
+  before Run now and Schedule…, with the straightened words when straightened photos are included); UtilitiesWindow
+  shows the Advanced group and a WARNING: label; edit/StraightenNote.tsx (first straighten, Got it, the ? beside
+  Straighten). Help: utilities.md, editing.md; Spec 7 Utilities window and Edit.
+- Tests: tests/modules/dates/test_check_my_library.py (all good; a date accepted without a write found and fixed; a file
+  that lost its tags found and written again; missing and unknown files; a disk not connected said once; read only;
+  bad choices), tests/modules/dates/test_check_archive.py (updated), contract test
+  `test_check_my_library_reports_in_parts_and_fixes_what_it_can` (stand-in and real), tests/contracts/test_utilities.py
+  (five groups, Advanced, the WARNING: words), tests/modules/edits/test_copies_after_apply.py (exact copy after Apply
+  rotations takes the photo's ID; a similar copy still groups through the prior revision's hash, and fails without the
+  change), tests/modules/checkout/test_edited_export.py (a turn alone and a straighten alone exported upright); Vitest
+  src/utilities/checkLibrary.test.tsx, src/edit/edit.test.tsx (the straighten note).
+- On a scratch copy of the operator's library (photo disk not attached): Files are safe and Nothing missing say the
+  PhotoVault and VideoVault disks are not connected (3,321 and 171 photos), nothing reported missing; 3,435 photos have
+  changes waiting (album tags for every photo; also 289 dates, 258 original folders and photo numbers, 9 turns and
+  edits); 61 accepted dates were never written (15 approved in review with no date write ever, 46 operator dates decided
+  after their last date write); Live Photos not available yet; 168 counts compared, all agree.
+- Who is affected: dates (C3), filewriter (C6), copies (C2), utilities (L2), the Utilities window, the edit view.
+- Status: done (this commit).

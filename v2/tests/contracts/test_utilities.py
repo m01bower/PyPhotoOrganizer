@@ -9,14 +9,14 @@ from core.settings import service as settings
 from core.shared import runtime
 from core.utilities import service as utilities
 
-GROUPS = ["Import", "Archive maintenance", "Dates and places", "Export and backup"]
+GROUPS = ["Import", "Archive maintenance", "Dates and places", "Export and backup", "Advanced"]
 
 
 def _keys(page) -> list[str]:  # type: ignore[no-untyped-def]
     return [u["utility"] for u in page["items"]]
 
 
-def test_utilities_are_listed_in_their_four_groups(impl, ctx):
+def test_utilities_are_listed_in_their_five_groups(impl, ctx):
     page = utilities.list_utilities(ctx)
     groups = [u["group"] for u in page["items"]]
     assert sorted(set(groups), key=GROUPS.index) == GROUPS
@@ -24,6 +24,10 @@ def test_utilities_are_listed_in_their_four_groups(impl, ctx):
     keys = _keys(page)
     for k in ("find_similar", "write_to_files", "refresh_all_exports", "purge_audit", "import_logs"):
         assert k in keys
+    assert [u["utility"] for u in page["items"] if u["group"] == "Advanced"] == ["apply_rotations"]   # CC-079
+    rotations = utilities.get_utility(ctx, "apply_rotations")["description"]
+    assert rotations.startswith("WARNING: Makes a new copy of each photo with the turn drawn in.")
+    assert utilities.get_utility(ctx, "check_archive")["name"] == "Check my library"
     only = utilities.list_utilities(ctx, group="Dates and places")
     assert {u["group"] for u in only["items"]} == {"Dates and places"}
     with pytest.raises(ServiceError) as e:

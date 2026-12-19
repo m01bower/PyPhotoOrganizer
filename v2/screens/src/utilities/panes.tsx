@@ -13,6 +13,7 @@ import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { call } from "../api/client";
 import type {
   AuditPurgePreview,
+  JobStatus,
   FilenameTemplate,
   RenamePreview,
   RotationPreview,
@@ -20,6 +21,8 @@ import type {
   WritePreview,
 } from "../api/types";
 import { LastExportLine } from "../export/LastExport";
+import { CheckLibraryPane } from "./CheckLibrary";
+import { RotationWarning } from "./RotationWarning";
 import { useNotices } from "../state/notices";
 
 export type Options = Record<string, unknown>;
@@ -37,8 +40,20 @@ export interface FullPaneProps {
   openImport?: () => void;
 }
 
+export interface ReportPaneProps extends PaneProps {
+  /** The utility's latest run. */
+  job: JobStatus | null;
+  /** Run now with these options. */
+  start: (o: Options) => Promise<void>;
+  onShowPhoto?: (photoId: number) => void;
+}
+
 export interface UtilityPane {
   full?: (p: FullPaneProps) => ReactNode;
+  /** The pane runs the utility itself and shows its own report (Check my library): no Run now, no problems list. */
+  Report?: ComponentType<ReportPaneProps>;
+  /** A window that must be answered (Continue) before the utility runs or is scheduled (Apply rotations). */
+  Confirm?: ComponentType<{ options: Options; onContinue: () => void; onCancel: () => void }>;
   Settings?: ComponentType<PaneProps>;
   Preview?: ComponentType<PaneProps>;
   /** Options before the operator changes anything. */
@@ -495,7 +510,9 @@ export const UTILITY_PANES: Partial<Record<UtilityKey, UtilityPane>> = {
   },
   rename_archive_files: { Settings: RenameSettings },
   write_to_files: { Preview: WritePreviewPane },
+  check_archive: { Report: CheckLibraryPane },
   apply_rotations: {
+    Confirm: RotationWarning,
     Settings: RotationSettings,
     Preview: RotationPreviewPane,
     defaults: { kinds: ["quarter_turns", "straighten"] },

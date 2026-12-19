@@ -30,6 +30,7 @@ QUEUE_FIELDS: dict[str, str | None] = {
     "title_caption": "title_caption",
     # pending through their owners' written_to_file flags: nothing to queue here
     "tags": None, "albums": None, "rating": None, "colour_label": None,
+    "tags_again": None,               # CC-079: every tag of the photo written again (marked unwritten)
 }
 
 # Every waiting change as (photo_id, kind, since).
@@ -184,4 +185,10 @@ def queue(db: Database, photo_ids: list[PhotoId], fields: list[str]) -> tuple[li
 
     if queued and rows:
         db.write(add)
+    if queued and "tags_again" in fields:
+        # CC-079: the photos' tags are written again, also those already marked written (Check my library
+        # found a file that does not hold them).
+        marks = ",".join("?" * len(queued))
+        db.write(lambda c: c.execute(f"UPDATE PhotoTags SET written_to_file = 0 WHERE removed_timestamp IS NULL "
+                                     f"AND written_to_file = 1 AND photo_id IN ({marks})", queued))
     return queued, failed, [p for p in queued if known[p] != "video"]

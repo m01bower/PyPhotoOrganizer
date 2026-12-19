@@ -177,7 +177,7 @@ def list_write_errors(ctx: RequestContext, job_id: JobId, cursor: str | None = N
 
 @contract
 def run_queue_writes(ctx: RequestContext, photo_ids: list[PhotoId], fields: list[str]) -> BatchResult:
-    """Queue fields to be written into the photos' files (PendingFileWrites); when the change is small (up to the immediate-write limit, videos excluded) the write job starts at once. Fields: date, tags, rating, colour_label, favourite, original_folder, photo_id, edits, place, title, caption, orientation.
+    """Queue fields to be written into the photos' files (PendingFileWrites); when the change is small (up to the immediate-write limit, videos excluded) the write job starts at once. Fields: date, tags, rating, colour_label, favourite, original_folder, photo_id, edits, place, title, caption, orientation; tags_again writes every tag of the photo again, also those already written (CC-079).
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """

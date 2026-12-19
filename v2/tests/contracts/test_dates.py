@@ -120,6 +120,25 @@ def test_check_archive_reads_every_file_and_changes_nothing(impl, ctx):
     assert job["result"]["checked"] >= 40
 
 
+def test_check_my_library_reports_in_parts_and_fixes_what_it_can(impl, ctx):     # CC-079
+    from core.contracts.errors import ErrorCode, ServiceError
+    job_id = dates.start_check_archive(ctx, ["files", "in_files", "live_photos"])
+    assert runtime.jobs().wait(job_id, timeout=120) == "succeeded"
+    result = jobs.get_job(ctx, job_id)["result"]
+    assert [line["check"] for line in result["checks"]] == ["files", "in_files", "live_photos"]
+    assert {line["outcome"] for line in result["checks"]} <= {"all_good", "found", "not_available"}
+    keys = {"finding_id", "check", "kind", "title", "detail", "count", "photo_ids", "examples", "fix", "what_to_do"}
+    for f in result["findings"]:
+        assert set(f) == keys and (f["fix"] is not None or f["what_to_do"])
+    assert isinstance(result["all_good"], bool)
+    with pytest.raises(ServiceError) as e:
+        dates.start_library_fix(ctx, job_id, "no-such-finding")
+    assert e.value.code is ErrorCode.NOT_FOUND
+    with pytest.raises(ServiceError) as e:
+        dates.start_check_archive(ctx, ["everything"])  # type: ignore[list-item]
+    assert e.value.code is ErrorCode.INVALID_INPUT
+
+
 def test_a_copy_beside_the_original_has_its_own_weight(impl, ctx):          # CC-057
     st = dates.get_score_weights(ctx)["standalone"]
     assert st["camera_exif"] > st["sibling_exif"] > st["filename_full"] > st["os_alone"]

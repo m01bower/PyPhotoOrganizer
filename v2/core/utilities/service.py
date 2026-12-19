@@ -1,6 +1,6 @@
 """L2 Utilities window and scheduler: the contract.
 
-What: the list of standalone utilities in their four groups, Run now for any
+What: the list of standalone utilities in their five groups, Run now for any
 of them, the schedules that run them unattended, and whether the scheduler
 service is running.
 Why: utilities are scattered today; one window finds, runs and schedules
@@ -22,13 +22,11 @@ Utilities, their groups, and the function start_utility hands over to
     (job auto_import).
   - import_logs, Import logs: a view only; there is nothing to run.
 - Archive maintenance
-  - check_archive, Check the archive: core.dates.service.start_check_archive
-    (job check_archive).
+  - check_archive, Check my library (CC-079; it was Check the archive):
+    core.dates.service.start_check_archive (job check_archive; option checks).
   - find_similar, Find similar photos: core.similar.service.start_find_similar
     (options scope, date_from, date_to, photo_ids). Needs similar_photos.
   - rename_archive_files, Rename archive files: C3 (job rename_archive_files).
-  - apply_rotations, Apply rotations: core.edits.service.start_apply_rotations
-    (options kinds, photo_ids).
   - rebuild_thumbnails, Rebuild thumbnails:
     core.images.service.start_rebuild_thumbnails (option photo_ids).
   - purge_audit, Purge audit history: C13 (job purge_audit; option cutoff).
@@ -47,6 +45,9 @@ Utilities, their groups, and the function start_utility hands over to
     (job backup_database).
   - refresh_all_exports, Refresh all exports:
     core.albumexport.service.start_refresh_all_exports. Manual only.
+- Advanced (CC-079: what most people never need, last in the window)
+  - apply_rotations, Apply rotations: core.edits.service.start_apply_rotations
+    (options kinds, photo_ids).
 
 Rules every function here follows:
 - A utility whose feature is switched off is left out of list_utilities, and
@@ -78,7 +79,7 @@ from core.contracts.shapes import Feature, JobId, JobState, Page
 from core.shared.runtime import contract
 from core.utilities import _schedules, _utilities
 
-UtilityGroup = Literal["Import", "Archive maintenance", "Dates and places", "Export and backup"]
+UtilityGroup = Literal["Import", "Archive maintenance", "Dates and places", "Export and backup", "Advanced"]
 UtilityKey = Literal["import", "watched_folders", "import_logs", "check_archive", "find_similar", "rename_archive_files",
                      "apply_rotations", "rebuild_thumbnails", "purge_audit", "refresh_filter_albums",
                      "write_to_files", "location_suggestions", "backup_database", "refresh_all_exports"]

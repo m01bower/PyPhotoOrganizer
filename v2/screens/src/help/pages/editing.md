@@ -40,6 +40,10 @@ Underwater photos lose their reds with depth. Select the photos of a dive and pr
 
 ## Turns in the files
 
-Turns and straightening are kept with the photo. With **Write changes into files** on, a turn is also written into the file (a JPEG and most others), so other apps show it turned. **Apply rotations** in the Utilities window writes turns and straightening into the pixels, keeping each earlier file. See [Backups and Utilities](#utilities).
+Turns and straightening are kept with the photo. With **Write changes into files** on, a turn is also written into the file (a JPEG and most others), so other apps show it turned.
+
+Straightening is kept in this app only. Your photo file is not changed, so you can undo it at any time. Other programs (Google Photos, Windows, a phone) will still show the photo as it was. When you export the photo, the straightened picture is drawn into the copy; the corners are cut a little to keep it rectangular. The first time you straighten, the edit view says this; the **?** beside Straighten shows it again.
+
+**Export** always writes photos upright, with turns, straightening and other edits drawn into the exported copy only. **Apply rotations** (Utilities, **Advanced**) draws them into your photos themselves, as a new copy of each; most people never need it. See [Backups and Utilities](#utilities).
 
 A HEIC photo (most iPhone photos) is different: other apps show it by a turn stored inside the file that this app cannot change. A turn you give a HEIC photo shows in this app and in every copy you export, but another app opening the original file will not see it.

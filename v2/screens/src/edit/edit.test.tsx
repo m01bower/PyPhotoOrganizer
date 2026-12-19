@@ -755,3 +755,32 @@ describe("Underwater fix", () => {
     expect(screen.queryByText(/underwater_fix/)).toBeNull();
   });
 });
+
+describe("The straighten note (CC-079)", () => {
+  it("shows the first time a photo is straightened, not again, and again from the ?", async () => {
+    editsEngine();
+    let angle = 2;
+    engine.on("edits/get_straighten_angle", () => ({ angle: (angle += 0.5), confident: true }));
+    await start();
+    fireEvent.click(cell(2));
+    key("e");
+    const view = await screen.findByRole("dialog", { name: "Edit view" });
+    expect(within(view).queryByRole("note", { name: "About straightening" })).toBeNull();
+    fireEvent.click(within(view).getByRole("button", { name: /Straighten for me/ }));
+    const note = await within(view).findByRole("note", { name: "About straightening" });
+    expect(note).toHaveTextContent(/Straightening is kept in this app only\. Your photo file is not changed/);
+    expect(note).toHaveTextContent(/When you export the photo, or use Apply rotations, the straightened picture is drawn in/);
+    fireEvent.click(within(note).getByRole("button", { name: "Got it" }));
+    expect(within(view).queryByRole("note", { name: "About straightening" })).toBeNull();
+    key("Escape");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit view" })).toBeNull());
+    fireEvent.click(cell(3));
+    key("e");
+    const again = await screen.findByRole("dialog", { name: "Edit view" });
+    fireEvent.click(within(again).getByRole("button", { name: /Straighten for me/ }));
+    await waitFor(() => expect(engine.callsTo("edits/add_edit").length + engine.callsTo("edits/update_edit").length).toBe(2));
+    expect(within(again).queryByRole("note", { name: "About straightening" })).toBeNull();   // only the first time
+    fireEvent.click(within(again).getByRole("button", { name: "About straightening" }));
+    expect(await within(again).findByRole("note", { name: "About straightening" })).toBeInTheDocument();
+  });
+});

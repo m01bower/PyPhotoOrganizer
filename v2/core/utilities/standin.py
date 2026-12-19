@@ -20,7 +20,7 @@ from core.shared import fakes, features, runtime
 from core.utilities.service import (Schedule, ScheduleChange, SchedulerStatus, ScheduleSpec, Utility,
                                     UtilityGroup, UtilityKey)
 
-GROUPS = ("Import", "Archive maintenance", "Dates and places", "Export and backup")
+GROUPS = ("Import", "Archive maintenance", "Dates and places", "Export and backup", "Advanced")
 
 # key: (name, group, owner, description, feature, can_schedule, has_preview, option names, job type)
 CATALOGUE: dict[str, tuple[str, str, str, str, str | None, bool, bool, tuple[str, ...], str | None]] = {
@@ -32,18 +32,16 @@ CATALOGUE: dict[str, tuple[str, str, str, str, str | None, bool, bool, tuple[str
                         None, True, False, (), "auto_import"),
     "import_logs": ("Import logs", "Import", "C1 Import", "Every import's log and totals.",
                     None, False, False, (), None),
-    "check_archive": ("Check the archive", "Archive maintenance", "C3 Archive",
-                      "Finds archive files changed, moved or missing outside the app.",
-                      None, True, False, (), "check_archive"),
+    "check_archive": ("Check my library", "Archive maintenance", "C3 Archive",
+                      "Checks that your files are safe, that your changes are in the files, that nothing is "
+                      "missing and that the counts agree.",
+                      None, True, False, ("checks",), "check_archive"),
     "find_similar": ("Find similar photos", "Archive maintenance", "L4 Similar photos",
                      "Groups bursts and near-duplicates; works out missing perceptual hashes first.",
                      "similar_photos", True, False, ("scope", "date_from", "date_to", "photo_ids"), None),
     "rename_archive_files": ("Rename archive files", "Archive maintenance", "C3 Archive",
                              "Gives archive files their date-based names.", None, True, True, (),
                              "rename_archive_files"),
-    "apply_rotations": ("Apply rotations", "Archive maintenance", "C12 Edits",
-                        "Writes stored turns and straightenings into the files, keeping the prior file.",
-                        None, True, True, ("kinds", "photo_ids"), None),
     "rebuild_thumbnails": ("Rebuild thumbnails", "Archive maintenance", "C7 Thumbnails and images",
                            "Makes every thumbnail again.", None, True, False, ("photo_ids",), None),
     "purge_audit": ("Purge audit history", "Archive maintenance", "C13 Change audit",
@@ -62,6 +60,9 @@ CATALOGUE: dict[str, tuple[str, str, str, str, str | None, bool, bool, tuple[str
                         "Copies the database safely while the app runs.", None, True, False, (), "backup_database"),
     "refresh_all_exports": ("Refresh all exports", "Export and backup", "L1 Album export",
                             "Refreshes every exported album. Manual only.", None, False, True, (), None),
+    "apply_rotations": ("Apply rotations", "Advanced", "C12 Edits",
+                        "WARNING: Makes a new copy of each photo with the turn drawn in. Most people never need this.",
+                        None, True, True, ("kinds", "photo_ids"), None),
 }
 
 _last_job: dict[str, int] = {}
@@ -159,7 +160,7 @@ def start_utility(ctx: RequestContext, utility: UtilityKey, options: dict[str, A
         job_id = imports.start_watched_folders(ctx)
     elif utility == "check_archive":
         import core.dates.service as dates
-        job_id = dates.start_check_archive(ctx)
+        job_id = dates.start_check_archive(ctx, opts.get("checks"))
     elif utility == "refresh_filter_albums":
         import core.albums.service as albums
         job_id = albums.start_refresh_filter_albums(ctx)

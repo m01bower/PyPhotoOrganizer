@@ -287,15 +287,45 @@ def run_score_step(ctx: RequestContext, session_id: SessionId, limit: int = 100)
 
 
 def _check_archive_handler(handle) -> dict:  # type: ignore[no-untyped-def]
-    """Every sample file reads back as it was filed."""
+    """Every sample file reads back as it was filed; one change waits to be written (CC-079)."""
     total = len(fakes.library().photos)
     handle.progress(total, total)
-    return {"changed": 0, "failed": [], "checked": total, "missing": 0, "changed_files": 0, "unreachable": 0}
+    checks = handle.params.get("checks") or list(_LIBRARY_CHECKS)
+    lines = [{"check": c, "name": _LIBRARY_NAMES[c], "outcome": "not_available" if c == "live_photos" else
+              ("found" if c == "in_files" else "all_good"),
+              "summary": "Not available yet" if c == "live_photos" else "Checked"} for c in checks]
+    findings = [{"finding_id": "in_files:waiting", "check": "in_files", "kind": "changes_waiting",
+                 "title": "1 photo has changes waiting to be written into the files", "detail": "Waiting: tags.",
+                 "count": 1, "photo_ids": [], "examples": [], "fix": "Write them into the files",
+                 "what_to_do": None}] if "in_files" in checks else []
+    return {"changed": 0, "failed": [], "checked": total, "missing": 0, "changed_files": 0, "unreachable": 0,
+            "checks": lines, "findings": findings, "all_good": not findings}
 
 
-def start_check_archive(ctx: RequestContext) -> JobId:
+_LIBRARY_CHECKS = ("files", "in_files", "live_photos", "complete", "counts")
+_LIBRARY_NAMES = {"files": "Files are safe", "in_files": "Your changes are in the files",
+                  "live_photos": "Live Photos are paired", "complete": "Nothing missing, nothing extra",
+                  "counts": "Counts agree"}
+
+
+def start_check_archive(ctx: RequestContext, checks: list | None = None) -> JobId:  # type: ignore[type-arg]
+    if checks is not None and (not isinstance(checks, list) or not checks
+                               or any(c not in _LIBRARY_CHECKS for c in checks)):
+        raise ServiceError(ErrorCode.INVALID_INPUT, "choose some of the checks", {"field": "checks"})
     running = runtime.jobs().list_jobs(ctx, job_type="check_archive", page_size=20)["items"]
     if any(j["state"] in ("queued", "running", "paused", "cancelling") for j in running):
-        raise ServiceError(ErrorCode.CONFLICT, "a check of the archive is already running")
+        raise ServiceError(ErrorCode.CONFLICT, "Check my library is already running")
     runtime.jobs().register("check_archive", _check_archive_handler, resumable=True)
-    return runtime.jobs().submit(ctx, "check_archive", {})
+    return runtime.jobs().submit(ctx, "check_archive", {"checks": checks or list(_LIBRARY_CHECKS)})
+
+
+def start_library_fix(ctx: RequestContext, job_id: JobId, finding_id: str) -> dict:  # type: ignore[type-arg]
+    job = runtime.jobs().get_job(ctx, job_id)
+    if job["type"] != "check_archive":
+        raise ServiceError(ErrorCode.INVALID_INPUT, "not a run of Check my library", {"field": "job_id"})
+    for f in (job["result"] or {}).get("findings", []):
+        if f["finding_id"] == finding_id:
+            if f["fix"] is None:
+                raise ServiceError(ErrorCode.PRECONDITION_FAILED, f["what_to_do"] or "cannot be fixed here")
+            return {"finding_id": finding_id, "done": True, "job_id": None, "message": "Writing 1 photo into its file."}
+    raise ServiceError(ErrorCode.NOT_FOUND, "that finding is not in this check", {"finding_id": finding_id})

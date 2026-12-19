@@ -295,6 +295,7 @@ Press E on any photo. The original is never changed; every change is listed with
 ![Edit, everything in one panel](screens/EditView.jpg)
 
 - One side panel: Quick Fix, turn, straighten with Auto Straighten, crop, red-eye, brightness, contrast, saturation, and Underwater fix.
+- The first time a photo is straightened, a short note under Straighten says straightening is kept in the app only (the file is not changed; other programs show the photo as it was; Export and Apply rotations draw it in, the corners cut a little); **Got it** closes it and a **?** beside Straighten shows it again (CC-079).
 - **Crop:** drag the corners or pick a shape (aspect presets).
 - **Original and edited side by side,** or a before-and-after toggle.
 - No refresh button: the picture updates as a slider moves.
@@ -437,11 +438,13 @@ Choices made during design (approved):
 
 ![A utility with a preview](screens/UtilRename.jpg)
 
-- A list down the left in four groups; the selected utility on the right with its description, settings, a preview where it has one, **Run now**, **Schedule**, and its last run and result. A utility that found problems has a warning mark in the list.
+- A list down the left in five groups; the selected utility on the right with its description, settings, a preview where it has one, **Run now**, **Schedule**, and its last run and result. A utility that found problems has a warning mark in the list.
 - **Import:** Watched folders, Import logs.
-- **Archive maintenance:** Check the archive, Find similar photos, Rename archive files, Apply rotations, Rebuild thumbnails, Purge audit history.
+- **Archive maintenance:** Check my library, Find similar photos, Rename archive files, Rebuild thumbnails, Purge audit history.
 - **Dates and places:** Write changes to files, Location suggestions.
 - **Export and backup:** Back up the database, Refresh all exports.
+- **Advanced:** Apply rotations, its description starting with a red **WARNING:** label ("Makes a new copy of each photo with the turn drawn in. Most people never need this."). Run now and Schedule… first open a warning window (Continue / Cancel): a new copy, saved again, the original kept in revisions; Export is the better way to send turned or straightened photos to a frame or a website; and, when straightened photos are included, that they are redrawn level with the corners cut and that later copies may no longer be recognised (CC-079).
+- **Check my library** (CC-079, was Check the archive): a large tick box per check (Files are safe; Your changes are in the files; Live Photos are paired; Nothing missing, nothing extra; Counts agree), a big **Check all** and **Check** for the ticked ones, in place of Run now. The report: "All good", or each part's line and a short list of findings, each with **Fix it** where the app can mend it and "What to do" in plain words where it cannot. A disk that is not plugged in is said once.
 - **Running:** progress, what has been found so far, Pause and Stop. The window can be closed; Photo Review shows the job at the bottom while it runs.
 - **Schedules:** every night, every Sunday or the first of the month at 02:00. Scheduled utilities use the whole computer and run even when Photo Review is closed.
 

@@ -18,7 +18,7 @@ import { BackToPhotos } from "../components/BackToPhotos";
 import { topWindowOpen } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
-const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and places", "Export and backup"];
+const GROUPS: UtilityGroup[] = ["Import", "Archive maintenance", "Dates and places", "Export and backup", "Advanced"];
 const POLL_MS = 1000;
 type Chosen = UtilityKey | "schedules";
 
@@ -218,16 +218,22 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
   const starting = useRef(false);
   const running = job != null && ACTIVE_STATES.includes(job.state);
 
-  const runNow = async () => {
+  /** A window to answer first (Apply rotations' warning), then what Continue does. */
+  const [confirming, setConfirming] = useState<(() => void) | null>(null);
+
+  const runNow = async (given?: Options, answered = false) => {
+    const opts = given ?? options;
     if (!utility.can_run) return notify(`${utility.name} is a view; there is nothing to run.`);
     if (noArchive) return notify(NO_ARCHIVE_WORDS, "warn", onOpenDisks && { label: "Archive and disks", run: onOpenDisks });
     if (running) return notify(`${utility.name} is already running; its progress is shown below.`);
-    const why = pane.check?.(options);
+    const why = pane.check?.(opts);
     if (why) return notify(why);
+    if (pane.Confirm && !answered) return setConfirming(() => () => void runNow(opts, true));
     if (starting.current) return;
     starting.current = true;
     try {
-      const id = await call("utilities/start_utility", { utility: utility.utility, options });
+      if (given) setOptions(given);
+      const id = await call("utilities/start_utility", { utility: utility.utility, options: opts });
       onStarted(await call("jobs/get_job", { job_id: id }));
       notify(`${utility.name} started. You can close this window; Photo Review shows its progress at the bottom.`, "done");
     } catch (e) {
@@ -237,12 +243,13 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
     }
   };
 
-  const schedule = () => {
+  const schedule = (answered = false) => {
     if (!utility.can_run) return notify(`${utility.name} is a view; there is nothing to schedule.`);
     if (!utility.can_schedule) return notify(`${utility.name} is never scheduled; it runs only when you run it.`);
     if (noArchive) return notify(NO_ARCHIVE_WORDS, "warn", onOpenDisks && { label: "Archive and disks", run: onOpenDisks });
     const why = pane.check?.(options);
     if (why) return notify(why);
+    if (pane.Confirm && !answered) return setConfirming(() => () => schedule(true));
     setScheduling(schedules[0] ?? "new");
   };
 
@@ -256,21 +263,21 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
   };
 
   const result = resultWords(job);
-  const problems = job && job.state !== "running" ? job.errors.slice(0, 20) : [];
+  const problems = job && job.state !== "running" && !pane.Report ? job.errors.slice(0, 20) : [];
   return (
     <div className="ut-pane">
       <div className="ut-title">
         <div>
           <h2>{utility.name}</h2>
-          <p className="muted">{utility.description}</p>
+          <Description text={utility.description} />
         </div>
         <div className="row-gap">
           {utility.utility !== "import_logs" && (
-            <button className="btn ut-icon-btn" onClick={schedule}>
+            <button className="btn ut-icon-btn" onClick={() => schedule()}>
               <Clock size={14} aria-hidden /> Schedule…
             </button>
           )}
-          {!pane.full && (
+          {!pane.full && !pane.Report && (
             <button className="btn primary ut-icon-btn" onClick={() => void runNow()}>
               <Play size={14} aria-hidden /> Run now
             </button>
@@ -290,6 +297,8 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
       )}
       {pane.full ? (
         pane.full({ selectedIds, openImportHistory: onOpenImportHistory, openImport: onOpenImport })
+      ) : pane.Report ? (
+        <pane.Report options={options} setOptions={setOptions} selectedIds={selectedIds} job={job} start={(o) => runNow(o)} onShowPhoto={onShowPhoto} />
       ) : (
         <>
           {pane.Settings && <pane.Settings options={options} setOptions={setOptions} selectedIds={selectedIds} />}
@@ -363,6 +372,17 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
           {schedules.length > 1 && <span className="muted"> · all of them under Schedules</span>}
         </dd>
       </dl>
+      {confirming && pane.Confirm && (
+        <pane.Confirm
+          options={options}
+          onCancel={() => setConfirming(null)}
+          onContinue={() => {
+            const go = confirming;
+            setConfirming(null);
+            go();
+          }}
+        />
+      )}
       {scheduling && (
         <ScheduleDialog
           utility={utility.utility}
@@ -377,6 +397,17 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
         />
       )}
     </div>
+  );
+}
+
+/** A utility's description; one that starts with "WARNING:" shows that word as a label (Apply rotations, CC-079). */
+function Description({ text }: { text: string }) {
+  const m = /^WARNING:\s*(.*)$/s.exec(text);
+  if (!m) return <p className="muted">{text}</p>;
+  return (
+    <p className="ut-desc-warning">
+      <strong className="ut-warning-label">WARNING:</strong> {m[1]}
+    </p>
   );
 }
 

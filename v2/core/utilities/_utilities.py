@@ -56,7 +56,8 @@ def shape(ctx: RequestContext, u: UtilityDef) -> dict[str, Any]:
             "feature": u.feature, "last_job_id": job["job_id"] if job else None,
             "last_run": (job["started"] or job["created"]) if job else None,
             "last_state": job["state"] if job else None,
-            "found_problems": bool(job and (job["errors"] or job["state"] == "failed"))}
+            "found_problems": bool(job and (job["errors"] or job["state"] == "failed"
+                                            or (job["result"] or {}).get("findings")))}   # CC-079: Check my library
 
 
 def list_utilities(ctx: RequestContext, group: Any, cursor: str | None, page_size: int | None) -> Page[Any]:

@@ -34,7 +34,7 @@ beforeEach(() => {
   schedules = [];
   utilities = [
     util("import_logs", "Import logs", "Import"),
-    util("check_archive", "Check the archive", "Archive maintenance", {
+    util("rebuild_thumbnails", "Rebuild thumbnails", "Archive maintenance", {
       last_job_id: 7, last_run: "2026-12-08T02:00:00Z", last_state: "succeeded", found_problems: true,
     }),
     util("rename_archive_files", "Rename archive files", "Archive maintenance", { has_preview: true }),
@@ -71,7 +71,7 @@ function show(extra: { start?: Utility["utility"]; onOpenImportHistory?: () => v
 
 describe("Utilities window", () => {
   it("lists the utilities in their groups, with the warning mark and the last run's problems", async () => {
-    show({ start: "check_archive" });
+    show({ start: "rebuild_thumbnails" });
     const list = await screen.findByRole("navigation", { name: "Utilities list" });
     expect(within(list).getByText("Archive maintenance")).toBeInTheDocument();
     expect(within(list).getByLabelText("The last run found problems")).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("Utilities window", () => {
     );
     render(
       <NoticeProvider>
-        <UtilitiesWindow start="check_archive" onShowPhoto={(id) => shown.push(id)} onOpenImportHistory={() => undefined} onClose={() => undefined} />
+        <UtilitiesWindow start="rebuild_thumbnails" onShowPhoto={(id) => shown.push(id)} onOpenImportHistory={() => undefined} onClose={() => undefined} />
       </NoticeProvider>,
     );
     expect(await screen.findByText("2009/11/26/a.jpg")).toBeInTheDocument();
@@ -151,10 +151,10 @@ describe("Utilities window", () => {
 
   it("a failed start is explained in plain words", async () => {
     engine.on("utilities/start_utility", () => {
-      throw new FakeError(412, "PRECONDITION_FAILED", "Check the archive cannot be started from here yet");
+      throw new FakeError(412, "PRECONDITION_FAILED", "Rebuild thumbnails cannot be started from here yet");
     });
-    show({ start: "check_archive" });
-    await screen.findByRole("heading", { name: "Check the archive" });
+    show({ start: "rebuild_thumbnails" });
+    await screen.findByRole("heading", { name: "Rebuild thumbnails" });
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
     expect(await screen.findByText(/cannot be started from here yet/)).toBeInTheDocument();
   });

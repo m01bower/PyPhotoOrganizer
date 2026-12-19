@@ -159,3 +159,22 @@ def test_originals_do_not_warn_once_a_turn_is_turned_back(lib, ctx):
     assert _preview_original(ctx, pid)["warnings"]
     lib.sql("UPDATE PhotoFields SET orientation = 6 WHERE photo_id = ?", (pid,))                # and back
     assert _preview_original(ctx, pid)["warnings"] == []
+
+
+def test_export_draws_a_turn_alone_and_a_straighten_alone_upright(lib, ctx, tmp_path):
+    """CC-079: Export always writes the photo upright, quarter turns and straightening drawn in, in the copy
+    only; the archive file is unchanged (Apply rotations is not needed to send a turned photo out)."""
+    turned, level = lib.photo("2019-06-14_10-00-01.jpg"), lib.photo("2019-06-14_10-00-02.jpg", seed="level")
+    for pid in (turned, level):
+        write_photo(lib.file(pid))
+    store_edits(lib.db, turned, edits=[])                                  # one turn right, nothing else
+    store_edits(lib.db, level, orientation=1, edits=[("straighten", {"angle": 4.0})])
+    before = {pid: sha(lib.file(pid)) for pid in (turned, level)}
+    for pid, folder in ((turned, "t"), (level, "s")):
+        assert checkout.preview_export(ctx, [pid])["sample"][0]["image_action"] == "copy_edited"
+        _export(ctx, lib, [pid], tmp_path / folder, mode="original")
+    with Image.open(tmp_path / "t" / "2019-06-14_10-00-01.jpg") as img:
+        assert img.size == (300, 400) and int(img.getexif().get(0x0112) or 1) == 1
+    with Image.open(tmp_path / "s" / "2019-06-14_10-00-02.jpg") as img:
+        assert img.size[0] < 400 and int(img.getexif().get(0x0112) or 1) == 1     # corners cut to stay rectangular
+    assert {pid: sha(lib.file(pid)) for pid in (turned, level)} == before

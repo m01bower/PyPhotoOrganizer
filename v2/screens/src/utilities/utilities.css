@@ -56,3 +56,34 @@
 .ut-title + .ut-facts, .ut-rule + .ut-facts { border-top: 0; padding-top: 0; }
 .ut-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border: 1.5px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
 .ut-empty p { margin: 0; color: var(--text-2); }
+/* Check my library (CC-079): big tick boxes and buttons, a report in plain words. */
+.cl-pane { display: flex; flex-direction: column; gap: 18px; }
+.cl-choices { display: flex; flex-direction: column; gap: 10px; }
+.cl-choice { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; font-size: 15px; }
+.cl-choice input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.cl-choice > span { display: flex; flex-direction: column; gap: 2px; }
+.cl-buttons { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.btn.cl-big { font-size: 16px; padding: 10px 22px; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.cl-report { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+.cl-all-good { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 22px; font-weight: 600; color: var(--green); }
+.cl-found { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 19px; font-weight: 600; color: var(--orange); }
+.cl-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cl-line { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.cl-line.all_good svg { color: var(--green); }
+.cl-line.found svg { color: var(--orange); }
+.cl-line.not_available svg { color: var(--muted); }
+.cl-findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.cl-finding { display: flex; gap: 16px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--orange); border-radius: var(--radius); background: var(--surface); font-size: 15px; }
+.cl-finding-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.cl-finding-buttons { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.btn.cl-fix { font-size: 15px; padding: 8px 18px; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+.cl-examples { color: var(--text-2); word-break: break-all; }
+.cl-what { color: var(--text); }
+.cl-fixing { color: var(--green); }
+/* Apply rotations in Advanced: the WARNING: label, and the window before it runs. */
+.ut-desc-warning { margin: 0; color: var(--text); }
+.ut-warning-label { color: var(--red, #c62828); letter-spacing: 0.02em; }
+.modal.ut-warning-dialog { width: min(620px, 94vw); }
+.ut-warning-body { display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45; }
+.ut-warning-body p { margin: 0; }
+.ut-warning-line { display: flex; align-items: center; gap: 8px; color: var(--red, #c62828); }

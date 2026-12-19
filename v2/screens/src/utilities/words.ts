@@ -70,6 +70,10 @@ export function resultWords(job: JobStatus | null): { text: string; tone: "fine"
     case "failed":
       return { text: `Failed: ${job.errors[0]?.reason ?? "see the job's log"}`, tone: "warn" };
     default: {
+      // Check my library (CC-079): its report, not its file count
+      const findings = Array.isArray(job.result?.findings) ? (job.result.findings as unknown[]).length : null;
+      if (findings != null)
+        return findings ? { text: `${findings.toLocaleString()} thing${findings === 1 ? "" : "s"} to look at`, tone: "warn" } : { text: "All good", tone: "fine" };
       const changed = typeof job.result?.changed === "number" ? (job.result.changed as number) : null;
       const checked = typeof job.result?.checked === "number" ? (job.result.checked as number) : null;
       if (checked != null && !changed) {

@@ -26,6 +26,7 @@ import { angleWords, inShape, outlineOnPicture, pictureToPhoto, printNotes, RATI
 import { changeWords, editWords, isNeutral, liveLook, proposed, signed, turnCrop } from "./engine";
 import { FitPicture, stageSize, useRoom, ZoomButtons, zoomStep } from "./Stage";
 import { Slider } from "./Slider";
+import { StraightenHelpButton, StraightenNote, useStraightenNote } from "./StraightenNote";
 import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { topWindowOpen } from "../state/keyScope";
@@ -269,9 +270,12 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   );
 
   /** Save one instruction's settings: add it, change it, or take it off when it is back at zero. */
+  const straightenNote = useStraightenNote();
+  const { firstTime: firstStraighten } = straightenNote;
   const save = useCallback(
     (kind: EditKind, params: Record<string, unknown>, label: string) => {
       const now = edits.find((e) => e.kind === kind);
+      if (kind === "straighten" && !isNeutral(kind, params)) firstStraighten();
       // Nothing to save (Straighten for me finding the angle already saved, a slider let go where it
       // was): the setting leaves the moving ones altogether, so the picture is the saved one again.
       if ((now && JSON.stringify({ ...now.params, ...params }) === JSON.stringify(now.params)) || (!now && isNeutral(kind, params))) {
@@ -282,7 +286,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       else if (now) void change(label, () => call("edits/update_edit", { photo_id: photoId, edit_id: now.edit_id, params }));
       else void change(label, () => call("edits/add_edit", { photo_ids: [photoId], edit: { kind, params } }));
     },
-    [edits, change, photoId],
+    [edits, change, photoId, firstStraighten],
   );
 
   const amount = (kind: EditKind): number => Number((draft[kind] ?? find(kind)?.params ?? {}).amount ?? 0);
@@ -1050,8 +1054,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
               <div className="box">
                 <div className="box-head">
                   <span className="box-title ed-box-title">Straighten</span>
+                  <StraightenHelpButton onClick={straightenNote.ask} />
                 </div>
                 <div className="box-body ed-col">
+                  {straightenNote.open && <StraightenNote onClose={straightenNote.close} />}
                   <Slider
                     label="Angle"
                     value={angle}

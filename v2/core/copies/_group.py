@@ -128,10 +128,13 @@ def _archive_shots(conn: sqlite3.Connection, db: Database, near: list[_Shot], wi
         f"SELECT photo_id, perceptual_hash, create_datetime, root_id, relative_path FROM UniquePhotos "
         f"WHERE perceptual_hash IS NOT NULL AND create_year IN ({','.join('?' * len(years))}) "
         f"ORDER BY photo_id, file_hash", years).fetchall()
-    shots: dict[int, _Shot] = {}
+    # Every revision's hash (CC-079): after Apply rotations the new file's pixels are turned or straightened,
+    # while a copy arriving later is most often the photo as it was; the prior revision keeps that hash.
+    shots: dict[tuple[int, int], _Shot] = {}
     for r in rows:
         taken = _when(r["create_datetime"])
-        if r["photo_id"] in own or r["photo_id"] in shots or taken is None:
+        key = (r["photo_id"], r["perceptual_hash"])
+        if r["photo_id"] in own or key in shots or taken is None:
             continue
         path = None
         if r["root_id"] is not None and r["relative_path"]:
@@ -139,7 +142,7 @@ def _archive_shots(conn: sqlite3.Connection, db: Database, near: list[_Shot], wi
                 path = storage.resolve(db, r["root_id"], r["relative_path"])
             except ServiceError:
                 path = None
-        shots[r["photo_id"]] = _Shot(r["photo_id"], r["perceptual_hash"], taken, True, path)
+        shots[key] = _Shot(r["photo_id"], r["perceptual_hash"], taken, True, path)
     return list(shots.values())
 
 
@@ -170,10 +173,10 @@ def _clusters(shots: list[_Shot], window: timedelta, threshold: int) -> list[lis
         for j in (i + 1 + close).tolist():
             if not (s.in_archive and shots[j].in_archive):
                 parent[root(j)] = root(i)
-    groups: dict[int, list[_Shot]] = {}
+    groups: dict[int, dict[int, _Shot]] = {}
     for i, s in enumerate(shots):
-        groups.setdefault(root(i), []).append(s)
-    return [g for g in groups.values() if len(g) > 1 and any(not s.in_archive for s in g)]
+        groups.setdefault(root(i), {}).setdefault(s.photo_id, s)      # a photo once, though it has two hashes
+    return [list(g.values()) for g in groups.values() if len(g) > 1 and any(not s.in_archive for s in g.values())]
 
 
 def _form_similar_groups(conn: sqlite3.Connection, db: Database, session_id: str) -> None:

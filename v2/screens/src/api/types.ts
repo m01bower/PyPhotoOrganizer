@@ -53,6 +53,7 @@ export type JobState = "queued" | "running" | "paused" | "cancelling" | "succeed
 export type JoinWord = "and" | "or";
 export type KeepReason = "best_own_date" | "most_metadata" | "only_copy" | "operator";
 export type KeepRule = "largest" | "best_quality" | "camera_date" | "most_details" | "preferred_folder" | "sharpest" | "operator";
+export type LibraryCheck = "files" | "in_files" | "live_photos" | "complete" | "counts";
 export type MediaKind = "photo" | "video";
 export type Membership = "hand_picked" | "filter";
 export type MergeKind = "duplicate_group" | "similar_group" | "sidecar_conflict";
@@ -84,7 +85,7 @@ export type SpecialKind = "delete_vault" | "prior_revision";
 export type TableAction = "copy" | "copy_with_photo_ids" | "convert_paths" | "must_be_empty" | "rebuilt" | "dropped";
 export type TargetType = "folder" | "meural" | "google_photos";
 export type TreeName = "library" | "needs_review" | "archive_folders" | "places" | "original_folders" | "ratings_colours" | "import_sessions";
-export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup";
+export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup" | "Advanced";
 export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
 export type WaterType = "blue_ocean" | "green_lake";
@@ -1362,6 +1363,13 @@ export interface LevelMove {
   from_level: number | null;
   to_level: number;
   count: number;
+}
+
+export interface LibraryFix {
+  finding_id: string;
+  done: boolean;
+  job_id: number | null;
+  message: string;
 }
 
 /** A holiday in the holidays library's catalogue. */
@@ -2835,8 +2843,10 @@ export interface ApiFunctions {
   "dates/preview_score_weights": { params: { weights: ScoreWeights }; result: WeightsPreview };
   /** Save new score weights (the whole set, as get_score_weights returns it) and rescore. */
   "dates/set_score_weights": { params: { weights: ScoreWeights }; result: ScoreWeightsSaved };
-  /** Read every archive file and compare it with the fingerprint taken at import (Check the archive utility). */
-  "dates/start_check_archive": { params: {  }; result: number };
+  /** Check my library (CC-079; Check the archive, CC-004 item 25, is its part "files"). */
+  "dates/start_check_archive": { params: { checks?: LibraryCheck[] | null }; result: number };
+  /** Fix it: mend one finding of a Check my library run, where the app can (CC-079). */
+  "dates/start_library_fix": { params: { job_id: number; finding_id: string }; result: LibraryFix };
   /** Score photos again under the current weights and rules: every photo not yet approved, or only one import session's, or only the photos given. */
   "dates/start_rescore": { params: { session_id?: string | null; photo_ids?: number[] | null }; result: number };
   /** Add one instruction to the end of each photo's list (key Q Quick Fix, or a tool in the edit view); a perspective crop goes first instead, in place of the straighten and any other crop (CC-049). */

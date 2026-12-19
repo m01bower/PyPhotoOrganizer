@@ -270,21 +270,76 @@ def start_rescore(ctx: RequestContext, session_id: SessionId | None = None,
     return _run.submit_rescore(ctx, session_id, photo_ids)
 
 
-@contract
-def start_check_archive(ctx: RequestContext) -> JobId:
-    """Read every archive file and compare it with the fingerprint taken at import (Check the archive utility).
+LibraryCheck = Literal["files", "in_files", "live_photos", "complete", "counts"]
+"""The parts of Check my library (CC-079): Files are safe, Your changes are in the files, Live Photos
+are paired, Nothing missing nothing extra, Counts agree."""
 
-    Why: disk errors and other programs can change or remove archive files
-    unseen; the Utilities window runs this now or on a schedule (CC-004 item 25).
-    Outcome: a pausable, resumable check_archive job that changes nothing. Its
-    result is a BatchResult (changed 0) whose failed lists each photo whose
-    file is missing (NOT_FOUND), differs from its file_hash (CONFLICT) or
-    sits on a disk with no location here (PRECONDITION_FAILED), plus the
-    totals checked, missing, changed and unreachable.
-    Errors: CONFLICT (a check is already running).
+
+class LibraryFinding(TypedDict):
+    """One thing Check my library found, in plain words (CC-079)."""
+    finding_id: str                 # unique in its run, for start_library_fix
+    check: LibraryCheck
+    kind: str                       # disk_not_connected, disk_unknown, missing_files, changed_files, unreadable_files,
+                                    # changes_waiting, dates_not_sent, titles_not_sent, file_date_differs,
+                                    # file_tags_differs, file_title_differs, extra_files, counts_disagree, or a
+                                    # Live Photos module's own
+    title: str                      # "289 photos have changes waiting to be written into the files"
+    detail: str
+    count: int
+    photo_ids: list[PhotoId]        # the photos it is about (at most 50,000), [] when it is not about photos
+    examples: list[str]             # up to 5 files or lines, to show
+    fix: str | None                 # the Fix it button's words; None when the app cannot fix it
+    what_to_do: str | None          # plain words when it cannot
+
+
+class LibraryCheckLine(TypedDict):
+    """One part's line in the report."""
+    check: LibraryCheck
+    name: str
+    outcome: Literal["all_good", "found", "not_available"]
+    summary: str
+
+
+class LibraryFix(TypedDict):
+    finding_id: str
+    done: bool
+    job_id: JobId | None            # the job Fix it started, if any
+    message: str
+
+
+@contract
+def start_check_archive(ctx: RequestContext, checks: list[LibraryCheck] | None = None) -> JobId:
+    """Check my library (CC-079; Check the archive, CC-004 item 25, is its part "files").
+
+    Why: the operator asks one question, "is my library all right?", now or on a schedule.
+    Outcome: a pausable, resumable check_archive job that changes nothing, running the parts
+    given (None: all, in the order of LibraryCheck). Its result keeps the BatchResult (changed 0;
+    failed lists each photo whose file is missing, NOT_FOUND, or differs from its file_hash,
+    CONFLICT) and the totals checked, missing, changed_files and unreachable, and adds checks
+    (list[LibraryCheckLine]), findings (list[LibraryFinding]) and all_good. A disk that is not
+    connected, or that this computer has no location for, is one finding; its files are counted
+    unreachable and not listed one by one.
+    Errors: CONFLICT (a check is already running), INVALID_INPUT (an unknown part, or none).
     """
     from core.dates import _check
-    return _check.start(ctx)
+    return _check.start(ctx, checks)
+
+
+@contract
+def start_library_fix(ctx: RequestContext, job_id: JobId, finding_id: str) -> LibraryFix:
+    """Fix it: mend one finding of a Check my library run, where the app can (CC-079).
+
+    Why: the report says what is wrong; where the app can mend it, one button does.
+    Outcome: changes waiting, accepted dates and titles never sent, and files that do not hold
+    the library's date, tags or title are queued and written into the files (the file writer's
+    queue and write job); album counts are worked out again (Refresh filter albums). Returns the
+    job started and what it does, in plain words.
+    Errors: NOT_FOUND (job or finding), INVALID_INPUT (not a Check my library run),
+    PRECONDITION_FAILED (the app cannot fix this one: the message says what to do),
+    NOT_AVAILABLE (writing into files is switched off), and the write job's own errors.
+    """
+    from core.dates import _library
+    return _library.fix(ctx, job_id, finding_id)  # type: ignore[return-value]
 
 
 @contract

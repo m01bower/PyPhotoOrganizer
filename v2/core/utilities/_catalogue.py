@@ -18,7 +18,7 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 
-GROUPS = ("Import", "Archive maintenance", "Dates and places", "Export and backup")
+GROUPS = ("Import", "Archive maintenance", "Dates and places", "Export and backup", "Advanced")
 
 Start = Callable[[RequestContext, dict[str, Any]], int]
 
@@ -54,7 +54,7 @@ def _watched_folders(ctx: RequestContext, o: dict[str, Any]) -> int:
 
 def _check_archive(ctx: RequestContext, o: dict[str, Any]) -> int:
     import core.dates.service as dates
-    return dates.start_check_archive(ctx)
+    return dates.start_check_archive(ctx, o.get("checks"))
 
 
 def _refresh_filter_albums(ctx: RequestContext, o: dict[str, Any]) -> int:
@@ -144,10 +144,10 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                _watched_folders, job_types=("auto_import",)),
     UtilityDef("import_logs", "Import logs", "Import", "C1 Import",
                "Every import's log and totals.", None, can_schedule=False),
-    UtilityDef("check_archive", "Check the archive", "Archive maintenance", "C3 Archive",
-               "Reads every file and compares it with the fingerprint taken at import, to catch disk errors "
-               "and files changed or removed by another program.",
-               _check_archive, job_types=("check_archive",)),
+    UtilityDef("check_archive", "Check my library", "Archive maintenance", "C3 Archive",
+               "Checks that your files are safe, that your changes are in the files, that nothing is missing "
+               "and that the counts agree. It only looks; where it finds something, Fix it mends what the app can.",
+               _check_archive, ("checks",), ("check_archive",)),
     UtilityDef("find_similar", "Find similar photos", "Archive maintenance", "L4 Similar photos",
                "Groups bursts and near-copies across the archive, a date range or a selection. Missing "
                "fingerprints are worked out first.",
@@ -157,9 +157,6 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                "Gives every archived file a name from the current naming template. Runs in the background; "
                "it can be paused and carries on after a restart.",
                _rename, (), ("rename_archive_files",), has_preview=True),
-    UtilityDef("apply_rotations", "Apply rotations", "Archive maintenance", "C12 Edits",
-               "Writes stored turns and straightenings into the files, keeping each prior file.",
-               _rotations, ("kinds", "photo_ids"), ("apply_rotations",), has_preview=True),
     UtilityDef("rebuild_thumbnails", "Rebuild thumbnails", "Archive maintenance", "C7 Thumbnails and images",
                "Makes every thumbnail again.", _thumbnails, ("photo_ids",), ("rebuild_thumbnails",)),
     UtilityDef("purge_audit", "Purge audit history", "Archive maintenance", "C13 Change audit",
@@ -181,6 +178,9 @@ CATALOGUE: tuple[UtilityDef, ...] = (
     UtilityDef("refresh_all_exports", "Refresh all exports", "Export and backup", "L1 Album export",
                "Refreshes every exported album. Manual only: the export folder is loaded by hand.",
                _exports, (), ("export_album", "rebuild_album"), can_schedule=False, has_preview=True),
+    UtilityDef("apply_rotations", "Apply rotations", "Advanced", "C12 Edits",
+               "WARNING: Makes a new copy of each photo with the turn drawn in. Most people never need this.",
+               _rotations, ("kinds", "photo_ids"), ("apply_rotations",), has_preview=True),
 )
 
 BY_KEY: dict[str, UtilityDef] = {u.key: u for u in CATALOGUE}
