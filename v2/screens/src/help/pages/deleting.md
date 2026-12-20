@@ -17,9 +17,11 @@ If no photo has the red X, the `Delete` key offers to mark the photos you chose 
 
 ## In the delete vault
 
+The number on the sidebar's **Review › Trash** line counts both parts together; the words under it say how many are marked to delete and how many are deleted already (you can bring those back).
+
 The sidebar's **Review › Trash › Delete vault** opens Trash at **In the delete vault**: every photo in the vault, with why and when it was deleted. Photos also come here when you **Reject** them in Waiting for approval, settle duplicates, or send them to Trash in Compare side by side.
 
-- **Restore** brings the ticked photos back to their date folders, with their albums, tags and marks.
+- **Restore** brings the ticked photos back to their date folders, with their albums, tags and marks. A photo you rejected before it was approved goes back to **Waiting for approval**, as it was, not into the archive.
 - **Erase … for good…** removes the ticked photos' files; **Empty the vault…** erases every file in it. Both ask you twice. Erased files cannot be brought back, but the app keeps their records, so it can recognise a photo if it turns up again. They stay in the list under **Erased files**, which you can open.
 - **Erase and forget completely…** removes the ticked photos' files and every record of them: albums, tags, marks and history. They leave the list. If one is imported again it comes back as a new photo. Erased records can be forgotten too: open **Erased files** and tick them.
 

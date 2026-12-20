@@ -125,7 +125,7 @@ export function ScheduleDialog({ utility, name, options, existing, onDone, onClo
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On
         </label>
         <p className="muted">
-          {scheduleWords(when)}. Scheduled utilities run one at a time, even when Photo Review is closed, with the settings chosen now.
+          {scheduleWords(when)}. Scheduled utilities run one at a time, even when the app&apos;s window is closed, with the settings chosen now.
         </p>
       </div>
     </Modal>

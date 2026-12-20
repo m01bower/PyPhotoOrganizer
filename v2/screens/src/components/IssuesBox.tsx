@@ -8,6 +8,7 @@
 import { Check, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
+import { dateSourceWords } from "../api/dateWords";
 import { issueSeriousness, issueWords, plainDate, sortIssues, standInLine, UNKNOWN_WORDS } from "../api/filters";
 import type { DateAnswer, DateFlag, DateReview, DateUnknown, PhotoDetail, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
@@ -18,6 +19,7 @@ import { IPhoneIssue } from "./IPhoneIssue";
 import { SidecarIssue } from "./SidecarIssue";
 import { openStack } from "../similar/stacks";
 import { waitingLevel } from "./PhotoCell";
+import { photoStore } from "../state/photoStore";
 
 export const DATE_ISSUES = new Set([
   "no_date", "partial_date", "dates_disagree", "before_1900", "midnight", "lone_date", "batch_stamped_time",
@@ -119,7 +121,7 @@ export function enteredAnswer(unit: Unit, value: string): DateAnswer | null {
 }
 
 export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: SingleProps) {
-  const { fail, notify } = useNotices();
+  const { fail, notify, forgetUndo } = useNotices();
   const issues = sortIssues(detail.issues);
   const id = detail.summary.photo_id;
   const [shown, setShown] = useState<string | null>(null);
@@ -212,7 +214,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
             className="btn"
             onClick={async () => {
               try {
-                await call("review/undo_last_decision", {});
+                await call("review/undo_last_decision", { photo_ids: [id] });
+                forgetUndo(`date.${id}`); // taken back here, so never twice
                 setFixed(null);
                 onChanged([id]);
                 notify("Undone", "info");
@@ -271,8 +274,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
       // The box goes once the date is settled; the confirmation and its Undo stay in the notices.
       notify(words, "done", {
         label: "Undo",
-        run: () => void call("review/undo_last_decision", {}).then(() => onChanged([id]), (e) => fail(e, "Undo")),
-      });
+        run: () => call("review/undo_last_decision", { photo_ids: [id] }).then(() => onChanged([id])),
+      }, { key: `date.${id}` });
       onChanged([id]);
     } catch (e) {
       fail(e, "Fixing the date");
@@ -338,7 +341,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
                       <input type="radio" name={`ans-${id}`} checked={choice === `a${i}`} onChange={() => setChoice(`a${i}`)} />
                       <span className="answer-text">
                         <strong>{takenWords(a.date)}</strong>
-                        <span className="muted">{a.label}</span>
+                        <span className="muted">{dateSourceWords(a.label)}</span>
                       </span>
                       {a.is_suggestion && <span className="tag-suggested">Suggested</span>}
                       {flag && <span className="tag-flag">{flag}</span>}
@@ -350,7 +353,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
                   <span className="answer-text">
                     <strong>Another date</strong>
                   </span>
-                  {choice !== "other" && <span className="answer-hint">Day, month or year</span>}
+                  {choice !== "other" && <span className="answer-hint">Day, month, year or unknown</span>}
                 </label>
                 {choice === "other" && (
                   <DatePicker
@@ -440,6 +443,16 @@ export function suggestedWords(changed: number, failed: { reason: string }[]): s
   return words.join(" ");
 }
 
+/** How many of the chosen photos have an issue: only the first 100 are looked into for their kinds, so with more
+ * the photos' own marks are counted. */
+function issuesCount(ids: number[], looked: number): number {
+  if (ids.length <= 100) return looked;
+  return ids.filter((id) => {
+    const p = photoStore.get(id);
+    return !!p && (p.has_issue || waitingLevel(p) !== null);
+  }).length;
+}
+
 /** Several photos selected: each kind of issue counted, and the suggested dates applied at once. */
 export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
   const { fail, notify } = useNotices();
@@ -484,7 +497,7 @@ export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
       <div className="issues-head">
         <span className="issues-count">
           <TriangleAlert size={15} strokeWidth={2.2} aria-hidden="true" />
-          {counts.withIssues.length} of {ids.length} photos have issues
+          {issuesCount(ids, counts.withIssues.length).toLocaleString()} of {ids.length.toLocaleString()} photos have issues
         </span>
       </div>
       <ul className="issues-counts">
@@ -520,7 +533,7 @@ export function IssuesSummary({ ids, onChanged, refresh = 0 }: ManyProps) {
               suggestedWords(r.changed, r.failed),
               r.changed ? "done" : "info",
               r.changed
-                ? { label: "Undo", run: () => void call("review/undo_last_decision", {}).then(() => onChanged(dated)).catch((e) => fail(e, "Undo")) }
+                ? { label: "Undo", run: () => call("review/undo_last_decision", { photo_ids: dated }).then(() => onChanged(dated)) }
                 : undefined,
             );
             onChanged(dated);

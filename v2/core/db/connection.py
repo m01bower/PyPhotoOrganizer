@@ -111,6 +111,7 @@ class Database:
 
     def __init__(self, path: str | os.PathLike[str]):
         self.path = Path(path)
+        self.version_copy_problem: str | None = None      # why no safety copy for a new version could be made
         self._local = threading.local()
 
     # -- connections -------------------------------------------------------
@@ -255,6 +256,8 @@ def create_database(path: str | os.PathLike[str], *, database_name: str = "Photo
     conn = db.connection()
     conn.executescript(_schema_sql())
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    from core.db import safety_copy
+    safety_copy.note_build(conn)                           # made by this build: nothing to copy at its first start
     now = utc_now()
     def first_rows(c: sqlite3.Connection) -> None:
         c.execute("INSERT INTO DatabaseMetadata (id, database_name, created_date, last_used_date, schema_version) "
@@ -265,13 +268,16 @@ def create_database(path: str | os.PathLike[str], *, database_name: str = "Photo
     return db
 
 
-def open_database(path: str | os.PathLike[str]) -> Database:
+def open_database(path: str | os.PathLike[str], *, copy_for_new_version: bool = False) -> Database:
     """Open an existing version 2 database.
 
     Refuses a network share, a missing file (NOT_FOUND) and a database made by
     today's app or by another schema version (PRECONDITION_FAILED: run the
     migration tool). An earlier version 2 schema is upgraded in place first, after a checked safety copy
     (safety_copy.py); when that copy cannot be made the database is left as it is (EXTERNAL_FAILED).
+    copy_for_new_version (the app opening its library): the first time this build of the app opens the database
+    a safety copy is made too, whatever the schema. When it cannot be made the database opens all the same and
+    version_copy_problem says why (CC-091).
     """
     p = Path(path)
     if _looks_like_network_share(p):
@@ -284,8 +290,11 @@ def open_database(path: str | os.PathLike[str]) -> Database:
         _writable(p)          # before anything opens it for writing (WAL makes files beside it)
     db = Database(p)
     version = db.query_one("PRAGMA user_version")[0]
-    if version in _UPGRADES:
+    before_upgrade = version in _UPGRADES
+    if before_upgrade:
         _safety_copy(db, version)
+    elif copy_for_new_version and version == SCHEMA_VERSION:
+        _version_copy(db)
     while version in _UPGRADES:
         _UPGRADES[version](db.connection())
         before, version = version, db.query_one("PRAGMA user_version")[0]
@@ -296,6 +305,9 @@ def open_database(path: str | os.PathLike[str]) -> Database:
         raise ServiceError(ErrorCode.PRECONDITION_FAILED,
                            "this database is not a version 2 database; run the migration tool first",
                            {"found_version": version, "expected_version": SCHEMA_VERSION})
+    if copy_for_new_version and before_upgrade:
+        from core.db import safety_copy
+        safety_copy.note_build(db.connection())            # the copy made before the upgrade is this build's
     return db
 
 
@@ -342,6 +354,15 @@ def _safety_copy(db: Database, version: int) -> None:
         db.close()
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, SAFETY_COPY_FAILED.format(reason=exc),
                            {"found_version": version, "expected_version": SCHEMA_VERSION}) from exc
+
+
+def _version_copy(db: Database) -> None:
+    """The safety copy for a new version of the app (safety_copy.before_new_version); never stops the opening."""
+    from core.db import safety_copy
+    try:
+        safety_copy.before_new_version(db.connection(), db.path)
+    except (safety_copy.CopyFailed, sqlite3.Error, OSError) as exc:
+        db.version_copy_problem = str(exc)
 
 
 def _schema_part(table: str) -> tuple[str, list[str]]:

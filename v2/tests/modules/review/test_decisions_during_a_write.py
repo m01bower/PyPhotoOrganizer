@@ -9,7 +9,6 @@ decision; then the write goes on. Synthetic files only, the real engine on a thr
 from __future__ import annotations
 
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -77,8 +76,7 @@ def _settle(ctx: RequestContext) -> None:
 def _race(ctx: RequestContext, monkeypatch: Any, pid: int, decide: Callable[[], Any]) -> Any:
     """Start a write of pid, hold it inside ExifTool, make the decision, let the write go on."""
     held = Held(monkeypatch, pid)
-    time.sleep(1.1)              # the private Written time differs from the import's write: a new file, a new hash
-    fw.run_queue_writes(ctx, [pid], ["photo_id", "original_folder"])     # as the import's own write
+    ratings.set_colour_label(ctx, [pid], "Green")      # something the file does not hold yet, so it is written
     assert held.entered.wait(60)
     before = _current(pid)["file_hash"]
     out: list[Any] = []

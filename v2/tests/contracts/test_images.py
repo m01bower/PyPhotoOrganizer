@@ -129,3 +129,11 @@ def test_all_file_information_reads_every_field(impl, ctx):    # CC-072
     if video["from_file"] and impl == "real":
         assert "QuickTime" in {g["family"] for g in video["groups"]}
     assert _code(images.get_file_info, ctx, 999_999) is ErrorCode.NOT_FOUND
+
+
+def test_the_live_photo_check_gives_findings_for_check_my_library(impl, ctx):    # CC-084
+    found = images.run_check_live_photo_pairs(ctx)
+    assert isinstance(found, list)
+    for f in found:
+        assert set(f) == {"finding_id", "kind", "title", "detail", "count", "photo_ids", "examples", "fix", "what_to_do"}
+        assert f["fix"] is not None or f["what_to_do"]

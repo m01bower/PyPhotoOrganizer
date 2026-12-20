@@ -45,7 +45,7 @@ export function useCorrectDates(onChanged: (ids: number[]) => void) {
         words.join(" "),
         r.changed ? "done" : "info",
         r.changed
-          ? { label: "Undo", run: () => void call("review/undo_last_decision", {}).then(() => onChanged(ids), (e) => fail(e, "Undo")) }
+          ? { label: "Undo", run: () => call("review/undo_last_decision", { photo_ids: ids }).then(() => onChanged(ids)) }
           : undefined,
       );
       return true;
@@ -71,7 +71,7 @@ export function useDateUnknown(onChanged: (ids: number[]) => void) {
         said.join(" "),
         r.changed ? "done" : "info",
         r.changed
-          ? { label: "Undo", run: () => void call("review/undo_last_decision", {}).then(() => onChanged(ids), (e) => fail(e, "Undo")) }
+          ? { label: "Undo", run: () => call("review/undo_last_decision", { photo_ids: ids }).then(() => onChanged(ids)) }
           : undefined,
       );
       return true;

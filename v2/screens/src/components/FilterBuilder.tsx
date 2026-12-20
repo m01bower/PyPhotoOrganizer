@@ -6,11 +6,13 @@
  * groups built so far, with "and"/"or" switchable between rules and Add a group for bracketed sets.
  * useFilterPreview gives the plain-English sentence and the live photo count.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Pin, Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { RULE_WORDS, SECTIONS, combineFilters, makeFilter, ruleWords } from "../api/filters";
+import { RULE_WORDS, SECTIONS, combineFilters, makeFilter, ruleWords, sectionsFor } from "../api/filters";
 import type { Filter, FilterGroup, FilterItem, FilterRule, RuleKind } from "../api/types";
+import { useFeatures } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
 import { FilterLine } from "./FilterLine";
 import "./filter.css";
@@ -104,11 +106,12 @@ export function FilterBuilder({ value, onChange, find = "" }: {
   const [folded, setFolded] = useState<string[]>([]);
   const [shortcuts, setShortcuts] = useState<string[]>([]);
 
+  const settingsVersion = useLibraryVersion("settings");
   useEffect(() => {
     call("filters/get_filter_bar_shortcuts", {})
       .then((b) => setShortcuts(b.shortcuts))
       .catch(() => setShortcuts([]));
-  }, []);
+  }, [settingsVersion]);
 
   // Cleared: new rules go to the top again.
   const empty = value.root.items.length === 0;
@@ -166,12 +169,13 @@ export function FilterBuilder({ value, onChange, find = "" }: {
     return count;
   }, [value]);
 
+  const on = useFeatures();
   const words = find.trim().toLowerCase();
 
   return (
     <div className="filter-body">
       <div className="filter-left">
-        {SECTIONS.map((sec) => {
+        {sectionsFor(on).map((sec) => {
           const kinds = sec.kinds.filter((k) => !words || RULE_WORDS[k].toLowerCase().includes(words) || sec.title.toLowerCase().includes(words));
           if (!kinds.length) return null;
           const pinId = `section:${sec.key}`;

@@ -44,6 +44,17 @@ def test_photos_in_review_are_left_out_unless_asked(impl, ctx):
     assert len(first["items"]) == 10 and first["next_cursor"] and not set(ids(first)) & set(ids(second))
 
 
+def test_what_a_filter_leaves_out_for_review_is_counted(impl, ctx):      # CC-091
+    """A search found 17 of 40 photos and did not say that 23 were in Needs review."""
+    for f in (None, flt(group(rule("years", years=[2022]))), flt(group(rule("favourite"), negate=True))):
+        left = filters.get_review_counts(ctx, f)
+        with_them = {**(f or flt(group())), "include_in_review": True}
+        assert left["in_review"] + left["waiting"] == \
+            filters.list_photos(ctx, with_them)["total"] - filters.list_photos(ctx, f)["total"]
+        assert filters.get_review_counts(ctx, with_them) == {"in_review": 0, "waiting": 0}
+    assert filters.get_review_counts(ctx) == {"in_review": 16, "waiting": 8}
+
+
 def test_and_binds_tighter_than_or(impl, ctx):
     # favourite OR (2022 AND red X); left to right would give only 24 and 25
     f = flt(group(rule("favourite"), rule("years", years=[2022]), rule("red_x"), joins=["and", "or", "and"]))
@@ -179,7 +190,7 @@ def test_changing_a_saved_filter_never_changes_an_album(impl, ctx):
 
 def test_plain_words_search(impl, ctx):
     found = filters.find_photos(ctx, "Italy 2019 sunset")
-    assert [c["label"] for c in found["chips"]] == ["Place: Italy", "Taken in 2019", "Title, caption or tag: sunset"]
+    assert [c["label"] for c in found["chips"]] == ["Place: Italy", "Taken in 2019", "Anywhere: sunset"]
     assert found["photos"]["total"] == 0
     assert filters.find_photos(ctx, "venice")["photos"]["total"] == 13     # 14, less photo 20 in review
     s = filters.find_search_suggestions(ctx, "ven")["items"]
@@ -190,6 +201,28 @@ def test_plain_words_search(impl, ctx):
     with pytest.raises(ServiceError) as e:
         filters.find_photos(ctx, "  ")
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+@pytest.mark.parametrize("typed, chip", [
+    ("eos", "Camera: EOS 80D"), ("canon", "Camera: EOS 80D"), ("iphone", "Camera: iPhone 13"), ("2022", "Taken in 2022"),
+    ("May 2022", "Taken in May 2022"), ("2022 may", "Taken in May 2022"), ("venice", "Place: Venice"),
+    ("ven", "Anywhere: ven"), ("2022-05-02-09", "Anywhere: 2022-05-02-09")])
+def test_enter_finds_what_the_first_suggestion_says(impl, ctx, typed, chip):
+    """CC-090: the search box and its list agree; a part of a name, a month with a year and a file name are found."""
+    found = filters.find_photos(ctx, typed)
+    label = lambda x: x["label"].replace("Canon EOS", "EOS")  # noqa: E731 - the stand-in's camera has its maker's name
+    assert [label(c) for c in found["chips"]] == [chip]
+    assert found["photos"]["total"] > 0
+    first = filters.find_search_suggestions(ctx, typed)["items"][0]
+    assert (label(first), first["count"]) == (chip, found["photos"]["total"])
+    assert filters.list_photos(ctx, flt(group(first["rule"])))["total"] == first["count"]
+
+
+def test_a_month_and_a_part_of_a_camera_join(impl, ctx):
+    both = filters.find_photos(ctx, "May 2022, iphone")
+    assert [c["label"] for c in both["chips"]] == ["Taken in May 2022", "Camera: iPhone 13"]
+    assert both["photos"]["total"] == 13
+    assert filters.find_photos(ctx, "June 2019 iphone")["photos"]["total"] == 0
 
 
 def test_sidebar_trees_and_node_filters(impl, ctx):

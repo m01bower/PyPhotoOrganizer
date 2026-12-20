@@ -7,7 +7,7 @@
  */
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -23,13 +23,14 @@ export function BackToPhotos({ onBack, label = "Back to photos", esc = false, es
   /** Show the Esc key on the button (the window's own Esc already goes back). */
   escHint?: boolean;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
   const back = useRef(onBack);
   back.current = onBack;
   useEffect(() => {
     if (!esc) return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || isTyping(e.target)) return;
-      if (topWindowOpen() || document.querySelector(".modal-back, .popover, .large-view")) return;
+      if (windowOver(button.current)) return;
       e.preventDefault();
       back.current();
     };
@@ -37,7 +38,7 @@ export function BackToPhotos({ onBack, label = "Back to photos", esc = false, es
     return () => window.removeEventListener("keydown", key);
   }, [esc]);
   return (
-    <button type="button" className="btn back-to-photos" onClick={onBack}>
+    <button type="button" ref={button} className="btn back-to-photos" onClick={onBack}>
       <ArrowLeft size={20} aria-hidden="true" />
       {label}
       {escHint && <span className="kbd">Esc</span>}

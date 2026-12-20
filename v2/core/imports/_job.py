@@ -19,6 +19,7 @@ rest of the import carries on.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -40,7 +41,7 @@ from core.imports.service import ImportRequest
 import core.edits.service as edits
 import core.images.service as images
 import core.merge.service as merge
-from core.shared import audit_route, exiftool, runtime, storage
+from core.shared import audit_route, damage, exiftool, runtime, storage
 from core.shared import workers as step_pool
 from core.shared.jobs import JobHandle
 
@@ -547,6 +548,28 @@ def _reset_files(ctx: RequestContext, session_id: str, file_ids: list[int], whic
     return failures
 
 
+def _open_folders(ctx: RequestContext, session_id: str, file_ids: list[int]) -> tuple[list[int], list[Failure]]:
+    """Try again on folders that could not be opened (CC-089): one that opens now is read like the rest of the
+    import, and its own line goes. Returns the other files' IDs and the folders that still do not open."""
+    db = runtime.db()
+    rows = {r["id"]: r for r in db.query(
+        f"SELECT id, source_path FROM ImportStaging WHERE session_id = ? AND original_filename LIKE '%{_scan.FOLDER_MARK}' "
+        f"AND problem IS NOT NULL AND id IN ({','.join('?' * len(file_ids)) or 'NULL'})", (session_id, *file_ids))}
+    root_id, failures = _query.session_root(session_id), []
+    root = _sources.location(root_id)
+    opts = _scan.WalkOptions.make(bool(_query.session_row(session_id)["skip_videos"]), True, None)
+    for fid, row in rows.items():
+        folder = Path(row["source_path"])
+        try:
+            os.scandir(folder).close()
+        except OSError as exc:
+            failures.append(Failure(id=fid, code=str(ErrorCode.EXTERNAL_FAILED), reason=damage.why(exc)))
+            continue
+        db.write(lambda c, f=fid: c.execute("DELETE FROM ImportStaging WHERE id = ?", (f,)))
+        _scan.write_plan(session_id, root_id, root or folder, _scan.walk(folder, opts))
+    return [f for f in file_ids if f not in rows], failures
+
+
 def _handle_retry(job: JobHandle) -> dict[str, Any] | None:
     p = job.params
     sid = p["session_id"]
@@ -554,7 +577,8 @@ def _handle_retry(job: JobHandle) -> dict[str, Any] | None:
     cp = job.checkpoint or {}
     if "stage" not in cp:
         _query.session_row(sid)
-        run.failed = _reset_files(job.ctx, sid, p["file_ids"], p["which"])
+        files, shut = _open_folders(job.ctx, sid, p["file_ids"]) if p["which"] == "failed" else (p["file_ids"], [])
+        run.failed = shut + _reset_files(job.ctx, sid, files, p["which"])
         _query.set_session_status(sid, "running", job_id=job.job_id)
         run.checkpoint(stage="read")
     params = {"speed": _query.session_row(sid)["import_speed"] or "normal"}

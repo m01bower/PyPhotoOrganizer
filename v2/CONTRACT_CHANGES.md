@@ -2302,3 +2302,231 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: backup, storage, imports, albumexport, checkout; every screen that chooses a folder.
   Help: utilities.md, where-kept.md; Spec 7.
 - Status: done (this commit).
+
+### CC-084 · What a tester found in a real import: tags from files, the next write run, Live Photos in Check my library, undated scans, Date unknown in every review list, an Original export known again
+- Asked by: the operator's test round through the orchestrator, 2026-12-19. Built by a builder acting for the
+  architect. No schema change. No spec rule changed: each item makes the code do what Spec 3 says.
+- Tags, stars, labels and favourites at import (merge, C4). Spec 3 stores them "with origin imported"; a new photo got
+  none (only an archived photo that met another copy did). The merge step (core/merge/_imported.py) now gives the
+  photo its settled tags, stars, colour label (Red, Yellow, Green, Blue, Purple; other programs' own label words are
+  not a colour) and favourite at once, also while it waits for approval. What the kept file holds already counts as
+  written; what came from a sidecar or another copy, and nested tags, are written into the file. Photos imported
+  before get theirs at engine start, in the background, once (core/merge/jobs.py start_catch_up, from
+  runtime.start_catch_ups); a tag or mark a person gave or took off is never changed. Favourites: Takeout's
+  Favorited, Picasa's star, XMP Favorite/Favourite/Pick; Picasa's keywords line is split at its commas.
+- The next write run really happens (filewriter, C6). run_queue_writes' small changes made while a write job was active
+  stayed waiting until Run now or the schedule. They are noted and written by a job that starts when the active one
+  ends (done or cancelled; a paused one keeps them). Asked for by a job (an import, batch by batch), more than the
+  immediate-write limit together is a big batch and waits as Spec 3 says. At engine start up to that limit of waiting
+  photos are written. A write job interrupted by a stop resumes; shared jobs: a resumable job still queued when the
+  app was killed starts again at the next start instead of blocking its kind for ever.
+- images, new, engine-only: `run_check_live_photo_pairs(ctx) -> list[LiveFinding]`; LiveFinding is dates'
+  LibraryFinding without check. Kinds live_motion_alone (a Live Photo's short video whose photo was never imported),
+  live_video_missing and live_photo_missing (one half in the delete vault or gone). dates' Check my library calls it:
+  the part "Live Photos are paired" no longer says "Not available yet". Stand-in: [].
+- A date that is only a limit is never the filed date (archive, C5). Spec 3, No date at all: a file date that looks like
+  a copy date (shared by most files of its folder, or scan details) sends the photo to 0000/00/00. Such photos were
+  scored right (Level 5, "taken before") but filed, named and grouped under the copy date. They are now filed undated
+  (create_datetime, taken_local, date_source and date_precision NULL); the limit stays in the Needs review row.
+  A file date that stands on its own (few files of the folder share it) is still the suggested date, Level 3, as the
+  spec says. Photos filed before this change keep their folder until they are given a date.
+- Screens: a limit is shown under a photo in Needs review as "before 20 Dec 2026", not as the date it will get.
+- Screens: Needs review's date entry (Quick review, Needs review, Problems, No idea, Before 1900, Spot-check) offers
+  **Date unknown** with "About when?" and calls review/set_date_unknown for the ticked photos (CC-082 said "the date
+  choice everywhere"). **There is no date** stays its own answer (group "No date"), as Spec 3 says.
+- An Original export changed in another program (CC-080). It is byte for byte the archive file, which said only its
+  PhotoID, so a brightened copy was taken for a new photo. The write job now also writes XMP-pyphoto LibraryID into
+  archive files (the library's ID is given then if it has none). This replaces CC-080's "carries none": a
+  byte-for-byte copy carries PhotoID and LibraryID, without Exported. The rest is as CC-080: kept as Edited elsewhere,
+  offered as a new version. Archive files last written before this change name the library after their next write.
+- Tests: tests/modules/merge/test_imported_marks.py, tests/modules/filewriter/test_next_run.py,
+  tests/modules/archive/test_undated_filing.py, tests/modules/images/test_live_photos.py,
+  tests/modules/checkout/test_birth_certificate.py, tests/contracts/test_images.py; Vitest review/review.test.tsx.
+- Who is affected: merge (C4), filewriter (C6), archive (C5), images (C7), dates (C3), shared jobs, Needs review.
+
+### CC-085 · An import's counts are photos, a Live Photo once; its own smallest file size is used; "Wait for my approval"
+- Asked by: the operator through the orchestrator, 2026-12-19 (a tester ran the built app). Built by the import and
+  settings builder, acting for the architect.
+- Why: the sidebar said 14 photos waiting and the page 15, and approving 11 answered 12: CC-075 left Live Photo clips
+  out of the waiting lists but not out of an import's totals or the approve job's result. "Skip files smaller than"
+  was recorded with the import and never read by the photo filter.
+- Change (no signature, shape or schema changes; what some values count does):
+  - imports `ImportTotals`: added, waiting, already_in_archive, copies_in_import, rejected and dates_to_check count
+    photos as the grid shows them, a Live Photo once; found, filtered, skipped, unpaired and failed still count files.
+    ImportSession.recent_photo_ids and the state "waiting_for_approval" leave the clips out too.
+    `list_import_files` with a status lists one line per photo, so its total agrees; without one every file is listed.
+  - archive `approve_waiting_photos`, `reject_waiting_photos`: the job's BatchResult counts a Live Photo as one; a clip
+    that could not follow its still is told as a failure of that photo.
+  - copies `run_filter_step` uses the import's own min_file_size (ImportRequest, kept in ImportSession.notes) in place
+    of the setting; 0 skips no file for its size, null keeps the setting.
+  - settings: the feature review_before_archive is named "Wait for my approval" (its key stays), the one name on every
+    screen and in Help. The NOT_AVAILABLE message names the feature in plain words and says where to turn it on.
+- Stand-ins: the feature's name; no stand-in import holds a Live Photo, so its counts stay as they are.
+- Screens: src/state/changes.ts, the one way every screen learns that photos, marks, albums, settings, sources, disks
+  or copies changed (from the calls themselves and from jobs that end); it replaces useDateJobsDone and the separate
+  feature, holiday, key and backup events.
+- Tests: tests/modules/imports/test_counts_and_smallest_size.py (real imports), tests/contracts/test_settings.py (the
+  name, stand-in and real); Vitest state/changes.test.tsx.
+- Who is affected: imports, archive, copies, settings; the Import window, Settings, Help; Spec 7 (the name only).
+- Status: done (this commit).
+
+### CC-087 · Choices that last, the map's missing files told plainly, Just imported shows whole imports
+- Asked by: the operator through the orchestrator, 2026-12-19 (a tester ran the built app, findings F1, F2 and F4).
+  Built by a screens builder, acting for the architect.
+- Why: theme, text size, tool bar and every other choice of the screens were lost at each restart. They were in the
+  browser's storage, which belongs to the engine's address, and the engine takes a free port at each start. An installed
+  app without the world map showed an empty map and said "Built in, Up to date, 0 bytes". One import of six sources
+  showed only the newest five in Just imported.
+- Change (no schema change):
+  - settings, new: `get_screen_choices(ctx) -> dict[str, str]` and `update_screen_choices(ctx, changes: dict[str, str |
+    None]) -> dict[str, str]`. The screens' own names ("pyphoto.theme") and values as text; None forgets one. Kept in
+    screen_choices.json in this computer's settings folder, beside the machine ID: per device and never in the library,
+    as D-22 says, so nothing goes through the audit route. NOT_AVAILABLE in server mode (source "web"), where each
+    device keeps its own in its browser at an address that stays the same.
+  - web layer: GET /screen-choices.js, a small script the page runs before it draws, with the kept choices. It needs the
+    key like every other address, and is empty in server mode.
+  - places: `MapArea.status` gains "missing" (the world map's file is not on this computer). New
+    `get_map_data(ctx) -> MapData {world_map, place_names, map_labels, can_add_areas}`.
+  - filters: the node library:recent is the newest 5 imports with all their sources (it was the newest 5 sessions, and an
+    import has one session for each source).
+- Stand-ins: the same file for the screen choices; the stand-in map has every file.
+- Screens: src/state/choices.ts is the only way to keep a choice; nothing else writes localStorage (a test checks it).
+- Tests: tests/contracts/test_settings.py and test_places.py (stand-in and real), tests/api/test_screen_choices.py,
+  tests/modules/places/test_map_data.py, tests/modules/filters/test_fresh_import.py; Vitest state/choices.test.ts,
+  map/mapData.test.tsx.
+- Who is affected: settings, places, filters, the web layer, every screen that keeps a choice.
+- Status: done, waiting for review.
+
+### CC-088 · Undo puts things back exactly; a file's day is this computer's; dates given while a photo waits
+- Asked by: the operator through the orchestrator, 2026-12-19 (a tester walked through the built app). Built by the
+  fixes builder, acting for the architect. No schema change; no spec rule changed.
+- archive, new, engine-only: `run_back_to_waiting(ctx, photo_id) -> BackToWaiting` ({waiting}). Undo of a rejection, or
+  Restore in Trash, puts a photo rejected while it waited back in Waiting for approval; before, it went into the
+  archive without approval, its file still under the import staging folder. vault `restore_deleted_photos` returns
+  `RestoreResult`: BatchResult plus `waiting`, how many of `changed` went back to wait.
+- review `set_taken_date`, `set_no_date`, `set_date_unknown`, `undo_last_decision` work on a photo waiting for approval
+  (was CONFLICT). The date lasts through approval and is written into the file then.
+- filewriter: a date nobody accepted is never written. After Undo, the file's own date fields are written back as they
+  were read at import (MetadataEvidence), and the private marker goes.
+- dates: a file's created and modified times are stored as UTC, as before, and become a day on this computer's clock,
+  with the daylight saving of that date (they were read as UTC). Change detection compares the stored UTC time: no
+  file looks changed. Photos filed before this keep their day; nothing corrects them by itself.
+- imports `ImportTotals`: `dates_to_check` is what Needs review lists from this import (in the archive); new
+  `dates_to_check_waiting` is the same for photos still waiting. `safe_to_delete_originals` is true only when the import
+  finished, nothing failed, and every photo of it is in the archive and not in the delete vault.
+- filters: the sidebar's Problems and Before 1900 count only dates still to decide.
+- dates Check my library: new kind `titles_from_notes`, without a fix: a title an import took from a notes file or
+  another copy, which the app never wrote into the file. `file_title_differs` is now only for a title typed in the app
+  or written before.
+- shared exiftool: list tags are written with "=" for every item (a tag with levels was written twice); a batch
+  ExifTool gives no answer for is read again, then refused, never taken as photos without tags.
+- Stand-ins: vault, review, archive, imports (shared fakes `waiting`, `rejected`).
+- Screens: Waiting for approval offers Date unknown with "About when?"; the Undo words; safe-to-delete words with the
+  reason; Show them opens the photos counted; a message about the same thing replaces the one before it.
+- Tests: tests/modules/review/test_undo_and_waiting.py (real imports, four time zones), tests/contracts/test_vault.py,
+  test_review.py, test_imports.py; Vitest ImportWindow, outcome, delete, notices, DatePicker.
+- Who is affected: archive, vault, review, filewriter, dates, imports, filters; the Import window, Trash, Help.
+- Status: built, waiting for review.
+
+### CC-089 · Nothing a file says is lost; one write list after every catch-up; a file that cannot be read is a problem; Undo is the latest change only
+- Asked by: the operator through the orchestrator, 2026-12-19 (a tester's third round, findings F1 to F6, N1 to N6).
+  Built by a fixes builder, acting for the architect. No schema change; no spec rule changed.
+- filewriter: a field nobody decided is never removed, blanked or changed. The writer reads the file first and leaves out
+  each field for which the library has neither a value nor a decision (core/shared/file_values.py asks the change
+  history). Title and caption, and stars and label, are judged apart. A label in another program's words, a rating of
+  -1 and tags the library does not know stay in the file. A file that already says it all is not rewritten; the library
+  ID and the "Written" time alone never cause a write. Unchanged: a decided date without a time removes the EXIF date.
+- merge: the catch-up for photos imported earlier works per field. A star, label, tag or favourite the person never touched
+  comes from the file's values at import, also beside another mark; what was taken off stays off. It is one resumable
+  job, new job type `prepare_library`, result {photos, stars, labels, tags, favourites, lost_marks, waits_for_run_now}.
+  New `list_lost_marks(ctx) -> list[LostMark]` ({photo_id, file_name, rating, colour_label, written}): stars or a label an
+  earlier version's write took out of a file. It changes nothing.
+- runtime.start_catch_ups: no photo file is written until every catch-up has ended; then one list is written. Stopped or
+  killed half way, the next start goes on; no file is written twice.
+- filewriter, write size (Spec 3: small changes at once, large ones wait for Run now or the schedule): what one background
+  job asks for (a whole import, an approval) counts together and is decided when the job ends; before, an import's batches
+  of 100 were judged one by one, so 230 photos were written at once. shared jobs: `JobRunner.on_ended(call)`.
+- filewriter: marks on a photo waiting for approval are not pending writes until it is approved.
+- imports: a file that cannot be read, opened or decoded to the end, a notes file that cannot be read, a link to nothing, and
+  a folder that cannot be opened are problems with a plain reason (core/shared/damage.py), and `safe_to_delete_originals`
+  is false. A damaged or cut-off photo or video is still imported, as it is, with the warning. `ImportFile` gains
+  `can_try_again`; `ImportSession` gains `left_out` ({count, names}): what the import left out on purpose, with folders
+  it passed over; `ImportTotals` gains `live_clips`: of `found`, the clips of Live Photos. The file list holds a line
+  for a folder that could not be opened or was passed over; its name ends with "/". `start_retry_import_files` takes a
+  folder too. preview_import counts a Live Photo (a photo and a .mov of the same name) as one.
+- ratings `undo_last_apply` and review `undo_last_decision` gain `photo_ids: list | None = None`: the photos the caller means.
+  When the newest change touched none of them: CONFLICT, and nothing is changed.
+- filters: an import that brought no photo is not one of the five of library:recent.
+- vault: a photo rejected while it waited has reason "rejected" and its original file name.
+- Stand-ins: imports, merge, ratings, review, filewriter.
+- Screens: "Getting your library ready" with progress, then the result, once (components/LibraryReady.tsx). Undo of an
+  approval says it cannot be undone and changes nothing; Waiting for approval uses the app's one undo history, Ctrl+Z
+  included. "Safe to delete the originals" names what was left out. A large import says its details wait for Run now.
+  The outcome of an import is said only after its last counts are read. Plain words in the write preview.
+- Tests: tests/test_upgrade_from_684774b.py with tests/fixtures/library_684774b.zip (a library as that version leaves it, opened
+  twice, killed half way); tests/modules/imports/test_problem_files.py; tests/modules/filewriter/test_undecided_fields.py
+  and test_next_run.py; tests/modules/review/test_undo_and_waiting.py; tests/contracts/test_merge.py, test_imports.py,
+  test_ratings.py, test_review.py; Vitest libraryReady, outcome, ImportWindow.
+- Who is affected: filewriter, merge, imports, copies, archive, ratings, review, vault, filters, shared jobs and runtime;
+  the Import window, Photo Review, Utilities.
+
+### CC-090 · Every change has its own Undo step; the search box finds what the words plainly mean
+- Asked by: the operator through the orchestrator, 2026-12-19 (the third walkthrough of the built app). Built by the
+  screens fixes builder, acting for the architect. No schema change; no spec rule changed.
+- ratings: `toggle_favourite` and `toggle_red_x` are steps of `undo_last_apply`, as stars, colours and tags are (the
+  stand-in did this already; the real engine did not, so Ctrl+Z after F or X took back an older change). A step takes
+  back only its own kind of value, and leaves a photo whose mark was put back meanwhile. New, engine-only:
+  `run_set_red_x(ctx, photo_ids, on)` sets the mark without a step, for archive (a rejection) and vault (Restore).
+- vault: `restore_deleted_photos(ctx, photo_ids, keep_red_x=False)`. Undo of a delete passes True: the photos come back
+  still marked, as they were just before the delete. Restore in Trash takes the mark off, as before.
+- albums: `undo_album_change(ctx, album_id=None)`: with an album, only when the newest change is of that album; else
+  CONFLICT and nothing changes.
+- edits: `EditList.undo_steps`, how many steps `undo_edit` can take back for the photo. The screens remember it with
+  their Undo step and refuse when the photo was changed since.
+- filters: `find_photos` reads a year ("2019") and a month with a year ("July 2022", "2022 july") as dates even when a
+  folder has that name; a part of a camera's or its maker's name ("canon") is every such camera; what is left is looked
+  for anywhere: the `text` rule's new `everywhere: bool` adds the file name (now, and as it came in), camera, place,
+  album and folder names to title, caption and tags. The chip reads "Anywhere: sunset" (was "Title, caption or tag:
+  sunset"). A `text` rule without `everywhere` works as before, so kept filters and smart albums do not change.
+  `find_search_suggestions` puts what Enter opens first, with its count; new kind "month". Tags are left out of both
+  while the Tags feature is off.
+- Stand-ins: ratings, vault, albums, edits, filters (the words are read by one file, core/filters/_plainwords.py).
+- Screens: state/pending.ts (Undo waits for a change still being saved), edit/editUndo.ts (one visit to the Edit or
+  Underwater window is one step), albums/albumUndo.ts. A change that cannot be undone is named in the history, so Undo
+  says so and takes back nothing older. Ctrl+Z does nothing while a menu is open.
+- Tests: tests/contracts/test_ratings.py, test_vault.py, test_albums.py, test_edits.py, test_filters.py (stand-in and
+  real), tests/modules/ratings/test_ratings_rules.py, tests/modules/filters/test_engine.py and test_speed.py; Vitest
+  undoEverywhere, walkthroughFixes, delete.
+- Who is affected: ratings, vault, archive, albums, edits, filters; every screen that changes a photo or an album.
+- Joining with CC-089: its `photo_ids` guard on `undo_last_apply` and `undo_last_decision` stays; both touch
+  core/ratings/_apply.py, the two service files and state/notices.tsx, undo.ts (the `final` and `NoUndo` parts are the same).
+- Status: built, waiting for review.
+
+### CC-091 · Safe means safe; every changing call has its Undo decision; what Needs review leaves out is said; a safety copy for each new version
+- Asked by: the operator through the orchestrator, 2026-12-20 (the last test before a real library, 2026-12-19). Built by
+  the ninth-round builder, acting for the architect. No schema change; no spec rule changed.
+- imports: `safe_to_delete_originals` is true only when every photo is in the archive AND nothing in the import's folders
+  was left out (this replaces CC-089's "says safe and names them"). New on ImportSession: `photos_all_copied` (the old
+  meaning), `originals_deleted_damaged`, `originals_left`; `originals_deleted` is now counted from the files (it was
+  always 0), also after an interrupted Move. New `list_left_out_files(ctx, session_id, cursor, page_size)`: Page[LeftOutFile]
+  (`file_name`, `original_folder`, `why`). A passed-over folder is named when it holds any file that is not hidden.
+- archive: a Move removes its originals in the order of their rows (engine-internal; the count after a kill needs it).
+- filters: `get_review_counts(ctx, filter)`: LeftOutForReview (`in_review`, `waiting`): the photos that match but are left
+  out by CC-010's rule. The rule itself is as it was; `include_in_review` shows them.
+- review: `list_made_old(ctx)`: MadeOld, the photos the first start turned from a date of 1900 to "date unknown (before
+  1950)"; engine-only `run_find_made_old`.
+- filewriter: the write to files cut off by a kill goes on by itself at the next start, as CC-084 says.
+- dates: Check my library does not call the app's own 1900 marks dates that were never sent, and compares nested tags too.
+- storage: `get_version_copy(ctx)`: VersionCopy (`problem`, `folder`). The first time a build of the app opens its library, core/db/
+  safety_copy.py copies the database beside it (`<name>.before-version-<build>-<time>.db`, newest two kept). A build is told
+  by a fingerprint of core/ and api/; the last one is noted in the file's `PRAGMA application_id`, which no version reads,
+  so an older version opens the database as before. A copy that cannot be made never stops the app: the screens say why.
+- Screens: OriginalsNote (F1, F4), InReviewNote (Photos and smart albums), VersionCopyNote, LibraryReady; check-outs,
+  "Bring changes back", imports, the move from 2.x, a file put back from the backup and two utilities now say "cannot be
+  undone"; Ctrl+Z works while a tick box or choice has the focus. Every changing call made from a screen must be decided in
+  src/test/undoDecisions.ts, or state/undoDecisions.test.ts fails.
+- Tests: contracts (imports, filters, review, storage), imports/test_problem_files, filewriter/test_next_run,
+  dates/test_check_my_library, review/test_date_decided, db/test_safety_copy; screens undoDecisions, outcome, ImportWindow,
+  ExportWindow, libraryReady, startAndReviewNotes, albums.
+- Who is affected: imports, archive, filters, review, filewriter, dates, storage, db; the screens named above.
+- Status: built, waiting for review.

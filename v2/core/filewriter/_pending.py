@@ -47,6 +47,10 @@ _PENDING_SQL = """
      WHERE written_to_file = 0 AND color_label IS NOT NULL
 """
 
+_FILED = "EXISTS (SELECT 1 FROM UniquePhotos q WHERE q.photo_id = i.photo_id)"
+"""A photo waiting for approval has no file in the archive yet: its marks are no file write until it is approved
+(filing it queues the write, and the marks go with it); a rejected one never has any (CC-089)."""
+
 _MEDIA_SQL = """
     COALESCE(f.media_kind, 'photo') AS media_kind,
     COALESCE((SELECT u.relative_path FROM UniquePhotos u
@@ -62,7 +66,7 @@ def _per_photo(db: Database, where: str = "", args: tuple[Any, ...] = (), tail: 
         f"SELECT p.photo_id, p.kinds, p.queued, {_MEDIA_SQL} FROM ("
         f"  SELECT photo_id, GROUP_CONCAT(DISTINCT kind) AS kinds, MIN(since) AS queued"
         f"  FROM ({_PENDING_SQL}) GROUP BY photo_id) p"
-        f" JOIN PhotoIds i ON i.photo_id = p.photo_id"
+        f" JOIN PhotoIds i ON i.photo_id = p.photo_id AND {_FILED}"
         f" LEFT JOIN PhotoFields f ON f.photo_id = p.photo_id {where} {tail}", args)
 
 

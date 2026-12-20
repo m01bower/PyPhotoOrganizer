@@ -2,9 +2,10 @@
  * Smaller windows of Photo Review: the tabs row, the keyboard
  * shortcuts list (?), and the right-click menu on photos.
  */
-import { Fragment, useEffect, type ReactNode } from "react";
+import { useTagsOn } from "../settings/holidaysFeature";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useFitOnScreen } from "./useFitOnScreen";
-import { keepsOwnKeys } from "../state/keyScope";
+import { keepsOwnKeys, windowOver } from "../state/keyScope";
 import { COLOURS } from "../api/filters";
 import type { ColourLabel, ViewerTab } from "../api/types";
 import { COLOUR_HEX } from "./PhotoCell";
@@ -48,10 +49,12 @@ export function TabsBar({ tabs, active, onSelect, onClose, onNew }: {
  * `backLabel`: the back button's words when it goes back to another window, such as "Back to Settings".
  */
 export function Modal({ title, onClose, children, foot, className, back = false, overTop = false, backLabel }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; className?: string; back?: boolean; overTop?: boolean; backLabel?: string }) {
+  const mine = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       // Esc in a control that keeps its own keys (the date picker's calendar) is that control's first
-      if (e.key === "Escape" && !keepsOwnKeys(e)) {
+      // and with a menu or another window over this one, what lies over it closes first
+      if (e.key === "Escape" && !keepsOwnKeys(e) && !windowOver(mine.current)) {
         e.stopPropagation();
         onClose();
       }
@@ -60,7 +63,7 @@ export function Modal({ title, onClose, children, foot, className, back = false,
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
   return (
-    <div className={`modal-back${overTop ? " over-top" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={mine} className={`modal-back${overTop ? " over-top" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${className ? ` ${className}` : ""}`} role="dialog" aria-label={title} aria-modal="true">
         <div className="modal-head">
           {back && <BackToPhotos onBack={onClose} label={backLabel} escHint />}
@@ -129,6 +132,7 @@ export interface MenuExtra {
 
 /** `photoId`: the one photo the menu acts on; with it, the desktop app adds Open original and the rest (CC-056). */
 export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: number; y: number; count: number; actions: ContextActions; onClose: () => void; photoId?: number | null }) {
+  const tagsOn = useTagsOn();
   const fit = useFitOnScreen<HTMLDivElement>(x, y);
   useEffect(() => {
     const close = () => onClose();
@@ -181,10 +185,10 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {actions.underwater && item("Underwater fix", actions.underwater, "U")}
         <li className="sep" role="separator" />
         {item("Favourite", actions.favourite, "F")}
-        {item("Mark for delete (red X)", actions.redX, "X")}
+        {item("Red X (mark to delete)", actions.redX, "X")}
         {item("Correct date…", actions.correctDate ?? (() => actions.notBuilt("Correct date")), "D")}
         {actions.titleCaption && item("Title…", actions.titleCaption, "Enter")}
-        {item("Tag…", actions.tag, "T")}
+        {tagsOn && item("Tag…", actions.tag, "T")}
         {item("Add to album…", actions.addToAlbum, "A")}
         {item("Rotate", actions.rotate, "R")}
         {actions.setOwner && item("Set owner…", actions.setOwner)}

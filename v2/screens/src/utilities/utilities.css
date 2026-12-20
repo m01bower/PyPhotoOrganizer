@@ -45,7 +45,7 @@
 .ut-table td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ut-view { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .ut-form { display: flex; flex-direction: column; gap: 10px; }
-.modal.ut-schedule-dialog { width: min(640px, 94vw); }
+.modal.ut-schedule-dialog { width: min(640px, calc(var(--vw) * 94)); }
 .ut-link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 2px 4px; flex: none; }
 .ut-link:hover { text-decoration: underline; }
 .ut-rule { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
@@ -83,7 +83,7 @@
 /* Apply rotations in Advanced: the WARNING: label, and the window before it runs. */
 .ut-desc-warning { margin: 0; color: var(--text); }
 .ut-warning-label { color: var(--red, #c62828); letter-spacing: 0.02em; }
-.modal.ut-warning-dialog { width: min(620px, 94vw); }
+.modal.ut-warning-dialog { width: min(620px, calc(var(--vw) * 94)); }
 .ut-warning-body { display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45; }
 .ut-warning-body p { margin: 0; }
 .ut-warning-line { display: flex; align-items: center; gap: 8px; color: var(--red, #c62828); }

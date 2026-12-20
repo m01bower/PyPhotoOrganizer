@@ -291,9 +291,8 @@ def _check_archive_handler(handle) -> dict:  # type: ignore[no-untyped-def]
     total = len(fakes.library().photos)
     handle.progress(total, total)
     checks = handle.params.get("checks") or list(_LIBRARY_CHECKS)
-    lines = [{"check": c, "name": _LIBRARY_NAMES[c], "outcome": "not_available" if c == "live_photos" else
-              ("found" if c == "in_files" else "all_good"),
-              "summary": "Not available yet" if c == "live_photos" else "Checked"} for c in checks]
+    lines = [{"check": c, "name": _LIBRARY_NAMES[c], "outcome": "found" if c == "in_files" else "all_good",
+              "summary": "No Live Photos in your library" if c == "live_photos" else "Checked"} for c in checks]
     findings = [{"finding_id": "in_files:waiting", "check": "in_files", "kind": "changes_waiting",
                  "title": "1 photo has changes waiting to be written into the files", "detail": "Waiting: tags.",
                  "count": 1, "photo_ids": [], "examples": [], "fix": "Write them into the files",

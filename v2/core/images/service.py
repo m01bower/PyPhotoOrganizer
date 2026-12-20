@@ -45,6 +45,19 @@ def _impl():  # type: ignore[no-untyped-def]
     return _images
 
 
+class LiveFinding(TypedDict):
+    """One thing Check my library found about Live Photos (CC-084): dates.LibraryFinding without check."""
+    finding_id: str
+    kind: str                       # live_motion_alone, live_video_missing, live_photo_missing
+    title: str
+    detail: str
+    count: int
+    photo_ids: list[PhotoId]
+    examples: list[str]             # up to 5 file names
+    fix: str | None                 # None: the app cannot fix it itself
+    what_to_do: str | None
+
+
 class ImageData(TypedDict):
     """An image ready to send to a browser. data is the only bytes value in any contract."""
     data: bytes
@@ -355,6 +368,20 @@ def run_pair_live_photos(ctx: RequestContext) -> LivePairing:
     Engine-only. Errors: none of its own.
     """
     return _impl().run_pair_live_photos(ctx)
+
+
+@contract
+def run_check_live_photo_pairs(ctx: RequestContext) -> list[LiveFinding]:
+    """What Check my library (dates.start_check_archive, part Live Photos are paired) finds about Live
+    Photos, as dates.LibraryFinding without its check: [] when every one is whole (CC-084).
+
+    Why: a Live Photo is two files; the operator is told when the still or its short video is not there.
+    Outcome: nothing changes. live_motion_alone: short videos whose photo was never imported;
+    live_video_missing: Live Photos whose short video is in the delete vault or gone while the photo is not;
+    live_photo_missing: the other way round.
+    Engine-only. Errors: none of its own.
+    """
+    return _impl().run_check_live_photo_pairs(ctx)
 
 
 @contract

@@ -18,7 +18,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { call } from "../api/client";
 import { ALBUM_NAMES } from "../api/filters";
 import type { AlbumFolder, Feature, FilterRule, TreeName } from "../api/types";
-import { FEATURES_CHANGED } from "../settings/holidaysFeature";
+import { useFeatures } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
 import { findTarget, putInAlbum } from "../albums/putIn";
 import { Section, readFolds, saveFold } from "./Section";
@@ -40,6 +40,8 @@ interface Item {
   extra?: ReactNode;
   /** Shown before the label: a line icon or a numbered level badge. */
   icon?: ReactNode;
+  /** What the count is made of, said under the line. */
+  note?: string;
   /** A thin line above this item (Needs review: the date levels, then the other lists). */
   divider?: boolean;
   /** A plain action instead of a pick (Albums: New album). */
@@ -193,6 +195,11 @@ function TreeLevel({ load, parent, depth, activeKey, onPick, token, onLoaded, em
                 {it.count !== undefined && <span className="count">{it.count.toLocaleString()}</span>}
               </button>
             </div>
+            {it.note && (
+              <div className="tree-note node-note muted" style={{ paddingLeft: 40 + depth * 14 }}>
+                {it.note}
+              </div>
+            )}
             {it.hasChildren && isOpen && (
               <TreeLevel load={load} parent={it.id} depth={depth + 1} activeKey={activeKey} onPick={onPick} token={token} />
             )}
@@ -284,24 +291,6 @@ const DATE_LEVELS = /^Level [2-5] dates$/;
 /** Which optional features are on (Settings › Features); unknown ones count as on. */
 type FeatureOn = (f: Feature) => boolean;
 
-function useFeatures(): FeatureOn {
-  const [off, setOff] = useState<Set<Feature>>(new Set());
-  useEffect(() => {
-    let live = true;
-    const load = () =>
-      call("settings/get_features", {})
-        .then((fs) => live && setOff(new Set(fs.filter((f) => !f.on).map((f) => f.feature))))
-        .catch(() => undefined); // unknown: show everything
-    void load();
-    window.addEventListener(FEATURES_CHANGED, load);
-    return () => {
-      live = false;
-      window.removeEventListener(FEATURES_CHANGED, load);
-    };
-  }, []);
-  return useCallback((f: Feature) => !off.has(f), [off]);
-}
-
 const menu = (command: string) => () => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: command }));
 
 /**
@@ -353,7 +342,7 @@ const reviewLoader =
     if (on("map_places")) {
       items.push({ id: "review:location", label: "Location review", hasChildren: false, icon: <MapPin size={ICON} aria-hidden="true" />, run: menu("review.location"), opens: true });
     }
-    items.push({ id: "review:trash", label: "Trash", count: trashTotal(trash), hasChildren: true, foldId: "side.review.trash", icon: <Trash2 size={ICON} aria-hidden="true" /> });
+    items.push({ id: "review:trash", label: "Trash", count: trashTotal(trash), hasChildren: true, foldId: "side.review.trash", icon: <Trash2 size={ICON} aria-hidden="true" />, note: trashWords(trash) });
     return items;
   };
 
@@ -375,6 +364,14 @@ export async function trashCounts(): Promise<TrashCounts> {
   return { marked, vault };
 }
 
+/** What the Trash line's number is made of, in plain words: "2 marked to delete, 1 deleted (you can bring it back)". */
+export function trashWords(t: TrashCounts): string {
+  const parts: string[] = [];
+  if (t.marked) parts.push(`${t.marked.toLocaleString()} marked to delete`);
+  if (t.vault) parts.push(`${t.vault.toLocaleString()} deleted (you can bring ${t.vault === 1 ? "it" : "them"} back)`);
+  return parts.join(", ");
+}
+
 /** The Trash line: everything the Trash window holds, both sections. */
 export function trashTotal(t: TrashCounts): number | undefined {
   return t.marked === undefined && t.vault === undefined ? undefined : (t.marked ?? 0) + (t.vault ?? 0);
@@ -383,25 +380,39 @@ export function trashTotal(t: TrashCounts): number | undefined {
 /** The whole world, for the Map line's count of photos with a place. */
 const WORLD = { south: -90, west: -180, north: 90, east: 180 };
 
-/** Albums that copy to a frame or folder: "Up to date", or how many photos wait to go. */
-async function exportStates(): Promise<Map<number, number>> {
+/** An album that copies to a frame or folder: photos not there yet, copies older than the photo, photos to take off. */
+export interface ExportWaiting {
+  add: number;
+  update: number;
+  remove: number;
+}
+
+async function exportStates(): Promise<Map<number, ExportWaiting>> {
   try {
     const page = await call("albumexport/list_exported_albums", { page_size: 500 });
-    return new Map(page.items.filter((e) => e.enabled).map((e) => [e.album_id, e.new + e.changed + e.gone]));
+    return new Map(page.items.filter((e) => e.enabled).map((e) => [e.album_id, { add: e.new, update: e.changed, remove: e.gone }]));
   } catch {
     return new Map();
   }
 }
 
-function exportMark(waiting: number | undefined): ReactNode {
+/** What waits, in words: "2 to add", "1 to update" (a copy is there, the photo has changed since), "3 to copy". */
+export function exportWords(w: ExportWaiting): { short: string; full: string } | null {
+  const parts = [w.add && `${w.add.toLocaleString()} to add`, w.update && `${w.update.toLocaleString()} to update`, w.remove && `${w.remove.toLocaleString()} to take off`].filter(Boolean) as string[];
+  if (!parts.length) return null;
+  return { short: parts.length === 1 ? parts[0] : `${(w.add + w.update + w.remove).toLocaleString()} to copy`, full: `Waiting for the next copy: ${parts.join(", ")}` };
+}
+
+function exportMark(waiting: ExportWaiting | undefined): ReactNode {
   if (waiting === undefined) return undefined;
-  return waiting === 0 ? (
+  const words = exportWords(waiting);
+  return !words ? (
     <span className="node-mark ok" title="The copy is up to date">
       <Upload size={11} aria-hidden="true" /> Up to date
     </span>
   ) : (
-    <span className="node-mark waiting" title="Photos waiting to be copied">
-      <Upload size={11} aria-hidden="true" /> {waiting.toLocaleString()} to add
+    <span className="node-mark waiting" title={words.full}>
+      <Upload size={11} aria-hidden="true" /> {words.short}
     </span>
   );
 }
@@ -629,16 +640,18 @@ export function Sidebar({ activeKey, onPick, refreshToken: outerToken, onChanged
     const n = counts[s.key];
     return (
       <Section key={s.key} id={`side.${s.key}`} title={s.title} defaultOpen={s.open} summary={n === undefined ? undefined : n.toLocaleString()}>
-        <TreeLevel
-          load={loaders[s.key]}
-          parent={null}
-          depth={0}
-          activeKey={activeKey}
-          onPick={pick}
-          token={refreshToken}
-          emptyNote={EMPTY_NOTES[s.key]}
-          onLoaded={(items) => setCounts((c) => ({ ...c, [s.key]: headingCount(s.key, items) }))}
-        />
+        <div className={`side-${s.key}`}>
+          <TreeLevel
+            load={loaders[s.key]}
+            parent={null}
+            depth={0}
+            activeKey={activeKey}
+            onPick={pick}
+            token={refreshToken}
+            emptyNote={EMPTY_NOTES[s.key]}
+            onLoaded={(items) => setCounts((c) => ({ ...c, [s.key]: headingCount(s.key, items) }))}
+          />
+        </div>
       </Section>
     );
   };

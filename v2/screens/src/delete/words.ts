@@ -11,6 +11,18 @@ export function fileWords(n: number): string {
   return `${n.toLocaleString()} file${n === 1 ? "" : "s"}`;
 }
 
+/**
+ * What bringing photos back did (vault.restore_deleted_photos): a photo rejected while it waited for approval
+ * waits again, it was never approved (CC-088); the others are back in the library.
+ */
+export function backFromVaultWords(changed: number, waiting: number): string {
+  const home = changed - waiting;
+  const parts: string[] = [];
+  if (home > 0 || !waiting) parts.push(`${photoWords(home)} brought back to their date folders, with their albums, tags and marks.`);
+  if (waiting) parts.push(`${photoWords(waiting)} ${waiting === 1 ? "is" : "are"} back in Waiting for approval, as before. Nothing goes into the archive until you approve it.`);
+  return parts.join(" ");
+}
+
 /** "14 Dec 2026" from an ISO 8601 time. */
 export function dayWords(iso: string | null): string {
   if (!iso) return "";
@@ -19,8 +31,8 @@ export function dayWords(iso: string | null): string {
 }
 
 export const REASON_WORDS: Record<VaultReason, string> = {
-  deleted: "Deleted in Photo Review",
-  red_x: "Marked with D in Photo Review",
+  deleted: "Deleted in Photos",
+  red_x: "Marked with X in Photos",
   rejected: "Rejected while waiting for approval",
   duplicate: "A copy settled as a duplicate",
   other: "Deleted for another reason",

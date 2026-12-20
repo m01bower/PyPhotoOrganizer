@@ -4,6 +4,7 @@
  * work is done), a short bold line, what it means in plain words and the buttons that lead on.
  * A screen on a library with no photos yet says so and offers Import… (useLibraryCount).
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { call } from "../api/client";
@@ -38,6 +39,7 @@ export function runMenu(command: string): void {
 /** How many photos the library holds (the sidebar's All photos), or null while counting or when it cannot be counted. */
 export function useLibraryCount(token: unknown = 0): number | null {
   const [count, setCount] = useState<number | null>(null);
+  const version = useLibraryVersion("photos");
   useEffect(() => {
     let live = true;
     call("filters/list_tree_nodes", { tree: "library", page_size: 20 })
@@ -46,6 +48,6 @@ export function useLibraryCount(token: unknown = 0): number | null {
     return () => {
       live = false;
     };
-  }, [token]);
+  }, [token, version]);
   return count;
 }

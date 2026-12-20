@@ -80,6 +80,12 @@ def _marks(db, pid: int, rating: int, label: str | None = None) -> None:
         (pid, rating, label, utc_now())))
 
 
+def _changed(db, pid: int, field: str, old, new) -> None:
+    """The change history of a person's change made behind the services' back here."""
+    from core.shared import audit_route
+    db.write(lambda c: audit_route.record_change(RequestContext.new("screen"), c, "photo", pid, field, old, new))
+
+
 def _read(path: Path) -> dict:
     """Read tags back (the shared ExifTool always knows the private XMP section)."""
     [tags] = exiftool.read_tags([path])
@@ -151,6 +157,7 @@ def test_rating_tags_date_and_private_section_are_written(archive, ctx):
     # a later change makes it pending again; a second write finds the newest revision
     db.write(lambda c: c.execute("UPDATE PhotoMarks SET rating = 2, color_label = NULL, written_to_file = 0, "
                                  "changed_timestamp = ? WHERE photo_id = ?", (utc_now(), pid)))
+    _changed(db, pid, "colour_label", "Red", None)
     _finish(ctx, fw.start_write_to_files(ctx, {"kind": "pending"}))
     t = _read(tmp / "archive/2019/06/14/a.jpg")
     assert t["XMP-xmp:Rating"] == 2 and "XMP-xmp:Label" not in t and t["XMP-pyphoto:PhotoID"] == pid
@@ -261,6 +268,7 @@ def test_a_title_goes_to_xmp_iptc_and_windows_alike(archive, ctx):
     assert t["XMP-dc:Title"] == t["IPTC:ObjectName"] == t["IFD0:XPTitle"] == "Grandma's 80th"
     assert t["XMP-dc:Description"] == t["IPTC:Caption-Abstract"] == "In the garden"
     db.write(lambda c: c.execute("UPDATE PhotoFields SET title = NULL WHERE photo_id = ?", (pid,)))
+    _changed(db, pid, "title", "Grandma's 80th", None)
     fw.run_queue_writes(ctx, [pid], ["title"])
     _finish(ctx, _last_job(ctx))
     t = _read(tmp / "archive/2019/06/14/t.jpg")

@@ -149,7 +149,8 @@ def test_find_places(impl, ctx):
 
 def test_map_storage(impl, ctx):
     areas = {a["area_id"]: a for a in places.list_map_areas(ctx)["items"]}
-    world = next(a for a in areas.values() if a["status"] == "built_in")
+    world = areas["world"]
+    assert world["status"] == ("built_in" if places.get_map_data(ctx)["world_map"] else "missing")   # CC-087
     with pytest.raises(ServiceError) as e:
         places.delete_map_area(ctx, world["area_id"])
     assert e.value.code is ErrorCode.CONFLICT
@@ -165,7 +166,8 @@ def test_map_storage(impl, ctx):
 def test_everything_is_hidden_when_the_feature_is_off(impl, ctx):
     settings.set_feature(ctx, "map_places", False)
     for call in (lambda: places.list_map_bubbles(ctx, WORLD, 3), lambda: places.list_saved_places(ctx),
-                 lambda: places.list_map_areas(ctx), lambda: places.start_location_suggestions(ctx),
+                 lambda: places.list_map_areas(ctx), lambda: places.get_map_data(ctx),
+                 lambda: places.start_location_suggestions(ctx),
                  lambda: places.set_photo_place(ctx, [1], {"how": "drag", "latitude": 1.0, "longitude": 1.0})):
         with pytest.raises(ServiceError) as e:
             call()

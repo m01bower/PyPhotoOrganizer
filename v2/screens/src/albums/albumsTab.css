@@ -62,6 +62,9 @@ button.al-group-title { padding: 0; }
 .al-from-photos { margin-left: 10px; }
 .al-head { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .al-head .btn { display: inline-flex; align-items: center; gap: 5px; }
+/* What the album leaves out, on a line of its own below the name and the buttons (CC-091). */
+.al-head:has(.in-review-note) { flex-wrap: wrap; }
+.al-head .in-review-note { order: 9; flex-basis: 100%; }
 .al-grid { flex: 1; min-height: 0; position: relative; }
 .al-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 60px 40px; max-width: 560px; margin: auto; height: 100%; }
 .al-empty h2 { margin: 6px 0 0; font-size: 20px; color: var(--text); }
@@ -94,7 +97,7 @@ button.al-group-title { padding: 0; }
 .al-right p.small { margin: 0; }
 .al-p-foot { margin-top: auto; display: flex; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
 .al-p-foot .al-danger { display: inline-flex; align-items: center; gap: 4px; border: none; align-self: center; }
-.al-export-dialog { width: min(720px, 92vw); }
+.al-export-dialog { width: min(720px, calc(var(--vw) * 92)); }
 
 /* Save as smart album under the filter bar's button (frame 8) */
 .al-save { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
@@ -162,7 +165,7 @@ button.al-folder-arrow:hover { background: var(--surface-3); }
 .al-here { margin: 12px 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
 .popover.al-folder-menu { position: fixed; min-width: 230px; padding: 6px; display: flex; flex-direction: column; }
 .al-folder-menu .menu-item { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
-.al-move-tree { list-style: none; margin: 10px 0 0; padding: 0; max-height: 55vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.al-move-tree { list-style: none; margin: 10px 0 0; padding: 0; max-height: calc(var(--vh) * 55); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 .al-move-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px; font-size: 15px; background: none; border: none; border-bottom: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; }
 .al-move-row:hover { background: var(--surface-3); }
 .al-move-row.on { background: var(--accent-soft); font-weight: 700; }

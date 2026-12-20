@@ -7,7 +7,9 @@
  * Everything beside the sidebar sits in Photo Review's grid, whose first column is --side-w.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { topWindowOpen } from "../state/keyScope";
+import { keepChoice, readChoice, useChoiceElsewhere } from "../state/choices";
+import { gridCovered, windowOver } from "../state/keyScope";
+import { pageZoom } from "../state/pageZoom";
 
 export const SIDE_DEFAULT = 248;
 export const SIDE_MIN = 180;
@@ -18,7 +20,7 @@ export const clampWidth = (w: number) => Math.round(Math.min(SIDE_MAX, Math.max(
 
 function read(): { width: number; shown: boolean } {
   try {
-    const kept = JSON.parse(localStorage.getItem(STORE) ?? "{}");
+    const kept = JSON.parse(readChoice(STORE) ?? "{}");
     return { width: typeof kept.width === "number" ? clampWidth(kept.width) : SIDE_DEFAULT, shown: kept.shown !== false };
   } catch {
     return { width: SIDE_DEFAULT, shown: true };
@@ -26,11 +28,7 @@ function read(): { width: number; shown: boolean } {
 }
 
 function save(width: number, shown: boolean): void {
-  try {
-    localStorage.setItem(STORE, JSON.stringify({ width, shown }));
-  } catch {
-    /* not kept */
-  }
+  keepChoice(STORE, JSON.stringify({ width, shown }));
 }
 
 function typing(t: EventTarget | null): boolean {
@@ -44,6 +42,12 @@ export function useSidebarLayout() {
   const [shown, setShownState] = useState(kept.shown);
   const now = useRef({ width, shown });
   now.current = { width, shown };
+
+  useChoiceElsewhere(STORE, () => {
+    const k = read();
+    setWidth(k.width);
+    setShownState(k.shown);
+  });
 
   const setShown = useCallback((next: boolean | ((s: boolean) => boolean)) => {
     setShownState((s) => {
@@ -61,7 +65,7 @@ export function useSidebarLayout() {
   // Ctrl+B: hide or show the sidebar (a changed key in Settings › Keys arrives as Ctrl+B).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b" || typing(e.target) || topWindowOpen()) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b" || typing(e.target) || windowOver(null) || gridCovered()) return;
       e.preventDefault();
       setShown((s) => !s);
     };
@@ -75,12 +79,12 @@ export function useSidebarLayout() {
     const x0 = e.clientX;
     const w0 = now.current.width;
     document.body.classList.add("side-resizing");
-    const move = (m: MouseEvent) => setWidth(clampWidth(w0 + m.clientX - x0));
+    const move = (m: MouseEvent) => setWidth(clampWidth(w0 + (m.clientX - x0) / pageZoom()));
     const up = (m: MouseEvent) => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
       document.body.classList.remove("side-resizing");
-      resize(w0 + m.clientX - x0);
+      resize(w0 + (m.clientX - x0) / pageZoom());
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);

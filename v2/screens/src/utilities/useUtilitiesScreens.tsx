@@ -7,10 +7,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api/client";
 import type { UtilityKey } from "../api/types";
 import { useNotices } from "../state/notices";
-import { UtilitiesWindow } from "./UtilitiesWindow";
+import { FINAL, UtilitiesWindow } from "./UtilitiesWindow";
 
 const WAITING_WORDS: Partial<Record<UtilityKey, (n: number) => string>> = {
-  write_to_files: (n) => `${n.toLocaleString()} photo${n === 1 ? "" : "s"} wait to be written into their files`,
+  write_to_files: (n) => `${n.toLocaleString()} photo${n === 1 ? " waits" : "s wait"} to be written into their files`,
 };
 
 export function useUtilitiesScreens(selectedIds: number[], openImportHistory: () => void, showPhoto?: (photoId: number) => void): {
@@ -30,12 +30,12 @@ export function useUtilitiesScreens(selectedIds: number[], openImportHistory: ()
         const waiting = st.waiting.filter((w) => w.count > 0).sort((a, b) => b.count - a.count);
         if (!live || st.running || !waiting.length) return;
         const top = waiting[0];
-        const words = WAITING_WORDS[top.utility]?.(top.count) ?? `${top.count.toLocaleString()} items wait for ${top.utility.replace(/_/g, " ")}`;
+        const words = WAITING_WORDS[top.utility]?.(top.count) ?? `${top.count.toLocaleString()} ${top.count === 1 ? "item waits" : "items wait"} for ${top.utility.replace(/_/g, " ")}`;
         notify(`The scheduler service is not running: ${words}.`, "warn", {
           label: "Run now",
           run: () =>
             void call("utilities/start_utility", { utility: top.utility, options: {} })
-              .then(() => notify("Started; its progress is shown at the bottom.", "done"))
+              .then(() => notify("Started; its progress is shown at the bottom.", "done", undefined, FINAL[top.utility] ? { final: FINAL[top.utility] } : undefined))
               .catch((e) => fail(e, "Run now")),
         });
       })

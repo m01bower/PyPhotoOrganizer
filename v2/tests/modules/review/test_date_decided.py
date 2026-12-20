@@ -57,8 +57,7 @@ def _now(pid: int) -> dict:
 
 def _settle_writes(ctx) -> None:
     """Wait for the writes the import or a decision started on their own."""
-    for run in fw.list_write_runs(ctx)["items"]:
-        runtime.jobs().wait(run["job_id"])
+    real_import.wait_for_background_jobs()         # one write may start the next (CC-084)
 
 
 def _write_and_take_out(ctx, ids: list[int], out: Path) -> dict[int, Path]:
@@ -181,6 +180,12 @@ def test_a_1900_date_given_by_hand_becomes_old_photo_date_unknown(lib, ctx):
     assert _now(ids["K.JPG"])["source"] == "unknown_before_1950" and _now(ids["K.JPG"])["value"] == "1900"
     assert _now(ids["L.JPG"])["value"] == "1900-01-01"                   # the file keeps its 1900
     assert _decide.person_1900_to_unknown() == []                          # once
+    # said at the start, with a way to see them (CC-091); and Check my library does not call the date missing
+    assert {p["photo_id"] for p in review.list_made_old(ctx)} == set(changed)
+    from core.dates import _library
+    assert _library.dates_not_sent(runtime.db()) == []
+    review.set_taken_date(ctx, [ids["L.JPG"]], date={"value": "1931", "precision": "year"})
+    assert [p["photo_id"] for p in review.list_made_old(ctx)] == [ids["K.JPG"]]
     ratings.set_rating(ctx, [ids["K.JPG"]], 3)                             # the next write, for any reason,
     tags = exiftool.read_tags([_write_and_take_out(ctx, [ids["K.JPG"]], lib / "out2")[ids["K.JPG"]]])[0]
     assert tags.get("XMP-pyphoto:DateUnknown") == "before_1950"            # carries the marker along

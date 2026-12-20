@@ -194,7 +194,7 @@ export function PhotoGrid(props: Props) {
           if (row.kind === "header") {
             const g = row.group;
             const ids = data.photosOf(g.key)?.ids ?? [];
-            const allSelected = g.count > 0 && ids.length === g.count && ids.every((id) => selection.ids.has(id));
+            const allSelected = g.count > 0 && (!!selection.every || (ids.length === g.count && ids.every((id) => selection.ids.has(id))));
             return (
               <div key={`h${g.key}`} style={style} className={`group-head level-${g.level}`} role="row">
                 <button className="group-fold" aria-expanded={!row.folded} onClick={() => onFold(g.key)}>

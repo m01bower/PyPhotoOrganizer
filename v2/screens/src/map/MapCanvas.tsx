@@ -55,28 +55,57 @@ export function viewZoom(map: MlMap): number {
   return Math.max(0, Math.min(22, Math.round(map.getZoom())));
 }
 
+/** Why the map isn't shown: this computer can't draw it, it failed, or it is still not there after SLOW_MS. */
+export type MapProblem = "cannot-draw" | "failed" | "slow";
+/** A map that hasn't appeared after this long is said to be slow (it is usually there in 1 to 2 s). */
+export const SLOW_MS = 12_000;
+/** After an error while opening, the map gets this long to appear all the same (one missing file is no disaster). */
+export const ERROR_GRACE_MS = 3_000;
+
+/** Whether an error means the graphics can't draw a map at all (MapLibre's GPUInitializationError). */
+export function cannotDraw(e: unknown): boolean {
+  return /webgl|gpu|graphics|context/i.test(`${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? String(e)}`);
+}
+
 interface Props {
   onReady: (map: MlMap) => void;
+  /** The map can't be shown, or not yet ("slow": onReady may still follow). */
+  onProblem?: (why: MapProblem) => void;
   center?: [number, number];
   zoom?: number;
   className?: string;
 }
 
-export function MapCanvas({ onReady, center = [10, 30], zoom = 1.5, className }: Props) {
+export function MapCanvas({ onReady, onProblem, center = [10, 30], zoom = 1.5, className }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
+  const problem = useRef(onProblem);
+  problem.current = onProblem;
 
   useEffect(() => {
     let map: MlMap | null = null;
     let gone = false;
+    let loaded = false;
+    let lost: number | undefined;
+    const say = (why: MapProblem) => {
+      if (!gone) problem.current?.(why);
+    };
+    let wait = window.setTimeout(() => say("slow"), SLOW_MS);
+    const broke = (e: unknown) => {
+      window.clearTimeout(wait);
+      console.warn("The map could not be drawn:", e);
+      say(cannotDraw(e) ? "cannot-draw" : "failed");
+    };
     addPmtilesProtocol();
     readyAreas()
       .catch(() => [] as string[])
       .then((areas) => {
         if (gone || !box.current) return;
+        const at = box.current;
+        // Made inside a try: without WebGL2 the map throws here, and nothing else would ever say so.
         const made = new MlMap({
-          container: box.current,
+          container: at,
           style: mapStyle({ origin: window.location.origin, areas }),
           center,
           zoom,
@@ -85,11 +114,31 @@ export function MapCanvas({ onReady, center = [10, 30], zoom = 1.5, className }:
         });
         made.addControl(new NavigationControl({ showCompass: false }), "top-right");
         made.addControl(new ScaleControl({ unit: "metric" }), "bottom-right");
-        made.on("load", () => ready.current(made));
         map = made;
-      });
+        made.on("load", () => {
+          loaded = true;
+          window.clearTimeout(wait);
+          ready.current(made);
+        });
+        let erred = false;
+        made.on("error", (e) => {
+          if (loaded || erred) return; // a tile missing later leaves a map that works
+          erred = true;
+          window.clearTimeout(wait);
+          wait = window.setTimeout(() => broke(e.error), ERROR_GRACE_MS);
+        });
+        // The graphics can go away while the map is open (sleep, a driver update); it usually comes back by itself.
+        made.on("webglcontextlost", () => {
+          window.clearTimeout(lost);
+          lost = window.setTimeout(() => say("cannot-draw"), ERROR_GRACE_MS);
+        });
+        made.on("webglcontextrestored", () => window.clearTimeout(lost));
+      })
+      .catch(broke);
     return () => {
       gone = true;
+      window.clearTimeout(wait);
+      window.clearTimeout(lost);
       map?.remove();
     };
     // The map is made once; center and zoom are only where it starts.

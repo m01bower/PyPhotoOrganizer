@@ -6,6 +6,9 @@ export interface Selection {
   ids: Set<number>;
   anchor: number | null;
   focus: number | null;
+  /** Every photo of the view is chosen (Ctrl+A), so every group heading is ticked, closed groups and groups not
+   * loaded yet too. Any other choice makes a selection without it. */
+  every?: boolean;
 }
 
 export const EMPTY_SELECTION: Selection = { ids: new Set(), anchor: null, focus: null };
@@ -51,6 +54,13 @@ export function selectMany(ids: number[], add: Selection | null = null): Selecti
   ids.forEach((i) => set.add(i));
   const last = ids.length ? ids[ids.length - 1] : null;
   return { ids: set, anchor: ids[0] ?? null, focus: last };
+}
+
+/** Ctrl+A: every photo of the view. The photo in focus stays in focus, so the grid stays where it is. */
+export function selectEvery(ids: number[], before: Selection): Selection {
+  const set = new Set(ids);
+  const focus = before.focus !== null && set.has(before.focus) ? before.focus : null;
+  return { ids: set, anchor: focus ?? ids[0] ?? null, focus, every: ids.length > 0 };
 }
 
 /** The photos an action applies to: the selection, or the focused photo. */

@@ -3,6 +3,7 @@
  * of each import source, the "Whose photos" filter and Set owner…. One list, loaded from
  * settings.list_people and kept here so a filter chip can name a person without asking again.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { Person } from "../api/types";
@@ -28,6 +29,7 @@ export function personName(id: number): string {
 /** The people, loaded once per screen and refreshed whenever any screen reloads them. */
 export function usePeople(): { people: Person[]; reload: () => Promise<Person[]> } {
   const [people, setPeople] = useState<Person[]>(known);
+  const version = useLibraryVersion("settings");
   useEffect(() => {
     listeners.add(setPeople);
     loadPeople().catch(() => undefined); // the screens still work without names
@@ -35,5 +37,8 @@ export function usePeople(): { people: Person[]; reload: () => Promise<Person[]>
       listeners.delete(setPeople);
     };
   }, []);
+  useEffect(() => {
+    if (version) loadPeople().catch(() => undefined);
+  }, [version]);
   return { people, reload: useCallback(loadPeople, []) };
 }

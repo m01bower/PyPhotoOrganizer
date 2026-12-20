@@ -5,6 +5,7 @@
  * filled in or merged. Apply moves the photos marked to delete to the delete vault (the Delete flow,
  * one Undo); the kept photos stay exactly as they are.
  */
+import { placeWords } from "../api/placeWords";
 import type { MergeView, PhotoDetail } from "../api/types";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -20,7 +21,7 @@ const FIELDS: [string, string, (d: PhotoDetail) => string | null][] = [
   ["rating", "Stars", (d) => (d.summary.rating ? String(d.summary.rating) : null)],
   ["favourite", "Favourite", (d) => (d.summary.favourite ? "Favourite" : null)],
   ["tags", "Tags", (d) => (d.tags.length ? d.tags.join(", ") : null)],
-  ["place", "Place", (d) => (d.place ? [d.place.city, d.place.region, d.place.country].filter(Boolean).join(", ") || null : null)],
+  ["place", "Place", (d) => placeWords(d.place)],
   ["title", "Title", (d) => d.title],
   ["caption", "Caption", (d) => d.caption],
   ["folder", "Came from", (d) => d.original_folder],

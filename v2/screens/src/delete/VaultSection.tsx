@@ -1,7 +1,8 @@
 /**
  * Trash, section 2: "In the delete vault" (Spec 7, Delete marked photos; board DeleteVault; D-46):
  * every photo in the vault with why and when it was deleted. Restore brings ticked photos back to
- * their date folders with their albums, tags and marks (vault.restore_deleted_photos).
+ * their date folders with their albums, tags and marks (vault.restore_deleted_photos); a photo rejected while
+ * it waited for approval goes back to waiting (CC-088), and the message says so.
  *
  * Two ways to erase, each asking twice on screen, never in a browser dialog, then running the
  * engine's job with progress:
@@ -27,7 +28,7 @@ import { call } from "../api/client";
 import { Thumb } from "../components/Thumb";
 import type { DeletedPhoto, JobStatus, Page } from "../api/types";
 import { useNotices } from "../state/notices";
-import { MAX_BATCH, REASON_WORDS, chunks, dayWords, failedWords, fileWords, photoWords, sizeWords } from "./words";
+import { MAX_BATCH, REASON_WORDS, backFromVaultWords, chunks, dayWords, failedWords, fileWords, photoWords, sizeWords } from "./words";
 
 const POLL_MS = 400;
 
@@ -37,9 +38,11 @@ export const VAULT_FEW = 6;
 type Kind = "selected" | "all" | "forget";
 type Confirm = null | { kind: "selected"; ids: number[]; bytes: number } | { kind: "all"; files: number; bytes: number; oldest: string | null } | { kind: "forget"; ids: number[]; erased: number };
 
-export function VaultSection({ token, onChanged, onLoaded, collapsed = false, bar = null, ask = null, onCount }: {
+export function VaultSection({ token, keepTicks = false, onChanged, onLoaded, collapsed = false, bar = null, ask = null, onCount }: {
   /** Changes after every action in either section: everything is loaded again from the engine. */
   token: number;
+  /** This load follows a change made elsewhere: the ticks stay as they are. */
+  keepTicks?: boolean;
   /** Photos were restored, erased or forgotten: both sections and the grid reload. */
   onChanged: () => void;
   /** The list has loaded (again). */
@@ -76,7 +79,8 @@ export function VaultSection({ token, onChanged, onLoaded, collapsed = false, ba
       }
       if (live) {
         setRows(all);
-        setTicked(new Set());     // after any action the list is as a reopen shows it: nothing ticked
+        // after any action here the list is as a reopen shows it, nothing ticked; a change elsewhere leaves the ticks
+        setTicked((t) => (keepTicks ? new Set(all.filter((r) => t.has(r.photo.photo_id)).map((r) => r.photo.photo_id)) : new Set()));
         onLoaded?.();
       }
     })().catch((e) => {
@@ -113,6 +117,8 @@ export function VaultSection({ token, onChanged, onLoaded, collapsed = false, ba
             ? `${photoWords(changed)} forgotten completely, ${sizeWords(result.bytes_freed ?? 0)} freed: their files and every record are gone, so they have left this list. If one is imported again it comes back as a new photo.${failedWords(failed, "forgotten (they are still in the vault)")}`
             : `${fileWords(changed)} erased for good, ${sizeWords(result.bytes_freed ?? 0)} freed. Their records stay in the vault under “Erased files”.${failedWords(failed, "erased (they can still be restored)")}`,
           failed.length ? "warn" : "done",
+          undefined,
+          changed ? { final: forgetting ? "their files and records are gone for good." : "the files are gone for good." } : undefined,
         );
         if (!forgetting && changed) setErasedOpen(true);
       } else {
@@ -160,10 +166,13 @@ export function VaultSection({ token, onChanged, onLoaded, collapsed = false, ba
       const ids = tickedWaiting.map((r) => r.photo.photo_id);
       const rs = await Promise.all(chunks(ids, MAX_BATCH).map((piece) => call("vault/restore_deleted_photos", { photo_ids: piece })));
       const back = rs.reduce((n, r) => n + r.changed, 0);
+      const waiting = rs.reduce((n, r) => n + (r.waiting ?? 0), 0);
       const failed = rs.flatMap((r) => r.failed);
       notify(
-        `${photoWords(back)} brought back to their date folders, with their albums, tags and marks.${failedWords(failed, "brought back", ids.length)}`,
+        `${backFromVaultWords(back, waiting)}${failedWords(failed, "brought back", ids.length)}`,
         failed.length ? "warn" : "done",
+        undefined,
+        back ? { final: "to move them to Trash again, press X on them and then Delete." } : undefined,
       );
     } catch (e) {
       fail(e, "Restore");

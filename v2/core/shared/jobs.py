@@ -61,6 +61,7 @@ JOB_TYPES: frozenset[str] = frozenset({
     "purge_audit", "export_audit", "metadata_upgrade", "move_into_standard_layout", "underwater_fix",
     "underwater_model_download", "map_download", "place_photos", "suggest_albums", "migration",
     "auto_import", "rebuild_thumbnails", "check_archive", "backup_database", "backup_check", "backup_restore",
+    "prepare_library",
     "test",
 })
 """Every job type. Adding one is a contract change (CONTRACT_CHANGES.md)."""
@@ -168,6 +169,11 @@ class JobHandle:
         state = self._runner._state(self.job_id)
         return state in ("cancelling", "paused")
 
+    def interrupt(self) -> None:
+        """The engine is stopping: leave this job interrupted, to go on from its checkpoint at the next start."""
+        self._runner._update(self.job_id, state="interrupted")
+        raise JobStopped()
+
     def stop_if_asked(self) -> None:
         if self.should_stop():
             raise JobStopped()
@@ -182,6 +188,7 @@ class JobRunner:
     def __init__(self, db: Database, workers: int = 2):
         self.db = db
         self._handlers: dict[str, tuple[Handler, bool]] = {}
+        self._on_ended: list[Callable[[RequestContext, int, str], None]] = []
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="job")
         self.runner_id = new_runner_id()
         self._unfinished: dict[int, Callable[[Any], None]] = {}
@@ -215,7 +222,10 @@ class JobRunner:
             "created_timestamp) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
             (job_type, json.dumps(params), priority, ctx.user_id, ctx.source, ctx.request_id, schedule_id,
              now)).lastrowid)
-        self._pool.submit(self._run, int(job_id))
+        try:
+            self._pool.submit(self._run, int(job_id))
+        except RuntimeError:                   # the engine is stopping: the next start goes on with it
+            self._update(int(job_id), state="interrupted")
         return int(job_id)
 
     def get_job(self, ctx: RequestContext, job_id: int) -> JobStatus:
@@ -273,6 +283,20 @@ class JobRunner:
         self._pool.submit(self._run, job_id)
         return self.get_job(ctx, job_id)
 
+    def on_ended(self, call: Callable[[RequestContext, int, str], None]) -> None:
+        """call(ctx, job_id, state) when a job's work has ended, just before its final state is written (so work it
+        starts is there when the job is seen to be done). Its failure is logged, never the job's."""
+        self._on_ended.append(call)
+
+    def _tell_ended(self, ctx: RequestContext, job_id: int, state: str | None) -> None:
+        now = self._state(job_id)
+        final = state or {"running": "succeeded", "cancelling": "cancelled"}.get(now, now)
+        for call in self._on_ended:
+            try:
+                call(ctx, job_id, final)
+            except Exception:  # noqa: BLE001 - the job itself went well
+                _log.exception("after job %s", job_id)
+
     # -- engine start and stop ---------------------------------------------
     def mark_interrupted(self) -> int:
         """At engine start: jobs left running by a runner that has gone become interrupted; another
@@ -285,8 +309,10 @@ class JobRunner:
         return len(gone)
 
     def resume_interrupted(self) -> list[int]:
-        """Queue again every interrupted job whose type is resumable. Returns their IDs."""
-        rows = self.db.query("SELECT id, type FROM Jobs WHERE state = 'interrupted'")
+        """Queue again every interrupted job whose type is resumable, and those still queued when the app
+        was killed (they never began; a job another engine has queued is claimed by one of the two only).
+        Returns their IDs."""
+        rows = self.db.query("SELECT id, type FROM Jobs WHERE state IN ('interrupted', 'queued') ORDER BY id")
         ids = [r["id"] for r in rows if self._handlers.get(r["type"], (None, False))[1]]
         for job_id in ids:
             self._update(job_id, state="queued")
@@ -345,14 +371,17 @@ class JobRunner:
         except JobStopped:
             result = None
         except ServiceError as exc:
+            self._tell_ended(ctx, job_id, "failed")
             self._finish(job_id, "failed", {"error": exc.to_dict()},
                          [{"id": job_id, "code": str(exc.code), "reason": exc.message}])
             return
         except Exception as exc:  # a bug in a handler: record it, never kill the runner
+            self._tell_ended(ctx, job_id, "failed")
             self._finish(job_id, "failed", {"error": {"code": "INTERNAL", "message": str(exc),
                                                       "traceback": traceback.format_exc()}},
                          [{"id": job_id, "code": "INTERNAL", "reason": str(exc)}])
             return
+        self._tell_ended(ctx, job_id, None)
         self._finish(job_id, None, result or {}, [])
 
     def _finish(self, job_id: int, state: str | None, result: dict[str, Any], errors: list[Failure]) -> None:

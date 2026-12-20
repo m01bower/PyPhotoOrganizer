@@ -17,7 +17,6 @@ const marks: Marks = {
   toggleRedX: async () => undefined,
   setRating: async () => undefined,
   setColour: async () => undefined,
-  undo: async () => undefined,
 };
 const clip = photo(7, { media_kind: "video", file_name: "IMG_0007.MOV" });
 

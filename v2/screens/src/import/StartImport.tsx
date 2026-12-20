@@ -1,6 +1,6 @@
 /**
  * Start an import (Spec 7, Import window): the sources with when each was last imported, how many
- * new photos it has, whose photos it holds (CC-004) and its Review first tick; What to skip in a box that folds away; and on the
+ * new photos it has, whose photos it holds (CC-004) and its Wait for my approval tick; What to skip in a box that folds away; and on the
  * right, Ready to import (imports.preview_import, updated as ticks change), Originals: Copy or Move,
  * Speed, and the one button "Import 272 photos" (Ctrl+Enter).
  */
@@ -13,10 +13,11 @@ import { Section } from "../components/Section";
 import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
 import { usePeople } from "../people/people";
 import { useNotices } from "../state/notices";
+import { useLibraryVersion } from "../state/changes";
 import { type AfterImport } from "./engine";
 import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { dayWords, plural, sizeWords } from "./words";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { useSetupScreen } from "../setup/SetupGate";
 
 export const ALBUM_HELP =
@@ -31,7 +32,7 @@ const KIND_ICON: Record<SourceKind, ReactNode> = {
 
 export const SPEED_WORDS: Record<ImportSpeed, { name: string; note: string }> = {
   background: { name: "Background", note: "Uses about a quarter of the cores. You will hardly notice it." },
-  normal: { name: "Normal", note: "Uses about half the cores. The computer stays comfortable for everyday work." },
+  normal: { name: "Normal", note: "Uses about half of the computer's power, so you can keep working on it." },
   full: { name: "Full", note: "Uses every core but one. The fastest; other work slows down." },
 };
 
@@ -39,7 +40,7 @@ const ORIGINALS_WORDS: Record<OriginalsMode, { note: string; foot: string }> = {
   copy: { note: "Originals stay where they are. Delete them yourself when you're ready.", foot: "Originals are copied and left in place." },
   move: {
     note:
-      "Each original is deleted only after its copy in the archive has been read back and matches, and nothing is deleted until the whole import has finished. Anything that failed stays where it was. Locked cards and read-only folders are only copied.",
+      "Each original is deleted only after its copy in the archive has been read back and matches, and nothing is deleted until the whole import has finished. A photo that could not be copied stays where it was. A damaged one is copied exactly as it is and checked, then removed like the others. Locked cards and read-only folders are only copied.",
     foot: "Originals are deleted only after every copy is checked.",
   },
 };
@@ -60,6 +61,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   const { notify, fail } = useNotices();
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
+  /** The ticks changed here; any other source shows its own starting value, which follows Settings › Features. */
   const [review, setReview] = useState<Map<number, boolean>>(new Map());
   // "Make an album from its folders", per source (CC-064): off until the operator ticks it, then remembered.
   const [makeAlbum, setMakeAlbum] = useState<Map<number, boolean>>(new Map());
@@ -88,8 +90,6 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     try {
       const list = await callAll<"imports/list_import_sources", ImportSource>("imports/list_import_sources", { page_size: 200 });
       setSources(list);
-      setReview((old) => new Map(list.map((s) => [s.root_id, old.get(s.root_id) ?? s.review_first])));
-      setMakeAlbum((old) => new Map(list.map((s) => [s.root_id, old.get(s.root_id) ?? s.make_album ?? false])));
       setTicked((old) => {
         // A folder just picked is imported on its own: saved sources are looked in only when ticked.
         if (tickRoot !== undefined) return new Set([tickRoot]);
@@ -105,21 +105,35 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
     }
   }, [fail]);
 
+  // Read on opening, and again when a job ended or a setting changed elsewhere (Settings opens over this view).
+  const version = useLibraryVersion("sources", "photos", "settings");
+  useEffect(() => void loadSources(), [loadSources, version]);
+
+  const settingsVersion = useLibraryVersion("settings");
+  const minBox = useRef<HTMLInputElement>(null);
+  /** The smallest size as saved, in KB. */
+  const savedKb = useRef("50");
   useEffect(() => {
-    void loadSources();
     call("imports/get_import_settings", {})
       .then((s) => {
         setFolderNames(s.skipped_folder_names);
-        setSpeed(s.import_speed);
+        if (!settingsVersion) setSpeed(s.import_speed); // a speed chosen here for this import stays
       })
       .catch((e) => fail(e, "Loading the import settings"));
     call("copies/get_photo_filter_settings", {})
-      .then((f) => setMinKb(String(Math.round(f.min_file_size / 1024))))
-      .catch(() => setMinKb("50"));
+      .then((f) => {
+        savedKb.current = String(Math.round(f.min_file_size / 1024));
+        if (document.activeElement !== minBox.current) setMinKb(savedKb.current);
+      })
+      .catch(() => !settingsVersion && setMinKb("50"));
     call("settings/get_features", {})
-      .then((fs) => setReviewFeature(fs.find((f) => f.feature === "review_before_archive")?.on ?? false))
+      .then((fs) => {
+        const on = fs.find((f) => f.feature === "review_before_archive")?.on ?? false;
+        setReviewFeature(on);
+        if (!on) setReview(new Map()); // nothing can wait for approval while it is off
+      })
       .catch(() => setReviewFeature(null));
-  }, [loadSources, fail]);
+  }, [fail, settingsVersion]);
 
   const request: ImportRequest | null = useMemo(() => {
     if (!sources) return null;
@@ -165,7 +179,25 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
         });
     }, 300);
     return () => clearTimeout(timer);
-  }, [request]);
+  }, [request, version]);
+
+  /** The size typed is kept for the next import too, as the folder names are. 0 skips none for its size. */
+  const saveMinKb = async () => {
+    const kb = minKb.trim() === "" ? savedKb.current : String(Number(minKb));
+    setMinKb(kb);
+    if (kb === savedKb.current) return;
+    try {
+      const f = await call("copies/update_photo_filter_settings", { changes: { min_file_size: Number(kb) * 1024 } });
+      savedKb.current = String(Math.round(f.min_file_size / 1024));
+      setMinKb(savedKb.current);
+    } catch (e) {
+      setMinKb(savedKb.current);
+      fail(e, "Skip files smaller than");
+    }
+  };
+
+  const keepMinKb = useRef(saveMinKb);
+  keepMinKb.current = saveMinKb;
 
   const start = useCallback(async () => {
     if (!request) return;
@@ -191,6 +223,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
       return;
     }
     setStarting(true);
+    void keepMinKb.current(); // Ctrl+Enter starts while the box is still open
     try {
       const jobId = await call("imports/start_import", { request });
       onStarted(await call("jobs/get_job", { job_id: jobId }), after);
@@ -241,7 +274,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !topWindowOpen() && !document.querySelector(".modal-back")) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !windowOver(null)) {
         e.preventDefault();
         void start();
       }
@@ -266,7 +299,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   const tickReview = (s: ImportSource) => {
     const now = review.get(s.root_id) ?? s.review_first;
     if (!now && reviewFeature === false) {
-      notify("Review first needs Review before archive, which is off. Turn it on in Settings › Features.", "warn");
+      notify("Wait for my approval is off. Turn it on in Settings › Features, then tick it here.", "warn", undefined, { key: "feature.review_before_archive" });
       return;
     }
     setReview((old) => new Map(old).set(s.root_id, !now));
@@ -411,6 +444,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
               <CardSim size={14} aria-hidden="true" /> A camera card is connected: <strong>{card.name}</strong>. It is at the top of the list, ready to import.
             </div>
           )}
+          <div className="iw-sources-fit">
           <table className="table iw-sources">
             <thead>
               <tr>
@@ -419,7 +453,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                 <th>Last imported</th>
                 <th>New since then</th>
                 <th>Whose photos</th>
-                <th>Review first</th>
+                <th>Wait for my approval</th>
                 <th>Becomes an album</th>
                 <th aria-label="Remove" />
               </tr>
@@ -474,8 +508,8 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                           </div>
                         </div>
                       </td>
-                      <td>{dayWords(s.last_imported)}</td>
-                      <td>
+                      <td data-label="Last imported">{dayWords(s.last_imported)}</td>
+                      <td data-label="New since then">
                         {s.new_photo_count === null ? (
                           <span className="muted">Not connected</span>
                         ) : s.new_photo_count === 0 ? (
@@ -485,7 +519,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                         )}
                         {pv && pv.already_imported > 0 && <div className="muted small">{pv.already_imported.toLocaleString()} already in the archive</div>}
                       </td>
-                      <td>
+                      <td data-label="Whose photos">
                         <select
                           className="input"
                           aria-label={`Whose photos ${s.name} holds`}
@@ -509,10 +543,10 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                           />
                         )}
                       </td>
-                      <td>
-                        <input type="checkbox" checked={rf} aria-label={`Review first for ${s.name}`} onChange={() => tickReview(s)} />
+                      <td data-label="Wait for my approval">
+                        <input type="checkbox" checked={rf} aria-label={`Wait for my approval for ${s.name}`} onChange={() => tickReview(s)} />
                       </td>
-                      <td>
+                      <td data-label="Becomes an album">
                         <AlbumCell
                           source={s}
                           on={ma}
@@ -538,10 +572,11 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                 })}
             </tbody>
           </table>
+          </div>
           <p className="iw-note">
             Only ticked sources are imported. A folder you add is ticked on its own; tick a saved source as well to look for new photos in it too.
             Ticked sources are checked for new photos only: anything already in the archive is skipped, and its details are added to the photo already there.{" "}
-            <strong>Review first</strong> holds that source's photos in staging until you approve them, with copies and similar shots grouped so you can pick the
+            <strong>Wait for my approval</strong> keeps that source's photos aside until you approve them, with copies and similar shots grouped so you can pick the
             best. It starts as set on the Features page.
           </p>
           <p className="iw-note iw-album-help">
@@ -553,7 +588,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
         <Section
           id="import.skip"
           title="What to skip"
-          summary={`${plural(folderNames.length, "folder name")}${minKb ? `, files under ${minKb} KB` : ""}${skipVideos ? ", videos" : ""}`}
+          summary={`${plural(folderNames.length, "folder name")}${Number(minKb) > 0 ? `, files under ${minKb} KB` : ""}${skipVideos ? ", videos" : ""}`}
         >
           <div className="iw-skip">
             <div>
@@ -596,7 +631,16 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
               </label>
               <label className="row-gap">
                 Skip files smaller than
-                <input className="input num" aria-label="Smallest file size in KB" inputMode="numeric" value={minKb} onChange={(e) => setMinKb(e.target.value.replace(/[^0-9]/g, ""))} />
+                <input
+                  ref={minBox}
+                  className="input num"
+                  aria-label="Smallest file size in KB"
+                  inputMode="numeric"
+                  value={minKb}
+                  onChange={(e) => setMinKb(e.target.value.replace(/[^0-9]/g, "").slice(0, 7))}
+                  onBlur={() => void saveMinKb()}
+                  onKeyDown={(e) => e.key === "Enter" && !e.ctrlKey && !e.metaKey && e.currentTarget.blur()}
+                />
                 KB
               </label>
               <label className="row-gap">
@@ -618,16 +662,16 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
             <label className="row-gap">
               <input type="checkbox" checked={after.findSimilar} onChange={(e) => setAfter((a) => ({ ...a, findSimilar: e.target.checked }))} />
               <span>
-                Find similar photos <span className="muted">· for sources without Review first, in the background after the import</span>
+                Find similar photos <span className="muted">· for sources without Wait for my approval, in the background after the import</span>
                 {after.findSimilar && request && request.sources.length > 0 && !tickedNoReview && (
-                  <span className="muted"> (every ticked source has Review first, so its similar shots are grouped for approval instead)</span>
+                  <span className="muted"> (every ticked source waits for your approval, so its similar shots are grouped there instead)</span>
                 )}
               </span>
             </label>
             <label className="row-gap">
               <input type="checkbox" checked={after.showPhotos} onChange={(e) => setAfter((a) => ({ ...a, showPhotos: e.target.checked }))} />
               <span>
-                Show the new photos in Photo Review <span className="muted">· as a filter on this import</span>
+                Show the new photos in Photos <span className="muted">· as a filter on this import</span>
               </span>
             </label>
           </div>
@@ -658,7 +702,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
           {preview && <div className="iw-big">{toImport.toLocaleString()}</div>}
           <div className={preview ? "muted" : "iw-ready-hint"}>
             {preview
-              ? `new photos from ${plural(tickedCount, "source")}`
+              ? `new ${toImport === 1 ? "photo" : "photos"} from ${plural(tickedCount, "source")}`
               : tickedCount
                 ? "Counting…"
                 : sources?.length === 0
@@ -683,15 +727,15 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
               <li>
                 <span className="dot green" />
                 <div>
-                  <strong>{plural(preview.straight_to_archive, "photo")}</strong> go straight into the archive
+                  <strong>{plural(preview.straight_to_archive, "photo")}</strong> {preview.straight_to_archive === 1 ? "goes" : "go"} straight into the archive
                   <div className="muted small">Any with a doubtful date are flagged in Needs review.</div>
                 </div>
               </li>
               <li>
                 <span className="dot orange" />
                 <div>
-                  <strong>{plural(preview.waiting_for_approval, "photo")}</strong> wait for your approval
-                  <div className="muted small">From sources with Review first. Copies and similar shots are grouped for you to pick from; all are copied into staging, so the originals are safe.</div>
+                  <strong>{plural(preview.waiting_for_approval, "photo")}</strong> {preview.waiting_for_approval === 1 ? "waits" : "wait"} for your approval
+                  <div className="muted small">From sources with Wait for my approval ticked. Copies and similar shots are grouped for you to pick from; all are copied and kept aside first. Keep the originals until you have approved them.</div>
                 </div>
               </li>
               <li>

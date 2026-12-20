@@ -8,6 +8,7 @@
  * Everything else is where you use it: right-click on a photo, the sidebar and
  * the keys (see TOP_BAR_HOMES in PhotoReview.tsx). The tab whose place is open is shown as chosen.
  */
+import { useTagsOn } from "../settings/holidaysFeature";
 import { useEffect, useRef, useState } from "react";
 import { Album, CircleHelp, Download, Images, Search, Settings, Tag, Wrench } from "lucide-react";
 import { call } from "../api/client";
@@ -54,6 +55,7 @@ const LEFT: { key: Place; label: string; icon: typeof Images }[] = [
 ];
 
 export function TopBar({ active, onPlace, onSettings, onHelp, onSearch, onPick }: Props) {
+  const searchWords = useTagsOn() ? "Search photos, tags, albums and folders" : "Search photos, albums and folders";
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [suggestions, clearSuggestions] = useSuggestions(onPick ? text : "");
@@ -91,8 +93,8 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch, onPick }
         <Search size={14} aria-hidden="true" className="muted" />
         <input
           id="search-box"
-          placeholder="Search photos, tags, albums and folders"
-          aria-label="Search photos, tags, albums and folders"
+          placeholder={searchWords}
+          aria-label={searchWords}
           value={text}
           onChange={(e) => {
             setText(e.target.value);

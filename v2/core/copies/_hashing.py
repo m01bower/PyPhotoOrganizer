@@ -16,6 +16,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from core.shared.damage import picture_damage, video_damage
 from core.shared.image_hash import DECODE_ERRORS, content_hash, phash, upright_rgb
 
 _CHUNK = 1 << 20
@@ -26,24 +27,27 @@ class Fingerprints:
     file_hash: str
     content_hash: str | None
     perceptual_hash: int | None
+    damage: str | None = None      # it was read, and it is not whole (core.shared.damage)
 
 
 def fingerprint(path: Path, is_video: bool, want_perceptual: bool) -> Fingerprints:
     """Hash a file from one read. Raises OSError when it cannot be read; a picture Pillow
-    cannot decode just has no content or perceptual hash."""
+    cannot decode has no content or perceptual hash, and says when it is damaged or cut off."""
     sha = hashlib.sha256()
     if is_video:
         with path.open("rb") as f:
             for block in iter(lambda: f.read(_CHUNK), b""):
                 sha.update(block)
-        return Fingerprints(sha.hexdigest(), None, None)
+        return Fingerprints(sha.hexdigest(), None, None, video_damage(path))
     data = path.read_bytes()
     sha.update(data)
+    error: Exception | None = None
     try:
         with Image.open(io.BytesIO(data)) as raw:
             rgb = upright_rgb(raw)
             content = content_hash(rgb)
             perceptual = phash(rgb) if want_perceptual else None
-    except DECODE_ERRORS:
+    except DECODE_ERRORS as exc:
         content = perceptual = None
-    return Fingerprints(sha.hexdigest(), content, perceptual)
+        error = exc
+    return Fingerprints(sha.hexdigest(), content, perceptual, picture_damage(path.name, data, error))

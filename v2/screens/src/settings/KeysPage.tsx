@@ -4,28 +4,26 @@
  * the archive (settings.get_key_bindings / set_key_bindings, CC-013) and take effect at once; the
  * standard key keeps working too. Keys made of several (arrows, 1–5) are fixed.
  */
+import { useFeatures } from "./holidaysFeature";
 import { useEffect, useState } from "react";
 import { call } from "../api/client";
-import { CHANGEABLE, KEY_GROUPS, keyWords, type KeyItem } from "../help/keys";
+import { CHANGEABLE, keyGroupsFor, keyWords, type KeyItem } from "../help/keys";
 import { useNotices } from "../state/notices";
 import { capture } from "./keyBindings";
 import { Page, useSetting } from "./parts";
-
-/** Tell Photo Review the keys changed, so they work at once (useSettingsScreens listens). */
-export const KEYS_CHANGED = "pyphoto:keys-changed";
 
 /** Keys of the fixed sets, never given to another action. */
 const RESERVED = /^([0-5]|Arrow(Up|Down|Left|Right)|Space|Escape|Enter|Delete|F1|\?|Tab|Backspace)$/;
 
 export function KeysPage() {
   const { notify } = useNotices();
+  const on = useFeatures();
   const { value, save } = useSetting<Record<string, string>>(() => call("settings/get_key_bindings", {}), "Reading the keys");
   const [waiting, setWaiting] = useState<KeyItem | null>(null);
   const mine = value ?? {};
 
   const store = async (next: Record<string, string>, words: string) => {
     if (await save(() => call("settings/set_key_bindings", { bindings: next }), "Changing the key")) {
-      window.dispatchEvent(new CustomEvent(KEYS_CHANGED));
       notify(words, "done");
     }
   };
@@ -60,8 +58,8 @@ export function KeysPage() {
 
   const changed = Object.keys(mine).length;
   return (
-    <Page title="Keys" note="Every key of Photo Review, by task. Change… then press the new key; Esc leaves it as it was. The standard key keeps working too.">
-      {KEY_GROUPS.map((g) => (
+    <Page title="Keys" note="Every key, by task. Change… then press the new key; Esc leaves it as it was. The standard key keeps working too.">
+      {keyGroupsFor(on).map((g) => (
         <section key={g.group} className="st-section" aria-label={g.group}>
           <h3 className="st-h">{g.group}</h3>
           <table className="st-keys">

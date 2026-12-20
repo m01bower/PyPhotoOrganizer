@@ -10,7 +10,7 @@ import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS } from "../
 import type { ColourLabel, DateRange, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
 import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
 import { usePeople } from "../people/people";
-import { HOLIDAYS_CHANGED } from "../settings/holidaysFeature";
+import { useLibraryVersion } from "../state/changes";
 
 interface Props {
   kind: RuleKind;
@@ -524,12 +524,7 @@ function SessionEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<Filte
 /** The holidays switched on in Settings › Holidays (and any this rule already names); "Edit holiday calendar…"
  * opens that page over the Filter window, and the list follows its changes. */
 function HolidayEditor({ rule, set }: { rule: FilterRule; set: (p: Partial<FilterRule>) => void }) {
-  const [changes, setChanges] = useState(0);
-  useEffect(() => {
-    const again = () => setChanges((n) => n + 1);
-    window.addEventListener(HOLIDAYS_CHANGED, again);
-    return () => window.removeEventListener(HOLIDAYS_CHANGED, again);
-  }, []);
+  const changes = useLibraryVersion("settings");
   const holidays = useOptions(() => call("filters/list_holidays", { page_size: 1000 }).then((p) => p.items), [changes]);
   const chosen = rule.holiday_ids ?? [];
   const shown = holidays.filter((h) => h.enabled || chosen.includes(h.holiday_id));

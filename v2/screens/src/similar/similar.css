@@ -14,7 +14,12 @@
   display: grid;
   grid-template-rows: 44px minmax(0, 1fr);
 }
-.compare-top { display: flex; align-items: center; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
+/* The words give way, the buttons never do. */
+.compare-top > * { flex: none; }
+.compare-top > .compare-title, .compare-top > .compare-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-top > .compare-sub { flex-shrink: 20; }
+.compare-top > .spacer { flex: 1 0 0; }
+.compare-top { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .compare-title { font-size: 15px; }
 .compare-error, .compare-empty { padding: 24px; }
 .compare-error { color: var(--red); }
@@ -39,15 +44,20 @@
 .state.keep { color: var(--green); }
 .state.trash { color: var(--red); }
 .state.kept-before { color: var(--muted); font-weight: 500; }
-.compare-stage { position: relative; height: 46vh; min-height: 200px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--photo-backdrop); touch-action: none; }
+.compare-stage { position: relative; height: calc(var(--vh) * 46); min-height: 200px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--photo-backdrop); touch-action: none; }
 .compare-photo { position: relative; max-width: 100%; max-height: 100%; height: 100%; display: flex; align-items: center; justify-content: center; transition: transform 0.08s; }
 .compare-photo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; user-select: none; }
-.compare-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
-.compare-actions .btn { justify-content: center; }
+/* Narrow columns (a 1280 px window, or Large text): the buttons go on two rows, never cut off. */
+.compare-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.compare-actions .btn { justify-content: center; flex: 1 0 auto; white-space: nowrap; }
 .btn.keep-on { background: var(--green); border-color: var(--green); color: #fff; }
 .btn.trash-on { background: var(--red); border-color: var(--red); color: #fff; }
-.compare-rows { margin: 0; overflow: auto; font-size: 12px; }
+.compare-rows { margin: 0; overflow: auto; font-size: 12px; container-type: inline-size; }
 .compare-row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+/* Many photos side by side: the value goes under its name; beside it a date came out one letter a line. */
+@container (max-width: 240px) {
+  .compare-row { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+}
 .compare-row.differs { background: var(--amber-soft); }
 .compare-row dt { color: var(--muted); }
 .compare-row dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -104,7 +114,7 @@
 .came-row { display: flex; justify-content: space-between; gap: 8px; }
 .compare-finish.waiting .btn.primary { background: transparent; border-color: transparent; color: var(--amber); }
 .compare-photo { height: auto; }
-.compare-photo img { max-height: 46vh; }
+.compare-photo img { max-height: calc(var(--vh) * 46); }
 .stack-badge { display: inline-flex; align-items: center; gap: 3px; }
 
 /* the Issues box's "Several almost the same" */
@@ -132,7 +142,7 @@
 .compare-columns.grid { align-content: start; }
 .compare-columns.grid .compare-col { min-height: 0; }
 .compare-columns.grid .compare-stage { height: auto; flex: 1; min-height: 60px; }
-.compare-columns.grid.with-details .compare-stage { flex: none; height: 26vh; }
+.compare-columns.grid.with-details .compare-stage { flex: none; height: calc(var(--vh) * 26); }
 .compare-columns.grid .compare-photo { width: 100%; height: 100%; }
 .compare-columns.grid .compare-photo img { max-height: 100%; }
 .compare-columns.grid .compare-col-head { padding: 4px 8px; min-height: 28px; }

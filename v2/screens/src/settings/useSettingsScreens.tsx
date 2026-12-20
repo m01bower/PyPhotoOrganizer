@@ -4,12 +4,12 @@
  * Archive and disks". At start it also puts this device's accent colour and text size on the page,
  * remembers marks on photos, and makes the keys changed in Settings › Keys work (CC-013).
  */
+import { useLibraryVersion } from "../state/changes";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api/client";
 import type { ThemeChoice } from "../theme/useTheme";
 import { applyAppearance, saveShowMarks } from "./appearance";
 import { aliases, capture, passOn } from "./keyBindings";
-import { KEYS_CHANGED } from "./KeysPage";
 import { useHolidaysOn } from "./holidaysFeature";
 import { SettingsWindow, visiblePages, type SettingsPage } from "./SettingsWindow";
 
@@ -36,19 +36,16 @@ export function useSettingsScreens(
 
   // The changed keys: read at start and after Settings › Keys changes one.
   const pairs = useRef<ReturnType<typeof aliases>>([]);
+  const keysVersion = useLibraryVersion("settings");
   useEffect(() => {
-    const load = () =>
-      call("settings/get_key_bindings", {})
-        .then((b) => (pairs.current = aliases(b)))
-        .catch(() => undefined); // an engine without changed keys keeps the standard ones
-    void load();
+    call("settings/get_key_bindings", {})
+      .then((b) => (pairs.current = aliases(b)))
+      .catch(() => undefined); // an engine without changed keys keeps the standard ones
+  }, [keysVersion]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => void passOn(e, pairs.current);
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener(KEYS_CHANGED, load);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener(KEYS_CHANGED, load);
-    };
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   // Ctrl+, opens Settings over whatever window is open (it is on the top layer, styles.css), not only

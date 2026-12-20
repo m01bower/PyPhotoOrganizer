@@ -23,7 +23,7 @@ beforeEach(() => {
   engine = fakeEngine(N);
   // The editor: one photo's instructions; Quick Fix is a real change to how the picture looks.
   let edits: Edit[] = [];
-  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: 0, can_undo: edits.length > 0, can_redo: false, iphone: null });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: 0, can_undo: edits.length > 0, can_redo: false, undo_steps: edits.length, iphone: null });
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {
     const e = p.edit as { kind: Edit["kind"]; params: Record<string, unknown> };

@@ -14,8 +14,10 @@ Rules:
 - A typed date sets Corrected; a date already found (the suggestion or a date
   found) sets Approved; a time shift sets Corrected.
 - Day or time precision: score 100, Level 1. Month or year (D-29): score 89, Level 2.
-- Only photos with an archive record can be decided; a photo still waiting for
-  approval in the import staging area is decided there (C5).
+- A photo still waiting for approval is decided too (CC-088): its date is kept with its import row, it goes on
+  waiting, and approval files it under that date and writes it into the file. No date is not offered there
+  (Date unknown, No idea at all says it for good).
+- Undo puts the file's own date fields back as well: a date nobody accepted is never left in a file (filewriter).
 """
 from __future__ import annotations
 
@@ -44,10 +46,10 @@ Plan = Callable[[dict[str, Any], str], Any]
 """Given a photo's snapshot and the decision time: its new snapshot, a failure, or None (nothing to do)."""
 
 
-def _missing_or_waiting(conn: Any, pid: int) -> Failure:
+def _missing(conn: Any, pid: int) -> Failure:
     if conn.execute("SELECT 1 FROM PhotoIds WHERE photo_id = ?", (pid,)).fetchone() is None:
         return c.fail(pid, ErrorCode.NOT_FOUND, "photo not found")
-    return c.fail(pid, ErrorCode.CONFLICT, "the photo is waiting for approval in the import; decide it there")
+    return c.fail(pid, ErrorCode.CONFLICT, "the photo is not in the archive, and not waiting for approval")
 
 
 def _apply(ctx: RequestContext, ids: list[int], kind: str, plan: Plan, extra: dict[str, Any] | None = None,
@@ -66,7 +68,7 @@ def _apply(ctx: RequestContext, ids: list[int], kind: str, plan: Plan, extra: di
                 continue
             old = _state.read(conn, pid)
             if old is None:
-                failed.append(_missing_or_waiting(conn, pid))
+                failed.append(_missing(conn, pid))
                 continue
             new = plan(old, now)
             if new is None:
@@ -84,16 +86,24 @@ def _apply(ctx: RequestContext, ids: list[int], kind: str, plan: Plan, extra: di
     return changed, failed, moved
 
 
-def after_change(ctx: RequestContext, photo_ids: list[int], decided: list[int] | None = None) -> None:
+def after_change(ctx: RequestContext, photo_ids: list[int], decided: list[int] | None = None,
+                 undone: list[int] | None = None) -> None:
     """Refile photos whose date folder or name changed, then queue their dates for writing into the files.
     decided: photos given or confirmed a date whose value did not change (an accepted suggestion): their
     date is written into the files too, so the file says what the operator approved (CC-068).
-    A refile that fails leaves the photo marked as needing reorganisation (UnreliableDates)."""
+    undone: photos whose decision was taken back: their files are written again too, also when the photo has no
+    date now, so the file goes back to its own date fields and the decision's marker leaves it (CC-088).
+    A refile that fails leaves the photo marked as needing reorganisation (UnreliableDates).
+    A photo waiting for approval has no archive file yet: approval files it and writes its date (CC-088)."""
+    waiting = _waiting_ids([*photo_ids, *(decided or []), *(undone or [])])
+    photo_ids = [p for p in photo_ids if p not in waiting]
+    decided = [p for p in decided or [] if p not in waiting]
+    undone = [p for p in undone or [] if p not in waiting]
     to_write = list(dict.fromkeys([*photo_ids, *(decided or [])]))
-    if not to_write:
+    if not to_write and not undone:
         return
     if not photo_ids:
-        _queue_dates(ctx, to_write)
+        _queue_dates(ctx, to_write, undone)
         return
     result = archive.run_refile_photos(ctx, photo_ids)
     stuck = [f["id"] for f in result["failed"] if f["code"] != str(ErrorCode.NOT_FOUND)]
@@ -105,17 +115,25 @@ def after_change(ctx: RequestContext, photo_ids: list[int], decided: list[int] |
                     conn.execute("UPDATE UnreliableDates SET needs_reorganization = 1 WHERE id = ?", (ud["id"],))
                     audit_route.record_change(ctx, conn, "photo", pid, "needs_reorganization", 0, 1)
         runtime.db().write(flag)
-    _queue_dates(ctx, to_write)
+    _queue_dates(ctx, to_write, undone)
 
 
-def _queue_dates(ctx: RequestContext, photo_ids: list[int]) -> None:
-    """The date, or a Date unknown decision's marker (CC-082), into the files."""
+def _waiting_ids(photo_ids: list[int]) -> set[int]:
+    return {r[0] for r in runtime.db().query(
+        "SELECT value FROM json_each(?) WHERE value NOT IN (SELECT photo_id FROM UniquePhotos WHERE photo_id IS NOT "
+        "NULL)", (json.dumps(photo_ids),))}
+
+
+def _queue_dates(ctx: RequestContext, photo_ids: list[int], undone: list[int]) -> None:
+    """The date, or a Date unknown decision's marker (CC-082), into the files; what an undone decision wrote
+    is taken out again, whether the photo has a date now or not."""
     with_date = [r[0] for r in runtime.db().query(
         "SELECT p.photo_id FROM PhotoFields p WHERE p.photo_id IN (SELECT value FROM json_each(?)) AND "
         "(p.taken_local IS NOT NULL OR EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = p.photo_id AND "
         f"{date_unknown.unknown_source('u.date_source')}))", (json.dumps(photo_ids),))]
-    if with_date:
-        filewriter.run_queue_writes(ctx, with_date, ["date"])
+    ids = list(dict.fromkeys([*with_date, *undone]))
+    if ids:
+        filewriter.run_queue_writes(ctx, ids, ["date"])
 
 
 # -- dates ---------------------------------------------------------------------------
@@ -183,6 +201,9 @@ def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     ids = c.check_ids(photo_ids)
 
     def plan(old: dict[str, Any], now: str) -> Any:
+        if old.get("waiting"):
+            return c.fail(old["photo_id"], ErrorCode.CONFLICT,
+                          "the photo is waiting for approval: choose Date unknown, No idea at all")
         if old["taken"] and old["source"] in date_unknown.PERSON_SOURCES:
             return c.fail(old["photo_id"], ErrorCode.CONFLICT,
                           "the photo has a date you confirmed: use Undo or give another date")
@@ -217,7 +238,7 @@ def preview_time_shift(ctx: RequestContext, photo_ids: list[PhotoId], shift: Any
     for pid in ids:
         old = _state.read(conn, pid)
         if old is None:
-            failed.append(_missing_or_waiting(conn, pid))
+            failed.append(_missing(conn, pid))
             continue
         new = plan_shift(old, s)
         if isinstance(new, dict):
@@ -254,6 +275,19 @@ def person_1900_to_unknown() -> list[int]:
         return []
     changed, _, _ = _apply(ctx, ids, "date_unknown", lambda old, now: _state.unknown(old, "before_1950", now))
     return changed
+
+
+def made_old() -> list[dict[str, Any]]:
+    """The photos person_1900_to_unknown changed whose newest decision that still is."""
+    return [{"photo_id": int(r[0]), "when": r[1]} for r in runtime.db().query(
+        "SELECT l.target_id, l.changed_timestamp FROM ChangeLog l WHERE l.target_type = 'photo' AND l.field = ? "
+        "AND l.source = 'job' AND json_extract(l.new_value, '$.source') = ? AND json_extract(l.old_value, '$.source') "
+        "= 'operator' AND json_extract(l.old_value, '$.taken') LIKE '1900%' AND l.undoes_change_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM ChangeLog n WHERE n.target_type = 'photo' AND n.target_id = l.target_id "
+        "AND n.field = l.field AND n.id > l.id) AND EXISTS (SELECT 1 FROM PhotoFields p WHERE p.photo_id = "
+        "CAST(l.target_id AS INTEGER)) AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = "
+        "CAST(l.target_id AS INTEGER) AND COALESCE(d.is_restored, 0) = 0) ORDER BY l.id DESC",
+        (_state.DECISION_FIELD, date_unknown.SOURCE["before_1950"]))]
 
 
 def register(runner: Any) -> None:
@@ -368,24 +402,34 @@ def set_review_status(ctx: RequestContext, photo_ids: list[PhotoId], status: Any
 # -- Undo -----------------------------------------------------------------------------------
 
 
-def undo_last_decision(ctx: RequestContext) -> BatchResult:
+_STILL_OPEN = ("(json_extract(l.new_value, '$.waiting.id') IS NULL OR EXISTS (SELECT 1 FROM ImportStaging s WHERE "
+               "s.id = json_extract(l.new_value, '$.waiting.id') AND s.status = 'Queued' AND s.is_kept = 1))")
+"""A decision made while its photo waited for approval can be undone only while it still waits: approving (or
+rejecting) the photo settles it, and Undo goes on with the decision before it (CC-088)."""
+
+
+def undo_last_decision(ctx: RequestContext, photo_ids: list[int] | None = None) -> BatchResult:
     db = runtime.db()
     restored: list[int] = []
     moved: list[int] = []
+    unwritten: list[int] = []
 
     def run(conn: Any) -> None:
         restored.clear()
         moved.clear()
+        unwritten.clear()
         last = conn.execute(
             "SELECT request_id FROM ChangeLog l WHERE l.user_id = ? AND l.target_type = 'photo' AND l.field = ? "
             "AND l.undoes_change_id IS NULL AND NOT EXISTS (SELECT 1 FROM ChangeLog u WHERE u.undoes_change_id = l.id) "
-            "ORDER BY l.id DESC LIMIT 1", (ctx.user_id, _state.DECISION_FIELD)).fetchone()
+            f"AND {_STILL_OPEN} ORDER BY l.id DESC LIMIT 1", (ctx.user_id, _state.DECISION_FIELD)).fetchone()
         if last is None:
             raise ServiceError(ErrorCode.CONFLICT, "there is nothing to undo")
         rows = conn.execute(
             "SELECT * FROM ChangeLog l WHERE l.request_id = ? AND l.target_type = 'photo' AND l.field = ? "
             "AND l.undoes_change_id IS NULL AND NOT EXISTS (SELECT 1 FROM ChangeLog u WHERE u.undoes_change_id = l.id) "
-            "ORDER BY l.id", (last[0], _state.DECISION_FIELD)).fetchall()
+            f"AND {_STILL_OPEN} ORDER BY l.id", (last[0], _state.DECISION_FIELD)).fetchall()
+        if photo_ids is not None and not {int(r["target_id"]) for r in rows} & set(photo_ids):
+            raise ServiceError(ErrorCode.CONFLICT, "that change can no longer be undone; nothing was changed")
         plans = []
         for row in rows:
             pid = int(row["target_id"])
@@ -399,6 +443,8 @@ def undo_last_decision(ctx: RequestContext) -> BatchResult:
             restored.append(pid)
             if (now["taken"], now["precision"]) != (old["taken"], old["precision"]):
                 moved.append(pid)
+            if (now["taken"], now["precision"], now["source"]) != (old["taken"], old["precision"], old["source"]):
+                unwritten.append(pid)
     db.write(run)
-    after_change(ctx, moved)
+    after_change(ctx, moved, undone=unwritten)
     return {"changed": len(restored), "failed": []}

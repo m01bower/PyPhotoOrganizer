@@ -70,7 +70,7 @@ def test_watched_folders_waits_for_a_running_import(engine, source, ctx):
     _wait(ctx, first)
 
 
-def test_a_waiting_photo_needs_its_staging_copy(engine, source, ctx):
+def test_originals_are_never_safe_to_delete_while_a_photo_waits(engine, source, ctx):
     [sid] = _wait(ctx, imports.start_import(ctx, {"sources": [{"root_id": source}]}))["result"]["session_ids"]
     engine.write(lambda c: c.execute("UPDATE ImportStaging SET status = 'Queued', staging_root_id = NULL "
                                      "WHERE id = (SELECT MIN(id) FROM ImportStaging WHERE session_id = ? "
@@ -80,4 +80,4 @@ def test_a_waiting_photo_needs_its_staging_copy(engine, source, ctx):
     engine.write(lambda c: c.execute("UPDATE ImportStaging SET staging_root_id = ?, staging_relative_path = 'x.jpg' "
                                      "WHERE session_id = ? AND status = 'Queued'", (root, sid)))
     s = imports.get_import_session(ctx, sid)
-    assert s["state"] == "waiting_for_approval" and s["safe_to_delete_originals"]
+    assert s["state"] == "waiting_for_approval" and not s["safe_to_delete_originals"]   # CC-088

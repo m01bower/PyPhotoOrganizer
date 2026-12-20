@@ -172,8 +172,18 @@ def remove_tags(ctx: RequestContext, photo_ids: list[PhotoId], tag_paths: list[s
 
 
 @contract
+def run_set_red_x(ctx: RequestContext, photo_ids: list[PhotoId], on: bool) -> BatchResult:
+    """Set or clear the red X as part of something else the engine does (a restore, a rejection): audited, and
+    never an Undo step of its own, so Ctrl+Z goes on with the operator's own last change (CC-090).
+
+    Errors: INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
+    """
+    return _flags.set_red_x(ctx, photo_ids, on)
+
+
+@contract
 def toggle_favourite(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
-    """Turn favourite on or off for photos, by the selection toggle rule (key F).
+    """Turn favourite on or off for photos, by the selection toggle rule (key F). One step of undo_last_apply (CC-090).
 
     Outcome: all photos have favourite on, or all have it off; action says which.
     Errors: INVALID_INPUT (empty list); per photo NOT_FOUND in failed.
@@ -183,7 +193,7 @@ def toggle_favourite(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleRes
 
 @contract
 def toggle_red_x(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
-    """Turn the red X on or off for photos, by the selection toggle rule (key D).
+    """Turn the red X on or off for photos, by the selection toggle rule (key X). One step of undo_last_apply (CC-090).
 
     Why: the red X means "throw away"; nothing is deleted until Delete marked photos.
     Outcome: all photos have the red X, or none do; action says which.
@@ -193,16 +203,18 @@ def toggle_red_x(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
 
 
 @contract
-def undo_last_apply(ctx: RequestContext) -> BatchResult:
+def undo_last_apply(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> BatchResult:
     """Undo the newest rating, colour label or tag change made by this user.
 
     Why: an Apply on a large selection is one action and can be taken back.
     Outcome: every value that change set is put back, recorded as a new
     change that undoes it.
-    Errors: CONFLICT (nothing to undo, or a later change has touched the same
-    photos and values).
+    photo_ids: the photos the caller means; when the newest change touched
+    none of them, nothing is changed (CC-089).
+    Errors: CONFLICT (nothing to undo, not these photos, or a later change has
+    touched the same photos and values).
     """
-    return _apply.undo_last(ctx)
+    return _apply.undo_last(ctx, photo_ids)
 
 
 @contract

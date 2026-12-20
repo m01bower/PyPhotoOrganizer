@@ -101,7 +101,7 @@ export function TagDialog({ ids, onClose, onDone }: { ids: number[]; onClose: ()
       notify(
         r.changed ? `Added ${what} to ${r.changed.toLocaleString()} photo${r.changed === 1 ? "" : "s"}.${failed}` : `Every chosen photo has ${what} already.${failed}`,
         r.failed.length ? "warn" : "done",
-        r.changed ? { label: "Undo", run: () => void call("ratings/undo_last_apply", {}).then(() => onDone(ids), (e) => fail(e, "Undo")) } : undefined,
+        r.changed ? { label: "Undo", run: () => call("ratings/undo_last_apply", { photo_ids: ids }).then(() => onDone(ids)) } : undefined,
       );
       onDone(ids);
       onClose();

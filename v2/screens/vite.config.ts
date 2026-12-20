@@ -39,7 +39,7 @@ const toEngine: ProxyOptions = {
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, proxy: { "/api": toEngine, "/img": toEngine, "/maps": toEngine } },
+  server: { port: 5173, proxy: { "/api": toEngine, "/img": toEngine, "/maps": toEngine, "/screen-choices.js": toEngine } },
   build: { outDir: "dist", sourcemap: true },
   test: {
     environment: "jsdom",

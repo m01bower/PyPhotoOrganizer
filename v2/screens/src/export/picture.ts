@@ -1,13 +1,14 @@
 /**
  * The Export dialog's picture choice (CC-029): photos as the app shows them, with every edit drawn
- * ("edited", the default), or the archive's original files ("original"). The last choice is kept in
- * this browser, like the sidecar types are kept for every export. What the selection holds is counted
+ * ("edited", the default), or the archive's original files ("original"). The last choice is kept on
+ * this computer, like the sidecar types are kept for every export. What the selection holds is counted
  * from the photos' grid details: photos with edits (drawn, or left out with the originals) and RAW
  * files and videos, which always go out as they are.
  */
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
 import type { ExportPicture, PhotoSummary } from "../api/types";
+import { keepChoice, readChoice } from "../state/choices";
 
 const PICTURE_KEY = "pyphoto.exportPicture";
 const UPRIGHT_KEY = "pyphoto.exportUpright";
@@ -23,36 +24,20 @@ export const PICTURE_WORDS: Record<ExportPicture, string> = {
 };
 
 export function readPicture(): ExportPicture {
-  try {
-    return localStorage.getItem(PICTURE_KEY) === "original" ? "original" : "edited";
-  } catch {
-    return "edited";
-  }
+  return readChoice(PICTURE_KEY) === "original" ? "original" : "edited";
 }
 
 export function keepPicture(p: ExportPicture): void {
-  try {
-    localStorage.setItem(PICTURE_KEY, p);
-  } catch {
-    /* private mode: the choice lasts this visit */
-  }
+  keepChoice(PICTURE_KEY, p);
 }
 
 /** Turn photos upright for old photo frames (CC-080): off unless it was ticked last time. */
 export function readUpright(): boolean {
-  try {
-    return localStorage.getItem(UPRIGHT_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readChoice(UPRIGHT_KEY) === "1";
 }
 
 export function keepUpright(on: boolean): void {
-  try {
-    localStorage.setItem(UPRIGHT_KEY, on ? "1" : "0");
-  } catch {
-    /* private mode: the choice lasts this visit */
-  }
+  keepChoice(UPRIGHT_KEY, on ? "1" : "0");
 }
 
 export interface SelectionKinds {

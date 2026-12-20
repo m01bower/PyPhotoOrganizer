@@ -93,11 +93,10 @@ describe("Utilities window", () => {
 
   it("controls that cannot act explain why when clicked", async () => {
     show({ start: "purge_audit" });
-    await screen.findByRole("heading", { name: "Purge audit history" });
+    await screen.findByRole("heading", { name: "Remove old change history" });
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }));
     expect(await screen.findByText(/Choose the day/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Schedule…/ }));
-    expect(await screen.findByText(/is never scheduled; it runs only/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Schedule…/ })).toBeNull(); // it is never scheduled, so it isn't offered
     expect(engine.callsTo("utilities/start_utility")).toEqual([]);
   });
 
@@ -130,6 +129,28 @@ describe("Utilities window", () => {
     await waitFor(() =>
       expect(engine.callsTo("utilities/start_utility")).toEqual([{ utility: "find_similar", options: { scope: "photos", photo_ids: [4, 5] } }]),
     );
+  });
+
+  it("Find similar photos has the How alike slider, in words, and saves it (CC-073)", async () => {
+    let similar = { on_import: true, time_window_seconds: 10, threshold_bits: 10 };
+    engine.on("similar/get_similar_settings", () => similar);
+    engine.on("similar/update_similar_settings", (p) => (similar = { ...similar, ...(p.changes as object) }));
+    engine.on("utilities/list_utilities", () => page([util("find_similar", "Find similar photos", "Archive maintenance")]));
+    render(
+      <NoticeProvider>
+        <UtilitiesWindow start="find_similar" selectedIds={[]} onOpenImportHistory={() => undefined} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    const slider = await screen.findByRole("slider", { name: "How alike" });
+    await waitFor(() => expect(slider.getAttribute("aria-valuetext")).toBe("Alike (standard)"));
+    expect(screen.getByText("Only near copies")).toBeInTheDocument();
+    expect(screen.queryByText(/of 64|bits/)).toBeNull();
+    fireEvent.change(slider, { target: { value: "0" } });
+    fireEvent.blur(slider);
+    await waitFor(() => expect(engine.callsTo("similar/update_similar_settings")[0]).toEqual({ changes: { threshold_bits: 4 } }));
+    fireEvent.click(screen.getByRole("radio", { name: "1 minute" }));
+    await waitFor(() => expect(engine.callsTo("similar/update_similar_settings")[1]).toEqual({ changes: { time_window_seconds: 60 } }));
   });
 
   it("a check's problems show the file and what is wrong, with a way to the photo", async () => {
@@ -273,9 +294,9 @@ describe("a fresh library", () => {
 
   it("words what Find similar photos and Location suggestions found", () => {
     expect(resultWords(job(1, { type: "find_similar", result: { changed: 1, failed: [], groups_found: 1 } })).text).toBe(
-      "1 group of similar photos found",
+      "1 new group of similar photos found",
     );
-    expect(resultWords(job(1, { type: "find_similar", result: { changed: 0, failed: [], groups_found: 0 } })).text).toBe("No similar photos found");
+    expect(resultWords(job(1, { type: "find_similar", result: { changed: 0, failed: [], groups_found: 0 } })).text).toBe("No new similar photos found");
     expect(resultWords(job(1, { type: "location_suggestions", result: { changed: 0, failed: [], suggested: 0 } })).text).toBe(
       "No new positions suggested",
     );

@@ -12,24 +12,33 @@
  * Several photos chosen: the same order; the Title, Tags and Date go on all of them ("3 of 10 already have a
  * title" and a question before replacing), the marks too, each with Undo.
  */
+import { useTagsOn } from "../settings/holidaysFeature";
+import { useLibraryVersion } from "../state/changes";
 import { TitleFields } from "./TitleCaption";
 import { FileInfoWindow } from "./FileInfoWindow";
 import { tagPathOf, tagShown } from "./TagDialog";
 import { Check, ExternalLink, Info, Heart, Maximize2, MousePointerClick, Plus, Star, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
+import { placeWords } from "../api/placeWords";
+import { dateSourceWords, sureWords } from "../api/dateWords";
 import { COLOURS, plainDate, sortIssues, UNKNOWN_WORDS } from "../api/filters";
 import type { ColourLabel, DateFound, DateUnknown, EditList, PhotoAlbum, PhotoDetail, PhotoSummary, TakenDate } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
+import type { Ask } from "../state/useAsk";
 import type { Marks } from "../state/useMarks";
 import { DATE_ISSUES, IssuesBox, IssuesSummary, parseAnswer, photoDateWords, takenWords, type IssueNav } from "./IssuesBox";
+import { cameFromWords } from "../api/dateWords";
 import { COLOUR_HEX, LEVEL_NAMES, RedX, waitingLevel } from "./PhotoCell";
 import { CorrectDatesDialog, useDateUnknown } from "./CorrectDates";
 import { Section } from "./Section";
 import { DatePicker, type DatePrecision } from "./DatePicker";
 import { SimilarAgain } from "../similar/SimilarAgain";
 import { PhotoFileLinks } from "./OpenFiles";
+import { undoOfLastEdit } from "../edit/editUndo";
+import { reasonsWords } from "../state/failureWords";
+import { inTurn } from "../state/pending";
 import { openOwnWindow } from "../viewer/ownWindow";
 import { stackStore } from "../similar/stacks";
 
@@ -46,11 +55,11 @@ interface Props {
   issueNav?: IssueNav | null;
   /** In the large view: no preview, marks or quick edits (the view's own bars hold them). */
   inLarge?: boolean;
-  /** Changes when the date choice is asked for from outside (D in the grid and the large view): a date
-   * question in the Issues box opens on Another date; otherwise Correct date opens in the Dates section. */
-  datesToken?: number;
-  /** Changes when Enter is pressed in a grid (CC-073): the cursor goes to the Title. */
-  titleToken?: number;
+  /** The date choice asked for from outside (D in the grid and the large view): a date question in the Issues
+   * box opens on Another date; otherwise Correct date opens in the Dates section. Done once (state/useAsk.ts). */
+  datesAsk?: Ask;
+  /** Enter was pressed in a grid (CC-073): the cursor goes to the Title, once. */
+  titleAsk?: Ask;
 }
 
 /** Run a Photo Review command (COMMAND_HOMES) from a button here: it acts on the selection. */
@@ -98,17 +107,37 @@ export function Colours({ value, onSet }: { value: ColourLabel | null | undefine
 export function useQuickEdits(onChanged: (ids: number[]) => void) {
   const { notify, fail } = useNotices();
   return useCallback(
-    async (what: string, ids: number[]) => {
+    (what: string, ids: number[]): Promise<void> => {
       if (!ids.length) {
-        notify(`Select a photo first, then choose ${what}.`, "info");
-        return;
+        notify(what === "Rotate" ? "Select a photo first, then press R to turn it." : `Select a photo first, then choose ${what}.`, "info");
+        return Promise.resolve();
       }
-      try {
-        if (what === "Quick Fix") {
-          // Quick Fix is on a photo once: the engine leaves a photo that has it already as it is
+      if (what !== "Quick Fix" && what !== "Rotate") {
+        runMenu("review.edit");
+        return Promise.resolve();
+      }
+      // one at a time: each Undo step remembers the photo as its own change left it (edit/editUndo.ts)
+      return inTurn(async () => {
+        try {
+          if (what === "Rotate") {
+            const r = await call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 });
+            const failed = new Set(r.failed.map((f) => Number(f.id)));
+            const first = ids.find((id) => !failed.has(id));
+            onChanged(ids);
+            if (!r.changed || first === undefined) return notify(`Nothing was turned: ${reasonsWords(r.failed)}`, "warn");
+            const back = await undoOfLastEdit(first);
+            notify(
+              `Turned ${r.changed === 1 && ids.length === 1 ? "the photo" : `${r.changed} photo${r.changed === 1 ? "" : "s"}`} a quarter to the right${r.failed.length ? `; ${r.failed.length} could not be: ${reasonsWords(r.failed)}` : ""}`,
+              r.failed.length ? "warn" : "done",
+              { label: "Undo", run: () => back().then(() => onChanged(ids)) },
+            );
+            return;
+          }
+          // Quick Fix is on a photo once: the engine leaves a photo that has it already as it is. Undo is asked of a
+          // photo it did change: on one left alone it would take back that photo's own last change.
+          const probe = await withoutQuickFix(ids);
           const r = await call("edits/add_edit", { photo_ids: ids, edit: { kind: "quick_fix", params: {} } });
           onChanged(ids);
-          const failedIds = new Set(r.failed.map((f) => f.id));
           const had = ids.length - r.failed.length - r.changed;
           const words = [
             r.changed ? `Quick Fix on ${r.changed} photo${r.changed === 1 ? "" : "s"}` : "",
@@ -116,28 +145,28 @@ export function useQuickEdits(onChanged: (ids: number[]) => void) {
             r.failed.length ? `${r.failed.length} could not be fixed` : "",
           ].filter(Boolean);
           const said = words.join("; ").replace(/^./, (c) => c.toUpperCase());
-          // Undo is one step on every photo it changed; offered when it changed every photo it could
-          // (undoing on a photo it left alone would take back that photo's own last change)
-          const first = ids.find((id) => !failedIds.has(id));
-          if (r.changed && !had && first !== undefined)
-            notify(said, "done", { label: "Undo", run: () => void call("edits/undo_edit", { photo_id: first }).then(() => onChanged(ids)) });
-          else notify(said, r.changed ? "done" : "info");
-        } else if (what === "Rotate") {
-          await call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 });
-          onChanged(ids);
-          notify(`Turned ${ids.length === 1 ? "the photo" : `${ids.length} photos`} a quarter to the right`, "done", {
-            label: "Undo",
-            run: () => void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 3 }).then(() => onChanged(ids)),
-          });
-        } else {
-          runMenu("review.edit");
+          if (!r.changed || probe === null) return notify(said, "info");
+          const back = await undoOfLastEdit(probe);
+          notify(said, "done", { label: "Undo", run: () => back().then(() => onChanged(ids)) });
+        } catch (e) {
+          fail(e, what);
         }
-      } catch (e) {
-        fail(e, what);
-      }
+      });
     },
     [notify, fail, onChanged],
   );
+}
+
+/** The first of these photos that has no Quick Fix yet (never a video), or null. */
+async function withoutQuickFix(ids: number[]): Promise<number | null> {
+  const photos = ids.filter((id) => photoStore.get(id)?.media_kind !== "video");
+  const plain = photos.find((id) => photoStore.get(id)?.is_edited === false);
+  if (plain !== undefined) return plain;
+  for (const id of photos) {
+    const list = await call("edits/get_edits", { photo_id: id }).catch(() => null);
+    if (list && !list.edits.some((e) => e.kind === "quick_fix")) return id;
+  }
+  return null;
 }
 
 /** The selection's dates and place in one line each: "16 June 2019" and "Montepulciano"; one date for all. */
@@ -206,7 +235,7 @@ function ManyTags({ ids, onChanged }: { ids: number[]; onChanged: (ids: number[]
       const had = ids.length - r.changed - r.failed.length;
       notify(`Added the tag ${tagShown(path)} to ${r.changed} photo${r.changed === 1 ? "" : "s"}.${had > 0 ? ` ${had} had it already.` : ""}`, "done", {
         label: "Undo",
-        run: () => void call("ratings/undo_last_apply", {}).then(() => onChanged(ids), (e) => fail(e, "Undo")),
+        run: () => call("ratings/undo_last_apply", { photo_ids: ids }).then(() => onChanged(ids)),
       });
       onChanged(ids);
     } catch (e) {
@@ -258,7 +287,7 @@ function MarksBar({ ids, marks }: { ids: number[]; marks: Marks }) {
 function FileInfoLink({ onOpen }: { onOpen: () => void }) {
   return (
     <div className="file-info-foot">
-      <button className="link" onClick={onOpen} title="Every field in the file: camera, IPTC, XMP, GPS and more (I)">
+      <button className="link" onClick={onOpen} title="Everything written in the photo's file: camera, dates, title, place and more (I)">
         <Info size={14} aria-hidden="true" /> All file information… <span className="kbd">I</span>
       </button>
     </div>
@@ -279,7 +308,7 @@ function startDate(t: TakenDate | null | undefined): { value: string; precision:
   return { value: t.value.slice(0, 10), precision: "day" };
 }
 
-export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, datesToken, titleToken = 0 }: Props) {
+export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onChanged, issueNav, inLarge = false, datesAsk, titleAsk }: Props) {
   usePhotoStoreVersion();
   const { notify, fail } = useNotices();
   const saveUnknown = useDateUnknown((ids) => changed(ids));
@@ -288,14 +317,13 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
   const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const tagsOn = useTagsOn();
   const [tagText, setTagText] = useState("");
   const [correcting, setCorrecting] = useState(false);
   const [dateText, setDateText] = useState("");
   const [datePrecision, setDatePrecision] = useState<DatePrecision>("day");
   const [dateUnknown, setDateUnknown] = useState<DateUnknown | null>(null);
   const [zoomed, setZoomed] = useState(false);
-  /** D asked for the date choice: waits for the photo's details, then opens it. */
-  const [askDates, setAskDates] = useState(0);
   /** Passed to the Issues box: its date question opens on Another date. */
   const [otherToken, setOtherToken] = useState(0);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -327,14 +355,33 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
     };
   }, [single, refresh, stacks]);
 
-  // After the photo's own reset above, so a date choice asked for on opening stays open.
+  // The library changed (a job ended, an approval): the photo shown is read again in place, so what is being
+  // typed or chosen here stays.
+  const version = useLibraryVersion("photos", "albums");
   useEffect(() => {
-    if (datesToken) setAskDates(datesToken);
-  }, [datesToken]);
+    if (!version || single === null) return;
+    let live = true;
+    Promise.all([call("filters/get_photo", { photo_id: single }), call("albums/list_photo_albums", { photo_id: single })])
+      .then(([d, a]) => {
+        if (!live) return;
+        setDetail(d);
+        photoStore.put([d.summary]);
+        setAlbums(a);
+      })
+      .catch(() => undefined); // the photo is gone: the grid takes it out of the selection
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+
+  // D asked for the date choice: it waits for the photo's details, then opens. After the photo's own reset
+  // above, so a date choice asked for on opening stays open.
+  const askDates = datesAsk?.token ?? 0;
   const detailId = detail?.summary.photo_id ?? null;
   useEffect(() => {
     if (!askDates || single === null || detailId !== single || !detail) return;
-    setAskDates(0);
+    datesAsk?.taken();
     const worst = sortIssues(detail.issues)[0];
     if (worst && DATE_ISSUES.has(worst)) {
       setOtherToken((t) => t + 1); // the same choice as clicking Another date in the Issues box
@@ -385,10 +432,10 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
           </div>
         )}
         <MarksBar ids={ids} marks={marks} />
-        <TitleFields ids={ids} onChanged={onChanged} focusToken={titleToken} />
+        <TitleFields ids={ids} onChanged={onChanged} focusToken={titleAsk?.token} onFocused={titleAsk?.taken} />
         <ManyDates ids={ids} onChanged={changed} />
         <IssuesSummary ids={ids} onChanged={changed} refresh={refresh} />
-        <ManyTags ids={ids} onChanged={changed} />
+        {tagsOn && <ManyTags ids={ids} onChanged={changed} />}
         <FileInfoLink onOpen={() => setInfoOpen(true)} />
         {infoOpen && <FileInfoWindow ids={ids} onClose={() => setInfoOpen(false)} />}
       </aside>
@@ -407,7 +454,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
   const dateIssue = detail.issues.length > 0;
   const tags = detail.tags;
   const place = detail.place;
-  const placeWords = place ? [place.city, place.region, place.country].filter(Boolean).join(", ") : "";
+  const placeText = placeWords(place);
 
   const saveDate = async () => {
     if (dateUnknown) {
@@ -427,7 +474,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       setCorrecting(false);
       notify("Date corrected", "done", {
         label: "Undo",
-        run: () => void call("review/undo_last_decision", {}).then(() => changed([summary.photo_id])),
+        run: () => call("review/undo_last_decision", { photo_ids: [summary.photo_id] }).then(() => changed([summary.photo_id])),
       });
       changed([summary.photo_id]);
     } catch (e) {
@@ -449,7 +496,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       if (!r.changed) return notify(`The photo has the tag ${tagShown(path)} already.`, "info");
       notify(`Added the tag ${tagShown(path)}.`, "done", {
         label: "Undo",
-        run: () => void call("ratings/undo_last_apply", {}).then(() => { setRefresh((n) => n + 1); changed([id]); }, (e) => fail(e, "Undo")),
+        run: () => call("ratings/undo_last_apply", { photo_ids: [id] }).then(() => { setRefresh((n) => n + 1); changed([id]); }),
       });
       changed([id]);
     } catch (e) {
@@ -462,7 +509,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       await call("ratings/remove_tags", { photo_ids: [summary.photo_id], tag_paths: [path] });
       notify(`Tag ${path.split("|").join(" › ")} removed`, "done", {
         label: "Undo",
-        run: () => void call("ratings/add_tags", { photo_ids: [summary.photo_id], tag_paths: [path] }).then(() => setRefresh((r) => r + 1)),
+        run: () => call("ratings/undo_last_apply", { photo_ids: [summary.photo_id] }).then(() => setRefresh((r) => r + 1)),
       });
       setRefresh((r) => r + 1);
     } catch (e) {
@@ -510,18 +557,18 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
         </div>
       )}
       {!inLarge && <MarksBar ids={ids1} marks={marks} />}
-      <TitleFields ids={ids1} onChanged={changed} focusToken={titleToken} />
+      <TitleFields ids={ids1} onChanged={changed} focusToken={titleAsk?.token} onFocused={titleAsk?.taken} />
       <Section id="d2.dates" title="Date" open={dateOpen} summary={dateSummary}>
         <div className="big">{summary.date_unknown ? UNKNOWN_WORDS[summary.date_unknown] : takenWords(summary.taken)}</div>
         <div className="muted">
-          {summary.date_unknown ? "You said so on purpose: it is never asked about again" : summary.taken ? `From the ${summary.taken.source}` : "Nothing says when it was taken"}
+          {summary.date_unknown ? "You said so on purpose: it is never asked about again" : summary.taken ? cameFromWords(summary.taken) : "Nothing says when it was taken"}
           {waiting ? ` · ${LEVEL_NAMES[waiting]}` : ""}
         </div>
         {detail.dates_found.length > 0 && (
           <ul className="dates-found">
             {detail.dates_found.map((d, i) => (
               <li key={i} className={d.is_conflict ? "conflict" : ""}>
-                <span>{d.label}</span>
+                <span>{dateSourceWords(d.label)}</span>
                 <span className="muted">{foundDateWords(d)}</span>
               </li>
             ))}
@@ -561,7 +608,7 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
                   }
                   notify("Date accepted", "done", {
                     label: "Undo",
-                    run: () => void call("review/undo_last_decision", {}).then(() => changed(ids1), (e) => fail(e, "Undo")),
+                    run: () => call("review/undo_last_decision", { photo_ids: ids1 }).then(() => changed(ids1)),
                   });
                   changed(ids1);
                 } catch (e) {
@@ -589,10 +636,10 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       {dateIssue && <IssuesBox detail={detail} onChanged={changed} onNext={onNextIssue} nav={issueNav} otherToken={otherToken} />}
       {!detail.issues.includes("similar_stack") && <SimilarAgain photoId={summary.photo_id} />}
       <IPhoneEditsLine photoId={ids1[0]} detail={detail} />
-      <Section id="d2.location" title="Location" defaultOpen={false} summary={placeWords || "No location"}>
+      <Section id="d2.location" title="Location" defaultOpen={false} summary={placeText ?? "No location"}>
         <div className="row-split">
           <span>
-            {placeWords || <span className="muted">No location</span>}
+            {placeText ?? <span className="muted">No location</span>}
             {place && <span className="muted small"> · {placeLabel(place.method)}</span>}
           </span>
           <button className="link" onClick={() => runMenu("view.map")}>
@@ -600,34 +647,36 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
           </button>
         </div>
       </Section>
-      <Section id="d2.tags" title="Tags" defaultOpen={false} summary={tags.length ? tags.map((t) => t.split("|").pop()).join(", ") : "None"}>
-        <div className="chips">
-          {tags.map((t) => (
-            <span key={t} className="chip" title={t.split("|").join(" › ")}>
-              {t.split("|").join(" › ")}
-              <button className="chip-x" aria-label={`Remove tag ${t.split("|").join(" › ")}`} onClick={() => void removeTag(t)}>
-                ×
-              </button>
-            </span>
-          ))}
-          <input
-            className="input tag-input"
-            aria-label="Add a tag"
-            placeholder="+ Tag"
-            title="Type a tag and press Enter; use › or > for a tag inside another (Trips › Italy)"
-            value={tagText}
-            onChange={(e) => setTagText(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") void addTag();
-            }}
-          />
-        </div>
-      </Section>
+      {tagsOn && (
+        <Section id="d2.tags" title="Tags" defaultOpen={false} summary={tags.length ? tags.map((t) => t.split("|").pop()).join(", ") : "None"}>
+          <div className="chips">
+            {tags.map((t) => (
+              <span key={t} className="chip" title={t.split("|").join(" › ")}>
+                {t.split("|").join(" › ")}
+                <button className="chip-x" aria-label={`Remove tag ${t.split("|").join(" › ")}`} onClick={() => void removeTag(t)}>
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              className="input tag-input"
+              aria-label="Add a tag"
+              placeholder="+ Tag"
+              title="Type a tag and press Enter; use › or > for a tag inside another (Trips › Italy)"
+              value={tagText}
+              onChange={(e) => setTagText(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") void addTag();
+              }}
+            />
+          </div>
+        </Section>
+      )}
       <Section id="d2.albums" title="Albums" defaultOpen={false} summary={albums.length ? albums.map((a) => a.path[a.path.length - 1]).join(", ") : detail.albums.length ? String(detail.albums.length) : "None"}>
         <div className="row-split">
           <span>
-            {albums.length ? albums.map((a) => a.path.join(" › ")).join(", ") : detail.albums.length ? `${detail.albums.length} album(s)` : <span className="muted">In no album</span>}
+            {albums.length ? albums.map((a) => a.path.join(" › ")).join(", ") : detail.albums.length ? (detail.albums.length === 1 ? "In 1 album" : `In ${detail.albums.length.toLocaleString()} albums`) : <span className="muted">In no album</span>}
           </span>
           <button className="link" onClick={() => runMenu("albums.add")}>
             <Plus size={12} aria-hidden="true" /> Add to album
@@ -697,7 +746,7 @@ function placeLabel(method: string): string {
   return method === "operator" ? "Placed by hand" : method === "camera" ? "From the camera" : "Estimated";
 }
 
-/** The Dates heading: the numbered level and its name while the date waits for review, else its score. */
+/** The Dates heading: the numbered level and its name while the date waits for review, else how sure the app is. */
 function DatesSummary({ level, score }: { level: number | null; score: number | null }) {
   if (level) {
     return (
@@ -706,7 +755,7 @@ function DatesSummary({ level, score }: { level: number | null; score: number | 
       </span>
     );
   }
-  return score != null ? <>Score {score}</> : null;
+  return score != null ? <>{sureWords(score)}</> : null;
 }
 
 /** The words for a photo's iPhone edits (CC-058): "From iPhone: crop, straighten" and "Edited on iPhone: Vivid". */

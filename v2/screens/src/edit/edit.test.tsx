@@ -55,7 +55,7 @@ function editsEngine() {
   let turns = 0;
   const past: { edits: Edit[]; turns: number }[] = [];
   let next = 1;
-  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false, iphone: null });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false, undo_steps: past.length, iphone: null });
   const keep = () => past.push({ edits: [...edits], turns });
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {
@@ -269,7 +269,7 @@ describe("Edit view", () => {
     await start();
     fireEvent.click(cell(1));
     fireEvent.click(cell(2), { shiftKey: true });
-    const quick = () => document.querySelectorAll<HTMLButtonElement>(".photo-toolbar .quick");
+    const quick = () => document.querySelectorAll<HTMLButtonElement>(".photo-toolbar button.quick");
     const press = (name: string) => fireEvent.click([...quick()].find((b) => b.textContent?.endsWith(name))!);
     await waitFor(() => expect(quick().length).toBeGreaterThan(0));
     engine.on("edits/add_edit", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
@@ -286,8 +286,9 @@ describe("Edit view", () => {
     expect(await screen.findByText(/a quarter to the right/)).toBeInTheDocument();
     const undos = screen.getAllByRole("button", { name: "Undo" });
     fireEvent.click(undos[undos.length - 1]);
-    // the turn is taken back by three more quarter turns (the engine refuses -1)
-    await waitFor(() => expect(engine.callsTo("edits/update_orientation").map((c) => c.quarter_turns)).toEqual([1, 3]));
+    // the turn's own step is taken back: no second change of three more turns (CC-090)
+    await waitFor(() => expect(engine.callsTo("edits/undo_edit")).toHaveLength(2));
+    expect(engine.callsTo("edits/update_orientation").map((c) => c.quarter_turns)).toEqual([1]);
     expect(eng.edits()).toEqual([]);
   });
 
@@ -447,7 +448,7 @@ describe("Edit view: Turn, crop and sliders", () => {
     let turns = 0;
     let version = 1;
     const past: { edits: Edit[]; turns: number }[] = [];
-    const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false, iphone: null });
+    const listOf = (id: number): EditList => ({ photo_id: id, edits, quarter_turns: turns, can_undo: past.length > 0, can_redo: false, undo_steps: past.length, iphone: null });
     engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
     engine.on("filters/get_photo", (p) => detail(photo(p.photo_id as number, { thumbnail_version: version })));
     engine.on("edits/add_edit", (p) => {
@@ -655,6 +656,7 @@ describe("Underwater fix", () => {
       quarter_turns: 0,
       can_undo: true,
       can_redo: false,
+      undo_steps: 1,
     }));
     engine.on("edits/undo_edit", () => {
       on.clear();
@@ -738,7 +740,7 @@ describe("Underwater fix", () => {
     const card = await within(view).findByRole("region", { name: "One download first" });
     expect(within(view).getByRole("img", { name: photo(1).file_name })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Not now" })).toBeInTheDocument();
-    fireEvent.click(await within(view).findByRole("button", { name: "Download the depth model" }));
+    fireEvent.click(await within(view).findByRole("button", { name: "Download the helper file" }));
     await within(view).findByRole("img", { name: /with the underwater fix/ });
     expect(engine.callsTo("underwater/start_underwater_model_download")).toHaveLength(1);
     expect(engine.callsTo("jobs/get_job")).toEqual([{ job_id: 9 }, { job_id: 7 }]);

@@ -197,10 +197,10 @@ export function shiftShort(shift: TimeShift): string {
   return days.includes(" and ") ? `${days.replace(" and ", ", ")} and ${clock}` : `${days} and ${clock}`;
 }
 
-/** The right-hand words of a date found: points, Limit, or Clash. */
+/** The right-hand words of a date found: how much it counts, Taken before this (a limit), or Clash. */
 export function foundVerdict(row: { is_conflict: boolean; role: string; points: number | null }): { text: string; bad: boolean } {
   if (row.is_conflict) return { text: "Clash", bad: true };
-  if (row.role === "limit") return { text: "Limit", bad: false };
+  if (row.role === "limit") return { text: "Taken before this", bad: false };
   if (row.role === "ignored") return { text: "Not used", bad: false };
-  return { text: row.points === null ? "" : String(Math.round(row.points)), bad: false };
+  return { text: row.points === null ? "" : `${Math.round(row.points)} points`, bad: false };
 }

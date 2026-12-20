@@ -33,13 +33,13 @@ const RULES: Rule[] = [
   [/^Needs review/, "needs-review"],
   [/^Edit view$|^Underwater fix$/, "editing"],
   [/^Albums$|^New album$|^Save as album$|^Add .* to an album$|^Export to a photo frame$|^Where the copies go$|^(Refresh|Rebuild) the copies$/, "albums"],
-  [/^Export \d|^Bring back changes/, "export"],
+  [/^Export \d|^Checked-out photos/, "export"],
   [/^Filter$|^Saved filters$/, "finding"],
   [/^Map$|^Location review$|^Map storage$|^Set place$/, "map"],
   [/^Utilities$|^Schedule /, "utilities"],
   [/^Settings › People$|^Set owner$/, "people"],
   [/^Settings$/, (el) => SETTINGS_PARTS[current(el, ".st-nav-item")] ?? "settings"],
-  [/^Migrate from/, "migration"],
+  [/^Move over from/, "migration"],
   [/^Trash$|^Delete marked photos|^Delete vault/, "deleting"],
 ];
 

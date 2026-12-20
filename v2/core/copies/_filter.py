@@ -3,12 +3,14 @@
 Checks: name pattern, minimum file size, dimensions (minimum, then maximum),
 small square, require EXIF. Width, height and camera come from the evidence read
 at step 2 (MetadataEvidence); Pillow opens the file only when ExifTool gave no size.
-Camera override: with camera_overrides_size on and an EXIF Make or Model, the
+The import's own smallest file size ("Skip files smaller than", ImportSession.notes) is used in
+place of the setting; 0 skips no file for its size. Camera override: with camera_overrides_size on and an EXIF Make or Model, the
 name, size, minimum dimension and small-square checks are skipped; a file the
 override saved is logged as kept_by_camera. Videos always pass.
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ from core.contracts.shapes import Failure, SessionId, StepProgress
 from core.copies import _settings
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, fail_file, log_file, require_session, source_file
 from core.db.connection import Database, utc_now
+from core.shared import damage
 
 _EXIF_GROUPS = ("IFD0", "ExifIFD", "IFD1", "GPS", "InteropIFD")
 _WANTED = ("Make", "Model", "ImageSize", "ImageWidth", "ImageHeight")
@@ -80,7 +83,10 @@ def _facts(row: sqlite3.Row, ev: dict[str, Any]) -> _Facts:
 
 
 def _check(f: _Facts, s: dict[str, Any], skip_overridable: bool) -> tuple[str, str] | None:
-    """The first check the file fails as (code, words), or None when it passes."""
+    """The first check the file fails as (code, words), or None when it passes. A file that is no picture at all
+    is told first, whatever its size or name: it is a problem of the import, not a small picture (CC-089)."""
+    if (f.width is None or f.height is None) and not skip_overridable:
+        return "image_read_error", "The picture's size could not be read"
     if not skip_overridable:
         lower = f.name.lower()
         hit = next((p for p in s["excluded_name_patterns"] if p in lower), None)
@@ -89,9 +95,7 @@ def _check(f: _Facts, s: dict[str, Any], skip_overridable: bool) -> tuple[str, s
         if f.size is not None and f.size < s["min_file_size"]:
             return "file_size_too_small", f"File size {f.size:,} bytes is below {s['min_file_size']:,} bytes"
     if f.width is None or f.height is None:
-        if skip_overridable:
-            return None
-        return "image_read_error", "The picture's size could not be read"
+        return None
     if not skip_overridable and (f.width < s["min_width"] or f.height < s["min_height"]):
         return ("dimensions_out_of_range",
                 f"Dimensions {f.width}x{f.height} are below {s['min_width']}x{s['min_height']}")
@@ -105,9 +109,22 @@ def _check(f: _Facts, s: dict[str, Any], skip_overridable: bool) -> tuple[str, s
     return None
 
 
+def _settings_for(db: Database, session_id: SessionId) -> dict[str, Any]:
+    """The photo filter's settings with the smallest file size this import was started with."""
+    settings = dict(_settings.get_settings(db))
+    row = db.query_one("SELECT notes FROM ImportSession WHERE session_id = ?", (session_id,))
+    try:
+        size = json.loads(row["notes"] or "{}").get("min_file_size")
+    except (TypeError, ValueError, AttributeError):      # no notes, or plain words from an older import
+        size = None
+    if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+        settings["min_file_size"] = size
+    return settings
+
+
 def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) -> StepProgress:
     require_session(db, session_id)
-    settings = dict(_settings.get_settings(db))
+    settings = _settings_for(db, session_id)
     rows = db.query(f"SELECT id, {SOURCE_COLUMNS}, original_filename, media_kind, file_size FROM ImportStaging "
                     f"WHERE session_id = ? AND step = 'read' AND status NOT IN {INACTIVE_SQL} "
                     f"ORDER BY id LIMIT ?", (session_id, limit))
@@ -131,14 +148,15 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
         failures: list[Failure] = []
         for r, outcome in outcomes:
             if isinstance(outcome, OSError):
-                failures.append(fail_file(conn, r["id"], f"The file could not be read: {outcome}"))
+                failures.append(fail_file(conn, r["id"], damage.why(outcome)))
                 continue
             if outcome is not None:
                 f, failed, saved = outcome
                 details = f"W:{f.width or 0}xH:{f.height or 0}"
                 if failed:
-                    conn.execute("UPDATE ImportStaging SET status = 'Filtered', status_timestamp = ? WHERE id = ?",
-                                 (utc_now(), r["id"]))
+                    conn.execute("UPDATE ImportStaging SET status = 'Filtered', status_timestamp = ?, "
+                                 "read_error = COALESCE(?, read_error) WHERE id = ?",
+                                 (utc_now(), damage.NOT_A_PICTURE if failed[0] == "image_read_error" else None, r["id"]))
                     log_file(conn, session_id, r["source_path"], "skip_filtered", "skipped", file_size=f.size,
                              filter_reason=failed[0], filter_details=f"{failed[1]} ({details})")
                 elif saved:

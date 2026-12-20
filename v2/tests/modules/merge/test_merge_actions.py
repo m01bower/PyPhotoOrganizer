@@ -283,6 +283,9 @@ def test_sidecar_conflict_is_settled_detail_by_detail_and_fills_nothing_else(eng
     _data.copy(s, photo, pid=pid, group="g", score=95, sidecar=side)
     merge.run_choose_step(ctx, s, 100)
     merge.run_merge_step(ctx, s, 100)
+    tags = "SELECT tag_path, origin FROM PhotoTags WHERE photo_id = ?"
+    at_import = [tuple(r) for r in _data.rows(tags, (pid,))]
+    assert at_import == [("Venice", "imported")]         # the import itself fills the gap (Spec 3, Metadata merge)
     c = merge.get_sidecar_conflict(ctx, pid)
     assert c["notes_file"] == "2.xmp"
     rows = {r["field"]: r for r in c["fields"]}
@@ -295,6 +298,6 @@ def test_sidecar_conflict_is_settled_detail_by_detail_and_fills_nothing_else(eng
     assert rest["left"] == []
     assert _err(merge.get_sidecar_conflict, ctx, pid) is ErrorCode.CONFLICT
     assert _data.rows("SELECT sidecar_conflict FROM ImportStaging WHERE photo_id = ?", (pid,))[0][0] == 0
-    assert _data.rows("SELECT COUNT(*) FROM PhotoTags WHERE photo_id = ?", (pid,))[0][0] == 0
+    assert [tuple(r) for r in _data.rows(tags, (pid,))] == at_import
     merge.undo_merge(ctx, rest["merge_id"])
     assert [r["field"] for r in merge.get_sidecar_conflict(ctx, pid)["fields"]] == first["left"]

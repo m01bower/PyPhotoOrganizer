@@ -6,17 +6,17 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "./api/client";
 import { combineFilters, isEmptyFilter, makeFilter } from "./api/filters";
-import { Check, PanelLeft, PanelRight, SunMoon, Upload } from "lucide-react";
+import { Check, PanelLeft, PanelRight, SquareMinus, SunMoon, Upload } from "lucide-react";
 import { ViewPicker, subAlbumsOf, withSubAlbums } from "./components/ViewPicker";
 import { useIssueNav } from "./state/useIssueNav";
 import { groupPhotoIds } from "./state/groupIds";
-import type { Filter, GroupLevel, SearchSuggestion, ViewerTab } from "./api/types";
-import { DetailsPanel } from "./components/DetailsPanel";
+import type { AlbumDetail, Filter, GroupLevel, SearchSuggestion, ViewerTab } from "./api/types";
+import { DetailsPanel, useQuickEdits } from "./components/DetailsPanel";
 import { useToolBarKey } from "./components/ToolBar";
 import { KeysHelp, TabsBar } from "./components/Dialogs";
-import { ALL_ISSUES, usePhotoGridControls, type PhotoActions } from "./components/usePhotoGridControls";
+import { type GridExtra, ALL_ISSUES, usePhotoGridControls, type PhotoActions } from "./components/usePhotoGridControls";
 import { FilterBar } from "./components/FilterBar";
-import { useDateJobsDone } from "./state/useDateJobsDone";
+import { useJobWatch, useLibraryChanges, type Topic } from "./state/changes";
 import { FilterWindow } from "./components/FilterWindow";
 import { LargeView } from "./components/LargeView";
 import { ImportWindow, type ImportView } from "./import/ImportWindow";
@@ -24,6 +24,8 @@ import { InterruptedImport } from "./import/InterruptedImport";
 import { TopBar, type Place } from "./components/TopBar";
 import { Popover } from "./components/Popover";
 import { GridEmpty } from "./components/GridEmpty";
+import { InReviewNote } from "./components/InReviewNote";
+import { VersionCopyNote } from "./components/VersionCopyNote";
 import { PhotoGrid } from "./components/PhotoGrid";
 import { photoDragProps } from "./albums/FolderTree";
 import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
@@ -35,6 +37,7 @@ import { checkedOutStore, editedStore } from "./components/Thumb";
 import { EMPTY_SELECTION, selectMany, targetIds, type Selection } from "./state/selection";
 import { sortFor, useGridData, type GridGroup } from "./state/useGridData";
 import { useMarks } from "./state/useMarks";
+import { useAsk } from "./state/useAsk";
 import { useTheme } from "./theme/useTheme";
 import { useExportScreens } from "./export/useExportScreens";
 import type { MapScreen } from "./map/MapWindow";
@@ -44,17 +47,20 @@ import { useUtilitiesScreens } from "./utilities/useUtilitiesScreens";
 import { useMigrationScreen } from "./migration/useMigrationScreen";
 import { usePeopleScreens } from "./people/usePeopleScreens";
 import { useSettingsScreens } from "./settings/useSettingsScreens";
-import { readShowMarks } from "./settings/appearance";
+import { MARKS_CHOICE, readShowMarks } from "./settings/appearance";
+import { useChoiceElsewhere } from "./state/choices";
 import { useGroupFolds } from "./state/useGroupFolds";
 import { GroupFoldButtons } from "./components/GroupFoldButtons";
+import { canTakeOut, takeOutOfAlbum } from "./albums/takeOut";
 import { useAlbumScreens } from "./albums/useAlbumScreens";
 import { useDeleteScreens } from "./delete/useDeleteScreens";
 import { useReviewScreens } from "./review/useReviewScreens";
 import { useHelp } from "./help/useHelp";
 import { BackupReminder } from "./settings/BackupReminder";
 import { BackupWhereAtStart } from "./settings/BackupWhere";
+import { LibraryReady } from "./components/LibraryReady";
 import { JustImportedBanner } from "./import/JustImportedNote";
-import { printKeyTaken, topWindowOpen } from "./state/keyScope";
+import { frontWindow, printKeyTaken, windowOver } from "./state/keyScope";
 
 const MapWindow = lazy(() => import("./map/MapWindow").then((m) => ({ default: m.MapWindow })));
 // L1 Album export: the album screen's Export to a photo frame…
@@ -111,7 +117,7 @@ export const COMMAND_HOMES: Record<string, string> = {
   "help.open": "the ? (Help) at the top right",
   "filter.window": "the filter bar's Filter button (Ctrl+F)",
   "filters.saved": "the Albums tab: saved searches are smart albums now",
-  "view.map": "View › Map (M): the photos shown now on the map",
+  "view.map": "the key (M): the photos shown now on the map",
   "view.map.all": "the sidebar's Map: every photo with a position",
   "actions.needs-review": "the sidebar's Review › Needs review",
   "actions.duplicates": "the sidebar's Review › Duplicates",
@@ -167,6 +173,12 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Help", "Show log folder", "Help › Show log folder"],
 ];
 
+/** The one album these photos are of (its sidebar line's rule, whatever else narrows it), or null. */
+export function oneAlbumOf(f: Filter | null): number | null {
+  const rules = (f?.root.items ?? []).flatMap((it) => (it.join === "and" && it.node.type === "rule" && it.node.kind === "in_album" && !it.node.negate ? [it.node] : []));
+  return !f?.root.negate && rules.length === 1 && rules[0].album_ids?.length === 1 ? rules[0].album_ids[0] : null;
+}
+
 export function PhotoReview() {
   const { notify, fail } = useNotices();
   const theme = useTheme();
@@ -175,9 +187,9 @@ export function PhotoReview() {
   const [activeTab, setActiveTab] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   /** D (Dates) with one photo: the details panel opens the date choice. */
-  const [datesToken, setDatesToken] = useState(0);
+  const datesAsk = useAsk(selection);
   /** Enter (Title, CC-073): the details panel puts the cursor in the Title field. */
-  const [titleToken, setTitleToken] = useState(0);
+  const titleAsk = useAsk(selection);
   const [large, setLarge] = useState<{ ids: number[]; start: number; back?: (last: number) => void } | null>(null);
   const [filterWindow, setFilterWindow] = useState(false);
   const [dialog, setDialog] = useState<null | "keys">(null);
@@ -200,6 +212,7 @@ export function PhotoReview() {
   const [groupPicker, setGroupPicker] = useState(false);
   const [themePicker, setThemePicker] = useState(false);
   const [showMarks, setShowMarks] = useState(readShowMarks);
+  useChoiceElsewhere(MARKS_CHOICE, () => setShowMarks(readShowMarks()));
   /** The photo pressed in the grid: dragged onto a folder of a folder-tree album in the sidebar, it moves there (CC-067). */
   const pressed = useRef<number | null>(null);
 
@@ -215,6 +228,12 @@ export function PhotoReview() {
   const gridOrder = data.order;
   const moveOnOrder = useCallback(() => (moveOn.current ? gridOrder() : null), [gridOrder]);
   useSelectionPrune(filter, data.loading, selection, setSelection, sideToken, false, moveOnOrder);
+  /** Counts only: the photos shown stay as they are. */
+  const marked = useCallback(() => {
+    setSideToken((t) => t + 1);
+    handled.current("marks");
+  }, []);
+  const handled = useRef<(...only: Topic[]) => void>(() => undefined);
   /** After any change the grid, the sidebar's counts (Trash among them) and the Edited badges load again. */
   const changed = useCallback(() => {
     moveOn.current = false;
@@ -222,9 +241,12 @@ export function PhotoReview() {
     setSideToken((t) => t + 1);
     editedStore.clear();
     checkedOutStore.clear();
+    handled.current();
   }, [data]);
-  // A date job finishing in the background (the start-up rescore, a time shift): counts and lists again.
-  useDateJobsDone(changed);
+  // Anything changed anywhere (an approval, a job that ended, a setting, an undo): photos load again in place,
+  // a mark or an album only the counts. What was just loaded again by `changed` is not loaded twice.
+  useJobWatch(() => call("jobs/list_jobs", { page_size: 50 }));
+  handled.current = useLibraryChanges(["photos", "marks", "albums", "storage"], (topics) => (topics.has("photos") ? changed() : marked()));
   const issueNav = useIssueNav(filter, ALL_ISSUES, view.newestFirst, selection.focus, sideToken, (id) =>
     setSelection({ ids: new Set([id]), anchor: id, focus: id }),
   );
@@ -243,7 +265,7 @@ export function PhotoReview() {
     },
     [changed],
   );
-  const marked = useCallback(() => setSideToken((t) => t + 1), []);
+  const quickEdit = useQuickEdits(refreshPhotos);
   const marks = useMarks(changed, marked);
   // L4 Similar photos: stacks, compare side by side, look-alikes (src/similar).
   const act = albumSel ?? selection;
@@ -422,7 +444,7 @@ export function PhotoReview() {
           if (on) return selectMany(ids, s);
           const left = new Set(s.ids);
           ids.forEach((i) => left.delete(i));
-          return { ...s, ids: left };
+          return { ...s, ids: left, every: false };
         });
       } catch (e) {
         fail(e, "Selecting the group");
@@ -509,18 +531,18 @@ export function PhotoReview() {
     deleteMarked: (ids) => deleteScreens.openDeleteMarked(ids),
     setOwner: peopleScreens.setOwner,
     exportPhotos: exportScreens.exportPhotos,
-    rotate: (ids) => rotate(ids),
+    rotate: (ids) => void quickEdit("Rotate", ids), // R, right-click and the tool bar: one way, with its Undo step
     notBuilt,
     refresh: (ids) => void refreshPhotos(ids),
     // D with one photo: the details panel (shown if it was hidden) opens its date choice
     askDates: () => {
       setShowDetails(true);
-      setDatesToken((t) => t + 1);
+      datesAsk.ask();
     },
     // Enter: the details panel (shown if it was hidden) puts the cursor in the Title (CC-073)
     askTitle: () => {
       setShowDetails(true);
-      setTitleToken((t) => t + 1);
+      titleAsk.ask();
     },
   };
   const albumScreens = useAlbumScreens({
@@ -548,8 +570,31 @@ export function PhotoReview() {
   // Help: the ? at the top right, F1 in any window (src/help).
   const help = useHelp();
 
+  // An album opened from the sidebar: right-click takes photos out of it, as on the Albums tab.
+  const openAlbumId = oneAlbumOf(view.barFilter);
+  const [openAlbum, setOpenAlbum] = useState<AlbumDetail | null>(null);
+  useEffect(() => {
+    setOpenAlbum(null);
+    if (openAlbumId === null) return;
+    let live = true;
+    call("albums/get_album", { album_id: openAlbumId })
+      .then((a) => live && setOpenAlbum(a))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [openAlbumId]);
+  const albumExtras: GridExtra[] = canTakeOut(openAlbum)
+    ? [{
+        label: "Remove from album",
+        icon: <SquareMinus size={14} aria-hidden="true" />,
+        run: () => void takeOutOfAlbum(openAlbum!, targetIds(selection), notify, fail, changed).then((ok) => ok && setSelection(EMPTY_SELECTION)),
+      }]
+    : [];
+
   // The grid's controls (right-click, sizes, keys), shared with an album's photos.
   const grid = usePhotoGridControls({
+    extras: albumExtras,
     actions: photoActions,
     selection,
     setSelection,
@@ -561,12 +606,12 @@ export function PhotoReview() {
   const { size, openLarge, nextIssue } = grid;
 
   // --- keys -------------------------------------------------------------------------------
-  const keyState = useRef({ large, filterWindow, dialog, importView, albumTab: albumScreens.tabOpen });
-  keyState.current = { large, filterWindow, dialog, importView, albumTab: albumScreens.tabOpen };
+  const keyState = useRef({ large, filterWindow, dialog, importView, utilities: utilitiesScreens.shown, albumTab: albumScreens.tabOpen });
+  keyState.current = { large, filterWindow, dialog, importView, utilities: utilitiesScreens.shown, albumTab: albumScreens.tabOpen };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keyState.current;
-      if (st.large || st.filterWindow || st.dialog || st.importView || isTyping(e.target) || topWindowOpen() || document.querySelector(".popover, .map-overlay, .ae-window, .modal-back")) return;
+      if (st.large || st.filterWindow || st.dialog || st.importView || st.utilities || isTyping(e.target) || windowOver(null)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       let handled = true;
       if (ctrl && (e.key === "f" || e.key === "F")) setFilterWindow(true);
@@ -588,8 +633,10 @@ export function PhotoReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
-      if (isTyping(e.target) || topWindowOpen() || keyState.current.large) return;
-      if (document.querySelector(".popover, .modal-back, .al-pop-back, .compare-view, .ed-view, .uw-view, .similar-back")) return;
+      if (isTyping(e.target) || keyState.current.large || document.querySelector(".popover")) return;
+      // The map, Export to a photo frame and the review lists close on the way to a tab; any other window keeps the key.
+      const front = frontWindow();
+      if (front && !front.matches(".map-overlay, .map-window, .ae-window, .rv-pane")) return;
       const k = e.key.toLowerCase();
       const to: Place | null = k === "h" ? "photos" : k === "l" ? "albums" : k === "i" ? "import" : k === "u" ? "utilities" : null;
       if (to && e.shiftKey) return; // Ctrl+Shift+I is no longer Import (CC-073): the plain Ctrl keys only
@@ -610,11 +657,6 @@ export function PhotoReview() {
     return () => window.removeEventListener("keydown", onKey);
   }, [notify]);
 
-
-  const rotate = (ids: number[]) => {
-    if (!ids.length) notify("Select a photo first, then press R to turn it.", "info");
-    else void call("edits/update_orientation", { photo_ids: ids, quarter_turns: 1 }).then(() => refreshPhotos(ids), (err) => fail(err, "Rotate"));
-  };
 
   // The top bar: each tab goes to one place, closing whatever else covers the grid.
   const place: Place = importView ? "import" : utilitiesScreens.shown ? "utilities" : albumScreens.tabOpen ? "albums" : "photos";
@@ -704,6 +746,10 @@ export function PhotoReview() {
         <div className="grid-head">
           <strong className="grid-title">{view.title}</strong>
           <span className="muted">{shown === null ? "" : `${shown.toLocaleString()} photo${shown === 1 ? "" : "s"}`}</span>
+          <InReviewNote
+            filter={filter}
+            onShow={() => setView((v) => ({ ...v, barFilter: { ...(v.barFilter ?? makeFilter()), include_in_review: true } }))}
+          />
           <span className="spacer" />
           {view.groupBy.length > 0 && <GroupFoldButtons folds={folds} />}
           <div className="view-bar" role="toolbar" aria-label="View">
@@ -764,6 +810,13 @@ export function PhotoReview() {
             </div>
           </div>
         </div>
+        <VersionCopyNote />
+        <LibraryReady
+          onShowPhotos={(f, title) => {
+            setView((v) => ({ ...v, title, nodeRef: null, nodeFilter: null, barFilter: f, activeKey: null }));
+            setSelection(EMPTY_SELECTION);
+          }}
+        />
         {view.nodeRef === "library:recent" && (data.total ?? 0) > 0 && <JustImportedBanner />}
         <div className="grid-area" {...photoDragProps(selection, pressed)} {...grid.areaProps}>
           {data.error instanceof ApiCallError && <div className="grid-error">{data.error.plain}</div>}
@@ -803,8 +856,8 @@ export function PhotoReview() {
           onNextIssue={() => void nextIssue()}
           onChanged={(ids) => void refreshPhotos(ids)}
           issueNav={issueNav}
-          datesToken={datesToken}
-          titleToken={titleToken}
+          datesAsk={datesAsk}
+          titleAsk={titleAsk}
         />
       )}
       {large && (

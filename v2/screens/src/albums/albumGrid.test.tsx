@@ -78,9 +78,9 @@ describe("the photos inside an album", () => {
     const c = await within(region).findByRole("gridcell", { name: /IMG_1002/ });
     fireEvent.contextMenu(c);
     const menu = await screen.findByRole("menu");
-    for (const item of ["Open large", "Edit", "Compare side by side", "Add to album…", "Mark for delete (red X)", "Remove from album", "Delete marked photos…"])
+    for (const item of ["Open large", "Edit", "Compare side by side", "Add to album…", "Red X (mark to delete)", "Remove from album", "Delete marked photos…"])
       expect(within(menu).getByRole("button", { name: new RegExp(item.replace(/[()…]/g, ".")) })).toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole("button", { name: /Mark for delete/ }));
+    fireEvent.click(within(menu).getByRole("button", { name: /Red X/ }));
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [2] }]));
     // Remove from album in the menu takes it out at once (with Undo) and the album loads again
     fireEvent.contextMenu(albumCell(region, 3));
@@ -112,7 +112,7 @@ describe("the photos inside an album", () => {
     fireEvent.contextMenu(albumCell(region, 2));
     const menu = await screen.findByRole("menu");
     expect(menu).toHaveTextContent("2 photos");
-    for (const b of [/Favourite/, /Mark for delete/, /Add to album/, /Correct date/, /^Title…/, /Tag/, /Print…/, /Remove from album/, /Set as album cover/, /Deselect all/])
+    for (const b of [/Favourite/, /Red X/, /Add to album/, /Correct date/, /^Title…/, /Tag/, /Print…/, /Remove from album/, /Set as album cover/, /Deselect all/])
       expect(within(menu).getByRole("button", { name: b })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     // the album stays on the right: no details

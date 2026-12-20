@@ -17,6 +17,12 @@ export const NOTE = {
   waiting: "The date is waiting for review, so it goes out as it was imported",
 };
 
+/** The same notes under one photo, where the engine's own words are not plain. */
+const ONE_PHOTO: Record<string, string> = {
+  [NOTE.mylio]: "This photo's notes file came from Mylio, which may rewrite it on its next sync; correct it through Mylio if so",
+  [NOTE.chooseXmp]: "Tick Standard notes file (.xmp) to send this photo's dates, tags and ratings with it",
+};
+
 export interface Line {
   key: string;
   text: string;
@@ -33,15 +39,15 @@ function imageLine(action: Action, n: number, mode: ExportMode): string {
   const enriched = mode === "enriched";
   switch (action) {
     case "copy_with_metadata":
-      return `${who} as ${one(n, "its original file", "their original files")}, with the app's dates, keywords and ratings written in.`;
+      return `${who} as ${one(n, "its original file", "their original files")}, with the app's dates, tags and ratings written in.`;
     case "copy":
       return enriched
-        ? `${who} as ${one(n, "its original file", "their original files")}, unchanged; the app's dates, keywords and ratings go in the XMP sidecar beside ${one(n, "it", "each")}.`
+        ? `${who} as ${one(n, "its original file", "their original files")}, unchanged; the app's dates, tags and ratings go in a notes file (.xmp) beside ${one(n, "it", "each")}.`
         : `${who} as ${one(n, "its original file", "their original files")}, exactly as in the archive.`;
     case "copy_edited":
       return `${who} as you see ${one(n, "it", "them")} in the app, with ${one(n, "its", "their")} edits drawn in.`;
     case "copy_raw_untouched":
-      return `${plural(n, "RAW file")} ${one(n, "goes", "go")} out untouched${enriched ? "; the app's dates, keywords and ratings go in an XMP sidecar beside each" : ""}.`;
+      return `${plural(n, "RAW file")} ${one(n, "goes", "go")} out untouched${enriched ? "; the app's dates, tags and ratings go in a notes file (.xmp) beside each" : ""}.`;
   }
 }
 
@@ -54,9 +60,9 @@ function noteLine(text: string, n: number, all: number): Line {
     case NOTE.notDrawable:
       return { key: text, warn: true, text: `${plural(n, "photo")} ${one(n, "has edits that cannot be drawn into its kind of file; it goes", "have edits that cannot be drawn into their kind of file; they go")} out as ${one(n, "it is", "they are")}.` };
     case NOTE.mylio:
-      return { key: text, warn: true, text: `${plural(n, "sidecar")} came from Mylio, which may rewrite ${one(n, "it", "them")} on its next sync; correct ${one(n, "it", "them")} through Mylio if so.` };
+      return { key: text, warn: true, text: `${plural(n, "notes file")} came from Mylio, which may rewrite ${one(n, "it", "them")} on its next sync; correct ${one(n, "it", "them")} through Mylio if so.` };
     case NOTE.chooseXmp:
-      return { key: text, warn: true, text: `${plural(n, "photo")} can carry the archive's knowledge only in an XMP sidecar: tick Standard XMP to send it.` };
+      return { key: text, warn: true, text: `${plural(n, "photo")} can carry the dates, tags and ratings only in a notes file beside them: tick Standard notes file (.xmp) to send it.` };
     default:
       return { key: text, warn: true, text: n === all ? `${text}.` : `${text} (${plural(n, "photo")}).` };
   }
@@ -145,7 +151,7 @@ export function photoLines(item: ExportItemPreview, preview: ExportPreview, pict
   for (const w of new Set(item.warnings)) {
     if (w === NOTE.original && picture !== "original") continue;
     const n = notes.find((x) => x.text === w)?.photos ?? 0;
-    if (n < preview.photos) out.push({ key: w, text: `${w}.`, warn: true }); // else said for every photo above
+    if (n < preview.photos) out.push({ key: w, text: `${ONE_PHOTO[w] ?? w}.`, warn: true }); // else said for every photo above
   }
   return out;
 }

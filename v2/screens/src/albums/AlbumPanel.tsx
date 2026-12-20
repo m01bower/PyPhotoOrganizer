@@ -19,6 +19,7 @@ import { GroupLevels, MAX_LEVELS } from "./GroupLevels";
 import { InsideChoice } from "./InsideChoice";
 import { nameProblem } from "./NewAlbumDialog";
 import { photoWords } from "./tree";
+import { undoTreeChange } from "./albumUndo";
 import { WhoCanSee } from "./WhoCanSee";
 
 export interface NewAlbumForm {
@@ -30,7 +31,7 @@ export interface NewAlbumForm {
   groupBy: string[];
 }
 
-export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, onSaved, onDeleted, onToHandPicked, onToSmart }: {
+export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, onSaved, onUndone, onDeleted, onToHandPicked, onToSmart }: {
   albums: AlbumNode[];
   /** The album shown; null for a new one (newForm then holds its settings until Create). */
   detail: AlbumDetail | null;
@@ -39,6 +40,8 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
   onForm: (f: NewAlbumForm) => void;
   nameRef: RefObject<HTMLInputElement>;
   onSaved: (d: AlbumDetail) => void;
+  /** A change to this album was taken back: show the album as it is again. */
+  onUndone: (albumId: number) => void;
   onDeleted: () => void;
   onToHandPicked: (d: AlbumDetail) => void;
   onToSmart: () => void;
@@ -51,15 +54,17 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
 
   if (!detail && !newForm) return <aside className="al-right" aria-label="Album settings" />;
 
-  const save = async (what: string, run: () => Promise<AlbumDetail>) => {
+  /** Save one setting at once, with its Undo: `back` sets it to what it was. */
+  const id = detail?.album_id ?? 0;
+  const save = async (what: string, run: () => Promise<AlbumDetail>, said: string, back: () => Promise<unknown>) => {
     try {
       onSaved(await run());
+      notify(said, "done", { label: "Undo", run: () => back().then(() => onUndone(id)) });
     } catch (e) {
       fail(e, what);
       if (detail) setName(detail.name);
     }
   };
-  const id = detail?.album_id ?? 0;
   const rename = () => {
     if (!detail || name.trim() === detail.name) return;
     const problem = nameProblem(name);
@@ -67,7 +72,7 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
       setName(detail.name);
       return notify(problem, "warn");
     }
-    void save("Rename", () => call("albums/update_album", { album_id: id, changes: { name: name.trim() } }));
+    void save("Rename", () => call("albums/update_album", { album_id: id, changes: { name: name.trim() } }), `Renamed ${detail.name} to ${name.trim()}.`, undoTreeChange(id));
   };
   const form = newForm;
   const people = form ? form.people : detail!.shared_with;
@@ -90,7 +95,11 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
       await call("albums/delete_album", { album_id: id });
       notify(`Deleted the album ${detail!.name}. Its photos are still in Photos.`, "done", {
         label: "Undo",
-        run: () => void call("albums/undo_album_change", {}).then(onDeleted, (e) => fail(e, "Undo")),
+        run: () =>
+          undoTreeChange(id)().then(() => {
+            onDeleted();
+            return `The album ${detail!.name} is back, with its photos.`;
+          }),
       });
       setConfirm(null);
       onDeleted();
@@ -101,7 +110,7 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
   const toHand = async () => {
     try {
       const d = await call("albums/set_album_membership", { album_id: id, membership: "hand_picked" });
-      notify(`${d.name} is hand-picked now: it keeps its ${photoWords(d.photo_count)} and no longer fills itself.`, "done");
+      notify(`${d.name} is hand-picked now: it keeps its ${photoWords(d.photo_count)} and no longer fills itself.`, "done", { label: "Undo", run: () => undoTreeChange(id)().then(() => onUndone(id)) });
       setConfirm(null);
       onToHandPicked(d);
     } catch (e) {
@@ -145,7 +154,7 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
           smart={smart}
           self={detail?.album_id ?? null}
           value={form ? form.parent : detail!.parent_id}
-          onChange={(parent) => (form ? onForm({ ...form, parent }) : void save("Inside", () => call("albums/set_album_parent", { album_id: id, parent_id: parent })))}
+          onChange={(parent) => (form ? onForm({ ...form, parent }) : parent !== detail!.parent_id && void save("Inside", () => call("albums/set_album_parent", { album_id: id, parent_id: parent }), `Moved ${detail!.name} ${parent === null ? "to the top level" : `into ${albums.find((a) => a.album_id === parent)?.name ?? "the album"}`}.`, undoTreeChange(id)))}
         />
         {smart && (
           <>
@@ -164,7 +173,7 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
             ) : (
               <GroupLevels
                 levels={groupBy}
-                onChange={(levels) => (form ? onForm({ ...form, groupBy: levels }) : void save("Group into sub-albums", () => call("albums/update_album", { album_id: id, changes: { group_by: levels as never } })))}
+                onChange={(levels) => (form ? onForm({ ...form, groupBy: levels }) : void save("Group into sub-albums", () => call("albums/update_album", { album_id: id, changes: { group_by: levels as never } }), `Changed how ${detail!.name} is grouped.`, () => call("albums/update_album", { album_id: id, changes: { group_by: detail!.group_by as never } })))}
                 onFull={() => notify(`A smart album can be grouped by up to ${MAX_LEVELS} levels. Take one away first.`)}
               />
             )}
@@ -173,7 +182,7 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
                 on={detail.write_tags}
                 label={detail.is_folder_tree ? "Write its folder names into the photo files" : "Write its name into the photo files"}
                 note={detail.is_folder_tree ? "As tags such as Xmas|2025, so other apps see them. Off: shown in this app only." : "As a tag, so other apps see it. Off: shown in this app only."}
-                onToggle={() => void save("Write its name into the files", () => call("albums/update_album", { album_id: id, changes: { write_tags: !detail.write_tags } }))}
+                onToggle={() => void save("Write its name into the files", () => call("albums/update_album", { album_id: id, changes: { write_tags: !detail.write_tags } }), `${detail.name}: its name ${detail.write_tags ? "no longer goes" : "goes"} into the photo files.`, () => call("albums/update_album", { album_id: id, changes: { write_tags: detail.write_tags } }))}
               />
             )}
           </>
@@ -183,7 +192,7 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
         <strong className="al-p-title">Who can see it</strong>
         <WhoCanSee
           people={people}
-          onChange={(ids) => (form ? onForm({ ...form, people: ids }) : void save("Who can see it", () => call("albums/set_album_shared_with", { album_id: id, person_ids: ids })))}
+          onChange={(ids) => (form ? onForm({ ...form, people: ids }) : void save("Who can see it", () => call("albums/set_album_shared_with", { album_id: id, person_ids: ids }), `Changed who can see ${detail!.name}.`, () => call("albums/set_album_shared_with", { album_id: id, person_ids: detail!.shared_with })))}
         />
       </div>
       <div className="al-p-section">
@@ -191,13 +200,13 @@ export function AlbumPanel({ albums, detail, smart, newForm, onForm, nameRef, on
           on={isProtected}
           label="Protect"
           note="Can't be deleted by mistake."
-          onToggle={() => (form ? onForm({ ...form, protect: !form.protect }) : void save("Protect", () => call("albums/set_album_protected", { album_id: id, protected: !detail!.is_protected })))}
+          onToggle={() => (form ? onForm({ ...form, protect: !form.protect }) : void save("Protect", () => call("albums/set_album_protected", { album_id: id, protected: !detail!.is_protected }), `Protect is ${detail!.is_protected ? "off" : "on"} for ${detail!.name}.`, undoTreeChange(id)))}
         />
         <Switch
           on={isPinned}
           label="Pin"
           note="Shows first in the sidebar."
-          onToggle={() => (form ? onForm({ ...form, pin: !form.pin }) : void save("Pin", () => call("albums/set_album_pinned", { album_id: id, pinned: !detail!.is_pinned })))}
+          onToggle={() => (form ? onForm({ ...form, pin: !form.pin }) : void save("Pin", () => call("albums/set_album_pinned", { album_id: id, pinned: !detail!.is_pinned }), `${detail!.name} is ${detail!.is_pinned ? "no longer pinned" : "pinned"}.`, () => call("albums/set_album_pinned", { album_id: id, pinned: detail!.is_pinned })))}
         />
       </div>
       <div className="al-p-section">

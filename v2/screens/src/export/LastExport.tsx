@@ -6,6 +6,7 @@
  * (checkout/get_last_export) where the newest export went and opens it only if it is an existing folder
  * (v2/desktop/src/photofiles.js). The folder's name is shown (D-30); its full path only in a tooltip.
  */
+import { useLibraryVersion } from "../state/changes";
 import { FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call } from "../api/client";
@@ -40,6 +41,7 @@ export function LastExportLine({ className = "" }: { className?: string }) {
   const { notify } = useNotices();
   const [last, setLast] = useState<LastExport | null | undefined>(undefined);
 
+  const version = useLibraryVersion("copies");
   useEffect(() => {
     let live = true;
     call("checkout/get_last_export", {})
@@ -48,7 +50,7 @@ export function LastExportLine({ className = "" }: { className?: string }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
 
   if (!last) return null;
   const name = last.destination_name || "The export folder";

@@ -31,14 +31,16 @@ import type { Failure, PhotoSummary, RedXList, RedXReason } from "../api/types";
 import { RedX } from "../components/PhotoCell";
 import { PlaceChooser } from "../settings/PlaceChooser";
 import { useNotices } from "../state/notices";
+import { changesSettled, inTurn } from "../state/pending";
+import { photoStore } from "../state/photoStore";
 import { MAX_BATCH, chunks, dayWords, failedWords, photoWords, sizeWords } from "./words";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 
 /** The groups of the last look, in the board's order. */
 const GROUPS: { reason: RedXReason["reason"]; title: string; line: (r: RedXReason) => string }[] = [
   { reason: "similar", title: "Similar shots you decided on", line: (r) => `Kept “${r.kept_name}” instead` },
   { reason: "copy", title: "Copies of photos you keep", line: (r) => `Copy of “${r.kept_name}”` },
-  { reason: "marked", title: "Marked with D in Photo Review", line: (r) => (r.marked ? `Marked ${dayWords(r.marked)}` : "Marked with D") },
+  { reason: "marked", title: "Marked with X in Photos", line: (r) => (r.marked ? `Marked ${dayWords(r.marked)}` : "Marked with X") },
 ];
 
 const STEP = 100;
@@ -55,11 +57,13 @@ let toldUntidy = false;
 /** Why the delete vault is not ready, and what to do: choose a place, or say where the vault is. */
 type NoVault = { needs: "choose_folder" | "locate"; rootId: number | null; why: string };
 
-export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, collapsed = false, bar: barSlot = null, ask = null, onCount }: {
+export function MarkedSection({ offerIds, token, keepTicks = false, onChanged, onMoved, onLoaded, collapsed = false, bar: barSlot = null, ask = null, onCount }: {
   /** Selected photos to offer when nothing has the red X (the Delete key); empty otherwise. */
   offerIds: number[];
   /** Changes after every action in either section: everything is loaded again from the engine. */
   token: number;
+  /** This load follows a change made elsewhere: the ticks stay as they are. */
+  keepTicks?: boolean;
   /** Photos were marked, unmarked, moved or brought back: both sections and the grid reload. */
   onChanged: () => void;
   /** Photos went to the delete vault: show section 2, where they now are. */
@@ -78,6 +82,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   const { notify, fail } = useNotices();
   const [photos, setPhotos] = useState<PhotoSummary[] | null>(null);
   const [reasons, setReasons] = useState<Map<number, RedXReason>>(new Map());
+  /** The size of what goes: the photos still marked. */
   const [totalBytes, setTotalBytes] = useState(0);
   const [kept, setKept] = useState<Set<number>>(new Set());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -87,6 +92,8 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   /** What Delete was doing when the vault was not ready: run again once a place is chosen. */
   const waiting = useRef<(() => void) | null>(null);
   const [all, setAll] = useState(!collapsed);
+  const shown = useRef({ photos: [] as PhotoSummary[], kept, reasons });
+  shown.current = { photos: photos ?? [], kept, reasons };
 
   /** The delete vault is ready, made beside the archive when there was none; false when the operator must choose. */
   const vaultReady = useCallback(
@@ -131,6 +138,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
       const why = new Map<number, RedXReason>();
       let cursor: string | null = null;
       let bytes = 0;
+      await changesSettled(); // an unmark still being saved is in this list, not in the one before it
       for (;;) {
         const r: RedXList = await call("ratings/list_red_x_photos", { cursor, page_size: 500 });
         if (cursor === null) bytes = r.total_bytes;
@@ -140,10 +148,17 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
         cursor = r.photos.next_cursor;
       }
       if (live) {
+        // Photos unmarked here have no red X any more, so the engine no longer lists them: they stay in view as "Keep"
+        // until Trash closes or something is deleted, to mark again with one click.
+        const marked = new Set(all.map((p) => p.photo_id));
+        const unmarked = keepTicks ? shown.current.photos.filter((p) => shown.current.kept.has(p.photo_id) && !marked.has(p.photo_id)) : [];
+        unmarked.forEach((p) => shown.current.reasons.has(p.photo_id) && why.set(p.photo_id, shown.current.reasons.get(p.photo_id)!));
+        const was = new Map(shown.current.photos.map((p, i) => [p.photo_id, i]));
+        const place = (p: PhotoSummary) => was.get(p.photo_id) ?? Infinity;
         setTotalBytes(bytes);
         setReasons(why);
-        setKept(new Set());
-        setPhotos(all);
+        setKept(new Set(unmarked.map((p) => p.photo_id)));
+        setPhotos(unmarked.length ? [...all, ...unmarked].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b))) : all);
         onLoaded?.();
       }
     })().catch((e) => {
@@ -160,16 +175,14 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   useEffect(() => onCount?.(photos ? photos.length : null), [photos, onCount]);
 
   const ticked = photos ? photos.filter((p) => !kept.has(p.photo_id)).map((p) => p.photo_id) : [];
-  /** The size of what goes: every marked photo's size less the unmarked ones (the total covers every page). */
-  const tickedBytes = totalBytes - [...kept].reduce((n, id) => n + (reasons.get(id)?.file_size ?? 0), 0);
-
   const send = useCallback(
-    async (ids: number[], unmark: number[] = []) => {
+    async (ids: number[], undoMark?: () => Promise<unknown>) => {
+      const unmarked = shown.current.kept.size;
       const moved: number[] = [];
       const failed: Failure[] = [];
       setProgress({ done: 0, total: ids.length });
+      await changesSettled(); // a photo marked again a moment ago must have its red X before it can go
       try {
-        for (const piece of chunks(unmark, MAX_BATCH)) await call("ratings/toggle_red_x", { photo_ids: piece });
         for (const piece of chunks(ids, STEP)) {
           const r = await call("ratings/delete_red_x_photos", { photo_ids: piece });
           const bad = new Set(r.failed.map((f) => Number(f.id)));
@@ -185,18 +198,18 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
       onChanged();
       if (moved.length) {
         notify(
-          `${photoWords(moved.length)} moved to the delete vault, shown below under “In the delete vault”. Nothing was erased: Restore brings them back.${unmark.length ? ` ${photoWords(unmark.length)} unmarked and kept.` : ""}${failedWords(failed, "moved", ids.length)}`,
+          `${photoWords(moved.length)} moved to the delete vault, shown below under “In the delete vault”. Nothing was erased: Restore brings them back.${unmarked ? ` ${photoWords(unmarked)} unmarked and kept.` : ""}${failedWords(failed, "moved", ids.length)}`,
           failed.length ? "warn" : "done",
           {
             label: "Undo",
             run: () =>
-              void Promise.all(chunks(moved, MAX_BATCH).map((piece) => call("vault/restore_deleted_photos", { photo_ids: piece })))
-                .then((rs) => {
+              Promise.all(chunks(moved, MAX_BATCH).map((piece) => call("vault/restore_deleted_photos", { photo_ids: piece, keep_red_x: true })))
+                .then(async (rs) => {
+                  await undoMark?.();
                   const back = rs.reduce((n, r) => n + r.changed, 0);
-                  notify(`${photoWords(back)} brought back from the delete vault.${failedWords(rs.flatMap((r) => r.failed), "brought back", moved.length)}`, "done");
                   onChanged();
-                })
-                .catch((e) => fail(e, "Undo")),
+                  return `${photoWords(back)} brought back from the delete vault.${failedWords(rs.flatMap((r) => r.failed), "brought back", moved.length)}`;
+                }),
           },
         );
         onMoved();
@@ -221,11 +234,10 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
       return;
     }
     const ids = ticked;
-    const unmark = [...kept];
-    void vaultReady(() => void send(ids, unmark)).then((ok) => {
-      if (ok) void send(ids, unmark);
+    void vaultReady(() => void send(ids)).then((ok) => {
+      if (ok) void send(ids);
     });
-  }, [progress, photos, ticked, kept, send, notify, vaultReady]);
+  }, [progress, photos, ticked, send, notify, vaultReady]);
 
   const markAndDelete = async () => {
     if (progress) {
@@ -242,10 +254,10 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
         return;
       }
     } catch (e) {
-      fail(e, "Mark for delete");
+      fail(e, "Red X");
       return;
     }
-    await send(offer);
+    await send(offer, () => call("ratings/undo_last_apply", {})); // marked by this same click: Undo takes the X off too
   };
 
   // Ctrl+Delete in the Trash window deletes the marked photos, as the button says.
@@ -253,7 +265,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
   latest.current = deleteTicked;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Delete" && (e.ctrlKey || e.metaKey) && !topWindowOpen()) {
+      if (e.key === "Delete" && (e.ctrlKey || e.metaKey) && !windowOver(".dl-window")) {
         e.preventDefault();
         latest.current();
       }
@@ -262,13 +274,40 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
     return () => window.removeEventListener("keydown", key, true);
   }, []);
 
-  const toggle = (id: number) =>
-    setKept((k) => {
-      const n = new Set(k);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
+  /** Take the red X off these photos, or put it back on: saved at once, as X in the grid is, so it is still so when
+   * Trash is opened again (it was only kept until Trash closed, then every photo was marked again). */
+  const setMark = (ids: number[], on: boolean) => {
+    if (!ids.length) return;
+    const put = (marked: boolean) => {
+      setKept((k) => {
+        const n = new Set(k);
+        ids.forEach((id) => (marked ? n.delete(id) : n.add(id)));
+        return n;
+      });
+      const bytes = ids.reduce((n, id) => n + (shown.current.reasons.get(id)?.file_size ?? 0), 0);
+      setTotalBytes((t) => Math.max(0, t + (marked ? bytes : -bytes)));
+      photoStore.patch(ids, (p) => ({ ...p, red_x: marked }));
+    };
+    put(on); // at once on the screen; put back when the engine says no
+    void inTurn(async () => {
+      try {
+        const r = await call("ratings/toggle_red_x", { photo_ids: ids });
+        if ((r.action === "added") !== on) {
+          // another window had done it already: the toggle turned it round, so it is taken back
+          await call("ratings/undo_last_apply", {});
+          return;
+        }
+        notify(`${on ? "Marked" : "Unmarked"} ${photoWords(r.changed)}${on ? " to delete again" : ": not to be deleted"}.`, "done", {
+          label: "Undo",
+          run: () => call("ratings/undo_last_apply", {}).then(() => put(!on)),
+        });
+      } catch (e) {
+        put(!on);
+        fail(e, on ? "Mark again" : "Unmark");
+      }
     });
+  };
+  const toggle = (id: number) => setMark([id], kept.has(id));
 
   /** The groups in the board's order; collapsed, only the first MARKED_FEW photos across them. */
   const groupsShown = () => {
@@ -320,7 +359,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
           <>
             <div>
               <strong>{photoWords(ticked.length)}</strong> will go to the delete vault
-              {photos && photos.length > 0 ? ` · ${sizeWords(tickedBytes)}` : ""}
+              {photos && photos.length > 0 ? ` · ${sizeWords(totalBytes)}` : ""}
             </div>
             <div className="muted">
               {kept.size > 0 && <span className="dl-kept">{photoWords(kept.size)} unmarked: they stay in the archive. </span>}
@@ -330,7 +369,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
         )}
       </div>
       {photos && photos.length > 0 && (
-        <button className="btn" onClick={() => setKept(kept.size ? new Set() : new Set(photos.map((p) => p.photo_id)))}>
+        <button className="btn" onClick={() => (kept.size ? setMark([...kept], true) : setMark(photos.map((p) => p.photo_id), false))}>
           {kept.size ? "Mark all again" : "Unmark all"}
         </button>
       )}
@@ -357,7 +396,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
         <div className="muted">Loading the photos with the red X…</div>
       ) : offering ? (
         <p>
-          No photo has the red X yet. You chose {photoWords(offer.length)}: mark them for delete and move them to the delete vault now? You can bring them back
+          No photo has the red X yet. You chose {photoWords(offer.length)}: mark them to delete and move them to the delete vault now? You can bring them back
           from the delete vault below, or with Undo.
         </p>
       ) : !photos.length ? (
@@ -399,7 +438,7 @@ export function MarkedSection({ offerIds, token, onChanged, onMoved, onLoaded, c
                         {why?.file_size != null && <span className="dl-size muted">{sizeWords(why.file_size)}</span>}
                       </span>
                       <span className="dl-why muted" title={why ? g.line(why) : undefined}>
-                        {why ? g.line(why) : "Marked with D"}
+                        {why ? g.line(why) : "Marked with X"}
                       </span>
                     </button>
                   );

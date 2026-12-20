@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, get_args
 
 import core.images.service as images
@@ -14,7 +15,7 @@ from core.contracts.shapes import DateSource, Page, PhotoDetail, PhotoId, PhotoS
 from core.filters import _query as q
 from core.filters._foldertree import album_tree_groups, folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
-from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, SortKey
+from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, LeftOutForReview, SortKey
 from core.shared import date_queue, date_unknown, live, runtime
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -36,7 +37,7 @@ ISSUE_NAMES = {"no_date": "No date", "partial_date": "Partial date", "dates_disa
                "iphone_edits": "iPhone edits to check"}
 DATE_SOURCES = frozenset(get_args(DateSource))
 TAKEN_NULL, TAKEN = "taken_null", "taken"
-UNKNOWN_FIRST = (f"(CASE WHEN {q.T} = '{date_unknown.ERA_YEAR}' THEN (CASE {q.current('date_source')} "
+UNKNOWN_FIRST = (f"(CASE WHEN {q.T} = '{date_unknown.ERA_YEAR}' THEN (CASE {q.DATE_SOURCE} "
                  f"WHEN '{date_unknown.SOURCE['before_1900']}' THEN 0 "
                  f"WHEN '{date_unknown.SOURCE['before_1950']}' THEN 1 ELSE 2 END) ELSE 2 END)")
 """Among photos dated 1900 (year only): Before 1900 · date unknown first, then Old photos · date unknown, then a
@@ -56,7 +57,7 @@ STACK = ("(SELECT m.group_id FROM SimilarGroupMembers m JOIN SimilarGroups g ON 
 _SUMMARY = (f"SELECT p.photo_id, p.media_kind, p.taken_local, p.taken_utc_offset, {q.RATING} AS rating, "
             f"{q.LABEL} AS label, {q.FAVOURITE} AS favourite, {q.RED_X} AS red_x, {q.SUMMARY_REVIEW_STATUS} AS review, "
             f"{q.DATE_LEVEL} AS date_level, {q.ARCHIVED} AS archived, {q.FILE_NAME} AS file_name, "
-            f"{q.FILE_HASH} AS file_hash, {q.current('date_source')} AS date_source, "
+            f"{q.FILE_HASH} AS file_hash, {q.DATE_SOURCE} AS date_source, "
             "(SELECT i.thumbnail_version FROM PhotoIds i WHERE i.photo_id = p.photo_id) AS thumbnail_version, "
             f"p.photo_id IN ({q.open_issues()}) AS has_issue, "
             "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
@@ -333,7 +334,11 @@ def session_label(sid: str) -> str:
             where = str(dirs[0]).replace("\\", "/").rstrip("/").split("/")[-1] if dirs else None
         except (ValueError, TypeError):
             where = None
-    return f"{r['start_timestamp'][:10]} {where}" if where else r["start_timestamp"][:10]
+    try:                                      # the day on this computer's clock, not London's
+        day = datetime.fromisoformat(r["start_timestamp"].replace("Z", "+00:00")).astimezone().date().isoformat()
+    except ValueError:
+        day = r["start_timestamp"][:10]
+    return f"{day} {where}" if where else day
 
 
 def date_label(key: str) -> str:
@@ -534,6 +539,19 @@ def preview_filter(f: Filter) -> FilterPreview:
     return {"count": count_filter(flt), "description": describe(flt)}
 
 
+def review_counts(f: Filter | None) -> LeftOutForReview:
+    flt = check_filter(f)
+    if flt.get("include_in_review"):
+        return {"in_review": 0, "waiting": 0}
+    c = q.Compiler(counting=True)
+    where, params = c.filter({**flt, "include_in_review": True})
+    held = q.archived(counting=True)
+    row = runtime.db().query_one(f"SELECT COUNT(*), SUM({held}) FROM PhotoFields p WHERE {where} "
+                                 f"AND NOT ({q.base(False, counting=True)})", params)
+    in_review = int(row[1] or 0)
+    return {"in_review": in_review, "waiting": int(row[0]) - in_review}
+
+
 def _either(values: list[Any]) -> str:
     values = [str(v) for v in values]
     return values[0] if len(values) == 1 else ", ".join(values[:-1]) + " or " + values[-1]
@@ -627,7 +645,7 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
         return f"{no}owned by {whose}"
     if k == "photo_ids":
         return f"{no}one of {len(r['photo_ids'])} chosen photos"
-    return f"{no}with words {r['text']!r} in the title, caption or tags"
+    return f"{no}with words {r['text']!r} " + ("anywhere" if r.get("everywhere") else "in the title, caption or tags")
 
 
 def _describe_group(g: dict[str, Any], top: bool) -> str:

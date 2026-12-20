@@ -1,7 +1,7 @@
 /* Trash: Marked to delete and In the delete vault in one window (D-46; Spec 7; boards DeleteMarked, DeleteKept, DeleteVault).
    Colours come from theme.css tokens only; behind photos follows the theme (D-42). */
 
-.modal.dl-window { width: min(1100px, 96vw); height: 86vh; }
+.modal.dl-window { width: min(1100px, calc(var(--vw) * 96)); height: calc(var(--vh) * 86); }
 .dl-window .modal-body { flex: 1; }
 .dl-sub { margin: 0 0 10px; }
 .dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 190px)); gap: 12px; }
@@ -56,7 +56,7 @@
    section in view, a switch between the sections, and the confirmations right above it. */
 .dl-window .modal-foot { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 14px; }
 .dl-pinned { display: flex; flex-direction: column; gap: 8px; }
-.dl-ask-slot { max-height: 42vh; overflow: auto; }
+.dl-ask-slot { max-height: calc(var(--vh) * 42); overflow: auto; }
 .dl-ask-slot:empty { display: none; }
 .dl-ask-slot > .dl-confirm, .dl-ask-slot > .dl-novault { margin: 0; }
 .dl-bar { display: flex; align-items: center; gap: 12px; }

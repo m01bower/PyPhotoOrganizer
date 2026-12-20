@@ -217,3 +217,8 @@ def test_missing_folders_are_found_again_below_one_folder(impl, ctx, tmp_path):
     assert sorted(p.name for p in base.rglob("*")) == ["Archive disk B", "Video disk", "more", "other"]
     assert _code(storage.preview_find_folders, ctx, "relative/place") is ErrorCode.INVALID_INPUT
     assert _code(storage.set_found_folders, ctx, str(tmp_path / "nope")) is ErrorCode.EXTERNAL_FAILED
+
+
+def test_the_safety_copy_for_a_new_version_says_when_it_failed(impl, ctx):      # CC-091
+    said = storage.get_version_copy(ctx)
+    assert said["problem"] is None and said["folder"]

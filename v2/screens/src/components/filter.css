@@ -57,7 +57,7 @@
 .rule-foot .spacer { flex: 1; }
 
 /* The filter window. */
-.modal.filter-window { width: min(1240px, 96vw); height: min(900px, 94vh); }
+.modal.filter-window { width: min(1240px, calc(var(--vw) * 96)); height: min(900px, calc(var(--vh) * 94)); }
 .filter-window .modal-head { gap: 14px; }
 .find-box {
   display: inline-flex; align-items: center; gap: 6px; width: 230px;

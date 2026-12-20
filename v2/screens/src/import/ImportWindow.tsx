@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowRightLeft, Clock, Download, HardDrive, List, LogIn, Play, Settings, Wrench } from "lucide-react";
 import { call } from "../api/client";
+import { useLibraryVersion } from "../state/changes";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
 import { afterImport, POLL_MS, type AfterImport } from "./engine";
@@ -18,7 +19,7 @@ import { isActive, importProgress } from "./progress";
 import { Running, sessionFilter } from "./Running";
 import { StartImport } from "./StartImport";
 import { Waiting } from "./Waiting";
-import { sizeWords } from "./words";
+import { IMPORT_FINAL, sizeWords } from "./words";
 import "./import.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { CloseButton } from "../components/CloseButton";
@@ -49,23 +50,19 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
   const [photos, setPhotos] = useState<number | null>(null);
   const [historyPick, setHistoryPick] = useState<string | null>(null);
 
-  const refreshWaiting = useCallback(async () => {
-    try {
-      const page = await call("archive/list_waiting_imports", { page_size: 200 });
-      setWaiting(page.items.reduce((n, w) => n + w.waiting, 0));
-    } catch {
-      setWaiting(null);
-    }
-  }, []);
-
-  // The photos in the archive, as Photo Review's All photos counts them.
+  // The photos waiting for approval, and those filed in the archive: the sidebar's All photos holds both, the
+  // filed ones that still need a look at their date too, so what waits is taken off it.
   const countPhotos = useCallback(async () => {
-    try {
-      const page = await call("filters/list_tree_nodes", { tree: "library", parent_ref: null, page_size: 50 });
-      setPhotos(page.items.find((n) => n.node_ref === "library:all")?.count ?? null);
-    } catch {
-      setPhotos(null);
-    }
+    const [waits, all] = await Promise.all([
+      call("archive/list_waiting_imports", { page_size: 200 })
+        .then((p) => p.items.reduce((n, w) => n + w.waiting, 0))
+        .catch(() => null),
+      call("filters/list_tree_nodes", { tree: "library", parent_ref: null, page_size: 50 })
+        .then((p) => p.items.find((n) => n.node_ref === "library:all")?.count ?? null)
+        .catch(() => null),
+    ]);
+    setWaiting(waits);
+    setPhotos(all === null || (waits === null && all > 0) ? null : Math.max(0, all - (waits ?? 0)));
   }, []);
 
   // The newest import job, so a running import shows wherever the window was opened from.
@@ -79,14 +76,15 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
     }
   }, []);
 
+  // Read when the window opens, and again whenever photos or disks changed (an approval, an undo, any job).
+  const version = useLibraryVersion("photos", "storage", "sources");
   useEffect(() => {
-    void refreshWaiting();
     void findJob();
     call("storage/list_storage_roots", { kind: "archive", page_size: 50 })
       .then((p) => setArchive(p.items.find((r) => r.located_here && r.status === "active") ?? p.items[0] ?? null))
       .catch(() => setArchive(undefined));
     void countPhotos();
-  }, [refreshWaiting, findJob, countPhotos]);
+  }, [findJob, countPhotos, version]);
 
   // While the job runs, ask how far it is every second.
   const running = isActive(job);
@@ -94,22 +92,17 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
     if (!job || !running) return;
     const timer = setInterval(() => {
       call("jobs/get_job", { job_id: job.job_id })
-        .then((s) => {
-          setJob(s);
-          if (!isActive(s)) {
-            void refreshWaiting();
-            void countPhotos();
-          }
-        })
+        .then(setJob) // its end reaches the counts through the library's version
         .catch(() => undefined);
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [job?.job_id, running, refreshWaiting, countPhotos]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [job?.job_id, running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { notify } = useNotices();
   const started = (s: JobStatus, after: AfterImport) => {
     setJob(s);
     setView("running");
+    notify("The import started.", "info", undefined, { final: IMPORT_FINAL });
     void afterImport(s.job_id, after, { notify, onShowPhotos: (ids) => onShowPhotos(sessionFilter(ids), "The new photos"), onShowFilter: onShowPhotos });
   };
 
@@ -134,6 +127,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
           <span className="muted">
             {archive.name}
             {photos !== null ? ` · ${photos.toLocaleString()} ${photos === 1 ? "photo" : "photos"} in the archive` : ""}
+            {waiting ? ` · ${waiting.toLocaleString()} waiting for approval` : ""}
             {archive.free_bytes !== null ? ` · ${sizeWords(archive.free_bytes)} free` : ""}
           </span>
         )}
@@ -212,10 +206,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
             job={job}
             onJob={setJob}
             onNewImport={() => setView("start")}
-            onWaiting={() => {
-              void refreshWaiting();
-              setView("waiting");
-            }}
+            onWaiting={() => setView("waiting")}
             onHistory={(sid) => {
               setHistoryPick(sid);
               setView("history");
@@ -223,7 +214,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
             onShowPhotos={onShowPhotos}
           />
         )}
-        {view === "waiting" && <Waiting onCountChanged={refreshWaiting} onNewImport={() => setView("start")} />}
+        {view === "waiting" && <Waiting onNewImport={() => setView("start")} />}
         {view === "history" && (
           <History
             pick={historyPick}

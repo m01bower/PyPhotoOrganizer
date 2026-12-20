@@ -7,11 +7,13 @@
  * Save as smart album (D-44) opens the album screens' small window under the button; the Albums
  * tab uses the same bar for a smart album's rules, with "+ Add a rule" after them and no Save.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronDown, Funnel, Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { RULE_WORDS, SECTIONS, ruleOf, ruleValue, ruleWords, withRule } from "../api/filters";
+import { RULE_WORDS, SECTIONS, ruleOf, ruleValue, ruleWords, kindOn, sectionsFor, withRule } from "../api/filters";
 import type { Filter, FilterBarShortcuts, FilterGroup, FilterRule, RuleKind, SavedFilterInfo } from "../api/types";
+import { useFeatures } from "../settings/holidaysFeature";
 import { useNotices } from "../state/notices";
 import { Popover } from "./Popover";
 import { FilterLine } from "./FilterLine";
@@ -49,12 +51,14 @@ export function nodeWords(n: FilterRule | FilterGroup): string {
 
 export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: Props) {
   const { notify, fail } = useNotices();
+  const on = useFeatures();
   const [bar, setBar] = useState<FilterBarShortcuts | null>(null);
   const [saved, setSaved] = useState<SavedFilterInfo[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
 
+  const version = useLibraryVersion("settings", "albums");
   useEffect(() => {
     call("filters/get_filter_bar_shortcuts", {})
       .then(setBar)
@@ -62,7 +66,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: P
     call("filters/list_saved_filters", { page_size: 200 })
       .then((p) => setSaved(p.items))
       .catch(() => setSaved([]));
-  }, []);
+  }, [version]);
 
   const saveShortcuts = async (list: string[] | null) => {
     try {
@@ -101,7 +105,8 @@ export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: P
       <div className="filter-rows">
         <div className="shortcuts" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
           {shortcuts.map((s, i) => {
-            const kinds = shortcutKinds(s);
+            const kinds = shortcutKinds(s).filter((k) => kindOn(on, k));
+            if (!kinds.length && !s.startsWith("filter:")) return null; // its feature is off: kept for when it is on again
             const inUse = kinds.some((k) => ruleOf(filter, k));
             const title = shortcutWords(s, saved);
             return (
@@ -128,7 +133,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: P
                     <PopHead title={title} onDone={() => setOpen(null)} />
                     {s.startsWith("filter:") ? (
                       <div className="rule-editor">
-                        <p>Show the photos of the saved filter “{title}”.</p>
+                        <p>Show the photos of “{title}”.</p>
                         <button
                           className="btn primary"
                           onClick={async () => {
@@ -137,7 +142,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: P
                               onChange(f.filter);
                               setOpen(null);
                             } catch (e) {
-                              fail(e, "Saved filter");
+                              fail(e, title);
                             }
                           }}
                         >
@@ -160,7 +165,7 @@ export function FilterBar({ filter, onChange, onOpenWindow, saveAs, noRules }: P
               <Popover onClose={() => setOpen(null)} className="checklist" label="Choose what is on the bar">
                 <PopHead title="Show on the bar" onDone={() => setOpen(null)} />
                 <div className="check-cols">
-                  {SECTIONS.map((sec) => {
+                  {sectionsFor(on).map((sec) => {
                     const id = `section:${sec.key}`;
                     // A section of one rule (Whose photos) is listed once, as the section.
                     const rules = sec.kinds.length > 1 ? sec.kinds : [];

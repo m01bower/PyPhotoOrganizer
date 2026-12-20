@@ -24,22 +24,16 @@ export interface Marks {
   toggleRedX: (ids: number[]) => Promise<void>;
   setRating: (ids: number[], rating: number) => Promise<void>;
   setColour: (ids: number[], label: ColourLabel | null) => Promise<void>;
-  undo: () => Promise<void>;
 }
 
 /** `onMarked` runs after every mark that went through (the sidebar's counts load again: Trash, ratings). */
 export function useMarks(onUndone?: () => void, onMarked?: () => void): Marks {
   const { notify, fail } = useNotices();
 
-  const undo = useCallback(async () => {
-    try {
-      const r = await call("ratings/undo_last_apply", {});
-      notify(r.changed ? `Undone: ${plural(r.changed, "photo")} back as they were` : "Nothing to undo", "info");
-      onUndone?.();
-    } catch (e) {
-      fail(e, "Undo");
-    }
-  }, [notify, fail, onUndone]);
+  const undo = useCallback(async (ids: number[]) => {
+    await call("ratings/undo_last_apply", { photo_ids: ids });
+    onUndone?.();
+  }, [onUndone]);
 
   const report = useCallback(
     (what: string, ids: number[], result: BatchResult) => {
@@ -47,7 +41,8 @@ export function useMarks(onUndone?: () => void, onMarked?: () => void): Marks {
       const words = failed
         ? `${what}: ${plural(result.changed, "photo")} changed, ${failed} could not be (${reasonsWords(result.failed)})`
         : `${what}: ${plural(ids.length, "photo")}`;
-      notify(words, failed ? "warn" : "done", { label: "Undo", run: () => void undo() });
+      // nothing changed (they had it already): no step of its own, so Undo must not take back an older one
+      notify(words, failed ? "warn" : "done", result.changed ? { label: "Undo", run: () => undo(ids) } : undefined);
     },
     [notify, undo],
   );
@@ -106,5 +101,5 @@ export function useMarks(onUndone?: () => void, onMarked?: () => void): Marks {
     [fail, report, noneChosen, onMarked],
   );
 
-  return { toggleFavourite, toggleRedX, setRating, setColour, undo };
+  return { toggleFavourite, toggleRedX, setRating, setColour };
 }

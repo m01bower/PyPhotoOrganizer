@@ -11,7 +11,9 @@ their job ID at once and the job runner does the work.
 from __future__ import annotations
 
 import html
+import json
 import logging
+import secrets
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,6 +31,7 @@ from core.contracts import HTTP_STATUS, ErrorCode, RequestContext, ServiceError
 import core.albumexport.service as albumexport
 import core.images.service as images
 import core.places.service as places
+import core.settings.service as settings
 from core.shared.runtime import NotBuilt
 
 from api.routes import (API_PREFIX, CONVERTED_VIDEO_FUNCTIONS, FILE_FUNCTIONS, IMAGE_FUNCTIONS, IMAGE_PATH,
@@ -47,6 +50,31 @@ CACHE_FOREVER = "private, max-age=31536000, immutable"
 """The address holds the file hash and thumbnail version, so the bytes there never change (SD-13).
 private: a shared cache (Cloudflare in server mode) never keeps someone's photos."""
 NO_STORE = "no-store"
+
+
+SCREEN_CHOICES_PATH = "/screen-choices.js"
+"""What this computer's screens kept, for the page to read before it draws (CC-087)."""
+
+_SEED = """(function (kept, run) {
+  // Made by the engine (api/app.py, CC-087): the choices this computer's screens keep, put into the
+  // browser's storage once for each start of the engine, before the page draws.
+  try {
+    var s = window.localStorage, mark = "pyphoto.keptFor";
+    window.__pyphotoChoices = { kept: kept };
+    if (s.getItem(mark) === run) return;
+    if (Object.keys(kept).length) {
+      for (var i = s.length - 1; i >= 0; i--) if ((s.key(i) || "").indexOf("pyphoto.") === 0) s.removeItem(s.key(i));
+      for (var k in kept) s.setItem(k, kept[k]);
+    }
+    s.setItem(mark, run);
+  } catch (e) { /* a browser that keeps nothing */ }
+})(%s, %s);
+"""
+
+
+def _seed_script(ctx: RequestContext, run: str) -> str:
+    kept = json.dumps(settings.get_screen_choices(ctx)).replace("<", "\\u003c")
+    return _SEED % (kept, json.dumps(run))
 
 
 def _error(status: int, code: str, message: str, details: dict[str, Any] | None = None) -> JSONResponse:
@@ -282,6 +310,15 @@ def build_app(guard: Guard, *, source: Literal["screen", "web"] = "screen",
             return _sign_in_page(200, "Signed in to Google Photos", f"Signed in as {who}. You can close this window.")
 
         return await run_in_threadpool(_run, ctx, call)
+
+    run = secrets.token_hex(8)
+
+    @app.get(SCREEN_CHOICES_PATH, include_in_schema=False)
+    async def screen_choices() -> Response:
+        """This computer's kept screen choices as a script the page runs before it draws (CC-087). In server
+        mode there are none: each device keeps its own, at an address that stays the same."""
+        script = "" if source == "web" else await run_in_threadpool(_seed_script, RequestContext.new(source), run)
+        return Response(script, media_type="text/javascript", headers={"Cache-Control": NO_STORE})
 
     if screens_dir is not None:
         app.mount("/", StaticFiles(directory=screens_dir, html=True), name="screens")

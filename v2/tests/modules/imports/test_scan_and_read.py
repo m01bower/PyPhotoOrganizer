@@ -61,7 +61,9 @@ def test_walk_sorts_every_file(tmp_path):
              for f in _scan.walk(tmp_path, _opts(skip_videos=True, skip={"@eadir"}))}
     assert found == {"IMG_1.jpg": ("Staged", "photo"), "MVI_1.mp4": ("Skipped", "video"),
                      "notes.txt": ("Skipped", None), "IMG_9.CR2": ("Skipped", None),        # RAW: later version
-                     "sub/IMG_2.jpg": ("Staged", "photo"), "lost.xmp": ("Unpaired", None)}
+                     "sub/IMG_2.jpg": ("Staged", "photo"), "lost.xmp": ("Unpaired", None),
+                     # photos passed over on purpose are said to be left out (CC-089)
+                     ".hidden.jpg": ("Skipped", None), "@eaDir": ("Skipped", None), ".thumbs": ("Skipped", None)}
     top = {str(f.path.relative_to(tmp_path)) for f in _scan.walk(tmp_path, _opts(include_subfolders=False))}
     assert "sub/IMG_2.jpg" not in top and "IMG_1.jpg" in top
 

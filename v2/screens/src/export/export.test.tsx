@@ -49,7 +49,7 @@ describe("export dialog", () => {
     );
     expect(await screen.findByText("Edits made in Lightroom stay in its catalog.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show each photo" }));
-    expect(await screen.findByText("IMG_1.xmp: updated with the archive's knowledge")).toBeInTheDocument();
+    expect(await screen.findByText("IMG_1.xmp: updated with the app's dates, tags and ratings")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Edit them in another app and bring the changes back (check out)" }));
     fireEvent.click(screen.getByRole("button", { name: "Check out 1 photo" }));
     expect(await screen.findByText(/Choose the folder|Type the folder/)).toBeInTheDocument();
@@ -198,7 +198,7 @@ describe("export dialog: the preview in short (CC-048)", () => {
   it("says each outcome once with its count, never a photo's number", async () => {
     open();
     const summary = await screen.findByRole("list", { name: "In short" });
-    expect(summary).toHaveTextContent("4 photos go out as their original files, with the app's dates, keywords and ratings written in.");
+    expect(summary).toHaveTextContent("4 photos go out as their original files, with the app's dates, tags and ratings written in.");
     expect(summary).toHaveTextContent("2 of them have edits in the app; the edits do not go out.");
     expect(summary).toHaveTextContent("4 dates are still waiting for review, so they go out as they were imported.");
     expect(screen.getAllByText(/waiting for review/)).toHaveLength(1);
@@ -264,7 +264,7 @@ describe("bring back changes (the checked-out photos)", () => {
     fireEvent.click(await screen.findByText("IMG_1001.jpg"));
     expect(await screen.findByText(/2019-06-14 → 2019-06-15/)).toBeInTheDocument();
     expect(screen.getByText("(disagrees with the archive)")).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Bring back changes" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Checked-out photos" })).toBeInTheDocument();
     expect(screen.queryByText(/Approve/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Bring changes back" }));
     expect(await screen.findByText("Only photos that are still out can have their changes brought back.")).toBeInTheDocument();
@@ -280,6 +280,6 @@ describe("bring back changes (the checked-out photos)", () => {
         <CheckOutsWindow folder="Lightroom in" onClose={() => undefined} />
       </NoticeProvider>,
     );
-    expect(await screen.findByRole("dialog", { name: "Bring back changes from Lightroom in" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Checked-out photos in Lightroom in" })).toBeInTheDocument();
   });
 });

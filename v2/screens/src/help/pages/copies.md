@@ -33,6 +33,6 @@ Stacks are settled one at a time, never in bulk.
 
 Press `C`, or click a stack badge, to see the photos side by side. See [Compare side by side](#compare).
 
-## Copies in an import with Review first
+## Copies in an import that waits for your approval
 
-When a source has Review first, its similar shots and copies wait in **Waiting for approval**, grouped so you can pick. Nothing is chosen for you. See [Waiting for approval](#import-waiting).
+When **Wait for my approval** is ticked for a source, its similar shots and copies wait in **Waiting for approval**, grouped so you can pick. Nothing is chosen for you. See [Waiting for approval](#import-waiting).

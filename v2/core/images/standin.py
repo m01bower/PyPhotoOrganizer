@@ -240,6 +240,11 @@ def get_converted_video(ctx: RequestContext, photo_id: PhotoId, size: str = "sma
                        {"kind": "video", "id": photo_id})
 
 
+def run_check_live_photo_pairs(ctx: RequestContext) -> list:  # type: ignore[type-arg]
+    """Stand-in (CC-084): the sample library has no Live Photos, so nothing is wrong with them."""
+    return []
+
+
 def run_pair_live_photos(ctx: RequestContext) -> dict:
     """Stand-in (CC-075): the sample library has no Live Photos."""
     return {"identifier": 0, "name_and_time": 0, "not_found": 0, "ambiguous": 0}

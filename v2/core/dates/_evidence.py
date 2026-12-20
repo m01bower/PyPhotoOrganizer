@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from core.shared import date_unknown
 
@@ -176,6 +176,21 @@ def parse(value: str | None) -> Parsed | None:
     if off and off != "Z" and ":" not in off:
         off = off[:3] + ":" + off[3:]
     return Parsed(dt, prec, off)
+
+
+def on_this_computer(p: Parsed) -> datetime:
+    """The clock time a file time had on this computer, with the daylight saving of that date (F2, CC-088).
+
+    A file's created and modified times are recorded at import in UTC ("2018-07-05T02:00:00Z"); the person who
+    saved the file saw their own clock (4 July, 10 in the evening), so that day is the file's date. A time
+    with no zone is taken as it stands."""
+    off = offset_delta(p.offset)
+    if p.precision != "time" or off is None:
+        return p.dt
+    try:
+        return (p.dt - off).replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+    except (OverflowError, OSError, ValueError):     # a time the system's clock rules do not reach
+        return p.dt
 
 
 def offset_delta(off: str | None) -> timedelta | None:
@@ -625,7 +640,8 @@ def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
             if typed is None:
                 continue
             p = parse(v)
-            if modified and p and p.precision == "time" and abs(p.dt - modified.dt) < timedelta(minutes=1):
+            if modified and p and p.precision == "time" and min(
+                    abs(p.dt - on_this_computer(modified)), abs(p.dt - modified.dt)) < timedelta(minutes=1):
                 typed.key, typed.note = "sidecar_from_modified", "copied by an app from the file's modified date"
                 typed.flags.add("sidecar_date_from_modified")
             out.append(typed)
@@ -633,7 +649,8 @@ def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
 
 
 def os_dates(cp: Copy, folder: FolderInfo, is_scan: bool) -> list[Cand]:
-    dates = [p.dt for p in (parse(cp.os_created), parse(cp.os_modified)) if p and p.dt.year > 1980]
+    dates = [d for d in (on_this_computer(p) for p in (parse(cp.os_created), parse(cp.os_modified)) if p)
+             if d.year > 1980]
     if not dates:
         return []
     d = min(dates)
@@ -669,6 +686,18 @@ def decided_date(tags: dict[tuple[str, str], str], today: date) -> Cand | None:
     if not m.holds:
         c.role, c.key = "ignored", None
         c.note = "decided by a person in this app, but the file's dates were changed since: not used"
+    return c
+
+
+def given_date(value: str, precision: str, label: str) -> Cand | None:
+    """A date a person gave to a photo waiting for approval, read back from its DateEvidence row (CC-088)."""
+    p = parse(value.replace("-", ":", 2).replace("T", " "))
+    if p is None:
+        return None
+    c = make("operator", label, p.dt, precision, key="person_confirmed", writer="typed", note="decided by a person")
+    kind = date_unknown.KIND_OF_LABEL.get(label)
+    if kind:
+        c.flags.add(f"unknown_{kind}")
     return c
 
 

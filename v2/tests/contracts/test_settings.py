@@ -14,6 +14,7 @@ def test_features_list_every_switch_with_defaults(impl, ctx):
     assert fs["similar_photos"]["on"] and not fs["review_before_archive"]["on"]
     assert not fs["google_photos_export"]["on"]
     assert all(isinstance(f["name"], str) and f["name"] for f in fs.values())
+    assert fs["review_before_archive"]["name"] == "Wait for my approval"      # the one name on every screen (CC-085)
 
 
 def test_switching_a_feature_off_reaches_every_module(impl, ctx):
@@ -22,6 +23,9 @@ def test_switching_a_feature_off_reaches_every_module(impl, ctx):
     with pytest.raises(ServiceError) as e:
         features.require_feature(runtime.db(), "map_places")
     assert e.value.code is ErrorCode.NOT_AVAILABLE
+    with pytest.raises(ServiceError) as off:
+        features.require_feature(runtime.db(), "review_before_archive")
+    assert off.value.message == "Wait for my approval is off. Turn it on in Settings › Features"
     settings.set_feature(ctx, "map_places", True)
     assert features.is_on(runtime.db(), "map_places")
 
@@ -107,3 +111,30 @@ def test_key_bindings_refuse_bad_maps(impl, ctx, bad):
     with pytest.raises(ServiceError) as e:
         settings.set_key_bindings(ctx, bad)  # type: ignore[arg-type]
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+# --- What this computer's screens keep (CC-087) --------------------------------------------------
+
+def test_screen_choices_are_kept_one_by_one(impl, ctx):
+    assert settings.get_screen_choices(ctx) == {}
+    settings.update_screen_choices(ctx, {"pyphoto.theme": "dark", "pyphoto.groupsOpen.album.4": "collapsed"})
+    assert settings.update_screen_choices(ctx, {"pyphoto.textSize": "large"}) == {
+        "pyphoto.theme": "dark", "pyphoto.groupsOpen.album.4": "collapsed", "pyphoto.textSize": "large"}
+    settings.update_screen_choices(ctx, {"pyphoto.groupsOpen.album.4": None})
+    assert settings.get_screen_choices(ctx) == {"pyphoto.theme": "dark", "pyphoto.textSize": "large"}
+
+
+@pytest.mark.parametrize("bad", [[], {"theme": "dark"}, {"pyphoto.": "x"}, {"pyphoto.../x": "x"},
+                                 {"pyphoto.theme": 3}, {"pyphoto.theme": "x" * 20_001}])
+def test_screen_choices_are_checked(impl, ctx, bad):
+    with pytest.raises(ServiceError) as e:
+        settings.update_screen_choices(ctx, bad)  # type: ignore[arg-type]
+    assert e.value.code is ErrorCode.INVALID_INPUT
+    assert settings.get_screen_choices(ctx) == {}
+
+
+def test_screen_choices_are_each_devices_own_on_a_server(impl, ctx):
+    from core.contracts.context import RequestContext
+    with pytest.raises(ServiceError) as e:
+        settings.update_screen_choices(RequestContext.new("web"), {"pyphoto.theme": "dark"})
+    assert e.value.code is ErrorCode.NOT_AVAILABLE

@@ -152,7 +152,8 @@ def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
     p = _photo(photo_id)
     edits = [{**e, "from_iphone": e["params"].get("source") == "iphone"} for e in copy.deepcopy(p.edits)]
     return {"photo_id": photo_id, "edits": edits, "quarter_turns": _turns.get(photo_id, 0),
-            "iphone": None, "can_undo": bool(_undo.get(photo_id)), "can_redo": bool(_redo.get(photo_id))}
+            "iphone": None, "can_undo": bool(_undo.get(photo_id)), "can_redo": bool(_redo.get(photo_id)),
+            "undo_steps": len(_undo.get(photo_id) or [])}
 
 
 def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> BatchResult:

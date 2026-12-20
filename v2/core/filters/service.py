@@ -91,7 +91,8 @@ RuleKind = Literal[
     "tag",               # tag_paths, include_below
     "camera",            # cameras (PhotoFields.camera)
     "import_session",    # session_ids
-    "text",              # text: words in title, caption or tags ("Title, caption or tag: sunset")
+    "text",              # text: words in title, caption or tags; everywhere (CC-090): also in the file name, camera,
+                         # place, album or folder names ("Anywhere: sunset")
     "owner",             # person_ids: whose photos (CC-004, D-39); negate for "is not"
     "photo_ids",         # photo_ids: exactly these photos (CC-004; albums' check of filter albums)
     # CC-011: the filter window's Library line and its Date quality lines (Spec 3 review filters)
@@ -187,6 +188,7 @@ class FilterRule(TypedDict):
     cameras: NotRequired[list[str]]
     session_ids: NotRequired[list[SessionId]]
     text: NotRequired[str]
+    everywhere: NotRequired[bool]          # text rule: what the search box looks in (CC-090, default False)
     person_ids: NotRequired[list[PersonId]]
     photo_ids: NotRequired[list[PhotoId]]
     root_ids: NotRequired[list[RootId]]    # library rule (CC-011)
@@ -226,6 +228,12 @@ class PhotoGroups(TypedDict):
     photo_count: int                       # each photo once, however many groups it is in
 
 
+class LeftOutForReview(TypedDict):
+    """The photos a filter finds but leaves out while its include_in_review switch is off (CC-010, CC-091)."""
+    in_review: int                         # in the archive, in Needs review
+    waiting: int                           # not in the archive yet: waiting for approval
+
+
 class FilterPreview(TypedDict):
     count: int
     description: str                       # "Taken in June 2019, not tagged Family, and (4 stars or more, or Favourite)"
@@ -256,7 +264,7 @@ class FoundPhotos(TypedDict):
 
 
 class SearchSuggestion(TypedDict):
-    kind: Literal["place", "year", "tag", "album", "camera", "original_folder", "saved_filter", "text"]
+    kind: Literal["place", "year", "month", "tag", "album", "camera", "original_folder", "saved_filter", "text"]
     label: str
     count: int
     rule: FilterRule | None                # None for a saved filter
@@ -560,15 +568,30 @@ def preview_filter(ctx: RequestContext, filter: Filter) -> FilterPreview:
 
 
 @contract
+def get_review_counts(ctx: RequestContext, filter: Filter | None = None) -> LeftOutForReview:
+    """How many photos the filter leaves out because they are in Needs review or wait for approval (CC-091).
+
+    Why: the rule stays (CC-010), but a search that finds 17 of the 40 photos of an album must say where the other
+    23 are. The same filter with include_in_review on finds them too.
+    Outcome: both 0 when the switch is on already: then nothing is left out.
+    Errors: as preview_filter.
+    """
+    from core.filters import _photos
+    return _photos.review_counts(filter)
+
+
+@contract
 def find_photos(ctx: RequestContext, text: str, cursor: str | None = None,
                 page_size: int | None = None) -> FoundPhotos:
     """Tablet and phone search: read plain words into filter chips and find the photos.
 
     Why: on a tablet search is the main way in (Spec 7, Tablet: "Search reads
     what you type").
-    Outcome: words are matched to places, years, tags, albums, cameras and
-    original folders, each becoming a chip ("Place: Italy", "Taken in 2019");
-    words that match nothing become one text chip ("Title, caption or tag: sunset").
+    Outcome: words are matched to years, months ("July 2022"), places, albums,
+    tags, cameras (a part of the name is enough: "canon") and original folders,
+    each becoming a chip ("Place: Italy", "Taken in 2019"); the other words
+    become one chip ("Anywhere: sunset"), each word looked for in the title,
+    caption, tags, file name (as it is now and as it came in), camera, place, album and folder names (CC-090).
     The chips are joined with "and"; the filter is returned so a chip can be
     removed, the filter window opened, or Save as filter used.
     Errors: INVALID_INPUT (empty text).
@@ -581,7 +604,8 @@ def find_photos(ctx: RequestContext, text: str, cursor: str | None = None,
 def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None = None,
                             page_size: int | None = None) -> Page[SearchSuggestion]:
     """Suggestions as the operator types: places, years, tags, albums, cameras, original folders
-    and saved filters, each with its photo count.
+    and saved filters, each with its photo count. The first is what find_photos opens for
+    the same words when they mean one thing, so its count is the count Enter gives (CC-090).
 
     Why: phone and tablet search offer matches before the search is run.
     Errors: INVALID_INPUT (empty text).

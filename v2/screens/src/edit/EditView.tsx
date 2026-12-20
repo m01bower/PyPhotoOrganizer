@@ -13,12 +13,14 @@
  * go saves the change (there is no Save button). Every change is listed with its own remove
  * button; Back to the original removes them all. The original file is never changed.
  */
+import type { EditSession } from "./editUndo";
 import { ChevronLeft, ChevronRight, Crop as CropIcon, Eye, Focus, Frame, LoaderCircle, Redo2, RotateCcw, RotateCw, Ruler, ScanSearch, Sparkles, Undo2, WandSparkles, Waves } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ApiCallError, call, photoImage } from "../api/client";
 import type { BatchResult, CropSuggestion, EditKind, EditList } from "../api/types";
 import { usePhotoSummaries } from "../import/engine";
 import { useNotices } from "../state/notices";
+import { pageZoom } from "../state/pageZoom";
 import { photoStore } from "../state/photoStore";
 import { ChangesBox, type ChangeLine } from "./ChangesBox";
 import { CORNERS, dragBox, dragQuad, HANDLE_WORDS, isQuad, loupePlace, nudgeBox, QUAD_HANDLES, QUAD_WORDS, quadBounds, SIDES, type Handle, type QuadHandle } from "./cropBox";
@@ -29,7 +31,7 @@ import { Slider } from "./Slider";
 import { StraightenHelpButton, StraightenNote, useStraightenNote } from "./StraightenNote";
 import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
 type Look = "edited" | "original" | "side";
@@ -126,18 +128,35 @@ function squaredCrop(c: Crop, corners: number[][]): Crop {
 const clamp = (n: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
 
 interface Props {
+  /** Opens with this tool chosen (the tool bar under the photos). */
+  tool?: EditTool;
   ids: number[];
   startId: number;
   /** The photos changed, and the photo last shown (the grid goes back to it). */
   onClose: (changed: number[], last: number) => void;
   onUnderwater: (photoId: number) => void;
+  /** What this visit changes, for its one step in the app's Undo after it closes. */
+  session?: EditSession;
 }
 
-export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
+/** This window, not the underwater fix over it, which looks the same (.ed-view.uw-view). */
+const MINE = ".ed-view:not(.uw-view)";
+
+/** The tools the tool bar under the photos opens the editor at. */
+export type EditTool = "red_eye" | "straighten";
+
+export function EditView({ ids, startId, tool, onClose, onUnderwater, session }: Props) {
   const { notify } = useNotices();
   const [index, setIndex] = useState(Math.max(0, ids.indexOf(startId)));
   const photoId = ids[index] ?? startId;
-  const [list, setList] = useState<EditList | null>(null);
+  const [list, putList] = useState<EditList | null>(null);
+  const setList = useCallback(
+    (l: EditList | null) => {
+      if (l) session?.note(l.photo_id, l.undo_steps);
+      putList(l);
+    },
+    [session],
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<Record<EditKind, Record<string, unknown>>>>({});
   const [look, setLook] = useState<Look>("edited");
@@ -169,9 +188,10 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   };
   useEffect(() => () => window.clearTimeout(hintTimer.current), []);
   const askSeq = useRef(0);
-  const changed = useRef(new Set<number>());
+  const changed = useRef(session?.changed ?? new Set<number>());
   const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const straightenBox = useRef<HTMLDivElement>(null);
   const room = useRoom(stage);
   const busySaid = useRef(0);
   usePhotoSummaries(ids);
@@ -185,7 +205,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       setList(null);
       setLoadError(editWords(e));
     }
-  }, [photoId]);
+  }, [photoId, setList]);
 
   useEffect(() => {
     setList(null);
@@ -198,7 +218,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     setRedEyeClicks(false);
     setZoom(1);
     void load();
-  }, [load]);
+  }, [load, setList]);
 
   // The photo's title, when it has one, names it in the top bar (board EditView: "Edit Boat home").
   useEffect(() => {
@@ -266,7 +286,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         setDraft({});
       }
     },
-    [photoId, load, notify],
+    [photoId, load, notify, setList],
   );
 
   /** Save one instruction's settings: add it, change it, or take it off when it is back at zero. */
@@ -471,6 +491,22 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     save("red_eye", { eyes: all }, label);
   };
 
+  // Opened from the tool bar's Red-eye or Straighten: that tool is chosen, once, as soon as the photo's changes
+  // are read (Red-eye works as its button here does; Straighten waits on its slider).
+  const startTool = useRef(tool);
+  useEffect(() => {
+    if (!list || !startTool.current) return;
+    const t = startTool.current;
+    startTool.current = undefined;
+    if (t === "red_eye") void redEye();
+    else {
+      const slider = straightenBox.current?.querySelector<HTMLInputElement>('input[type="range"]');
+      straightenBox.current?.scrollIntoView?.({ block: "center" });
+      slider?.focus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list]);
+
   const startCrop = () => {
     if (!guard()) return;
     const now = find("crop");
@@ -577,7 +613,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
   keys.current = { close, go, undo, redo, quickFix, turn, startCrop, useCrop, cancelCrop, cropForMe, pickSuggestion, suggested, straightenForMe, toUnderwater, crop, redEyeClicks, onZoom, asking, handle, nudge, zoom, hintAtFit };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector(".uw-view") || topWindowOpen()) return; // the underwater fix or a top window has the keys
+      if (windowOver(MINE)) return; // the underwater fix or another window over it has the keys
       e.stopImmediatePropagation();
       const t = e.target as HTMLElement | null;
       // Space is "hold to move the photo" even from a slider or a tick box just used; only typing keeps it
@@ -620,7 +656,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
       if (handled) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== " " || document.querySelector(".uw-view") || topWindowOpen()) return;
+      if (e.key !== " " || windowOver(MINE)) return;
       setSpaceHeld(false);
       const t = e.target as HTMLElement | null;
       if (t && typingIn(t)) return;
@@ -662,7 +698,8 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
     const top = st?.top ?? 0;
     // the part of the stage on screen (the window may cut it short)
     const sh = st ? Math.min(st.bottom, window.innerHeight || st.bottom) - top : room.h;
-    setLoupe({ x: p.x, y: p.y, fw: f?.width || 1, fh: f?.height || 1, sx: e.clientX - (st?.left ?? 0), sy: e.clientY - top, sw: st?.width || room.w, sh: sh > 0 ? sh : room.h });
+    const z = pageZoom();
+    setLoupe({ x: p.x, y: p.y, fw: (f?.width || z) / z, fh: (f?.height || z) / z, sx: (e.clientX - (st?.left ?? 0)) / z, sy: (e.clientY - top) / z, sw: (st?.width || room.w * z) / z, sh: sh > 0 ? sh / z : room.h });
   };
   const onCropDown = (h: Handle | QuadHandle) => (e: ReactPointerEvent) => {
     if (!crop || spaceHeld || e.button !== 0) return; // Space held or the middle button: the drag moves the zoomed photo instead
@@ -880,7 +917,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
         <CloseButton onClose={close} />
       </header>
       <div className="ed-main">
-        <div className="ed-stage" ref={stage}>
+        <div className={`ed-stage${crop ? " cropping" : ""}`} ref={stage}>
           <button className="ed-arrow left" aria-label="Previous photo" onClick={() => go(-1)}>
             <ChevronLeft size={20} aria-hidden="true" />
           </button>
@@ -1051,7 +1088,7 @@ export function EditView({ ids, startId, onClose, onUnderwater }: Props) {
                   </button>
                 </p>
               )}
-              <div className="box">
+              <div className="box" ref={straightenBox}>
                 <div className="box-head">
                   <span className="box-title ed-box-title">Straighten</span>
                   <StraightenHelpButton onClick={straightenNote.ask} />

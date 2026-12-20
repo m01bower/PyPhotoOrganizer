@@ -6,6 +6,7 @@
  * One photo at a time; with several chosen, the arrows (and ← →) step through them. A box finds rows by name
  * or value; Copy all copies the whole list as plain text.
  */
+import { windowOver } from "../state/keyScope";
 import { ChevronLeft, ChevronRight, Copy, FileText, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../api/client";
@@ -48,7 +49,7 @@ export function FileInfoWindow({ ids, onClose }: { ids: number[]; onClose: () =>
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      if ((t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) || windowOver(".file-info")) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         e.stopPropagation();

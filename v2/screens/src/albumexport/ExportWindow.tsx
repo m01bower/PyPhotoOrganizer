@@ -8,6 +8,8 @@
  * Until the album tree editor is built, settings changed here are saved at once (update_album_export).
  * Controls are never greyed out: one that cannot act says why.
  */
+import { exportUndo } from "../albums/albumUndo";
+import { useLibraryVersion } from "../state/changes";
 import { AlertTriangle, Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
@@ -195,13 +197,19 @@ export function ExportWindow({ albumId, onClose }: { albumId?: number; onClose: 
     }
   }, [picked, fail]);
 
-  useEffect(() => void loadAlbums(), [loadAlbums]);
-  useEffect(() => void loadExport(), [loadExport]);
+  const version = useLibraryVersion("copies", "albums");
+  useEffect(() => void loadAlbums(), [loadAlbums, version]);
+  useEffect(() => void loadExport(), [loadExport, version]);
 
   const save = async (changes: AlbumExportChange): Promise<boolean> => {
     if (picked === null) return false;
     try {
+      const before = exp;
       setExp(await call("albumexport/update_album_export", { album_id: picked, changes }));
+      if (before) {
+        const u = exportUndo(before, changes);
+        notify("Changed the album's export settings.", "done", "back" in u ? { label: "Undo", run: () => call("albumexport/update_album_export", { album_id: before.album_id, changes: u.back }) } : undefined, "final" in u ? { final: u.final } : undefined);
+      }
       if ("enabled" in changes || "target_type" in changes) void loadAlbums();
       return true;
     } catch (e) {

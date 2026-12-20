@@ -9,6 +9,7 @@
  * Rules button opens the duplicate rules in the right-hand column. Keys: Enter compares the first
  * group that needs you, Space shows the focused group large, Esc goes back to the photos.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../api/client";
 import { Thumb } from "../components/Thumb";
@@ -22,7 +23,7 @@ import { RedX } from "../components/PhotoCell";
 import { Filter, Images } from "lucide-react";
 import { EmptyState, runMenu, useLibraryCount } from "./EmptyState";
 import "./review.css";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 
 interface Props {
   startWithRules?: boolean;
@@ -108,13 +109,12 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
         notify(words, failed.length ? "warn" : "done", mergeId === undefined ? undefined : {
           label: "Undo",
           run: () =>
-            void call("merge/undo_merge", { merge_id: mergeId })
+            call("merge/undo_merge", { merge_id: mergeId })
               .then((u) => {
-                notify(`${plural(u.changed, "photo")} brought back`, "info");
                 onChanged();
                 setToken((t) => t + 1);
-              })
-              .catch((e) => fail(e, "Undo")),
+                return `${plural(u.changed, "photo")} brought back`;
+              }),
         });
       }
       setUnticked(new Set());
@@ -149,7 +149,7 @@ export function DuplicatesWindow({ startWithRules = false, onClose, onCompare, o
   keyState.current = { compareFirst, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (topWindowOpen() || document.querySelector(".large-view, .compare-view, .modal-back")) return;
+      if (windowOver('.rv-pane[aria-label="Duplicates"]')) return;
       const t = e.target as HTMLElement | null;
       e.stopPropagation(); // Photo Review's grid keys wait while Duplicates is open
       if (t && (t.tagName === "INPUT" || t.tagName === "SELECT") && e.key !== "Escape") return;
@@ -326,6 +326,7 @@ function FactPair({ name, what }: { name: string; what: string }) {
 function NoDuplicates({ onRules }: { onRules: () => void }) {
   const library = useLibraryCount();
   const [leftOut, setLeftOut] = useState<number | null>(null);
+  const version = useLibraryVersion("photos");
   useEffect(() => {
     let live = true;
     call("imports/list_import_sessions", { page_size: 200 })
@@ -334,7 +335,7 @@ function NoDuplicates({ onRules }: { onRules: () => void }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
   if (library === 0)
     return (
       <EmptyState

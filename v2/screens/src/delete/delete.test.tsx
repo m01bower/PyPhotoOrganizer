@@ -4,6 +4,8 @@ import { App } from "../App";
 import type { DeletedPhoto } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
+import { trashWords } from "../components/Sidebar";
+import { signalChange } from "../state/changes";
 import { TRASH_LINE, Trash, type TrashStart } from "./Trash";
 
 const page = <T,>(items: T[]) => ({ items, next_cursor: "", total: items.length });
@@ -53,6 +55,19 @@ function library(red: number[], inVault: DeletedPhoto[] = []) {
   let jobs = 0;
   const today = "2026-12-17T09:00:00";
   engine.on("ratings/list_red_x_photos", () => ({ photos: page([...redX].map((id) => photo(id, { red_x: true }))), count: redX.size, total_bytes: redX.size * 2 * MB }));
+  let before: number[] = [];
+  engine.on("ratings/toggle_red_x", (p) => {
+    const ids = p.photo_ids as number[];
+    before = [...redX];
+    const add = ids.some((id) => !redX.has(id));
+    ids.forEach((id) => (add ? redX.add(id) : redX.delete(id)));
+    return { action: add ? "added" : "removed", changed: ids.length, failed: [] };
+  });
+  engine.on("ratings/undo_last_apply", () => {
+    redX.clear();
+    before.forEach((id) => redX.add(id));
+    return { changed: 1, failed: [] };
+  });
   engine.on("ratings/delete_red_x_photos", (p) => {
     const ids = p.photo_ids as number[];
     ids.forEach((id, i) => {
@@ -120,7 +135,6 @@ describe("Trash: one window, two ways in (D-46)", () => {
 
   it("after Delete the window stays open and the photos show in the delete vault; Undo brings them back", async () => {
     library([1, 2, 3]);
-    engine.on("ratings/toggle_red_x", () => ({ action: "removed", changed: 1, failed: [] }));
     const onChanged = vi.fn();
     const onClose = vi.fn();
     shown("marked", [], onChanged, onClose);
@@ -135,8 +149,45 @@ describe("Trash: one window, two ways in (D-46)", () => {
     expect(onChanged).toHaveBeenCalled();
     expect(await screen.findByText(/2 photos moved to the delete vault, shown below/)).toBeInTheDocument();
     act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
-    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1, 3] }]));
+    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1, 3], keep_red_x: true }]));
     await waitFor(() => expect(within(vaultPart()).queryByText("IMG_1001.jpg")).toBeNull());
+  });
+
+  it("Unmark all is saved at once: Trash opened again has nothing marked; Mark all again and Undo work too", async () => {
+    library([1, 2]);
+    const first = shown("marked");
+    await screen.findByRole("listitem", { name: "IMG_1001.jpg: delete" });
+    fireEvent.click(screen.getByRole("button", { name: /Unmark all/ }));
+    await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [1, 2] }]));
+    expect(screen.getByRole("listitem", { name: /IMG_1001.jpg: keep/ })).toBeInTheDocument(); // still in view, to mark again
+    first.unmount();
+    const again = shown("marked");
+    expect(await within(markedPart()).findByRole("status", { name: "Nothing is marked to delete" })).toBeInTheDocument();
+    again.unmount();
+
+    library([1, 2]);
+    shown("marked");
+    await screen.findByRole("listitem", { name: "IMG_1001.jpg: delete" });
+    fireEvent.click(screen.getByRole("button", { name: /Unmark all/ }));
+    expect(await screen.findByText("Unmarked 2 photos: not to be deleted.")).toBeInTheDocument();
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    expect(await screen.findByRole("listitem", { name: "IMG_1001.jpg: delete" })).toBeInTheDocument();
+    expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(1);
+  });
+
+  it("Ctrl+Z after Restore or Erase says it can't be undone, and takes back nothing older", async () => {
+    library([1], [vaultRow(7)]);
+    shown("vault");
+    fireEvent.click(await screen.findByRole("listitem", { name: "IMG_1001.jpg: delete" })); // the older change
+    await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toHaveLength(1));
+    switchTo(/In the vault/);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Tick IMG_1007.jpg" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Restore 1 photo/ }));
+    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toHaveLength(1));
+    await waitFor(() => expect(within(vaultPart()).queryByText("IMG_1007.jpg")).toBeNull());
+    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    expect(await screen.findByText(/can(no|')t be undone/i)).toBeInTheDocument();
+    expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(0);
   });
 
   it("Erase N files for good keeps the record, in the Erased files group", async () => {
@@ -209,6 +260,16 @@ describe("Trash: one window, two ways in (D-46)", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
+  it("a photo rejected while waiting goes back to Waiting for approval, and the message says so (F1, CC-088)", async () => {
+    library([], [vaultRow(1), vaultRow(2, { reason: "rejected" })]);
+    engine.on("vault/restore_deleted_photos", () => ({ changed: 2, failed: [], waiting: 1 }));
+    shown("vault");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Tick IMG_1001.jpg" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tick IMG_1002.jpg" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore 2 photos" }));
+    expect(await screen.findByText(/1 photo brought back to their date folders.*1 photo is back in Waiting for approval, as before/)).toBeInTheDocument();
+  });
+
   it("Erase and forget completely spells out the difference, then the rows leave the list, erased ones too", async () => {
     library([], [vaultRow(1), vaultRow(2), vaultRow(3, { purged: "2026-04-03T09:00:00" })]);
     shown("vault");
@@ -247,6 +308,26 @@ describe("Trash: one window, two ways in (D-46)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Empty the vault…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, erase 1 file for good" }));
     expect(await screen.findByText(/a vault purge is already running/)).toBeInTheDocument();
+  });
+});
+
+describe("Trash while something changes elsewhere", () => {
+  it("reads both lists again and leaves every tick as it was: a photo you chose to keep stays kept", async () => {
+    library([1, 2, 3], [vaultRow(7)]);
+    shown("marked");
+    fireEvent.click(await within(markedPart()).findByRole("listitem", { name: "IMG_1002.jpg: delete" }));
+    expect(await within(markedPart()).findByRole("listitem", { name: /IMG_1002.jpg: keep/ })).toBeInTheDocument();
+    marked([1, 3, 4]); // a photo was marked in another window
+    act(() => signalChange(["marks"]));
+    expect(await within(markedPart()).findByRole("listitem", { name: "IMG_1004.jpg: delete" })).toBeInTheDocument();
+    expect(within(markedPart()).getByRole("listitem", { name: /IMG_1002.jpg: keep/ })).toBeInTheDocument();
+    expect(within(barPart()).getByRole("button", { name: /Delete 3 photos/ })).toBeInTheDocument();
+  });
+
+  it("the sidebar says in words what its Trash number counts", () => {
+    expect(trashWords({ marked: 2, vault: 1 })).toBe("2 marked to delete, 1 deleted (you can bring it back)");
+    expect(trashWords({ marked: 0, vault: 3 })).toBe("3 deleted (you can bring them back)");
+    expect(trashWords({ marked: 0, vault: 0 })).toBe("");
   });
 });
 
@@ -365,7 +446,7 @@ describe("Marked to delete", () => {
     });
     expect(await screen.findByText(/1 photo moved to the delete vault.*1 could not be moved: the photo no longer has the red X/)).toBeInTheDocument();
     act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
-    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1] }]));
+    await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [1], keep_red_x: true }]));
   });
 
   it("groups the photos by why they were marked, with the photo kept instead and each size", async () => {
@@ -384,7 +465,7 @@ describe("Marked to delete", () => {
     expect(within(similar).getByRole("listitem", { name: "Hills in haze: delete" })).toBeInTheDocument();
     expect(within(similar).getByText("Kept “Farmhouse” instead")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Copies of photos you keep" })).getByText("Copy of “Canal”")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Marked with D in Photo Review" })).getByText("Marked 14 Dec 2026")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Marked with X in Photos" })).getByText("Marked 14 Dec 2026")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("listitem", { name: "Hills in haze: delete" }));
     expect(screen.getByText(/will go to the delete vault · 6.0 MB/)).toBeInTheDocument();
   });
@@ -470,7 +551,7 @@ describe("in Photo Review", () => {
       fireEvent.contextMenu(screen.getByRole("gridcell", { name: /IMG_1004/ }));
       return screen.findByRole("menu");
     };
-    fireEvent.click(within(await rightClick()).getByRole("button", { name: /Mark for delete/ }));
+    fireEvent.click(within(await rightClick()).getByRole("button", { name: /Red X/ }));
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x")).toEqual([{ photo_ids: [4] }]));
     fireEvent.click(within(await rightClick()).getByRole("button", { name: /Add to album/ }));
     expect(await screen.findByRole("dialog", { name: "Add 1 photo to an album" })).toBeInTheDocument();

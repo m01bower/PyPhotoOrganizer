@@ -1,6 +1,6 @@
 """Check my library (CC-079), every module real, on a real import of made-up files.
 
-- A library with nothing wrong is "All good" in every part; Live Photos says "not available yet".
+- A library with nothing wrong is "All good" in every part.
 - Your changes are in the files: an accepted date that never queued a file write (as before CC-068) is
   found, Fix it writes it, and the next check is clean; a file that lost its tags is found and Fix it
   writes them again.
@@ -82,7 +82,7 @@ def test_a_library_with_nothing_wrong_is_all_good(lib, ctx):
     result = _check(ctx)
     assert result["findings"] == [], result["findings"]
     outcomes = {line["check"]: line["outcome"] for line in result["checks"]}
-    assert outcomes == {"files": "all_good", "in_files": "all_good", "live_photos": "not_available",
+    assert outcomes == {"files": "all_good", "in_files": "all_good", "live_photos": "all_good",
                         "complete": "all_good", "counts": "all_good"}
     assert result["all_good"] is True
 
@@ -120,6 +120,17 @@ def test_a_file_that_lost_its_tags_is_found_and_written_again(lib, ctx):
     runtime.jobs().wait(fixed["job_id"], timeout=120)
     _write_everything(ctx)
     assert "Anna" in exiftool.read_tags([_file(pid)])[0].get("XMP-dc:Subject", [])
+
+
+def test_a_nested_tag_the_file_holds_is_not_missing(lib, ctx):      # CC-091
+    """Another program may write "Places|Italy|Rome" and no flat word beside it: the file has the tag."""
+    ids, _ = lib
+    pid = ids["IMG_0002.jpg"]
+    ratings.add_tags(ctx, [pid], ["Places|Italy|Rome"])
+    _write_everything(ctx)
+    exiftool.write_tags(_file(pid), {"XMP-dc:Subject": None, "IPTC:Keywords": None})
+    assert exiftool.read_tags([_file(pid)])[0].get("XMP-lr:HierarchicalSubject")
+    assert "file_tags_differs" not in _kinds(_check(ctx, ["in_files"]))
 
 
 def test_a_missing_file_and_a_file_the_library_does_not_know(lib, ctx):

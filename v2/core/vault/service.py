@@ -16,7 +16,9 @@ Rules every function here follows:
   completely (CC-041, D-46), which removes the file and every record.
 - A photo whose file was erased can never be restored (CONFLICT).
 - Restoring puts the photo back in its date folder with its albums, tags,
-  ratings and flags, and records the change through the audit route.
+  ratings and flags, and records the change through the audit route. A photo
+  rejected while waiting for approval was never in the archive: it goes back
+  to Waiting for approval, exactly as it was (CC-088).
 - Both erase actions ask twice on screen (as today); the contract erases when
   called. Erasing is a job; restoring is a batch call.
 - Batch calls never stop on one bad photo: each bad ID is returned in failed.
@@ -48,6 +50,11 @@ class DeletedPhoto(TypedDict):
     purged: str | None           # ISO 8601, when its file was erased; None while it can be restored
 
 
+class RestoreResult(BatchResult):
+    """What bringing photos back did (CC-088)."""
+    waiting: int                 # of changed: photos rejected from an import, which wait for approval again
+
+
 class VaultPurgePreview(TypedDict):
     """What Empty the vault would erase: files not yet purged."""
     files: int
@@ -70,19 +77,23 @@ def list_deleted_photos(ctx: RequestContext, purged: bool | None = None, cursor:
 
 
 @contract
-def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId],
+                           keep_red_x: bool = False) -> RestoreResult:
     """Bring photos back from the delete vault.
 
     Why: deleting is one click with Undo; restore is how it is undone, any time
     before the vault is purged.
     Outcome: each photo is back in its date folder (on its own disk) with its
-    albums, tags, ratings and flags; the red X is cleared.
+    albums, tags, ratings and flags; the red X is cleared, or with keep_red_x
+    stays as it was: Undo of the delete, not Restore (CC-090). A photo rejected
+    from an import waits for approval again instead, with its date, tags and
+    marks as they were; waiting says how many (CC-088).
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs); per photo
     NOT_FOUND (not in the vault), CONFLICT (its file was erased), EXTERNAL_FAILED
     (the disk failed) in failed.
     """
     return live.follow(runtime.db().connection(), photo_ids,     # a Live Photo's clip comes back too (CC-075)
-                       lambda ids: _vault.restore(ctx, ids))
+                       lambda ids: _vault.restore(ctx, ids, keep_red_x))
 
 
 @contract

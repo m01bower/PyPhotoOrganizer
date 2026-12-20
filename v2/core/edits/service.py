@@ -126,6 +126,8 @@ class EditList(TypedDict):
     iphone: IPhoneEdits | None     # the photo's iPhone edits (CC-058); None when it has none
     can_undo: bool
     can_redo: bool
+    undo_steps: int                # how many changes undo_edit can take back one after another: a screen that
+                                   # remembers it knows whether the newest is still its own (CC-090)
 
 
 class PreviewImage(TypedDict):

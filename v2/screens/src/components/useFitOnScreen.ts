@@ -8,6 +8,7 @@
  * Why: a right-click on a photo low in the grid cut the menu off at the bottom of the app.
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { pageZoom } from "../state/pageZoom";
 
 const EDGE = 8;
 
@@ -25,12 +26,13 @@ export function fitAt(x: number, y: number, w: number, h: number, vw: number, vh
 /** A ref for the menu and its fixed position, moved after the first layout so it fits. */
 export function useFitOnScreen<T extends HTMLElement>(x: number, y: number): { ref: React.RefObject<T>; style: CSSProperties } {
   const ref = useRef<T>(null);
-  const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: x / pageZoom(), top: y / pageZoom() });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    setPos(fitAt(x, y, r.width, r.height, window.innerWidth, window.innerHeight));
+    const z = pageZoom();
+    setPos(fitAt(x / z, y / z, r.width / z, r.height / z, window.innerWidth / z, window.innerHeight / z));
   }, [x, y]);
-  return { ref, style: { position: "fixed", left: pos.left, top: pos.top, maxHeight: `calc(100vh - ${2 * EDGE}px)`, overflowY: "auto" } };
+  return { ref, style: { position: "fixed", left: pos.left, top: pos.top, maxHeight: `calc(var(--vh, 1vh) * 100 - ${2 * EDGE}px)`, overflowY: "auto" } };
 }

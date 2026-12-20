@@ -7,6 +7,7 @@
  * those confirmed are passed as remove_files); Rebuild asks first, because it deletes the album's
  * own copies.
  */
+import { exportUndo } from "./albumUndo";
 import { Folder, RefreshCw, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
@@ -14,6 +15,7 @@ import type { AlbumExport, AlbumExportChange, CopyNamePreview, ExportPlan, JobSt
 import { GoogleBox, MIRROR_WORDS, NoRulesWarning, NUMBERED_TEMPLATE, planWords, RefreshPreview, sinceWords, UPRIGHT_WORDS } from "../albumexport/ExportWindow";
 import { jobFailures, waitForJob } from "../import/engine";
 import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
+import { useLibraryVersion } from "../state/changes";
 import { useNotices } from "../state/notices";
 
 const TARGET_WORDS = { folder: "Folder", meural: "Meural card", google_photos: "Google Photos album" } as const;
@@ -59,6 +61,10 @@ export function ExportSection({ albumId, albumName, onChanged }: {
     setRebuild(null);
     void load();
   }, [load]);
+  const version = useLibraryVersion("copies"); // an export or a check that ended
+  useEffect(() => {
+    if (version) void load();
+  }, [load, version]);
 
   const numbered = exp?.copy_name_mode === "template" && exp.copy_name_template === NUMBERED_TEMPLATE;
   useEffect(() => {
@@ -77,7 +83,12 @@ export function ExportSection({ albumId, albumName, onChanged }: {
   const save = async (changes: AlbumExportChange): Promise<boolean> => {
     if (albumId === null) return false;
     try {
+      const before = exp;
       setExp(await call("albumexport/update_album_export", { album_id: albumId, changes }));
+      if (before) {
+        const u = exportUndo(before, changes);
+        notify("Changed the album's export settings.", "done", "back" in u ? { label: "Undo", run: () => call("albumexport/update_album_export", { album_id: before.album_id, changes: u.back }) } : undefined, "final" in u ? { final: u.final } : undefined);
+      }
       if ("enabled" in changes || "target_type" in changes) onChanged();
       return true;
     } catch (e) {

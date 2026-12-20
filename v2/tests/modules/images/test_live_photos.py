@@ -263,3 +263,29 @@ def test_the_converter_is_judged_by_what_it_can_do_and_found_without_a_restart(r
     assert images.get_video_converter(ctx)["platform"] == "linux"
     monkeypatch.setenv(_playback.FFMPEG_ENV, shutil.which("ffmpeg", path="/usr/bin:/usr/local/bin:/opt/homebrew/bin") or "")
     assert images.get_video_converter(ctx)["state"] == "ready"                         # installed: no restart
+
+
+def test_check_my_library_looks_at_the_live_photos(real):
+    """CC-084: the clip whose photo was never imported is a finding; a whole Live Photo is not; a photo in the
+    delete vault without its clip (or the other way round) is."""
+    from core.dates import service as dates
+
+    def check() -> dict:
+        job = dates.start_check_archive(ctx, ["live_photos"])
+        assert runtime.jobs().wait(job, timeout=60) == "succeeded"
+        return runtime.jobs().get_job(ctx, job)["result"]
+    ctx = RequestContext.new("screen")
+    assert check()["checks"][0]["outcome"] == "all_good"
+    _phone(real / "phone")
+    _import(ctx, real / "phone")
+    result = check()
+    assert (result["checks"][0]["outcome"], result["checks"][0]["summary"]) == ("found", "1 Live Photo checked")
+    [f] = result["findings"]
+    assert (f["kind"], f["photo_ids"], f["examples"]) == ("live_motion_alone", [_pid("IMG_0009.MOV")], ["IMG_0009.MOV"])
+    assert f["title"] == "1 Live Photo video has no photo" and f["fix"] is None and f["what_to_do"]
+    still, clip = _pid("IMG_0001.JPG"), _pid("IMG_0001.MOV")
+    runtime.db().write(lambda c: c.execute(
+        "INSERT INTO DeletedFiles (file_hash, deletion_timestamp, photo_id) "
+        "SELECT file_hash, '2026-01-01', photo_id FROM UniquePhotos WHERE photo_id = ?", (clip,)))
+    kinds = {f["kind"]: f["photo_ids"] for f in check()["findings"]}
+    assert kinds == {"live_motion_alone": [_pid("IMG_0009.MOV")], "live_video_missing": [still]}

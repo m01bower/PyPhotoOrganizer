@@ -3,7 +3,10 @@
 .pw-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .pw-head .btn { font-size: 15px; padding: 6px 12px; }
 .pw-name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pw-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pw-marks, .pw-marks > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pw-marks { gap: 12px; }
+.pw-heart, .pw-x { color: var(--red); }
+.pw-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pw-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; display: block; }
 .pw-stage.full { overflow: auto; align-items: flex-start; justify-content: flex-start; }
 .pw-stage.full > img { max-width: none; max-height: none; cursor: zoom-out; margin: auto; }

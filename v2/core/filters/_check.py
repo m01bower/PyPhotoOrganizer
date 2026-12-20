@@ -177,6 +177,8 @@ def check_rule(r: dict[str, Any], node: str) -> None:
     elif kind == "text":
         if not isinstance(r.get("text"), str) or not r["text"].strip():
             raise bad(node, "type some words")
+        if not isinstance(r.get("everywhere", False), bool):
+            raise bad(node, "everywhere must be true or false")
     elif kind == "owner":
         _list_of(r.get("person_ids"), node, "person", of=int)
     elif kind == "photo_ids":

@@ -3,13 +3,14 @@
  * picked in the list, or the top level). Made at once with albums.create_album. New albums and new
  * smart albums are otherwise made on the Albums tab (D-44).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
 import type { AlbumDetail, AlbumNode } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { useNotices } from "../state/notices";
+import { undoTreeChange } from "./albumUndo";
 import { InsideChoice } from "./InsideChoice";
-import { loadAlbums } from "./tree";
+import { loadAlbums, photoWords } from "./tree";
 
 export function nameProblem(name: string): string | null {
   return !name.trim()
@@ -21,7 +22,14 @@ export function nameProblem(name: string): string | null {
         : null;
 }
 
-export function NewAlbumDialog({ parentId = null, onMade, onClose }: { parentId?: number | null; onMade: (a: AlbumDetail) => void; onClose: () => void }) {
+export function NewAlbumDialog({ parentId = null, adding = 0, onMade, onClose }: {
+  parentId?: number | null;
+  /** How many photos onMade puts in it: the button says so, and what went in is said after. */
+  adding?: number;
+  /** Puts them in. True when it said what happened, with one Undo for the album and its photos. */
+  onMade: (a: AlbumDetail) => boolean | Promise<boolean>;
+  onClose: () => void;
+}) {
   const { notify, fail } = useNotices();
   const [albums, setAlbums] = useState<AlbumNode[]>([]);
   const [name, setName] = useState("");
@@ -33,16 +41,20 @@ export function NewAlbumDialog({ parentId = null, onMade, onClose }: { parentId?
       .catch((e) => fail(e, "Albums"));
   }, [fail]);
 
+  const making = useRef(false);
   const make = async () => {
     const problem = nameProblem(name);
     if (problem) return notify(problem, "warn");
+    if (making.current) return; // Enter twice makes one album
+    making.current = true;
     try {
       const made = await call("albums/create_album", { album: { name: name.trim(), parent_id: parent, membership: "hand_picked" } });
-      notify(`Made the album ${made.path.join(" › ")}.`, "done");
-      onMade(made);
+      if (!(await onMade(made))) notify(`Made the album ${made.path.join(" › ")}.`, "done", { label: "Undo", run: undoTreeChange(made.album_id) });
       onClose();
     } catch (e) {
       fail(e, "New album");
+    } finally {
+      making.current = false;
     }
   };
 
@@ -58,7 +70,7 @@ export function NewAlbumDialog({ parentId = null, onMade, onClose }: { parentId?
             Cancel
           </button>
           <button className="btn primary" onClick={() => void make()}>
-            Create album
+            {adding ? `Make the album and add ${photoWords(adding)}` : "Create album"}
           </button>
         </>
       }

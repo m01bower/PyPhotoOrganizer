@@ -85,3 +85,34 @@ def test_session_counts_are_one_query_for_hundreds_of_imports(tmp_path, ctx):
         assert took < 1.0, f"listing 301 sessions took {took:.2f} s"
     finally:
         runtime.stop_engine()
+
+
+def test_just_imported_shows_all_of_an_import_of_more_than_five_sources(tmp_path, ctx):
+    """CC-087: an import has a session for each source. One import of seven cards showed only the newest five
+    sessions; now the newest five imports are shown, whole."""
+    db = real_import.start(tmp_path / "real")
+    try:
+        card = tmp_path / "card"
+        make_photo(card / "IMG_0001.JPG", taken="2019-01-10 10:00:00", seed="cam")
+        real_import.run(ctx, card)
+        first = db.query_one("SELECT session_id, start_timestamp FROM ImportSession")
+        fh = db.query_one("SELECT file_hash FROM UniquePhotos WHERE relative_path IS NOT NULL")[0]
+
+        def add(conn):  # type: ignore[no-untyped-def]
+            for start, cards in (("2031-01-01T00:00:00", 7), ("2030-06-01T00:00:00", 2), ("2030-05-01T00:00:00", 1),
+                                 ("2030-04-01T00:00:00", 1), ("2030-03-01T00:00:00", 1), ("2030-02-01T00:00:00", 1)):
+                for i in range(cards):
+                    _clone(conn, "ImportSession", "session_id", first["session_id"],
+                           {"session_id": f"{start}-{i}-9", "start_timestamp": start})
+                    _clone(conn, "UniquePhotos", "file_hash", fh,
+                           {"file_hash": f"{start}-{i}", "import_session_id": f"{start}-{i}-9"})
+            for start in ("2032-01-01T00:00:00", "2030-04-15T00:00:00"):     # imports that brought no photo: not counted
+                _clone(conn, "ImportSession", "session_id", first["session_id"],
+                       {"session_id": f"{start}-0-9", "start_timestamp": start})
+        db.write(add)
+        shown = filters.get_node_filter(ctx, "library:recent")["root"]["items"][0]["node"]["session_ids"]
+        assert len(shown) == 7 + 2 + 1 + 1 + 1
+        assert [s for s in shown if s.startswith("2031")] == [f"2031-01-01T00:00:00-{i}-9" for i in range(6, -1, -1)]
+        assert not [s for s in shown if s.startswith("2030-02") or s == first["session_id"]]
+    finally:
+        runtime.stop_engine()

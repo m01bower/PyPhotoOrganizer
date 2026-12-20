@@ -116,7 +116,7 @@ def test_a_copy_that_does_not_match_fails_and_leaves_nothing(lib, ctx):
     st, _ = lib.stage(sid, p, file_hash="0" * 64)
     failed = _file_all(ctx, sid)
     assert [f["code"] for f in failed] == ["EXTERNAL_FAILED"]
-    assert lib.staging(st)["step"] == "failed" and "did not match" in lib.staging(st)["problem"]
+    assert lib.staging(st)["step"] == "failed" and "changed while it was being imported" in lib.staging(st)["problem"]
     assert list(lib.path("disk_a", "2019/06/14").iterdir()) == []
     assert lib.db.query_one("SELECT COUNT(*) FROM UniquePhotos")[0] == 0
 

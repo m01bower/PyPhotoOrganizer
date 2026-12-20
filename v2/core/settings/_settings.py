@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 TARGET = "archive"
 NAMES: dict[str, tuple[str, str | None]] = {
-    "review_before_archive": ("Review before archive", None),
+    "review_before_archive": ("Wait for my approval", None),
     "date_names": ("Date-based file names", None),
     "similar_photos": ("Similar photos", None),
     "map_places": ("Map and places", None),

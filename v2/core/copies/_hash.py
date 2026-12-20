@@ -2,7 +2,8 @@
 
 Files are read outside the write transaction, side by side on the import's worker pool
 (core.shared.workers); one transaction per batch saves the hashes and sets step 'hashed'.
-A file that cannot be read fails alone.
+A file that cannot be read fails alone; one that is damaged or cut off goes on, as it may be the only copy there
+is, and is named as a problem of the import (read_error, CC-089).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from core.contracts.shapes import Failure, SessionId, StepProgress
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, fail_file, require_session, source_file
 from core.copies._hashing import Fingerprints, fingerprint
 from core.db.connection import Database
-from core.shared import features, workers
+from core.shared import damage, features, workers
 
 _WAITING = f"session_id = ? AND step = 'filtered' AND status NOT IN {INACTIVE_SQL}"
 
@@ -35,11 +36,11 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
         failures: list[Failure] = []
         for file_id, fp in results:
             if isinstance(fp, OSError):
-                failures.append(fail_file(conn, file_id, f"The file could not be read: {fp}"))
+                failures.append(fail_file(conn, file_id, damage.why(fp)))
             else:
                 conn.execute("UPDATE ImportStaging SET file_hash = ?, content_hash = ?, perceptual_hash = ?, "
-                             "step = 'hashed' WHERE id = ?",
-                             (fp.file_hash, fp.content_hash, fp.perceptual_hash, file_id))
+                             "read_error = COALESCE(read_error, ?), step = 'hashed' WHERE id = ?",
+                             (fp.file_hash, fp.content_hash, fp.perceptual_hash, fp.damage, file_id))
         return failures
 
     failures = db.write(write) if rows else []

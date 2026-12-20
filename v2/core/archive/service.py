@@ -81,6 +81,12 @@ class WaitingPhoto(TypedDict):
     album: str | None              # the folder-tree album it joins: "Grandma's albums › Tuscany 1982" (CC-008)
 
 
+class BackToWaiting(TypedDict):
+    """What run_back_to_waiting did (CC-088)."""
+    waiting: bool                  # the photo waits for approval again
+    red_x: bool                    # it had the red X before it was rejected: it keeps it
+
+
 class FilenameTemplate(TypedDict):
     template: str                  # "{year}-{month}-{day}-{hour}{minute}{second}"
     placeholders: list[str]        # the placeholders a template may use
@@ -165,7 +171,7 @@ def approve_waiting_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> Job
 
     Outcome: a job that moves each photo into its date folder on the same
     disk, under its archive name, and records it as archived. Its result is a
-    BatchResult; per photo NOT_FOUND, CONFLICT (no longer waiting) or
+    BatchResult counting a Live Photo as one (CC-085); per photo NOT_FOUND, CONFLICT (no longer waiting) or
     EXTERNAL_FAILED (the disk failed) in failed.
     Errors: INVALID_INPUT (empty list, more than 10,000 IDs).
     """
@@ -299,6 +305,20 @@ def run_reread_step(ctx: RequestContext, session_id: SessionId, limit: int = 100
     """
     from core.archive import _reread
     return _reread.reread_step(ctx, session_id, limit)
+
+
+@contract
+def run_back_to_waiting(ctx: RequestContext, photo_id: PhotoId) -> BackToWaiting:
+    """Put a rejected photo back in Waiting for approval, once its file is back in the import staging area
+    (the delete vault calls this while it brings the photo back, CC-088).
+
+    Why: Undo of a rejection must never put a photo nobody approved into the archive.
+    Outcome: waiting True: the archive record the rejection made is gone, the photo waits in its import again
+    with its date, tags and marks as they were, and the history records it. waiting False: the photo was not
+    rejected from an import; nothing was changed. Joins the caller's transaction.
+    Engine-only.
+    """
+    return _waiting.back_to_waiting(ctx, photo_id)
 
 
 @contract

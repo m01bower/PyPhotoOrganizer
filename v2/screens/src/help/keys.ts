@@ -7,12 +7,16 @@
  * Albums tab, Ctrl+U Utilities, Ctrl+P Print; I (no Ctrl) is All file information; Enter puts the cursor in
  * the Title in the right panel. X, D, C, A, T and Ctrl+A are unchanged.
  */
+import type { Feature } from "../api/types";
+
 export interface KeyItem {
   keys: string;
   words: string;
   /** The action's name when its key can be changed. */
   id?: string;
   std?: string;
+  /** Not listed while this feature is off (Settings › Features). */
+  feature?: Feature;
 }
 
 export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
@@ -27,7 +31,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "N", words: "Next photo with an issue", id: "next_issue", std: "N" },
       { keys: "Ctrl + and Ctrl −", words: "Thumbnail size; zoom in the large view" },
       { keys: "Ctrl 0", words: "Medium thumbnails; fit to screen" },
-      { keys: "Ctrl+A", words: "Select every loaded photo", id: "select_all", std: "Ctrl+A" },
+      { keys: "Ctrl+A", words: "Select every photo of the list shown", id: "select_all", std: "Ctrl+A" },
     ],
   },
   {
@@ -38,7 +42,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "X", words: "Red X on or off (delete later)", id: "red_x", std: "X" },
       { keys: "D", words: "Dates: the date choice for one photo (Another date or Correct date in the details); Correct date… for several", id: "dates", std: "D" },
       { keys: "Enter", words: "Title: the cursor goes to the Title in the right panel (type, Enter keeps it, Esc puts it back); several photos get the same title", id: "title", std: "Enter" },
-      { keys: "T", words: "Tags: Tag… for the chosen photos", id: "tag", std: "T" },
+      { keys: "T", words: "Tags: Tag… for the chosen photos", id: "tag", std: "T", feature: "tags" },
       { keys: "A", words: "Add to album", id: "add_to_album", std: "A" },
       { keys: "Enter", words: "Accept the suggested fix (Needs review)" },
     ],
@@ -53,7 +57,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Ctrl+P", words: "Print the chosen photos, one on each page (also on right-click)", id: "print", std: "Ctrl+P" },
       { keys: "Ctrl+F", words: "Filter window (also the Filter button on the filter bar)", id: "filter_window", std: "Ctrl+F" },
       { keys: "Ctrl+K", words: "Search", id: "search", std: "Ctrl+K" },
-      { keys: "I", words: "All file information: every field in the photo's file (also on right-click and at the bottom of the right panel)", id: "file_info", std: "I" },
+      { keys: "I", words: "All file information: everything written in the photo's file (also on right-click and at the bottom of the right panel)", id: "file_info", std: "I" },
       { keys: "M", words: "Map (also Map in the sidebar)", id: "map", std: "M" },
       { keys: "Ctrl+B", words: "Show or hide the sidebar", id: "sidebar", std: "Ctrl+B" },
       { keys: "Ctrl+E", words: "Show or hide the tool bar under the photos (also in Settings › Appearance and the View choices)", id: "tool_bar", std: "Ctrl+E" },
@@ -68,9 +72,9 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     group: "Changing things",
     items: [
       { keys: "Ctrl+Z", words: "Undo the newest change: marks, dates, titles, tags, albums, deleting (also Undo at the top right; again for the one before)", id: "undo", std: "Ctrl+Z" },
+      { keys: "R", words: "Turn a quarter to the right (Photos, the large view and the Edit view)" },
       { keys: "Ctrl+Del", words: "Trash: delete the marked photos", id: "delete_marked", std: "Ctrl+Delete" },
       { keys: "Delete", words: "Trash: delete the marked or selected photos (asks first)" },
-      { keys: "Ctrl+S", words: "Write album changes (Albums tab)" },
       { keys: "Ctrl+Enter", words: "Start the import (Import tab)" },
     ],
   },
@@ -85,7 +89,6 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Arrow keys, Shift+arrow", words: "Move the crop corner, side or box grabbed last by 1 screen dot, or 10 (crop tool)" },
       { keys: "Ctrl+wheel, Space+drag", words: "Zoom in or out, and move around a zoomed photo (crop tool; the middle button or a drag outside the box moves it too)" },
       { keys: "S", words: "Straighten for me (Edit view)" },
-      { keys: "R", words: "Turn right (Edit view)" },
     ],
   },
   {
@@ -104,6 +107,11 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
     ],
   },
 ];
+
+/** The groups without the keys of features that are off. */
+export function keyGroupsFor(on: (f: Feature) => boolean): typeof KEY_GROUPS {
+  return KEY_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.feature || on(i.feature)) }));
+}
 
 /** Every key as [keys, words], in order. */
 export const KEY_LIST: [string, string][] = KEY_GROUPS.flatMap((g) => g.items.map((i) => [i.keys, i.words] as [string, string]));

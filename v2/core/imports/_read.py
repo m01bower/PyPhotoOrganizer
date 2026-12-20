@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from core.db.connection import utc_now
-from core.shared import exiftool, sidecars as sidecar_rules
+from core.shared import damage, exiftool, sidecars as sidecar_rules
 
 SKIP_GROUPS = frozenset({"ExifTool", "System"})
 NOT_EXIFTOOL = frozenset({"picasa_ini", "myb", "iphone_render", "aae"})
@@ -301,12 +301,33 @@ def bundle_evidence(path: Path, content: bytes | None, sidecar_id: int) -> tuple
 # -- one batch --------------------------------------------------------------------
 
 
+NOTES_UNREAD = ("The photo was read, but its notes file {name} could not be: stars, tags, dates or captions in it are "
+                "missing.")
+
+
+def suffix_is_photo(path: Path) -> bool:
+    from core.imports import _settings
+    return path.suffix.lower() not in _settings.VIDEO_ENDINGS
+
+
+def _cannot_read(path: Path) -> str | None:
+    """Why nothing can be read from a file, or None. Asked of the file itself, before anything is concluded from
+    what ExifTool does not say."""
+    try:
+        if not path.is_file():
+            return damage.GONE
+        with path.open("rb") as f:
+            return None if f.read(1) else damage.EMPTY
+    except OSError as exc:
+        return damage.why(exc)
+
+
 def read_batch(files: list[FileToRead]) -> list[ReadResult]:
     """Read a batch with one ExifTool call (runs on a worker thread; no database). A display copy beside a
     file ("<name>_display.jpeg", core.imports._siblings) is read too, for its dates only."""
     from core.imports import _siblings
-    present = [f for f in files if f.path.is_file()]
-    present_ids = {f.staging_id for f in present}
+    unread = {f.staging_id: p for f in files if (p := _cannot_read(f.path)) is not None}
+    present = [f for f in files if f.staging_id not in unread]
     paths: list[Path] = [f.path for f in present]
     for f in present:   # a bundle is opened here, not by ExifTool; an edited copy is read for its dates
         paths += [p for _, kind, p, _ in f.sidecars if kind not in NOT_EXIFTOOL and p.is_file()]
@@ -323,12 +344,12 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
     for f in files:
         r = ReadResult(f.staging_id, f.path)
         results.append(r)
-        if f.staging_id not in present_ids:
-            r.problem = "the file is no longer there (was the card or disk removed?)"
+        if f.staging_id in unread:
+            r.problem = unread[f.staging_id]
             continue
         own = tags.get(str(f.path), {})
         if "Error" in own:
-            r.read_error = str(own["Error"])
+            r.read_error = damage.CANNOT_SHOW if suffix_is_photo(f.path) else damage.CUT_OFF_VIDEO
         file_lines = tag_evidence(own, f.path, "file", SKIP_GROUPS, hashes=hashes.get(str(f.path)))
         r.evidence += file_lines
         r.evidence += [Evidence("filename", None, "FileName", f.path.name),
@@ -357,6 +378,8 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
                 r.clues += [(t, v, "sidecar") for t, v in clues]
                 continue
             side_tags = tags.get(str(path), {})
+            if "Error" in side_tags and r.read_error is None:
+                r.read_error = NOTES_UNREAD.format(name=path.name)
             side_lines = tag_evidence(side_tags, path, "sidecar", SIDECAR_SKIP_GROUPS, sidecar_id,
                                       hashes.get(str(path)))
             r.evidence += side_lines
@@ -392,7 +415,7 @@ def write_results(conn: sqlite3.Connection, session_id: str, results: list[ReadR
             [(r.staging_id, str(r.path), t, v, o) for t, v, o in r.clues])
         conn.executemany("UPDATE Sidecars SET is_stale = ? WHERE id = ?",
                          [(int(stale), sid) for sid, stale in r.stale.items() if stale])
-        conn.execute("UPDATE ImportStaging SET step = 'read', read_error = ? WHERE id = ?",
+        conn.execute("UPDATE ImportStaging SET step = 'read', read_error = COALESCE(?, read_error) WHERE id = ?",
                      (r.read_error, r.staging_id))
         if r.read_error:
             conn.execute("INSERT INTO FileProcessingLog (session_id, source_path, operation, status, "

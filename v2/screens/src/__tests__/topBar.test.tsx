@@ -124,7 +124,7 @@ describe("the top bar", () => {
     fireEvent.click(within(nav).getByRole("button", { name: /Import history/ }));
     expect(within(nav).getByRole("button", { name: /Import history/ })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(nav).getByRole("button", { name: "Move over from PyPhotoOrganizer 2.x…" }));
-    expect(await screen.findByRole("dialog", { name: "Migrate from PyPhotoOrganizer 2.x" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Move over from PyPhotoOrganizer 2.x" })).toBeInTheDocument();
   });
 });
 
@@ -151,7 +151,7 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
       fireEvent.click(tab("Import"));
       fireEvent.click(screen.getByRole("button", { name: /Move over from PyPhotoOrganizer 2\.x/ }));
     },
-    () => screen.findByRole("dialog", { name: "Migrate from PyPhotoOrganizer 2.x" }),
+    () => screen.findByRole("dialog", { name: "Move over from PyPhotoOrganizer 2.x" }),
   ],
   "Review › Photo grid": [
     () => {
@@ -226,7 +226,7 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
       fireEvent.click(tab("Import"));
       fireEvent.click(screen.getByRole("button", { name: /^Checked-out photos/ }));
     },
-    () => screen.findByRole("dialog", { name: "Bring back changes" }),
+    () => screen.findByRole("dialog", { name: "Checked-out photos" }),
   ],
   "Settings › (each page)": [() => fireEvent.click(within(tools()).getByRole("button", { name: "Settings" })), () => screen.findByRole("navigation", { name: "Settings pages" })],
   "Settings › People…": [
@@ -341,7 +341,7 @@ describe("every item of the old menus has a home", () => {
     expect(await screen.findByRole("region", { name: "Albums" })).toBeInTheDocument();
     expect(tab("Albums")).toHaveAttribute("aria-current", "page");
     send("file.migrate");
-    expect(await screen.findByRole("dialog", { name: "Migrate from PyPhotoOrganizer 2.x" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Move over from PyPhotoOrganizer 2.x" })).toBeInTheDocument();
     expect(tab("Import")).toHaveAttribute("aria-current", "page");
     for (const home of Object.values(COMMAND_HOMES)) expect(home).not.toMatch(/›.*menu|\bmenu\b/i);
   });

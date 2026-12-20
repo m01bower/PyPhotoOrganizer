@@ -6,10 +6,12 @@
  *   (underwater), the time-neighbour rule for place suggestions (settings) and the sidecars written
  *   on export (checkout).
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { AuditReminder, GoogleAccount, ThumbnailCacheInfo } from "../api/types";
 import { sizeWords } from "../import/words";
+import { useMapData } from "../map/MapData";
 import { MapStoragePanel } from "../map/MapStorage";
 import "../map/map.css";
 import { useNotices } from "../state/notices";
@@ -25,18 +27,19 @@ const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
 
 export function MapPage() {
   const { settings, change } = useArchiveSettings();
+  const canAdd = useMapData()?.can_add_areas !== false;
   return (
-    <Page title="Map storage" note="The map works offline. The whole world down to town level is built in; street-level detail is kept for the places in your photos.">
+    <Page title="Map storage" note="The map works offline, from files on this computer: the whole world down to town level, and street-level detail for the places in your photos.">
       <MapStoragePanel
         visible={null}
         settings={
           <div className="st-list">
-            <SwitchLine
+            {canAdd && <SwitchLine
               on={settings?.map_download_detail ?? true}
               label="Download detail for places in my photos"
               note="When photos from a new place are imported, its street-level map is downloaded once, in the background."
               onToggle={() => settings && void change({ map_download_detail: !settings.map_download_detail })}
-            />
+            />}
             <SwitchLine
               on={settings?.map_online_detail ?? true}
               label="Load detail online for other places"
@@ -64,9 +67,10 @@ export function AccountsPage({ onPage }: { onPage?: GoTo }) {
       .catch((e: unknown) =>
         setOff(e instanceof ApiCallError && e.code === "NOT_AVAILABLE" ? "feature" : e instanceof ApiCallError ? e.plain : "The account could not be read."),
       );
+  const version = useLibraryVersion("copies", "settings");
   useEffect(() => {
     void load();
-  }, []);
+  }, [version]);
   const signIn = async () => {
     try {
       const link = await call("albumexport/create_google_sign_in", {});
@@ -144,13 +148,13 @@ export function AdvancedPage() {
   const cache = useSetting<ThumbnailCacheInfo>(() => call("images/get_thumbnail_cache", {}), "Reading the thumbnail cache");
   const reminder = useSetting<AuditReminder>(() => call("audit/get_audit_reminder", {}), "Reading the change history reminder");
   const dive = useSetting<number>(() => call("underwater/get_dive_gap", {}).catch(() => -1), "Reading the dive gap");
-  const formats = useSetting<string[]>(() => call("checkout/get_sidecar_formats", {}), "Reading the sidecar types");
+  const formats = useSetting<string[]>(() => call("checkout/get_sidecar_formats", {}), "Reading the companion files");
   const { settings, change } = useArchiveSettings();
   const toggleFormat = (f: string) => {
     const now = formats.value ?? [];
     const next = now.includes(f) ? now.filter((x) => x !== f) : [...now, f];
-    if (!next.length) return notify("Keep at least one sidecar type: exports always write one.");
-    void formats.save(() => call("checkout/set_sidecar_formats", { formats: next }), "Changing the sidecar types");
+    if (!next.length) return notify("Keep at least one kind of companion file: an export always writes one.");
+    void formats.save(() => call("checkout/set_sidecar_formats", { formats: next }), "Changing the companion files");
   };
   return (
     <Page title="Advanced" note="Settings most people never need to change.">
@@ -159,7 +163,7 @@ export function AdvancedPage() {
           <SaveOnBlur type="number" label="Thumbnail cache limit in MB" value={cache.value ? String(cache.value.limit_mb) : ""} onSave={(v) => void cache.save(() => call("images/set_thumbnail_cache_limit", { limit_mb: num(v) }))} />
         </Row>
       </Section>
-      <Section title="Change history" note="Every change is recorded. You are reminded to export and remove entries older than this many years (Utilities › Purge audit history).">
+      <Section title="Change history" note="Every change is recorded. After this many years you are reminded to save the old record to a file and remove it here (Utilities › Remove old change history).">
         <Row label="Remind after (years)" note={reminder.value ? reminderWords(reminder.value) : undefined}>
           <SaveOnBlur type="number" label="Remind after years" value={reminder.value ? String(reminder.value.years) : ""} onSave={(v) => void reminder.save(() => call("audit/set_audit_reminder_years", { years: num(v) }))} />
         </Row>
@@ -181,7 +185,7 @@ export function AdvancedPage() {
           )}
         </Row>
       </Section>
-      <Section title="Sidecars written on export" note="Companion files written beside exported photos, for other editing apps.">
+      <Section title="Companion files written on export" note="Small files written beside exported photos, so other programs see their dates, tags and ratings.">
         <div className="st-radios">
           {SIDECARS.map((f) => (
             <label key={f} className="check-line">

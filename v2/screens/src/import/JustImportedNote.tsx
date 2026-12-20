@@ -3,6 +3,7 @@
  * ("Your last import added no new photos: the 37 photos it found were all already in the archive"),
  * with the way to Import history and to a new import. Never just an empty grid.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useState } from "react";
 import { Info } from "lucide-react";
 import { call } from "../api/client";
@@ -11,6 +12,7 @@ import { justImportedWords, lookedFor } from "./result";
 
 export function JustImportedNote() {
   const [words, setWords] = useState<string | null>(null);
+  const version = useLibraryVersion("photos", "sources");
   useEffect(() => {
     let live = true;
     Promise.all([call("imports/list_import_sessions", { page_size: 20 }), lookedFor()])
@@ -19,7 +21,7 @@ export function JustImportedNote() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
   return (
     <span className="iw-just-imported" role="status">
       {words ?? "Looking at your last import…"}
@@ -33,6 +35,7 @@ export function JustImportedNote() {
  */
 export function JustImportedBanner() {
   const [words, setWords] = useState<string | null>(null);
+  const version = useLibraryVersion("photos", "sources");
   useEffect(() => {
     let live = true;
     Promise.all([call("imports/list_import_sessions", { page_size: 20 }), lookedFor()])
@@ -42,13 +45,13 @@ export function JustImportedBanner() {
         const brought = last.reduce((n, s) => n + s.totals.added + s.totals.waiting, 0);
         if (live && last.length && !brought && !last.some((s) => s.state === "running" || s.state === "paused")) {
           setWords(`${justImportedWords(items, endings)} The photos below are from your earlier recent imports.`);
-        }
+        } else if (live) setWords(null);
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
   if (!words) return null;
   return (
     <div className="just-imported-banner" role="status">

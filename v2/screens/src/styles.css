@@ -31,13 +31,16 @@
   --mini-x-size: 28px;    /* small X's that take one thing off: a tag, a chip, a rule row */
 }
 
+/* One hundredth of the window's height and width. Use these, never vh and vw: Large text draws the page a size
+   up, and they follow it (settings.css), so nothing ends outside the window. */
+:root { --vh: 1vh; --vw: 1vw; }
 .app {
   position: relative;
   display: grid;
   grid-template-columns: var(--side-w, 248px) minmax(0, 1fr) 352px;
   grid-template-rows: 38px minmax(0, 1fr);
   grid-template-areas: "menu menu menu" "side centre details";
-  height: 100vh;
+  height: calc(var(--vh) * 100);
   overflow: hidden;
 }
 .app.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) 352px; }
@@ -121,12 +124,12 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 2px 8px;
-  width: min(420px, 36vw);
+  width: min(420px, calc(var(--vw) * 36));
 }
 .search input { flex: 1; background: none; border: none; outline: none; padding: 3px 0; }
 /* Suggestions under the search field (CC-064): each tag with its whole path, big enough to hit. */
 .search { position: relative; }
-.search-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 60; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); max-height: 60vh; overflow: auto; }
+.search-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 60; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); max-height: calc(var(--vh) * 60); overflow: auto; }
 .search-suggest-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border: none; background: none; color: var(--text); font-size: 14px; text-align: left; border-radius: var(--radius); cursor: pointer; }
 .search-suggest-item:hover, .search-suggest-item:focus-visible { background: var(--accent-soft); }
 .search-suggest-label { flex: 1; }
@@ -144,7 +147,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   box-shadow: var(--shadow);
   padding: 8px;
   min-width: 280px;
-  max-height: 75vh;
+  max-height: calc(var(--vh) * 75);
   overflow: auto;
 }
 .popover.right { left: auto; right: 0; }
@@ -167,8 +170,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   box-shadow: var(--shadow);
-  width: min(640px, 94vw);
-  max-height: 90vh;
+  width: min(640px, calc(var(--vw) * 94));
+  max-height: calc(var(--vh) * 90);
   display: flex;
   flex-direction: column;
 }
@@ -179,7 +182,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .table { width: 100%; border-collapse: collapse; }
 .table td, .table th { padding: 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .kbd.big { font-size: 12px; padding: 1px 6px; }
-.saved-window { width: min(820px, 94vw); }
+.saved-window { width: min(820px, calc(var(--vw) * 94)); }
 
 /* Sidebar */
 .sidebar {
@@ -207,6 +210,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .node-chev { width: 18px; background: none; border: none; color: var(--muted); padding: 0; }
 .node-label { display: flex; flex: 1; gap: 6px; align-items: center; background: none; border: none; padding: 4px 8px 4px 0; text-align: left; min-width: 0; }
 .node-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+/* the names of the Review lists are never cut off: a long one takes two lines */
+.side-review .node-text { white-space: normal; overflow: visible; }
 .node-icon { display: inline-flex; width: 18px; justify-content: center; color: var(--text-2); flex-shrink: 0; }
 .node-action .node-text, .node-action .node-icon { color: var(--accent); }
 .node-lock { display: inline-flex; color: var(--muted); }
@@ -229,6 +234,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .side-divider { flex-shrink: 0; border-top: 1px solid var(--line-strong); margin: 2px 6px; }
 .box-toggle .chev { display: inline-flex; }
 .tree-note { padding: 4px 12px; font-size: 12px; }
+.node-note { padding-top: 0; font-size: 13px; }
 
 /* Centre */
 .centre { grid-area: centre; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -283,9 +289,10 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .tag-input { width: 90px; padding: 2px 6px; }
 
-.grid-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 6px; }
+.grid-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 12px 6px; }
+.in-review-note { color: var(--text-2); }
 .grid-title { font-size: 14px; }
-.view-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.view-bar { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .view-bar .btn { padding: 3px 8px; white-space: nowrap; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
 .seg button { background: var(--surface-2); border: none; padding: 3px 10px; color: var(--text-2); }
@@ -332,6 +339,12 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .empty-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .grid-error { padding: 8px 12px; color: var(--red); }
 .just-imported-banner { display: flex; flex-shrink: 0; gap: 8px; align-items: flex-start; margin: 4px 12px 8px; padding: 8px 12px; border: 1px solid var(--amber); background: var(--amber-soft); border-radius: var(--radius); color: var(--text); }
+.library-ready { display: flex; flex-shrink: 0; gap: 8px; align-items: center; margin: 4px 12px 8px; padding: 8px 12px; border: 1px solid var(--line); background: var(--heading); border-radius: var(--radius); color: var(--text); }
+.library-ready > svg { flex-shrink: 0; }
+.library-ready.done > svg { color: var(--green); }
+.library-ready > span:first-of-type { flex: 1; }
+.library-ready-bar { flex: 0 0 140px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.library-ready-bar > span { display: block; height: 100%; background: var(--accent); }
 .just-imported-banner > svg { flex-shrink: 0; margin-top: 2px; color: var(--amber); }
 .group-head {
   display: flex;
@@ -491,16 +504,25 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .quick-icon { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 .quick:hover { background: var(--surface-3); }
 /* The tool bar under the photos (CC-081): the old Quick edits, big targets with their names under them */
-.photo-toolbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 2px 8px 2px 12px; border-top: 1px solid var(--line); background: var(--surface); }
-.photo-toolbar-count { font-size: 13px; white-space: nowrap; }
-.photo-toolbar-tools { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; min-width: 0; }
+.photo-toolbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 1px 8px 1px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+/* Wide enough for a five-figure count, so the tools stay where they are while photos are chosen. */
+.photo-toolbar-count { font-size: 13px; white-space: nowrap; min-width: 152px; }
+.photo-toolbar-tools { flex: 1; display: flex; justify-content: center; min-width: 0; }
 /* Half height (operator, 2026-12-19): icon beside its word, not above it; the words keep their size. */
-.photo-toolbar .quick.tool { flex-direction: row; min-height: 32px; padding: 3px 7px; font-size: 13px; gap: 5px; white-space: nowrap; }
-.photo-toolbar .quick.tool + .quick.tool { border-left: 1px solid var(--line); }
+.photo-toolbar .quick.tool { flex-direction: row; min-height: 32px; padding: 3px 7px; font-size: 13px; gap: 5px; white-space: nowrap; flex: none; box-sizing: border-box; }
+.photo-toolbar .quick.tool + .quick.tool, .photo-toolbar .quick.tool + .more-wrap > .quick.tool { border-left: 1px solid var(--line); }
 .photo-toolbar .quick.tool .quick-icon { color: var(--text); }
 .photo-toolbar .quick.tool .kbd { font-size: 11px; }
-.photo-toolbar .tool-delete .quick-icon svg { color: var(--red); }
+.photo-toolbar .tool-delete .quick-icon svg, .more-menu .tool-delete { color: var(--red); }
 .photo-toolbar-close { flex-shrink: 0; }
+.photo-toolbar .photo-toolbar-close { height: 32px; }
+/* One row at any width (components/fitBar.tsx): the rest is behind More, in a plain menu with big lines. */
+.fit-ghost { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; display: flex; }
+.fit-ghost > * { flex: none; }
+.more-wrap { position: relative; display: flex; flex: none; }
+.more-menu { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
+.more-menu .menu-item { min-height: 40px; font-size: 15px; gap: 10px; }
+.more-icon { display: inline-flex; color: var(--text-2); }
 .dates-found { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; }
 .dates-found li { display: flex; justify-content: space-between; padding: 2px 0; }
 .dates-found li.conflict { color: var(--amber); }
@@ -530,8 +552,11 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 /* The date picker (components/DatePicker.tsx): exactness, a text box, and a drill-down calendar. */
 .date-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .date-picker.in-answers { margin: 0 0 4px 24px; }
-.dp-line { display: flex; gap: 6px; align-items: center; }
-.date-picker .input.dp-text { flex: 1; min-width: 0; width: auto; }
+/* The typed date goes on a line of its own when there is no room beside the buttons: it always shows a whole
+   date (2019-06-16), in letters big enough to read. */
+.dp-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dp-exact { flex: 0 1 auto; max-width: 100%; }
+.date-picker .input.dp-text { flex: 1 1 13ch; min-width: 13ch; width: auto; min-height: 32px; font-size: 15px; background: var(--surface); }
 .dp-calendar { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); padding: 6px; max-width: 300px; }
 .dp-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
 .date-picker .icon-btn { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--text); padding: 3px 5px; display: inline-flex; align-items: center; }
@@ -587,7 +612,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .pick-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
 .pick-row { display: flex; gap: 8px; align-items: center; }
 
-.filter-window { width: min(1120px, 96vw); height: min(860px, 92vh); }
+.filter-window { width: min(1120px, calc(var(--vw) * 96)); height: min(860px, calc(var(--vh) * 92)); }
 .filter-window .find { width: 220px; }
 .filter-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
 .filter-left { overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--line); }
@@ -618,6 +643,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   background: var(--photo-backdrop);
   color: var(--text);
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the window: a long bar pushed the close button out */
   grid-template-rows: 44px minmax(0, 1fr) 70px 46px;
 }
 /* D-42: the large view follows the theme; bars and controls use its surfaces. */
@@ -628,7 +654,16 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .large-top, .large-bottom { display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--surface); }
 .large-top { border-bottom: 1px solid var(--line); }
 .large-bottom { border-top: 1px solid var(--line); }
+/* A long name, date or place gives way (…) so that every button stays whole. */
+.large-top > *, .large-bottom > * { flex-shrink: 0; white-space: nowrap; }
+.large-top > .large-name, .large-top > .large-when, .large-top > .motion-note { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.large-top > .large-when { flex-shrink: 2; }
 .large-name { font-size: 14px; }
+.large-bottom { position: relative; }
+.large-bottom > .large-tools { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+.large-tools > .push { margin-left: auto; }
+.large-tools .btn, .fit-ghost .btn { flex: none; white-space: nowrap; margin-right: 10px; }
+.large-tools .more-wrap .btn { margin-right: 0; }
 .btn-pair { display: inline-flex; }
 .btn-pair .btn + .btn { margin-left: -1px; }
 .btn-pair .btn:first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
@@ -708,6 +743,9 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .status-line > span { overflow: hidden; text-overflow: ellipsis; }
 .status-line:hover { animation-play-state: paused; }
 .status-line.floating { border-width: 1px 1px 1px 3px; box-shadow: var(--shadow); padding: 6px 12px; }
+/* A passing message never catches a click meant for what is under it; its own Undo still does. */
+.notices, .notices .status-line { pointer-events: none; }
+.notices .alert, .notices .status-line button { pointer-events: auto; }
 @keyframes status-fade { 0% { opacity: 0; } 4% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .status-line { animation: none; } }
 /* Warnings and errors: one at a time, closed with the big × (components/CloseButton). */
@@ -727,7 +765,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
     grid-template-areas: "menu" "centre" "details";
   }
   .sidebar, .side-resizer { display: none; }
-  .details { max-height: 40vh; border-left: none; border-top: 1px solid var(--line); }
+  .details { max-height: calc(var(--vh) * 40); border-left: none; border-top: 1px solid var(--line); }
   .top-tab { font-size: 0; gap: 0; padding: 0 8px; } /* narrow: the tabs keep their icons */
   .top-undo-word { display: none; } /* narrow: Undo keeps its arrow */
   .search { width: 100%; }
@@ -829,7 +867,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .tag-field-input { font-size: 15px; min-height: 36px; }
 .tag-field-found { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* A photo's title under its thumbnail (View › Titles, CC-071): a readable strip along the bottom of the cell. */
+/* A photo's title under its thumbnail (View › Titles, CC-071): a strip of its own below the picture, never over it. */
+.cell.titled > img, .cell.titled > video.live-motion, .cell.titled > .red-x { height: calc(100% - 25px); bottom: auto; }
 .cell-title { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 8px; font-size: 13px; line-height: 1.35; color: #fff; background: rgba(0, 0, 0, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; pointer-events: none; }
 .cell.titled .corner.bl, .cell.titled .corner.br { bottom: 28px; }
 
@@ -847,13 +886,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 .text-in-place.title { font-size: 17px; font-weight: 700; }
 .text-in-place.caption { font-size: 14px; }
 .text-in-place.different::placeholder { font-style: italic; }
-.modal.title-dialog { width: min(620px, 94vw); }
+.modal.title-dialog { width: min(620px, calc(var(--vw) * 94)); }
 .title-dialog .field-label { display: block; font-weight: 600; margin: 12px 0 4px; }
 .title-dialog .big-input { font-size: 16px; min-height: 40px; }
-.large-title { font-size: 15px; font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.large-title { font-size: 15px; font-weight: 600; max-width: calc(var(--vw) * 40); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* All file information (CC-072): a large window of readable rows. */
-.modal.file-info { width: min(1100px, 96vw); height: min(88vh, 1000px); display: flex; flex-direction: column; }
+.modal.file-info { width: min(1100px, calc(var(--vw) * 96)); height: min(calc(var(--vh) * 88), 1000px); display: flex; flex-direction: column; }
 .file-info .modal-body { flex: 1; overflow: auto; }
 .fi-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .fi-name { font-size: 17px; }
@@ -885,15 +924,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
 
 /* Print… (CC-073): the window shows the pages small; the print itself is .print-sheets, one photo a page,
    each page turned the way its photo is (CSS named pages), the photo fitted inside the margins. */
-.print-window { width: min(1000px, 94vw); }
-.print-preview { display: flex; flex-wrap: wrap; gap: 18px; max-height: 60vh; overflow: auto; padding: 6px 2px; }
+.print-window { width: min(1000px, calc(var(--vw) * 94)); }
+.print-preview { display: flex; flex-wrap: wrap; gap: 18px; max-height: calc(var(--vh) * 60); overflow: auto; padding: 6px 2px; }
 .print-thumb { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .print-paper { background: #fff; color: #222; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column;
   align-items: center; justify-content: center; padding: 10px; box-sizing: border-box; gap: 6px; }
 .print-thumb.portrait .print-paper { width: 170px; height: 220px; }
 .print-thumb.landscape .print-paper { width: 220px; height: 170px; }
-.print-paper img { max-width: 100%; max-height: calc(100% - 22px); object-fit: contain; min-height: 0; }
-.print-paper figcaption { font-size: 12px; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-paper img { width: 100%; height: 100%; flex: 1 1 0; object-fit: contain; min-height: 0; }
+.print-paper figcaption { flex: none; font-size: 12px; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .big-check { font-size: 15px; gap: 8px; }
 .big-check input { width: 20px; height: 20px; }
 .print-sheets { display: none; }
@@ -908,8 +947,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--switch-on); wi
   .print-page:last-child { break-after: auto; }
   .print-page.landscape { page: landscape; }
   .print-page.portrait { page: portrait; }
-  .print-page img { max-width: 100%; max-height: 100%; object-fit: contain; min-height: 0; flex: 0 1 auto; }
-  .print-page.titled img { max-height: calc(100% - 16mm); }
+  /* the whole page, small photos too (they kept their own small size); the shape is never changed */
+  .print-page img { width: 100%; height: 100%; object-fit: contain; min-height: 0; flex: 1 1 0; }
   .print-page .print-title { flex: none; margin-top: 4mm; font: 14pt/1.3 Georgia, "Times New Roman", serif; color: #000; text-align: center; }
 }
 

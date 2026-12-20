@@ -19,6 +19,7 @@ import math
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from core.filters import _plainwords
 from core.filters._check import COLOURS, moment
 from core.filters._foldertree import folder_rules
 from core.filters.service import Filter
@@ -79,6 +80,11 @@ def base(include_in_review: bool, counting: bool = False) -> str:
     return _shown(form) if include_in_review else _not_in_review(form)
 
 
+def archived(counting: bool = False) -> str:
+    """The photo is in the archive (one that is not waits for approval)."""
+    return _SETS[ARCHIVED] if counting else ARCHIVED
+
+
 def current(column: str) -> str:
     """A column (or expression over u) of the photo's current revision: the newest UniquePhotos row of its chain."""
     expr = column if "(" in column else f"u.{column}"
@@ -89,6 +95,17 @@ def _waiting(column: str) -> str:
     """A column of the kept copy waiting for approval."""
     return (f"(SELECT s.{column} FROM ImportStaging s WHERE s.photo_id = p.photo_id AND s.status = 'Queued' "
             "ORDER BY s.id DESC LIMIT 1)")
+
+
+_WAITING_SOURCE = (
+    f"(CASE WHEN {ARCHIVED} THEN NULL ELSE (SELECT CASE WHEN e.family != 'operator' THEN e.family "
+    + " ".join(f"WHEN e.source_label = '{date_unknown.LABELS[k]}' THEN '{s}'" for k, s in date_unknown.SOURCE.items())
+    + f" ELSE 'operator' END FROM DateEvidence e WHERE e.photo_id = p.photo_id AND e.role != 'ignored' AND "
+    f"(e.family = 'operator' OR e.date_value = {T}) ORDER BY {date_unknown.given_row('e')} DESC, "
+    "e.family = 'operator' DESC, e.points DESC LIMIT 1) END)")
+DATE_SOURCE = f"COALESCE({current('date_source')}, {_WAITING_SOURCE})"
+"""Where the photo's date came from: its archive record, or while it waits for approval its evidence (a date a
+person gave it there, or a Date unknown answer, first: CC-088)."""
 
 
 def _basename(expr: str) -> str:
@@ -437,10 +454,34 @@ class Compiler:
                              "OR EXISTS (SELECT 1 FROM PhotoTags tx WHERE tx.photo_id = p.photo_id "
                              "AND tx.removed_timestamp IS NULL AND casefold(tx.tag_path) LIKE casefold(?) ESCAPE '\\'))")
                 params += [_like(w)] * 3
+                if r.get("everywhere"):
+                    sql, more = self._elsewhere(w)
+                    parts[-1] = f"({parts[-1]} OR {sql})"
+                    params += more
             return "(" + " AND ".join(parts) + ")", params
         if k in DATE_QUALITY_SQL:
             return DATE_QUALITY_SQL[k](r)
         raise AssertionError(f"rule kind {k} has no SQL")  # check_filter refuses unknown kinds first
+
+    def _elsewhere(self, word: str) -> Sql:
+        """The word in the photo's file name, camera, place, album or folder names: the few names are looked through
+        first, then their photos (a search runs at every pause in the typing)."""
+        db, low = runtime.db(), word.casefold()
+        ids = [r[0] for r in db.query("SELECT id, album_name FROM Albums") if low in r[1].casefold()]
+        in_albums, params = self.rule({"type": "rule", "kind": "in_album", "album_ids": ids,
+                                       "include_sub_albums": True}) if ids else ("0", [])
+        names = [r[0] for r in db.query(f"SELECT DISTINCT {CAMERA} FROM PhotoFields p WHERE {CAMERA} IS NOT NULL")]
+        paths = [r[0] for r in db.query("SELECT DISTINCT folder_path FROM PhotoFolders")]
+        folders = [p for p, own in zip(paths, _plainwords.below_common([p.split("/") for p in paths]))
+                   if low in "/".join(own).casefold()]
+        places = " OR ".join(f"casefold(g.{c}) LIKE casefold(?) ESCAPE '\\'" for c in ("country", "region", "city"))
+        return (f"({FILE_NAME} LIKE ? ESCAPE '\\' OR "
+                + among("SELECT photo_id FROM ImportStaging WHERE original_filename LIKE ? ESCAPE '\\'")    # as it came
+                + f" OR {CAMERA} IN (SELECT value FROM json_each(?)) OR {in_albums} OR "
+                + among(f"SELECT photo_id FROM PhotoGPS g WHERE g.status = 'approved' AND ({places})") + " OR "
+                + among("SELECT photo_id FROM PhotoFolders WHERE folder_path IN (SELECT value FROM json_each(?))") + ")",
+                [_like(word), _like(word), json.dumps([n for n in names if low in n.casefold()]), *params, *[_like(word)] * 3,
+                 json.dumps(folders)])
 
     def _area(self, a: dict[str, Any]) -> Sql:
         conds, params = ["g.status = 'approved'"], []
@@ -603,10 +644,10 @@ def level(name: str, compiler: Compiler) -> Level:
     gps = "(SELECT g.{c} FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND g.status = 'approved')"
     single = {
         # a date a person decided is not known has its own group, first (eras) or last (CC-082)
-        "year": date_unknown.group_key_sql(T, current("date_source"), f"substr({T}, 1, 4)"),
-        "month": date_unknown.group_key_sql(T, current("date_source"),
+        "year": date_unknown.group_key_sql(T, DATE_SOURCE, f"substr({T}, 1, 4)"),
+        "month": date_unknown.group_key_sql(T, DATE_SOURCE,
                                             f"CASE WHEN length({T}) = 4 THEN {T} ELSE substr({T}, 1, 7) END"),
-        "day": date_unknown.group_key_sql(T, current("date_source"),
+        "day": date_unknown.group_key_sql(T, DATE_SOURCE,
                                           f"CASE WHEN length({T}) <= 7 THEN {T} ELSE substr({T}, 1, 10) END"),
         "time_cluster": f"CASE WHEN length({T}) >= 10 THEN substr({T}, 1, 10) END",
         "camera_batch": f"CASE WHEN length({T}) >= 10 AND {CAMERA} IS NOT NULL THEN substr({T}, 1, 10) || ' ' || {CAMERA} END",

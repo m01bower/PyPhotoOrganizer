@@ -1,6 +1,7 @@
 /** Small building blocks the Settings pages share: a titled section, a labelled row, a switch row. */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Switch } from "../components/Switch";
+import { useLibraryVersion } from "../state/changes";
 import { useNotices } from "../state/notices";
 
 export function Page({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
@@ -61,7 +62,8 @@ export function Radios<T extends string | number>({ name, value, options, onPick
   );
 }
 
-/** Read a value from the engine once; `save` sends a change and keeps the answer. Errors are told in plain words. */
+/** Read a value from the engine, and again when a setting changes anywhere; `save` sends a change and keeps the
+ * answer. Errors are told in plain words. */
 export function useSetting<T>(load: () => Promise<T>, what: string): {
   value: T | null;
   save: (send: () => Promise<T>, doing?: string) => Promise<boolean>;
@@ -69,17 +71,23 @@ export function useSetting<T>(load: () => Promise<T>, what: string): {
 } {
   const { fail } = useNotices();
   const [value, setValue] = useState<T | null>(null);
+  /** Counts the saves: what was read before one was sent is older than its answer. */
+  const saves = useRef(0);
   const reload = useCallback(() => {
+    const before = saves.current;
     load()
-      .then(setValue)
+      .then((v) => before === saves.current && setValue(v))
       .catch((e) => fail(e, what));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fail, what]);
-  useEffect(reload, [reload]);
+  const version = useLibraryVersion("settings");
+  useEffect(reload, [reload, version]);
   const save = useCallback(
     async (send: () => Promise<T>, doing = "Saving the setting") => {
+      saves.current++;
       try {
         setValue(await send());
+        saves.current++;
         return true;
       } catch (e) {
         fail(e, doing);
@@ -112,12 +120,17 @@ export function SaveOnBlur({ value, onSave, label, wide, type = "text" }: {
   type?: "text" | "number";
 }) {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  const box = useRef<HTMLInputElement>(null);
+  // A value changed elsewhere shows here too, but never over what is being typed.
+  useEffect(() => {
+    if (document.activeElement !== box.current) setText(value);
+  }, [value]);
   const done = () => {
     if (text.trim() !== value) onSave(text.trim());
   };
   return (
     <input
+      ref={box}
       className={`input${wide ? " st-wide" : " st-small"}`}
       aria-label={label}
       type={type}

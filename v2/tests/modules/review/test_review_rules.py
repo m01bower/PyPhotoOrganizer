@@ -70,10 +70,10 @@ def test_confirmed_year_scores_89_level_2_and_stays_in_its_00_folder(lib, ctx):
     assert review.get_review_counts(ctx)["needs_review"] == 3      # 40, 41, 42 still wait
 
 
-def test_waiting_and_missing_photos_fail_one_by_one(lib, ctx):
+def test_waiting_photos_take_the_date_and_missing_ones_fail_one_by_one(lib, ctx):
     r = review.set_taken_date(ctx, [9101, 999_999, 35], date={"value": "2001", "precision": "year"})
-    assert r["changed"] == 1
-    assert sorted((f["id"], f["code"]) for f in r["failed"]) == [(9101, "CONFLICT"), (999_999, "NOT_FOUND")]
+    assert r["changed"] == 2                         # a waiting photo is decided where it waits (CC-088)
+    assert [(f["id"], f["code"]) for f in r["failed"]] == [(999_999, "NOT_FOUND")]
 
 
 def test_no_date_moves_a_weak_date_to_0000_and_undo_puts_it_back(lib, ctx):

@@ -387,19 +387,34 @@ def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
     seen = seen_places(root_id)
     c = {"photos": 0, "videos": 0, "sidecars": 0, "unpaired": 0, "skipped": 0, "already": 0, "bytes": 0}
     folders: set[Path] = set()
+    photos: dict[tuple[Path, str], str] = {}
+    clips: list[tuple[tuple[Path, str], str]] = []
     for f in _scan.walk(root, opts):
-        if f.status == "Unpaired":
+        if f.status == "Unpaired" and not f.folder:
             c["unpaired"] += 1
+        elif f.folder:
+            continue                           # a folder passed over, or one that cannot be opened: not a file
         elif f.status == "Skipped":
             c["skipped"] += 1
-        elif f.path.relative_to(root).as_posix() in seen or str(f.path) in seen:
-            c["already"] += 1
+        elif f.problem is not None:
+            continue                           # it cannot be read: the import names it, and brings nothing in
         else:
-            c["photos" if f.media_kind == "photo" else "videos"] += 1
-            c["bytes"] += _size(f.path)
-            if f.path.parent != root:
-                folders.add(f.path.parent)
+            old = f.path.relative_to(root).as_posix() in seen or str(f.path) in seen
+            kind = "already" if old else "photos" if f.media_kind == "photo" else "videos"
+            c[kind] += 1
+            place = (f.path.parent, f.path.stem.lower())
+            if f.media_kind == "photo":
+                photos[place] = kind
+            elif f.path.suffix.lower() == ".mov":
+                clips.append((place, kind))
+            if not old:
+                c["bytes"] += _size(f.path)
+                if f.path.parent != root:
+                    folders.add(f.path.parent)
         c["sidecars"] += len(f.sidecars)
+    for place, kind in clips:                  # a Live Photo is one photo: its clip has the photo's own name
+        if place in photos and c[kind] > 0:
+            c[kind] -= 1
     # Every folder below the source that holds new photos, and the folders between: each is an album.
     tree = {p for f in folders for p in [f, *f.parents] if p != root and _inside(p, root)}
     c["tree"], c["folders"] = bool(tree), len(tree)

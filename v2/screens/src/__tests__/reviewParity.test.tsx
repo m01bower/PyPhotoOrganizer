@@ -214,7 +214,7 @@ describe("several photos chosen", () => {
     expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
     fireEvent.contextMenu(cell(2));
     const menu = await screen.findByRole("menu");
-    for (const name of [/Favourite/, /Mark for delete/, /Edit/, /Compare/, /Underwater fix/, /Correct date/, /Add to album/, /Delete marked/, /Deselect all/]) {
+    for (const name of [/Favourite/, /Red X/, /Edit/, /Compare/, /Underwater fix/, /Correct date/, /Add to album/, /Delete marked/, /Deselect all/]) {
       expect(within(menu).getByRole("button", { name })).toBeInTheDocument();
     }
     fireEvent.click(within(menu).getByRole("button", { name: /Correct date/ }));

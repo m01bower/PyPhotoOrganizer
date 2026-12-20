@@ -45,7 +45,7 @@ export function missingWords(files: PhotoFiles, which: Which, foundGone = false)
     return f.folder ? `The original is no longer at ${f.folder}, or that drive isn't connected.` : `The original is no longer at ${f.path}, or that drive isn't connected.`;
   }
   const copy = files.copy_place === "vault" ? "The copy in the delete vault" : "The archive copy";
-  if (!f.path) return f.disk_name ? `This computer doesn't know where the disk “${f.disk_name}” is. Connect it, or find it in Settings › Disks.` : `${copy} has no file on record.`;
+  if (!f.path) return f.disk_name ? `This computer doesn't know where the disk “${f.disk_name}” is. Connect it, or find it in Settings › Archive and disks.` : `${copy} has no file on record.`;
   return `${copy} is no longer at ${f.folder ?? f.path}, or that drive isn't connected.`;
 }
 

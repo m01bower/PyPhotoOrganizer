@@ -62,6 +62,34 @@ function open() {
   );
 }
 
+describe("Ctrl+Z in this window (CC-091)", () => {
+  it.each([["Keep the tree", "shape", "tree", "one_folder"], [UPRIGHT_WORDS.label, "upright", true, false]])(
+    "takes back %s, straight after the click",
+    async (label, field, on, was) => {
+      open();
+      const box = await screen.findByLabelText(new RegExp(label as string));
+      box.focus(); // as a click does in a browser
+      fireEvent.click(box);
+      await waitFor(() => expect(engine.callsTo("albumexport/update_album_export")).toEqual([{ album_id: 2, changes: { [field as string]: on } }]));
+      await screen.findByText(/Changed the album's export settings/);
+      fireEvent.keyDown(box, { key: "z", ctrlKey: true });
+      await waitFor(() => expect(engine.callsTo("albumexport/update_album_export").at(-1)).toEqual({ album_id: 2, changes: { [field as string]: was } }));
+      fireEvent.keyDown(box, { key: "z", ctrlKey: true });
+      expect(await screen.findByText(/nothing to undo in this window/)).toBeInTheDocument();
+    },
+  );
+
+  it("a text field keeps its own undo", async () => {
+    open();
+    fireEvent.click(await screen.findByLabelText(/Keep the tree/));
+    await screen.findByText(/Changed the album's export settings/);
+    fireEvent.click(screen.getByLabelText(/Own template/));
+    fireEvent.keyDown(await screen.findByLabelText("Copy name template"), { key: "z", ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(engine.callsTo("albumexport/update_album_export")).toHaveLength(1);
+  });
+});
+
 describe("words", () => {
   it("says what changed since the last Refresh and what a Refresh will do", () => {
     expect(sinceWords(state)).toBe("2 new, 1 changed");

@@ -107,13 +107,15 @@ def _reverse(op: ops.Op, ch: Any) -> int:
     return aid
 
 
-def undo(ctx: RequestContext) -> dict[str, Any]:
+def undo(ctx: RequestContext, album_id: int | None = None) -> dict[str, Any]:
     def work(op: ops.Op) -> dict[str, Any]:
         marker = _newest(ctx)
         if marker is None:
             raise st.conflict("there is nothing to undo")
         info = json.loads(marker["new_value"])
         h = st.q1("SELECT * FROM AlbumHistory WHERE id = ?", (info["history_id"],))
+        if album_id is not None and h["album_id"] != album_id:
+            raise st.conflict("that change can no longer be undone; nothing was changed")
         op.start()
         touched = set()
         for cid in reversed(info["changes"]):

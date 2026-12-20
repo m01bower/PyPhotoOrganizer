@@ -11,6 +11,10 @@ One photo at a time, in batches of about 100 with a checkpoint after each:
 A file that fails keeps its pending rows and is listed in the result's failed;
 the batch goes on.
 
+The next run really happens: a small change asked for while a job is active is noted (_late), and a job
+that ends (done or cancelled, not paused) starts another for what was asked meanwhile. Each job writes the
+photos it was started for, so a change is never added to a list already being worked through.
+
 Tables written outside this module's own (PendingFileWrites, MarkWriteJobs), because
 the contract gives the write job these duties and no owner offers a call for them:
 PhotoTags.written_to_file and PhotoMarks.written_to_file (C10's rows: set to 1 once
@@ -22,9 +26,12 @@ import hashlib
 import json
 import os
 import threading
+import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import core.backup.service as backup
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
@@ -32,6 +39,7 @@ from core.contracts.shapes import Page
 from core.db.connection import Database, utc_now
 from core.filewriter import _fields, _pending
 from core.shared import audit_route, exiftool, heif, photo_files, runtime, storage
+from core.shared.features import is_on
 
 JOB_TYPE = "write_to_files"
 BATCH = 100
@@ -39,6 +47,18 @@ ACTIVE = ("queued", "running", "paused", "cancelling")
 WRITABLE_ROOTS = ("archive", "video")
 
 _start_lock = threading.Lock()
+_held = threading.Event()
+"""Set while the library is being made ready at engine start (CC-089): no file is written until every catch-up
+has ended, so one list holds all there is to write and each file is written once."""
+_late: dict[int, None] = {}
+"""Photos whose small change was asked for while a write job was active, in order (guarded by _start_lock)."""
+_by_job: dict[int, dict[int, None]] = {}
+"""Photos whose changes a running job asked for, per job. An import files a hundred at a time, so its size is only
+known when it ends: up to the immediate-write limit together is then written at once; more is a large batch, which
+waits for Run now or the schedule (Spec 3, CC-089)."""
+_ending: set[int] = set()
+"""Jobs whose photos are all done and that only have their final state left to write: they no longer count as
+active, so nothing asked for in that moment is missed."""
 _EMPTY_XMP = ('<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">'
               '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"></rdf:RDF></x:xmpmeta>\n'
               '<?xpacket end="w"?>\n')
@@ -62,24 +82,136 @@ def _scope_json(scope: dict[str, Any]) -> str:
     return json.dumps({key: scope[key]})
 
 
+def _active(db: Database) -> int | None:
+    rows = db.query(f"SELECT id FROM Jobs WHERE type = ? AND state IN ({','.join('?' * len(ACTIVE))}) ORDER BY id",
+                    (JOB_TYPE, *ACTIVE))
+    return next((r["id"] for r in rows if r["id"] not in _ending), None)
+
+
 def start(ctx: RequestContext, db: Database, scope: dict[str, Any], photo_ids: list[int]) -> int:
     """Submit a write job for these pending photos. CONFLICT while another write job is active."""
     if not exiftool.available():
         raise ServiceError(ErrorCode.PRECONDITION_FAILED, "ExifTool is not installed")
     ensure_registered()
     with _start_lock:
-        active = db.query_one(f"SELECT id FROM Jobs WHERE type = ? AND state IN ({','.join('?' * len(ACTIVE))})",
-                              (JOB_TYPE, *ACTIVE))
+        active = _active(db)
         if active is not None:
-            raise ServiceError(ErrorCode.CONFLICT, "a write to files is already running", {"job_id": active["id"]})
+            raise ServiceError(ErrorCode.CONFLICT, "a write to files is already running", {"job_id": active})
         clean = {k: scope[k] for k in ("kind", "photo_ids", "filter_id") if k in scope}
         return runtime.jobs().submit(ctx, JOB_TYPE, {"scope": clean, "photo_ids": photo_ids})
+
+
+def start_small(ctx: RequestContext, db: Database, photo_ids: list[int]) -> int | None:
+    """Write a small change now, or straight after the job that is writing. Returns the job, or None when the
+    photos wait for the active job to end (or have nothing to write)."""
+    if not exiftool.available():
+        return None                                    # they stay waiting until ExifTool is there
+    ensure_registered()
+    with _start_lock:
+        if _held.is_set() or _active(db) is not None:
+            _late.update(dict.fromkeys(photo_ids))
+            return None
+        return _submit_small(ctx, db, photo_ids)
+
+
+def note_for_job(job_id: int, photo_ids: list[int]) -> None:
+    """A change made by a running job: decided when the job ends (job_ended)."""
+    with _start_lock:
+        _by_job.setdefault(job_id, {}).update(dict.fromkeys(photo_ids))
+
+
+def job_ended(ctx: RequestContext, job_id: int, state: str) -> None:
+    """The runner says a job has ended: its changes are written now when they are few. A paused job keeps them."""
+    if state in ("queued", "running", "paused", "cancelling"):
+        return
+    with _start_lock:
+        ids = list(_by_job.pop(job_id, ()))
+    db = runtime.db()
+    if ids and state != "interrupted" and len(ids) <= _pending.immediate_limit(db) and is_on(db, "write_into_files"):
+        start_small(replace(ctx, job_id=None), db, ids)
+
+
+def _submit_small(ctx: RequestContext, db: Database, photo_ids: list[int]) -> int | None:
+    waiting = [r["photo_id"] for r in _pending.pending_rows(db, photo_ids)]
+    if not waiting:
+        return None
+    return runtime.jobs().submit(ctx, JOB_TYPE, {"scope": {"kind": "photo_ids", "photo_ids": photo_ids},
+                                                 "photo_ids": waiting})
+
+
+def forget_late() -> None:
+    """A new engine: nothing noted for another database."""
+    with _start_lock:
+        _late.clear(), _by_job.clear(), _ending.clear(), _held.clear()
+
+
+def forget_queued() -> None:
+    """At engine start: a write job still queued when the app was killed never began. As an interrupted one it no
+    longer counts as active (every later write would wait for it); its changes are still pending."""
+    runtime.db().write(lambda c: c.execute(
+        "UPDATE Jobs SET state = 'interrupted' WHERE type = ? AND state = 'queued'", (JOB_TYPE,)))
+
+
+def interrupted(db: Database) -> int | None:
+    """The newest write job, when a stop or a kill cut it off; None once a later one has run, or without ExifTool."""
+    row = db.query_one("SELECT id, state FROM Jobs WHERE type = ? ORDER BY id DESC LIMIT 1", (JOB_TYPE,))
+    return int(row["id"]) if row is not None and row["state"] == "interrupted" and exiftool.available() else None
+
+
+def hold() -> None:
+    """Write no file until release(): small changes are noted, a Run now waits."""
+    _held.set()
+
+
+def release(ctx: RequestContext, db: Database, ids: list[int]) -> int | None:
+    """The catch-ups have ended: one write for these photos and for what was changed meanwhile."""
+    with _start_lock:
+        _held.clear()
+        ids = list(dict.fromkeys([*ids, *_late]))
+        _late.clear()
+        _by_job.pop(ctx.job_id or 0, None)             # the catch-up's own changes are in the list
+    return start_small(ctx, db, ids) if ids else None
+
+
+def _wait_until_released(handle: Any) -> bool:
+    """A Run now asked for while the library is being made ready starts when that has ended. False: it was
+    stopped meanwhile."""
+    while _held.is_set():
+        if handle.should_stop():
+            return False
+        if runtime.stopping():
+            handle.interrupt()
+        time.sleep(0.1)
+    return True
+
+
+def _follow_up(ctx: RequestContext, db: Database, job_id: int) -> None:
+    """This job is done: start the next one for what was asked for while it ran. A paused job keeps them."""
+    with _start_lock:
+        if db.query_one("SELECT state FROM Jobs WHERE id = ?", (job_id,))["state"] == "paused":
+            return
+        _ending.add(job_id)
+        ids = list(_late)
+        _late.clear()
+        if ids and is_on(db, "write_into_files"):
+            _submit_small(ctx, db, ids)
 
 
 # -- the job ------------------------------------------------------------------
 
 def _run(handle: Any) -> dict[str, Any]:
+    with _start_lock:
+        _ending.discard(handle.job_id)
+    _wait_until_released(handle)
+    try:
+        return _write_all(handle)
+    finally:
+        _follow_up(handle.ctx, runtime.db(), handle.job_id)
+
+
+def _write_all(handle: Any) -> dict[str, Any]:
     db = runtime.db()
+    backup.run_get_library_id(handle.ctx)         # given now if the library has none: every file names it
     ids: list[int] = handle.params["photo_ids"]
     scope = handle.params["scope"]
     cp = handle.checkpoint or {"done": 0, "written": 0, "failed": []}
@@ -172,7 +304,8 @@ def _sha256(path: Path) -> str:
 
 
 def _write_photo(ctx: RequestContext, db: Database, pid: int) -> bool:
-    """Write one photo's pending fields. False when nothing is pending any more.
+    """Write one photo's pending fields. False when nothing is pending any more. A file that already says
+    it all is not written again; its changes count as done.
     The photo's file lock is held throughout, so no refile, rename or new revision moves or replaces the
     file while ExifTool writes it (core/shared/photo_files.py)."""
     with photo_files.held([pid]):
@@ -198,8 +331,10 @@ def _write_locked(ctx: RequestContext, db: Database, pid: int) -> bool:
     if not kinds:
         return False
     row = _current_file(db, pid)
+    if row is None and db.query_one("SELECT 1 FROM UniquePhotos WHERE photo_id = ?", (pid,)) is None:
+        return False                                 # waiting for approval: written when it is approved
     if row is None:
-        raise _FileFailed(ErrorCode.NOT_FOUND, "the photo has no file in the archive yet")
+        raise _FileFailed(ErrorCode.NOT_FOUND, "the photo has no file in the archive")
     if row["root_kind"] not in WRITABLE_ROOTS:
         raise _FileFailed(ErrorCode.CONFLICT, f"the file is on a {row['root_kind']} storage, not in the archive")
     media = db.query_one("SELECT media_kind FROM PhotoFields WHERE photo_id = ?", (pid,))
@@ -219,12 +354,18 @@ def _write_locked(ctx: RequestContext, db: Database, pid: int) -> bool:
             _leftover(path, row["file_hash"])         # a write stopped half way left ExifTool's temporary file
         # a turn alone has nothing to write into a HEIC (its turn stays in the archive, _fields._orientation)
         written: dict[str, Any] | None = None
+        same, now = False, {}
         if not sidecar and heif.is_heif(row["relative_path"]) and set(kinds) <= {"orientation"}:
             new_hash = None
         else:
-            written = _fields.build(db, pid, sorted(set(kinds)), target_kind)
-            exiftool.write_tags(target, written)
-            new_hash = None if sidecar else _sha256(path)
+            [now] = exiftool.read_tags([target])
+            if "Error" in now:
+                raise _FileFailed(ErrorCode.EXTERNAL_FAILED, str(now["Error"]))
+            written = _fields.build(db, pid, sorted(set(kinds)), target_kind, now)
+            same = _fields.holds(now, written, kinds)      # nothing to add: the file is not written again
+            if not same:
+                exiftool.write_tags(target, written)
+            new_hash = None if sidecar else _sha256(path)  # also when a stopped run wrote it and recorded nothing
     except ServiceError as e:
         raise _FileFailed(ErrorCode.EXTERNAL_FAILED, e.details.get("exiftool") or e.message) from e
     except OSError as e:
@@ -241,12 +382,13 @@ def _write_locked(ctx: RequestContext, db: Database, pid: int) -> bool:
                 or conn.execute("SELECT 1 FROM UniquePhotos WHERE revised_photo = ?", (row["file_hash"],)).fetchone():
             raise ServiceError(ErrorCode.CONFLICT, "the file was moved or replaced while it was written; "
                                                    "its changes stay waiting")
-        if written is None or _same_tags(written, _fields.build(db, pid, sorted(set(kinds)), target_kind)):
+        if written is None or _same_tags(written, _fields.build(db, pid, sorted(set(kinds)), target_kind, now)):
             _clear(conn)
         if new_hash and new_hash != row["file_hash"]:
             _record_revision(ctx, conn, fresh, new_hash, path.stat().st_size)
-        audit_route.record_change(ctx, conn, "photo", pid, "written_to_file", None,
-                                  {"kinds": sorted(set(kinds)), "sidecar": sidecar})
+        if not same or (new_hash and new_hash != row["file_hash"]):
+            audit_route.record_change(ctx, conn, "photo", pid, "written_to_file", None,
+                                      {"kinds": sorted(set(kinds)), "sidecar": sidecar})
 
     def _clear(conn: Any) -> None:
         conn.executemany("DELETE FROM PendingFileWrites WHERE photo_id = ? AND field = ? AND queued_timestamp = ?",

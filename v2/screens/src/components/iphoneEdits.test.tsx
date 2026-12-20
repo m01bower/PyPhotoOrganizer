@@ -8,7 +8,7 @@ import { iphoneLines } from "./DetailsPanel";
 import { IPhoneIssue } from "./IPhoneIssue";
 
 const list = (extra: Partial<EditList>): EditList => ({
-  photo_id: 1, edits: [], quarter_turns: 0, can_undo: false, can_redo: false, iphone: null, ...extra,
+  photo_id: 1, edits: [], quarter_turns: 0, can_undo: false, can_redo: false, undo_steps: 0, iphone: null, ...extra,
 });
 
 describe("Details: iPhone edits", () => {

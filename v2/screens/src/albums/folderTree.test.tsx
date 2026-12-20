@@ -4,7 +4,7 @@
  * List view (grouped by folder, remembered per album); photos dragged onto a folder or moved with Move to
  * folder… go there; groups always start open when an album is opened; the Photos sidebar shows the tree too.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { makeFilter } from "../api/filters";
@@ -259,5 +259,18 @@ describe("groups start open in the Photos tab", () => {
     await waitFor(() => expect(fold().getAttribute("aria-expanded")).toBe("false"));
     fireEvent.click(await within(screen.getByRole("navigation", { name: "Sidebar" })).findByText(NAME));
     await waitFor(() => expect(fold().getAttribute("aria-expanded")).toBe("true"));
+  });
+});
+
+describe("Ctrl+A in a folder-tree album", () => {
+  it("chooses the photos of the folder shown, not the whole album's", async () => {
+    const region = await openTheAlbum();
+    await within(gridOf()).findByRole("gridcell", { name: /IMG_1001/ });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+    });
+    // the album holds 9 photos; its top folder, which is open, holds 1
+    await waitFor(() => expect(region.querySelector(".photo-toolbar-count")).toHaveTextContent("1 photo chosen"));
+    expect(lastFilter("filters/list_photos")).toContain('"album_folder"');
   });
 });

@@ -76,9 +76,33 @@ def test_tag_rules(impl, ctx):
 def test_undo_last_apply(impl, ctx):
     ratings.set_rating(ctx, [1], 5)
     ratings.set_rating(ctx, [1], 2)
-    assert ratings.undo_last_apply(ctx)["changed"] == 1
+    with pytest.raises(ServiceError) as e:                  # the newest change is not of this photo (CC-089)
+        ratings.undo_last_apply(ctx, [2])
+    assert e.value.code is ErrorCode.CONFLICT
+    assert ratings.undo_last_apply(ctx, [1])["changed"] == 1
     # the 5 is back: setting 5 again changes nothing
     assert ratings.set_rating(ctx, [1], 5)["changed"] == 0
+
+
+def test_undo_takes_back_the_favourite_and_the_red_x_not_an_older_mark(impl, ctx):
+    """CC-090: F and X are Undo steps like the stars. (The real engine took the stars, the stand-in the mark.)"""
+    ratings.set_rating(ctx, [1], 3)
+    for toggle in (ratings.toggle_favourite, ratings.toggle_red_x):
+        was = toggle(ctx, [1])["action"]
+        assert ratings.undo_last_apply(ctx)["changed"] == 1
+        assert ratings.set_rating(ctx, [1], 3)["changed"] == 0          # the stars stayed
+        assert toggle(ctx, [1])["action"] == was                       # the mark was as before
+        ratings.undo_last_apply(ctx)
+
+
+def test_a_red_x_the_engine_sets_is_no_undo_step(impl, ctx):
+    ratings.set_rating(ctx, [1], 3)
+    assert ratings.run_set_red_x(ctx, [1], True) == {"changed": 1, "failed": []}
+    assert ratings.run_set_red_x(ctx, [1], True)["changed"] == 0
+    assert 1 in [p["photo_id"] for p in ratings.list_red_x_photos(ctx)["photos"]["items"]]
+    assert ratings.undo_last_apply(ctx)["changed"] == 1
+    assert ratings.set_rating(ctx, [1], 3)["changed"] == 1              # the stars were taken back
+    assert 1 in [p["photo_id"] for p in ratings.list_red_x_photos(ctx)["photos"]["items"]]
 
 
 def test_delete_marked_only_takes_photos_with_red_x(impl, ctx):

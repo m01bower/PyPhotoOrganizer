@@ -1,12 +1,14 @@
 /**
  * Map storage (Spec 7, Settings › Map storage): the built-in world map and every downloaded
  * area with its status and size, Remove (the world map is always kept), a downloading area's
- * progress, and Add an area…: the part of the map in view when opened from the map, or a place
+ * progress, and Add an area… (not shown while this computer cannot download areas): the part of the map in view when opened from the map, or a place
  * found by name (places.find_places) when opened from Settings.
  *
  * MapStoragePanel is the content, shown in Settings › Map storage (with the two map settings) and
  * in the dialog the map's own Map storage button opens.
  */
+import { NO_ADDING, NO_NAMES, NO_WORLD, NO_WORLD_TITLE, useMapData } from "./MapData";
+import { useLibraryVersion } from "../state/changes";
 import { Globe, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { call, callAll } from "../api/client";
@@ -47,7 +49,7 @@ export function MapStorage({ visible, onClose }: Props) {
       <div className="modal map-storage" role="dialog" aria-label="Map storage" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <strong>Map storage</strong>
-          <span className="muted">The map works offline. The whole world down to town level is built in.</span>
+          <span className="muted">The map works offline, from files on this computer.</span>
           <span className="spacer" />
           <CloseButton onClose={onClose} label="Close map storage" esc={false} />
         </div>
@@ -79,9 +81,10 @@ export function MapStoragePanel({ visible, settings }: {
     }
   }, [fail]);
 
+  const version = useLibraryVersion("storage");
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   // While an area downloads, show its job's progress and refresh the list when it ends.
   const downloading = (areas ?? []).filter((a) => a.status === "downloading" && a.job_id !== null);
@@ -110,6 +113,7 @@ export function MapStoragePanel({ visible, settings }: {
   };
 
   const download = async (areaName: string, bounds: MapBounds) => {
+    if (data?.can_add_areas === false) return notify(NO_ADDING, "warn");
     try {
       await call("places/start_map_area_download", { name: areaName, bounds });
       notify(`Downloading street-level detail for ${areaName}.`, "done");
@@ -131,12 +135,16 @@ export function MapStoragePanel({ visible, settings }: {
     try {
       const r = await call("places/find_places", { text: name.trim(), page_size: 8 });
       setFound(r.items);
-      if (!r.items.length) notify(`No place called “${name.trim()}” was found. Try a nearby town, or open the map, move to the area and use its Map storage button.`);
+      if (!r.items.length) notify(`No place called “${name.trim()}” was found. ${data?.place_names === false ? NO_NAMES : "Try a nearby town, or open the map, move to the area and use its Map storage button."}`);
     } catch (e) {
       fail(e, "Finding the place");
     }
   };
 
+  const data = useMapData();
+  const canAdd = data?.can_add_areas !== false; // the line below says why when not
+  const world = areas?.find((a) => a.area_id === "world");
+  const noWorld = world?.status === "missing";
   const total = (areas ?? []).reduce((n, a) => n + a.size_bytes, 0);
   return (
     <div className="storage-panel">
@@ -146,15 +154,28 @@ export function MapStoragePanel({ visible, settings }: {
           <strong>{sizeWords(total)} used on this computer</strong>
           <br />
           <span className="muted">
-            {Math.max(0, (areas?.length ?? 1) - 1)} area{(areas?.length ?? 1) - 1 === 1 ? "" : "s"} with street-level detail, plus the world map
+            {Math.max(0, (areas?.length ?? 1) - 1)} area{(areas?.length ?? 1) - 1 === 1 ? "" : "s"} with street-level detail, {noWorld ? "no world map" : "plus the world map"}
           </span>
         </span>
         <span className="spacer" />
-        <button className="btn storage-add-btn" onClick={() => setAdding(true)}>
-          <Plus size={14} aria-hidden /> Add an area…
-        </button>
+        {canAdd && (
+          <button className="btn storage-add-btn" onClick={() => setAdding(true)}>
+            <Plus size={14} aria-hidden /> Add an area…
+          </button>
+        )}
       </div>
-      {adding && (
+      {(noWorld || data?.place_names === false || data?.can_add_areas === false) && (
+        <p className="storage-missing" role="status">
+          {noWorld && (
+            <>
+              <strong>{NO_WORLD_TITLE}.</strong> {NO_WORLD}{" "}
+            </>
+          )}
+          {data?.place_names === false && <>{NO_NAMES} </>}
+          {data?.can_add_areas === false && NO_ADDING}
+        </p>
+      )}
+      {canAdd && adding && (
         <div className="storage-add">
           <input
             className="input"
@@ -171,7 +192,7 @@ export function MapStoragePanel({ visible, settings }: {
           </button>
         </div>
       )}
-      {found && found.length > 0 && (
+      {canAdd && found && found.length > 0 && (
         <ul className="storage-found" aria-label="Places found">
           {found.map((p) => {
             const label = [p.city, p.region, p.country].filter(Boolean).join(", ") || p.name;
@@ -204,10 +225,10 @@ export function MapStoragePanel({ visible, settings }: {
             return (
               <tr key={a.area_id}>
                 <td>
-                  <strong>{a.status === "built_in" ? "The whole world, to town level" : a.name}</strong>
+                  <strong>{a.area_id === "world" ? "The whole world, to town level" : a.name}</strong>
                   <br />
                   <span className="muted">
-                    {a.status === "built_in" ? "Built in" : a.automatic ? "Detail downloaded for your photos" : "Added by you"}
+                    {a.status === "missing" ? "Should come with the app" : a.status === "built_in" ? "Built in" : a.automatic ? "Detail downloaded for your photos" : "Added by you"}
                   </span>
                 </td>
                 <td>
@@ -217,16 +238,18 @@ export function MapStoragePanel({ visible, settings }: {
                       {job?.progress_total ? ` ${Math.round((100 * job.progress_done) / job.progress_total)}%` : "…"}
                       <progress max={job?.progress_total ?? 1} value={job?.progress_done ?? 0} />
                     </>
+                  ) : a.status === "missing" ? (
+                    <span className="warn">Not on this computer</span>
                   ) : a.status === "failed" ? (
                     <span className="warn">Download failed</span>
                   ) : (
                     "Up to date"
                   )}
                 </td>
-                <td className="num">{sizeWords(a.size_bytes)}</td>
+                <td className="num">{a.status === "missing" ? "—" : sizeWords(a.size_bytes)}</td>
                 <td className="num">
-                  {a.status === "built_in" ? (
-                    <span className="muted">Always kept</span>
+                  {a.area_id === "world" ? (
+                    a.status === "built_in" && <span className="muted">Always kept</span>
                   ) : (
                     <button className="btn" onClick={() => void remove(a)}>
                       Remove

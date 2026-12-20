@@ -130,7 +130,7 @@ describe("a date set on an old photo", () => {
     // the folded Date section (CC-073) opens to say where the date came from
     const date = within(document.querySelector(".details") as HTMLElement).getByRole("button", { name: "Date" });
     if (date.getAttribute("aria-expanded") === "false") fireEvent.click(date);
-    expect(await screen.findByText(/From the operator/)).toBeInTheDocument();
+    expect(await screen.findByText(/You gave this date/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Issues" })).toBeNull();
   });
 });

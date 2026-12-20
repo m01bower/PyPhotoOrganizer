@@ -193,7 +193,7 @@ export function useHoldToPlay(photoId: number, live: boolean) {
 /** The LIVE badge: a ring in a ring and the word, as on the iPhone. */
 export function LiveBadge({ big = false }: { big?: boolean }) {
   return (
-    <span className={`badge live${big ? " big" : ""}`} title="Live Photo: press and hold to see it move" aria-label="Live Photo">
+    <span className={`badge live${big ? " big" : ""}`} title={big ? "Live Photo: click to see it move" : "Live Photo: press and hold to see it move"} aria-label="Live Photo">
       <svg viewBox="0 0 16 16" width={big ? 16 : 11} height={big ? 16 : 11} aria-hidden="true">
         <circle cx="8" cy="8" r="2.4" fill="currentColor" />
         <circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" />

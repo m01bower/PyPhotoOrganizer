@@ -6,16 +6,16 @@ import re
 from core.contracts.context import RequestContext
 from core.contracts.shapes import Page
 from core.filters import _query as q
-from core.filters import _tagwords
-from core.filters._check import check_text, make_filter, rule, small_page
+from core.filters import _plainwords, _tagwords
+from core.filters._check import check_text, feature_on, make_filter, rule, small_page
 from core.filters._holidays import archive_years
 from core.filters._photos import count_filter, list_photos
 from core.filters._trees import segments
 from core.filters.service import FilterRule, FoundPhotos, SearchChip, SearchSuggestion
 from core.shared import runtime
 
-YEAR = re.compile(r"(18|19|20|21)\d\d")
-LONGEST_PHRASE = 4
+KIND_OF_RULE = {"gps_area": "place", "in_album": "album", "tag": "tag", "camera": "camera", "years": "year",
+                "date_window": "month", "original_folder": "original_folder", "text": "text"}
 
 
 def vocabulary() -> list[tuple[str, str, SearchChip]]:
@@ -37,11 +37,14 @@ def vocabulary() -> list[tuple[str, str, SearchChip]]:
     for r in db.query("SELECT id, album_name FROM Albums ORDER BY id"):
         add(r["album_name"], "album", f"Album: {r['album_name']}",
             rule("in_album", album_ids=[r["id"]], include_sub_albums=True))
-    tag_paths = [r[0] for r in db.query("SELECT DISTINCT tag_path FROM PhotoTags WHERE removed_timestamp IS NULL")]
+    tag_paths = [] if not feature_on("tags") else [r[0] for r in db.query("SELECT DISTINCT tag_path FROM PhotoTags WHERE removed_timestamp IS NULL")]
     for phrase, _path, chip in _tagwords.entries(tag_paths, rule):   # each path its own word (CC-064)
         out.append((phrase, "tag", chip))   # type: ignore[arg-type]
-    for (camera,) in db.query(f"SELECT DISTINCT {q.CAMERA} FROM PhotoFields p WHERE {q.CAMERA} IS NOT NULL ORDER BY 1"):
+    for make, camera in db.query(f"SELECT DISTINCT IFNULL(p.camera_make, ''), {q.CAMERA} FROM PhotoFields p "
+                                 f"WHERE {q.CAMERA} IS NOT NULL ORDER BY 2, 1"):
         add(camera, "camera", f"Camera: {camera}", rule("camera", cameras=[camera]))
+        if make.strip() and not camera.casefold().startswith(make.casefold()):      # "Apple" finds an "iPhone 13"
+            add(f"{make} {camera}", "camera", f"Camera: {camera}", rule("camera", cameras=[camera]))
     for (folder,) in db.query("SELECT DISTINCT folder_path FROM PhotoFolders ORDER BY 1"):
         last = segments(folder)[-1]
         add(last, "original_folder", f"Original folder: {last}", rule("original_folder", words=[last]))
@@ -49,41 +52,32 @@ def vocabulary() -> list[tuple[str, str, SearchChip]]:
 
 
 def read_words(text: str) -> list[SearchChip]:
-    """Longest phrases first; a year is "Taken in"; words that match nothing become one text chip."""
-    known: dict[str, SearchChip] = {}
+    """What Enter looks for (core.filters._plainwords)."""
     vocab = vocabulary()
     tags = _tagwords.merged([(ph, c["rule"]["tag_paths"][0], c) for ph, kind, c in vocab if kind == "tag"],  # type: ignore[typeddict-item]
                             rule)
-    for phrase, kind, chip in vocab:
-        known.setdefault(phrase, tags[phrase] if kind == "tag" else chip)  # type: ignore[assignment]
-    words = text.split()
-    chips: list[SearchChip] = []
-    leftover: list[str] = []
-    i = 0
-    while i < len(words):
-        for n in range(min(LONGEST_PHRASE, len(words) - i), 0, -1):
-            chip = known.get(" ".join(words[i:i + n]).casefold())
-            if chip:
-                if chip not in chips:
-                    chips.append(chip)
-                i += n
-                break
-        else:
-            if YEAR.fullmatch(words[i]):
-                chips.append({"label": f"Taken in {words[i]}", "rule": rule("years", years=[int(words[i])])})
-            else:
-                leftover.append(words[i])
-            i += 1
-    if leftover:
-        text = " ".join(leftover)
-        chips.append({"label": f"Title, caption or tag: {text}", "rule": rule("text", text=text)})
-    return chips
+    return _plainwords.read(text, [(ph, kind, tags[ph] if kind == "tag" else c) for ph, kind, c in vocab],
+                            rule)  # type: ignore[return-value]
 
 
 def find_photos(ctx: RequestContext, text: str, cursor: str | None, page_size: int | None) -> FoundPhotos:
     chips = read_words(check_text(text))
     f = make_filter(*[c["rule"] for c in chips])
     return {"chips": chips, "filter": f, "photos": list_photos(ctx, f, None, None, None, cursor, page_size)}
+
+
+def enter_first(rows: list[SearchSuggestion], chips: list[SearchChip]) -> list[SearchSuggestion]:
+    """The first suggestion is what Enter opens, so the count shown for it is the count you get (CC-090)."""
+    if len(chips) != 1:
+        return rows             # several chips ("Italy 2019") are no single suggestion
+    chip = chips[0]
+    same = [r for r in rows if r["rule"] == chip["rule"]]
+    if not same and chip["rule"]["kind"] == "tag":
+        return rows             # a name at several places in the tag tree: each place is its own line (CC-064)
+    first: SearchSuggestion = same[0] if same else {
+        "kind": KIND_OF_RULE[chip["rule"]["kind"]], "label": chip["label"], "count": 0,  # type: ignore[typeddict-item]
+        "rule": chip["rule"], "filter_id": None}
+    return [first, *[r for r in rows if r is not first]]
 
 
 def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None,
@@ -102,6 +96,7 @@ def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None,
     rows += [{"kind": "saved_filter", "label": r["name"], "count": 0, "rule": None, "filter_id": r["id"]}
              for r in runtime.db().query("SELECT id, name FROM SavedQueries WHERE is_system = 1 AND instr(casefold(name), ?) > 0 "
                                          "ORDER BY id", (t,))]
+    rows = enter_first(rows, read_words(check_text(text)))
     page = small_page(rows, cursor, page_size)
     for s in page["items"]:     # counts only for the suggestions shown
         if s["rule"] is not None:

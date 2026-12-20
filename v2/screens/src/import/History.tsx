@@ -1,19 +1,20 @@
 /**
- * Import history (Spec 7, Import window): past imports, each with a green "Safe to delete the
- * originals" line when every file has a checked copy. Totals link to the photos. The file list can
+ * Import history (Spec 7, Import window): past imports, each with what may be done with its
+ * originals (OriginalsNote.tsx). Totals link to the photos. The file list can
  * be searched and filtered (including copies), with Try again on failed files and Import anyway on
  * files the photo filter left out.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CircleCheck, Image, Search, TriangleExclamationPoint, Upload } from "lucide-react";
-import { makeFilter } from "../api/filters";
+import { Image, Search, Upload } from "lucide-react";
 import { call, callAll } from "../api/client";
 import type { FileStatus, Filter, ImportFile, ImportSession, ImportTotals, JobStatus } from "../api/types";
+import { useLibraryVersion } from "../state/changes";
 import { useNotices } from "../state/notices";
-import { originalsNote } from "./result";
+import { OriginalsNote } from "./OriginalsNote";
+import { datesToCheckFilter } from "./result";
 import { sessionFilter } from "./Running";
-import { plural, rateWords, tookWords, whenWords } from "./words";
-import { EXPORTED_RESULT, EXPORTED_WHY, KEEP_VERSION, keepAsNewVersion } from "./exported";
+import { IMPORT_FINAL, plural, rateWords, tookWords, whenWords } from "./words";
+import { EXPORTED_RESULT, EXPORTED_WHY, KEEP_VERSION, VERSION_FINAL, keepAsNewVersion } from "./exported";
 
 type Show = "all" | "added" | "waiting" | "copies" | "skipped" | "filtered" | "problems" | "rejected";
 
@@ -52,10 +53,10 @@ function showCount(key: Show, t: ImportTotals): number {
   }
 }
 
-/** Where the file went: the archive's date folder, staging, or not copied. */
+/** Where the file went: the archive's date folder, kept aside for approval, or not copied. */
 export function wentWords(f: ImportFile): string {
   if (!f.went_to) return f.status === "Staged" && !f.problem ? "Not yet" : "Not copied";
-  return f.status === "Queued" ? `Staging: ${f.went_to}` : f.went_to;
+  return f.status === "Queued" ? "Kept aside until you approve it" : f.went_to;
 }
 
 const KEEP_WORDS: Record<string, string> = {
@@ -66,7 +67,7 @@ const KEEP_WORDS: Record<string, string> = {
 };
 
 export function resultWords(f: ImportFile): string {
-  if (f.problem) return "Problem";
+  if (f.problem) return f.status === "Archived" || f.status === "Approved" ? "Added, with a problem" : "Problem";
   switch (f.status) {
     case "Archived":
       return "Added";
@@ -92,6 +93,7 @@ export function resultWords(f: ImportFile): string {
 
 /** The photo filter's reasons (copies: ImportStaging.filter_reason) in plain words. */
 const FILTER_WORDS: Record<string, string> = {
+  image_read_error: "It could not be opened as a picture",
   filename_pattern: "Its name looks like an icon or thumbnail",
   file_size_too_small: "Smaller than the smallest file size",
   dimensions_out_of_range: "Too small or too large to be a photo",
@@ -101,9 +103,10 @@ const FILTER_WORDS: Record<string, string> = {
 
 function whyWords(f: ImportFile): string {
   if (f.problem) return f.problem;
-  if (f.filter_reason) return FILTER_WORDS[f.filter_reason] ?? f.filter_reason.replace(/_/g, " ");
+  if (f.filter_reason) return FILTER_WORDS[f.filter_reason] ?? "Left out by What to skip";
   if (f.status === "NotKept" && f.exported) return EXPORTED_WHY[f.exported];
   if (f.status === "NotKept") return f.already_in_archive ? "Exactly the same as a photo in the archive" : (KEEP_WORDS[f.keep_reason ?? ""] ?? "");
+  if (f.status === "Skipped" && f.file_name.endsWith("/")) return "A folder with photos that this import passed over";
   if (f.status === "Skipped") return "Not a photo or video the app reads";
   return "";
 }
@@ -132,6 +135,10 @@ function stateWords(s: ImportSession): { text: string; tone: string } {
       return { text: "Did not finish", tone: "red" };
   }
 }
+
+/** Import anyway on a folder an import passed over: a folder added as a source itself is always read. */
+const PASSED_FOLDER_HOW =
+  "This folder was passed over: it is hidden, its name is in the list of folders to skip, or Include subfolders was not ticked. To import its photos, add this folder itself in New import.";
 
 interface Props {
   pick: string | null;
@@ -166,9 +173,11 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
     [fail],
   );
 
+  // Read on opening, and again when photos or imports changed (an approval, a retry that ended, an undo).
+  const version = useLibraryVersion("photos", "sources");
   useEffect(() => {
     void loadSessions();
-  }, [loadSessions]);
+  }, [loadSessions, version]);
 
   const query = useCallback(
     (cursor: string | null) => {
@@ -206,7 +215,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
       live = false;
       clearTimeout(timer);
     };
-  }, [chosen, query, fail]);
+  }, [chosen, query, fail, version]);
 
   const session = sessions?.find((s) => s.session_id === chosen) ?? null;
 
@@ -222,12 +231,11 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
   const retry = async (f: ImportFile) => {
     try {
       const jobId =
-        f.status === "Filtered" && !f.problem
+        f.status === "Filtered"
           ? await call("copies/start_import_anyway", { session_id: f.session_id, file_ids: [f.file_id] })
           : await call("imports/start_retry_import_files", { session_id: f.session_id, file_ids: [f.file_id], which: "failed" });
       onStarted(await call("jobs/get_job", { job_id: jobId }));
-      notify(`${f.file_name}: on its way. Its line here changes when it is done.`, "done");
-      setTimeout(() => void refresh().catch(() => undefined), 2500);
+      notify(`${f.file_name}: on its way. Its line here changes when it is done.`, "done", undefined, { final: IMPORT_FINAL });
     } catch (e) {
       fail(e, f.file_name);
     }
@@ -235,7 +243,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
 
   const keepVersion = async (f: ImportFile) => {
     try {
-      notify(`${f.file_name}: ${await keepAsNewVersion(f.file_id)}`, "done");
+      notify(`${f.file_name}: ${await keepAsNewVersion(f.file_id)}`, "done", undefined, { final: VERSION_FINAL });
       await refresh();
     } catch (e) {
       fail(e, f.file_name);
@@ -271,20 +279,16 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
   const showDates = () => {
     if (!session) return;
     onShowPhotos(
-      makeFilter([
-        { type: "rule", kind: "import_session", session_ids: [session.session_id] },
-        { type: "rule", kind: "date_level", levels: [3, 4, 5] },
-      ]),
+      datesToCheckFilter([session.session_id]),
       `Dates to check, import ${whenWords(session.started)}`,
     );
   };
 
   const t = session?.totals;
-  const note = session ? originalsNote([session]) : "not_yet";
   const boxes = t
     ? [
-        { n: t.added, title: "Added to the archive", go: showPhotos, goWords: "Show in Photo Review" },
-        { n: t.dates_to_check, title: "Dates to check", go: showDates, goWords: "Open Needs review" },
+        { n: t.added, title: "Added to the archive", go: showPhotos, goWords: "Show in Photos" },
+        { n: t.dates_to_check, title: "Dates to check", note: t.dates_to_check_waiting ? `And ${t.dates_to_check_waiting.toLocaleString()} more in Waiting for approval` : undefined, go: showDates, goWords: "Show them" },
         ...(t.waiting || session?.review_before_archive ? [{ n: t.waiting, title: "Waiting for approval", go: onWaiting, goWords: "Open" }] : []),
         { n: t.already_in_archive, title: "Already in the archive", go: () => setShow("copies"), goWords: "Show them" },
         { n: t.copies_in_import, title: "Copies found", note: "The best copy of each was kept", go: () => setShow("copies"), goWords: "Show them" },
@@ -340,7 +344,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                   {session.source_name}
                   {session.finished ? ` · ${tookWords(session.started, session.finished)}` : ""}
                   {session.finished && rateWords(session.totals.found, session.started, session.finished) ? ` (${rateWords(session.totals.found, session.started, session.finished)})` : ""} · {session.originals === "move" ? "Move" : "Copy"}
-                  {session.review_before_archive ? " · Review first" : ""}
+                  {session.review_before_archive ? " · Wait for my approval" : ""}
                 </div>
               </div>
               <div className="row-gap">
@@ -352,30 +356,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                 </button>
               </div>
             </div>
-            {session.originals === "move" ? (
-              <div className={`iw-callout ${session.state === "finished" ? "green" : "amber"}`}>
-                {session.state === "finished" ? <CircleCheck size={16} aria-hidden="true" /> : <TriangleExclamationPoint size={16} aria-hidden="true" />}{" "}
-                <span>
-                  {session.state === "finished"
-                    ? `Move: ${plural(session.originals_deleted, "original")} deleted after their copies were read back and matched. Anything that failed stays where it was.`
-                    : "Move: originals are deleted only after the whole import has finished and each copy is checked."}
-                </span>
-              </div>
-            ) : note === "nothing" ? null : note === "safe" ? (
-              <div className="iw-callout green">
-                <CircleCheck size={16} aria-hidden="true" />{" "}
-                <span>
-                  <strong>Safe to delete the originals.</strong> Every file from this import has a copy in the archive or in staging.
-                </span>
-              </div>
-            ) : (
-              <div className="iw-callout amber">
-                <TriangleExclamationPoint size={16} aria-hidden="true" />{" "}
-                <span>
-                  <strong>Don't delete the originals yet.</strong> Not every file from this import has a checked copy{t?.failed ? `: ${plural(t.failed, "file")} had a problem` : ""}.
-                </span>
-              </div>
-            )}
+            <OriginalsNote sessions={[session]} />
             <div className="iw-totals six">
               {boxes.map((b) => (
                 <div key={b.title} className="iw-total">
@@ -449,7 +430,7 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                           {whyWords(f)}
                         </td>
                         <td>
-                          {f.problem ? (
+                          {f.problem && f.can_try_again ? (
                             <button className="link" onClick={() => void retry(f)}>
                               Try again
                             </button>
@@ -466,7 +447,9 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                               className="link"
                               onClick={() =>
                                 notify(
-                                  "This file is not a type the app reads (or it is a video and Skip videos was ticked). Add its ending in Settings › Import, or untick Skip videos, and import again.",
+                                  f.file_name.endsWith("/")
+                                    ? PASSED_FOLDER_HOW
+                                    : "This file is not a type the app reads (or it is a video and Skip videos was ticked). Add its ending in Settings › Import, or untick Skip videos, and import again.",
                                 )
                               }
                             >

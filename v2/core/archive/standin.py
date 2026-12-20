@@ -13,7 +13,7 @@ import hashlib
 import re
 from typing import Any
 
-from core.archive.service import (ArchiveMove, FilenameTemplate, NamePreview, PhotoFile, PhotoFiles, RenamePreview,
+from core.archive.service import (ArchiveMove, BackToWaiting, FilenameTemplate, NamePreview, PhotoFile, PhotoFiles, RenamePreview,
                                   RevisionReason, WaitingImport, WaitingPhoto)
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
@@ -27,13 +27,14 @@ DEFAULT_TEMPLATE = "{year}-{month}-{day}-{hour}{minute}{second}"
 MAX_IDS = 10_000
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
-_waiting: dict[int, dict[str, Any]] = {}     # photo_id -> {"photo": FakePhoto, "session_id", "reason", "similar"}
+_waiting = fakes.waiting     # photo_id -> {"photo": FakePhoto, "session_id", "reason", "similar"}; shared (CC-088)
 _sessions: dict[str, dict[str, Any]] = {}
 _state: dict[str, Any] = {}
 
 
 def _reset() -> None:
     _waiting.clear()
+    fakes.rejected.clear()
     _sessions.clear()
     _state.clear()
     _state["template"] = DEFAULT_TEMPLATE
@@ -171,6 +172,7 @@ def _decide(handle):  # type: ignore[no-untyped-def]
                 p.stage = "archived"
                 lib.photos[pid] = p
             else:
+                fakes.rejected[pid] = {**w, "red_x": p.red_x}
                 p.stage, p.red_x = "in_vault", True
                 lib.vault[pid] = p
             changed += 1
@@ -266,6 +268,10 @@ def run_finish_step(ctx: RequestContext, session_id: SessionId) -> StepProgress:
 
 def run_reread_step(ctx: RequestContext, session_id: SessionId, limit: int = 100) -> StepProgress:
     return {"done": 0, "remaining": 0, "failed": []}  # type: ignore[return-value]
+
+
+def run_back_to_waiting(ctx: RequestContext, photo_id: PhotoId) -> BackToWaiting:
+    return fakes.back_to_waiting(photo_id)  # type: ignore[return-value]
 
 
 def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:

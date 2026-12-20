@@ -17,6 +17,7 @@ safe to run again after an interruption (files already recorded are skipped).
 """
 from __future__ import annotations
 
+import errno
 import fnmatch
 import os
 import re
@@ -27,10 +28,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.db.connection import BATCH_SIZE, utc_now
-from core.imports import _settings
-from core.shared import runtime, sidecars, storage
+from core.imports import _read, _settings
+from core.shared import damage, runtime, sidecars, storage
 
 PICASA_NAMES = ("picasa.ini", ".picasa.ini")
+FOLDER_MARK = "/"
+"""A row of ImportStaging whose file name ends with it is a folder that was not looked into, not a file."""
 CAPTURE_ONE_FOLDER = "captureone"
 TAKEOUT_SUFFIX = ".supplemental-metadata"
 IPHONE_RENDER = re.compile(r"^([A-Za-z]+)_E(\d+)$")
@@ -60,6 +63,8 @@ class Found:
     media_kind: str | None
     sidecars: list[Pairing] = field(default_factory=list)
     sidecar_kind: str | None = None   # Unpaired only
+    problem: str | None = None        # it was found and cannot be read (CC-089)
+    folder: bool = False              # a folder that was not looked into, not a file
 
 
 @dataclass(frozen=True)
@@ -105,7 +110,9 @@ def _classify(name: str, opts: WalkOptions) -> tuple[str, str | None] | None:
     if ending:
         return "sidecar", ending
     if name.startswith("."):
-        return None                       # hidden files count only when they are sidecars
+        # hidden files count only when they are sidecars; a hidden photo is left out, and said so
+        media = os.path.splitext(name)[1].lower() in opts.media_endings and not name.startswith("._")
+        return ("skipped", None) if media else None
     suffix = os.path.splitext(name)[1].lower()
     if suffix in opts.media_endings:
         kind = "video" if suffix in _settings.VIDEO_ENDINGS else "photo"
@@ -194,18 +201,57 @@ def iphone_renders(media: list[Path], media_kind: dict[Path, str | None]) -> dic
     return out
 
 
+SHUT = "This folder could not be opened, so nothing in it was imported. {why}"
+SHUT_NO_PERMISSION = ("This computer has no permission to open this folder, so nothing in it was imported.")
+
+
+def _not_there(path: Path) -> str | None:
+    """Why a photo, video or notes file in the folder's list cannot be opened, or None. Anything there
+    that is not a file (a folder named like a photo) is no problem; it is passed over."""
+    try:
+        path.stat()
+        return None
+    except OSError as exc:
+        if path.is_symlink() and exc.errno in (errno.ENOENT, errno.ELOOP):
+            return "This is a link to a file that is not there, so there was nothing to import."
+        return damage.why(exc)
+
+
+def _holds_files(folder: Path, opts: WalkOptions, stop: Callable[[], bool] | None) -> bool:
+    """A folder that is passed over on purpose holds files a person would miss, so leaving it out must be said: any
+    file that is not hidden (CC-091), and in a hidden folder the photos and videos."""
+    hidden = folder.name.startswith(".")
+    for _, _, files in os.walk(folder):
+        if stop is not None and stop():
+            raise Stopped()
+        if any((not hidden and not n.startswith(".") and not storage.is_app_file(n))
+               or (os.path.splitext(n)[1].lower() in opts.media_endings and not n.startswith("._")) for n in files):
+            return True
+    return False
+
+
 def walk(root: Path, opts: WalkOptions, stop: Callable[[], bool] | None = None) -> Iterator[Found]:
     """Every file under root (folder by folder, names in order), sidecars paired. Held until the walk
     ends, because a Capture One settings subfolder pairs with photos of a folder above it.
     stop: asked in every folder and for every file (it should be cheap); True raises Stopped."""
     folder_media: dict[Path, list[Path]] = {}
     found: dict[Path, Found] = {}
-    for folder, dirs, files in os.walk(root, onerror=None):
+
+    def shut(error: OSError) -> None:
+        """A folder that cannot be opened is named: whatever it holds was not imported."""
+        path = Path(error.filename or root)
+        found[path] = Found(path, "Skipped", None, folder=True, problem=SHUT.format(why=damage.why(error))
+                            if error.errno not in (errno.EACCES, errno.EPERM) else SHUT_NO_PERMISSION)
+    for folder, dirs, files in os.walk(root, onerror=shut):
         if stop is not None and stop():
             raise Stopped()
         here = Path(folder)
-        dirs[:] = sorted(d for d in dirs if opts.include_subfolders and not d.startswith(".")
-                         and not skipped_folder(d, opts.skip_folder_names))
+        walked = sorted(d for d in dirs if opts.include_subfolders and not d.startswith(".")
+                        and not skipped_folder(d, opts.skip_folder_names))
+        for d in sorted(set(dirs) - set(walked)):
+            if _holds_files(here / d, opts, stop):
+                found[here / d] = Found(here / d, "Skipped", None, folder=True)
+        dirs[:] = walked
         sidecars: list[tuple[Path, str]] = []
         media: list[Path] = []
         for name in sorted(files):
@@ -213,7 +259,14 @@ def walk(root: Path, opts: WalkOptions, stop: Callable[[], bool] | None = None) 
                 raise Stopped()
             path = here / name
             what = _classify(name, opts)
-            if what is None or not path.is_file():
+            if what is None:
+                continue
+            problem = _not_there(path) if what[0] in ("media", "sidecar") else None
+            if problem is not None:
+                found[path] = Found(path, "Staged" if what[0] == "media" else "Unpaired",
+                                    what[1] if what[0] == "media" else None, problem=problem)
+                continue
+            if not os.path.isfile(path):
                 continue
             if what[0] == "sidecar":
                 sidecars.append((path, what[1]))  # type: ignore[arg-type]
@@ -241,6 +294,8 @@ def walk(root: Path, opts: WalkOptions, stop: Callable[[], bool] | None = None) 
 
 
 def _file_time(ts: float) -> str:
+    """A file time as recorded: UTC, so it means the same moment on every computer. Where it becomes a day, it is
+    read on this computer's clock (core.dates._evidence.on_this_computer)."""
     return datetime.fromtimestamp(ts, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
@@ -256,15 +311,21 @@ def has_source_columns(conn: sqlite3.Connection) -> bool:
 
 
 def _insert_staging(conn: sqlite3.Connection, session_id: str, f: Found, now: str,
-                    place: tuple[int, str] | None) -> int | None:
+                    place: tuple[int, str] | None) -> int:
+    created = modified = size = None
+    problem = f.problem
     try:
         st = f.path.stat()
-    except OSError:
-        return None                       # gone between the walk and now: it was never really found
-    created, modified = os_times(st)
-    cols = {"session_id": session_id, "source_path": str(f.path), "original_filename": f.path.name,
-            "media_kind": f.media_kind, "file_size": st.st_size, "os_created": created, "os_modified": modified,
+        size = None if f.folder else st.st_size
+        created, modified = os_times(st)
+    except OSError as exc:                 # gone between the walk and now, or it cannot be reached
+        problem = problem or damage.why(exc)
+    cols = {"session_id": session_id, "source_path": str(f.path),
+            "original_filename": f.path.name + (FOLDER_MARK if f.folder else ""),
+            "media_kind": f.media_kind, "file_size": size, "os_created": created, "os_modified": modified,
             "status": f.status, "status_timestamp": now}
+    if problem is not None:
+        cols.update(problem=problem, step="failed")
     if place is not None:
         cols.update(source_root_id=place[0], source_relative_path=place[1])
     return int(conn.execute(f"INSERT INTO ImportStaging ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
@@ -280,7 +341,10 @@ def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, 
     if path not in cache:
         try:
             cache[path] = sidecars.absorb(path, kind)
-        except OSError:
+        except OSError as exc:            # the photo is imported; what its notes file holds is missing, and said so
+            column = "read_error" if strength != "none" else "problem"
+            conn.execute(f"UPDATE ImportStaging SET {column} = ? WHERE id = ?",
+                         (_read.NOTES_UNREAD.format(name=path.name) if strength != "none" else damage.why(exc), staging_id))
             return
     a = cache[path]
     conn.execute(
@@ -303,11 +367,11 @@ def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]
         cache: dict[Path, sidecars.Absorbed] = {}     # one batch only (a .picasa.ini pairs many)
 
         def where(path: Path) -> tuple[int, str]:
-            return root_id, storage.check_relative_path(path.relative_to(root).as_posix())
+            return root_id, "" if path == root else storage.check_relative_path(path.relative_to(root).as_posix())
         for f in batch:
             place = where(f.path) if with_place else None
             staging_id = _insert_staging(conn, session_id, f, now, place)
-            if staging_id is None:
+            if f.problem is not None:
                 continue
             if f.status == "Unpaired":
                 _insert_sidecar(conn, session_id, staging_id, f.path, f.sidecar_kind or "other", "none", now,

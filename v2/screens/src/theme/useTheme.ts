@@ -1,20 +1,17 @@
 /**
- * Theme choice: Match the system (the default), Dark or Light, kept per device (D-22), so it is
- * stored in this browser, not in the shared database. "system" follows the computer's setting
- * and switches when it does.
+ * Theme choice: Match the system (the default), Dark or Light, kept per device (D-22, state/choices.ts),
+ * not in the shared database. "system" follows the computer's setting and switches when it does.
+ * public/boot.js sets the same theme before the page draws; a change in one window reaches the others.
  */
 import { useCallback, useEffect, useState } from "react";
+import { keepChoice, readChoice, useChoiceElsewhere } from "../state/choices";
 
 export type ThemeChoice = "system" | "dark" | "light";
 export const THEME_KEY = "pyphoto.theme";
 
 export function readThemeChoice(): ThemeChoice {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    return v === "dark" || v === "light" ? v : "system";
-  } catch {
-    return "system";
-  }
+  const v = readChoice(THEME_KEY);
+  return v === "dark" || v === "light" ? v : "system";
 }
 
 function systemTheme(): "dark" | "light" {
@@ -43,12 +40,10 @@ export function useTheme(): { choice: ThemeChoice; theme: "dark" | "light"; setC
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  useChoiceElsewhere(THEME_KEY, () => setChoiceState(readThemeChoice()));
+
   const setChoice = useCallback((c: ThemeChoice) => {
-    try {
-      localStorage.setItem(THEME_KEY, c);
-    } catch {
-      /* private mode: the choice lasts this visit */
-    }
+    keepChoice(THEME_KEY, c);
     setChoiceState(c);
   }, []);
 

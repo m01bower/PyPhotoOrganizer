@@ -1024,7 +1024,7 @@ def delete_album_by_merging(ctx: RequestContext, album_id: AlbumId, into_album_i
     return {"photos_added": n, "album_deleted": album_id}
 
 
-def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
+def undo_album_change(ctx: RequestContext, album_id: AlbumId | None = None) -> AlbumHistoryEntry:
     with fakes.lock():
         stack = [u for u in _state["undo"] if u["user"] == ctx.user_id]
         if not stack:
@@ -1032,6 +1032,8 @@ def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
         last = stack[-1]
         entry, before = last["entry"], last["before"]
         aid = entry["album_id"]
+        if album_id is not None and aid != album_id:
+            raise _conflict("that change can no longer be undone; nothing was changed")
         restored = before["albums"].get(aid)
         if restored is not None:
             for s in _albums().values():

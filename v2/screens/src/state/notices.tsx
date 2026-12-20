@@ -16,15 +16,17 @@
  *   with a message when clicked.
  * - Ctrl+Z takes back the newest change unless the key is meant for something else: a text field
  *   (its own typing undo), a control that keeps its own keys, Settings/Help/the keys window, or a
- *   window with an undo of its own (OWN_UNDO in keyScope.ts: compare, Waiting for approval, the editor).
+ *   window with an undo of its own (OWN_UNDO in keyScope.ts: compare, the editor).
+ *   In any other window it takes back only a change made in that window, never one behind it.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Undo2 } from "lucide-react";
 import { ApiCallError } from "../api/client";
 import { CloseButton } from "../components/CloseButton";
-import { keepsOwnKeys, ownsUndo, topWindowOpen } from "./keyScope";
-import { UndoHistory } from "./undo";
+import { frontWindow, keepsOwnKeys, menuOpen, openWindows, ownsUndo, topWindowOpen } from "./keyScope";
+import { changePending, changesSettled } from "./pending";
+import { NoUndo, UndoHistory } from "./undo";
 
 export type Tone = "info" | "done" | "warn" | "error";
 export interface Notice {
@@ -32,7 +34,7 @@ export interface Notice {
   text: string;
   tone: Tone;
   /** A button other than Undo ("Show folder"); Undo goes to the undo history instead. */
-  action?: { label: string; run: () => void };
+  action?: { label: string; run: () => unknown };
   /** Messages with the same key replace one another. */
   key?: string;
   /** The change can be taken back with Undo or Ctrl+Z. */
@@ -44,6 +46,8 @@ export interface NotifyOptions {
   key?: string;
   /** Said once and worth reading (where deleted photos now go): shown with the warnings, not replaced by the next line. */
   attention?: boolean;
+  /** The change has no undo, and why, as the end of "... cannot be undone: ". Undo then says this and changes nothing. */
+  final?: string;
 }
 
 /** The status line: about 4 s. */
@@ -55,9 +59,22 @@ export function noticeTime(n: Pick<Notice, "tone" | "action">): number | null {
   return n.tone === "warn" ? 6000 : STATUS_MS;
 }
 
+/** The change in the words of its message, its first sentence: what followed it ("Its photos are still in Photos.")
+ * was about the change made, not about taking it back. */
+function changeWords(text: string): string {
+  return text.replace(/\.(\s[^]*)?$/, "");
+}
+
 /** What the Undo button says when there is nothing to take back. */
 export const NOTHING_TO_UNDO =
   "Nothing to undo yet. Changes you make here (marks, dates, albums, deleting) can be taken back with Undo or Ctrl+Z, newest first.";
+
+/** Undo while a change is still on its way to the engine after PENDING_WAIT_MS. */
+export const STILL_SAVING = "The last change is still being saved. Nothing was undone; try Undo again in a moment.";
+
+/** Ctrl+Z in a window, when the newest change was made behind it. */
+export const notHere = (change: string) =>
+  `Nothing was undone: Ctrl+Z in this window takes back only what you changed in it. To undo "${change}", close this window first.`;
 
 interface NoticeApi {
   notify: (text: string, tone?: Tone, action?: Notice["action"], options?: NotifyOptions) => void;
@@ -83,9 +100,15 @@ interface NoticeApi {
 
 const NoticeContext = createContext<NoticeApi | null>(null);
 
+/** Inputs with no text of their own: the browser has nothing to undo there, so Ctrl+Z is the app's. A tick box or a
+ * choice just clicked has the keyboard, and Ctrl+Z pressed straight after it did nothing and said nothing (CC-091). */
+const NO_TEXT = ["checkbox", "radio", "range", "button", "color", "file"];
+
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true);
+  if (!el) return false;
+  if (el.tagName === "INPUT") return !NO_TEXT.includes((el as HTMLInputElement).type);
+  return el.tagName === "TEXTAREA" || el.isContentEditable === true;
 }
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
@@ -132,15 +155,22 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   const notify = useCallback(
     (text: string, tone: Tone = "info", action?: Notice["action"], options?: NotifyOptions) => {
       const undoable = action?.label === "Undo";
-      if (undoable) history.push(text, action.run, options?.key);
+      if (undoable) history.push(text, action.run, options?.key, openWindows());
+      const why = options?.final;
+      if (!undoable && why) {
+        history.push(text, () => { throw new NoUndo(why); }, options?.key, openWindows());
+      }
       const slot = tone === "warn" || tone === "error" || options?.attention ? "alert" : "status";
       const old = live.current[slot];
       if (old) stopTimer(old.id);
+      // The same subject in the other place (a warning that something is off, then "it is on"): the newest wins.
+      const other = live.current[slot === "alert" ? "status" : "alert"];
+      if (options?.key && other?.key === options.key) dismiss(other.id);
       const notice: Notice = { id: next.current++, text, tone, action: undoable ? undefined : action, key: options?.key, undoable };
       put(slot, notice);
       startTimer(notice);
     },
-    [history, stopTimer, startTimer, put],
+    [history, stopTimer, startTimer, put, dismiss],
   );
 
   const hold = useCallback(
@@ -166,10 +196,13 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   );
 
   const undo = useCallback(async () => {
+    if (!(await changesSettled())) return notify(STILL_SAVING, "info");
     const outcome = await history.undo();
     if (outcome.kind === "empty") notify(NOTHING_TO_UNDO, "info");
-    else if (outcome.kind === "failed") fail(outcome.error, `Could not undo "${outcome.entry.text}"`);
-    else notify(`Undone: ${outcome.entry.text}`, "done");
+    else if (outcome.kind === "failed" && outcome.error instanceof NoUndo) {
+      notify(`"${changeWords(outcome.entry.text)}" cannot be undone: ${outcome.error.message} Nothing was changed.${history.newest ? ` Undo again takes back the change before it: "${changeWords(history.newest.text)}".` : ""}`, "warn");
+    } else if (outcome.kind === "failed") fail(outcome.error, `Could not undo "${changeWords(outcome.entry.text)}"`);
+    else notify(outcome.said ?? `Undone: ${changeWords(outcome.entry.text)}`, "done");
   }, [history, notify, fail]);
 
   const forgetUndo = useCallback((key: string) => history.forget(key), [history]);
@@ -178,17 +211,33 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   // first (capture), because several windows stop every key from reaching the grid underneath.
   const undoRef = useRef(undo);
   undoRef.current = undo;
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "z") return;
       if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || ownsUndo()) return;
       e.preventDefault();
       e.stopPropagation();
-      void undoRef.current();
+      if (menuOpen()) return; // an open menu has the keyboard: the photos behind it stay as they are
+      // Never a change made behind the window in front: with Add to album open, Ctrl+Z took the photos just put
+      // in an album out again, unseen.
+      const take = () => {
+        const front = frontWindow();
+        const newest = history.newest;
+        if (front && !newest?.madeIn.includes(front)) {
+          notifyRef.current(newest ? notHere(changeWords(newest.text)) : "There is nothing to undo in this window.", "info");
+          return;
+        }
+        void undoRef.current();
+      };
+      // A change still being saved has no Undo step yet: waited for, so it is the one taken back.
+      if (changePending()) void changesSettled().then((ok) => (ok ? take() : notifyRef.current(STILL_SAVING, "info")));
+      else take();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [history]);
 
   // Esc closes an error (which otherwise stays); the key still does its usual work.
   useEffect(() => {
@@ -299,9 +348,35 @@ function StatusLine({ n, floating }: { n: Notice; floating: boolean }) {
   );
 }
 
+const CONTROLS = "button, a[href], input, select, textarea, summary, [role=button], [role=menuitem], [role=slider]";
+
+/** How far up the messages go so that they lie over no button: a second press of Rotate in the large
+ *  view used to land on "Turned the photo…" and was lost. */
+function clearOfButtons(area: HTMLElement): number {
+  const r = area.getBoundingClientRect();
+  if (!r.width || !r.height || typeof document.elementsFromPoint !== "function") return 0;
+  const covers = (up: number) => {
+    for (let y = r.top - up; y <= r.bottom - up; y += Math.max(6, r.height / 4))
+      for (let x = r.left; x <= r.right; x += 12)
+        if (document.elementsFromPoint(x, y).some((el) => !area.contains(el) && el.closest(CONTROLS))) return true;
+    return false;
+  };
+  for (let up = 0; up < r.top / 2; up += 12) if (!covers(up)) return up;
+  return 0;
+}
+
 export function NoticeArea() {
   const { status, alert, dismiss, hold, statusSlot } = useNotices();
   const inSlot = status && statusSlot && !slotCovered(statusSlot);
+  const area = useRef<HTMLDivElement>(null);
+  const shown = `${status && !inSlot ? status.id : ""}/${alert?.id ?? ""}`;
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.marginBottom = "";
+    const up = clearOfButtons(el);
+    if (up) el.style.marginBottom = `${up}px`;
+  }, [shown]);
   return (
     <>
       {inSlot && statusSlot && createPortal(
@@ -310,7 +385,7 @@ export function NoticeArea() {
         </div>,
         statusSlot,
       )}
-      <div className="notices" role={inSlot ? undefined : "status"} aria-live="polite">
+      <div ref={area} className="notices" role={inSlot ? undefined : "status"} aria-live="polite">
         {status && !inSlot && <StatusLine key={status.id} n={status} floating={!!statusSlot} />}
         {alert && (
           <div

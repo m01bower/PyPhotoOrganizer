@@ -22,7 +22,7 @@ from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId
 import core.dates.service as dates
 from core.dates.service import TimeShift
 from core.db.connection import utc_now
-from core.review.service import (ClueKind, DateAnswer, DateClue, DateReview, GroupBy, RelatedGroup, ReviewCounts,
+from core.review.service import (ClueKind, DateAnswer, DateClue, DateReview, GroupBy, MadeOld, RelatedGroup, ReviewCounts,
                                  ReviewFilter, ReviewGroup, ReviewPhoto, ReviewSort, TimeShiftPreview)
 from core.shared import fakes, features, runtime
 
@@ -328,10 +328,29 @@ def get_date_review(ctx: RequestContext, photo_id: PhotoId) -> DateReview:
 
 
 # -- decisions -----------------------------------------------------------------
+def _photo(pid: int) -> fakes.FakePhoto | None:
+    """The photo in the library, or waiting for approval (CC-088)."""
+    w = fakes.waiting.get(pid)
+    return fakes.library().photos.get(pid) or (w["photo"] if w else None)
+
+
 def _snapshot(pid: int) -> tuple:
-    p = fakes.library().photos[pid]
+    p = _photo(pid)
+    w = fakes.waiting.get(pid)
     return (pid, (p.taken, p.precision, p.date_score, p.date_level, p.review_status),
-            copy.deepcopy(_st["entries"].get(pid)), pid in _st["spot"], copy.deepcopy(_st["decisions"].get(pid)))
+            copy.deepcopy(_st["entries"].get(pid)), pid in _st["spot"], copy.deepcopy(_st["decisions"].get(pid)),
+            {"reason": w["reason"]} if w else None)
+
+
+def _decide_waiting(pid: int, value: str | None, precision: str | None) -> bool:
+    """A decision about a photo waiting for approval: its date is settled and it goes on waiting (CC-088)."""
+    w = fakes.waiting[pid]
+    p = w["photo"]
+    if (p.taken, p.precision, p.date_score) == (value, precision, 100):
+        return False
+    p.taken, p.precision, p.date_score, p.date_level, p.review_status = value, precision, 100, 1, None
+    w["reason"] = None
+    return True
 
 
 def _check_answer(d: DateAnswer) -> DateAnswer:
@@ -356,6 +375,14 @@ def _check_answer(d: DateAnswer) -> DateAnswer:
 def _apply_date(ctx: RequestContext, pid: int, value: str, precision: str, status: str, kind: str,
                 fix: tuple, undo: list) -> bool:
     lib = fakes.library()
+    if pid not in lib.photos:
+        snap = _snapshot(pid)
+        if not _decide_waiting(pid, value, precision):
+            return False
+        undo.append(snap)
+        _st["decisions"][pid] = {"kind": kind, "user_id": ctx.user_id, "decided": utc_now(), "replaced": "Pending",
+                                 "fix": fix}
+        return True
     p = lib.photos[pid]
     e = _st["entries"].get(pid)
     score, level = (100, 1) if precision in ("day", "time") else (PARTIAL_CONFIRMED_SCORE, 2)   # D-29
@@ -396,7 +423,7 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: DateAnsw
     changed, failed, undo = 0, [], []
     with fakes.lock():
         for pid in ids:
-            if pid not in lib.photos:
+            if _photo(pid) is None:
                 failed.append(_fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
                 continue
             if answer:
@@ -405,8 +432,9 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: DateAnsw
                 v, prec, status, kind = chosen["value"], chosen["precision"], "Approved", "evidence"
             else:
                 e = _st["entries"].get(pid)
-                s = e["suggested"] if e else ({"value": lib.photos[pid].taken, "precision": lib.photos[pid].precision,
-                                               "is_limit": False} if lib.photos[pid].taken else None)
+                own = _photo(pid)
+                s = e["suggested"] if e else ({"value": own.taken, "precision": own.precision,
+                                               "is_limit": False} if own.taken else None)
                 if not s:
                     failed.append(_fail(pid, ErrorCode.CONFLICT, "there is no suggested date"))
                     continue
@@ -428,6 +456,10 @@ def set_no_date(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
     with fakes.lock():
         for pid in ids:
             p = lib.photos.get(pid)
+            if p is None and pid in fakes.waiting:
+                failed.append(_fail(pid, ErrorCode.CONFLICT,
+                                    "the photo is waiting for approval: choose Date unknown, No idea at all"))
+                continue
             if p is None:
                 failed.append(_fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
                 continue
@@ -459,7 +491,7 @@ def set_date_unknown(ctx: RequestContext, photo_ids: list[PhotoId], about: str) 
     changed, failed, undo = 0, [], []
     with fakes.lock():
         for pid in ids:
-            p = lib.photos.get(pid)
+            p = _photo(pid)
             if p is None:
                 failed.append(_fail(pid, ErrorCode.NOT_FOUND, "photo not found"))
                 continue
@@ -468,6 +500,9 @@ def set_date_unknown(ctx: RequestContext, photo_ids: list[PhotoId], about: str) 
             precision = None if value is None else (p.precision if value == p.taken else "year")
             status = "NoDate" if value is None else "Corrected"
             p.taken, p.precision, p.date_score, p.date_level, p.review_status = value, precision, 100, 1, status
+            p.date_unknown = about
+            if pid in fakes.waiting:
+                p.review_status, fakes.waiting[pid]["reason"] = None, None
             e = _st["entries"].get(pid)
             if e is not None:
                 e.update(status=status, before_1900=False)
@@ -661,17 +696,33 @@ def run_set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
     return {"changed": changed, "failed": failed}
 
 
-def undo_last_decision(ctx: RequestContext) -> BatchResult:
+def list_made_old(ctx: RequestContext) -> list[MadeOld]:
+    return []          # the made-up library starts with no 1900 date given by hand
+
+
+def run_find_made_old(ctx: RequestContext) -> list[MadeOld]:
+    return []
+
+
+def undo_last_decision(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> BatchResult:
     with fakes.lock():
         stack = _st["undo"]
+        for step in stack:      # a decision made while its photo waited ends with the waiting (CC-088)
+            step["entries"] = [e for e in step["entries"] if e[5] is None or e[0] in fakes.waiting]
+        stack[:] = [step for step in stack if step["entries"]]
         idx = next((i for i in range(len(stack) - 1, -1, -1) if stack[i]["user_id"] == ctx.user_id), None)
         if idx is None:
             raise ServiceError(ErrorCode.CONFLICT, "there is nothing to undo")
+        if photo_ids is not None and not {e[0] for e in stack[idx]["entries"]} & set(photo_ids):
+            raise ServiceError(ErrorCode.CONFLICT, "that change can no longer be undone; nothing was changed")
         last = stack.pop(idx)
         lib = fakes.library()
-        for pid, fields, entry, in_spot, dec in last["entries"]:
-            p = lib.photos.get(pid)
+        for pid, fields, entry, in_spot, dec, waited in last["entries"]:
+            p = lib.photos.get(pid) or _photo(pid)
+            if waited is not None:
+                fakes.waiting[pid].update(waited)
             if p is not None:
+                p.date_unknown = None
                 p.taken, p.precision, p.date_score, p.date_level, p.review_status = fields
             if entry is None:
                 _st["entries"].pop(pid, None)

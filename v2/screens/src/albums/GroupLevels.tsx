@@ -3,9 +3,10 @@
  * sub-albums by up to 3 levels, such as Place then Day. Each level is a chip with ×; "+ Add a level"
  * opens the levels by section. Changes go into the draft like every other setting.
  */
+import { useFeatures } from "../settings/holidaysFeature";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import { GROUP_LEVEL_WORDS, GROUP_SECTIONS } from "../api/filters";
+import { GROUP_LEVEL_WORDS, groupSectionsFor } from "../api/filters";
 import type { GroupLevel } from "../api/types";
 
 export const MAX_LEVELS = 3;
@@ -18,6 +19,7 @@ export function GroupLevels({ levels, onChange, onFull }: {
 }) {
   const [open, setOpen] = useState(false);
   const words = (l: string) => GROUP_LEVEL_WORDS[l as GroupLevel] ?? l;
+  const on = useFeatures();
   return (
     <div className="al-section" aria-label="Group into sub-albums">
       <div className="al-head">
@@ -40,7 +42,7 @@ export function GroupLevels({ levels, onChange, onFull }: {
       </div>
       {open && (
         <div className="al-level-menu" role="menu" aria-label="Levels">
-          {GROUP_SECTIONS.map((s) => (
+          {groupSectionsFor(on).map((s) => (
             <div key={s.title} className="al-level-group">
               <span className="al-label">{s.title}</span>
               {s.levels

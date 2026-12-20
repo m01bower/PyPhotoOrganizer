@@ -69,7 +69,7 @@
 .al-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .al-chip { background: none; border: 1px solid var(--line-strong); border-radius: 12px; padding: 2px 10px; color: var(--text); }
 .al-chip.on { border-color: var(--accent); color: var(--accent-text); background: var(--accent); font-weight: 600; }
-.al-picks { list-style: none; margin: 4px 0; padding: 0; max-height: 46vh; overflow: auto; }
+.al-picks { list-style: none; margin: 4px 0; padding: 0; max-height: calc(var(--vh) * 46); overflow: auto; }
 .al-pick { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; padding: 5px 10px; text-align: left; color: var(--text); }
 .al-pick:hover { background: var(--surface-3); }
 .al-pick.on { background: var(--surface-3); border-left-color: var(--accent); }
@@ -182,7 +182,7 @@
 
 /* Add to album (board AddToAlbum): a picker dropped from the top right, over the grid. */
 .al-pop-back { position: fixed; inset: 0; z-index: var(--z-place-pop); }
-.al-pop { position: absolute; top: 44px; right: 70px; width: 440px; max-height: calc(100vh - 70px); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); font-size: 13.5px; }
+.al-pop { position: absolute; top: 44px; right: 70px; width: 440px; max-height: calc(calc(var(--vh) * 100) - 70px); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); font-size: 13.5px; }
 .al-pop-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 14px; }
 .al-pop-find { margin: 4px 12px 8px; min-width: 0; }
 .al-pop-list { overflow: auto; border-top: 1px solid var(--line); padding-top: 4px; }

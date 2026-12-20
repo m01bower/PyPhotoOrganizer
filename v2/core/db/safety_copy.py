@@ -1,4 +1,4 @@
-"""The safety copy taken before a schema upgrade.
+"""The safety copy taken before a schema upgrade, and before a new version of the app first opens the database.
 
 What: before open_database runs any upgrade step, the whole database is copied with SQLite's
 online backup API to <folder>/<name>.before-schema-<new version>-<UTC time>.db (written under a
@@ -9,9 +9,19 @@ transaction, but a copy from just before it is what makes an upgrade safe to und
 Outcome: make() returns the checked copy's path, or raises CopyFailed with a plain reason; the
 caller then opens nothing and upgrades nothing. Progress goes to the engine log (standard
 error) as "progress: ..." lines, which the desktop app reads as "still starting".
+
+The copy for a new version (CC-091, before_new_version) is <name>.before-version-<build>-<UTC time>.db: the
+layout number can stay the same while what the app does to the rows changes. A build is told by a fingerprint of
+the engine's own source files (build_id), which the frozen engine ships as files too; the build that opened the
+database last is kept in the database file's application_id, a number in its header that no version reads or
+minds, so there is no schema change and an older version opens the database as before. It is made once per
+build, the newest KEEP_VERSIONS stay, and a copy that cannot be made never stops the app: it is said, and tried
+again at the next start.
 """
 from __future__ import annotations
 
+import functools
+import hashlib
 import os
 import re
 import shutil
@@ -23,6 +33,10 @@ from pathlib import Path
 
 KEEP = 3
 """How many safety copies of one database are kept."""
+KEEP_VERSIONS = 2
+"""How many copies made for a new version of the app are kept, beside the KEEP of layout updates."""
+LEAVE_FREE = 500_000_000
+"""Bytes a copy for a new version leaves free on the disk: the app goes on working there afterwards."""
 PAGES_PER_STEP = 4096
 """Pages the backup copies between progress reports (16 MB at the default 4 KB page)."""
 REPORT_EVERY_S = 2.0
@@ -38,27 +52,39 @@ def _say(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
-def _pattern(db_path: Path) -> re.Pattern[str]:
-    return re.compile(re.escape(db_path.stem) + r"\.before-schema-(\d+)-(\d{8}T\d{6}Z)\.db$")
+@functools.lru_cache(maxsize=1)
+def build_id() -> int:
+    """This build of the engine as a number from 1 to 2**31 - 1: the same source files give the same number."""
+    top = Path(__file__).resolve().parents[2]
+    digest = hashlib.sha256()
+    for package in ("core", "api"):
+        for p in sorted(p for p in (top / package).rglob("*") if p.suffix in (".py", ".sql")):
+            digest.update(p.relative_to(top).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    return int.from_bytes(digest.digest()[:4], "big") & 0x7FFFFFFF or 1
 
 
-def copies(db_path: Path) -> list[Path]:
-    """This database's safety copies, oldest first."""
-    pattern = _pattern(db_path)
+def _pattern(db_path: Path, kind: str = "schema") -> re.Pattern[str]:
+    number = r"(\d+)" if kind == "schema" else r"([0-9a-f]{8})"
+    return re.compile(re.escape(db_path.stem) + rf"\.before-{kind}-{number}-(\d{{8}}T\d{{6}}Z)\.db$")
+
+
+def copies(db_path: Path, kind: str = "schema") -> list[Path]:
+    """This database's safety copies of one kind ("schema" or "version"), oldest first."""
+    pattern = _pattern(db_path, kind)
     found = []
     for p in db_path.parent.iterdir():
         m = pattern.match(p.name)
         if m:
-            found.append((m.group(2), int(m.group(1)), p))
+            found.append((m.group(2), int(m.group(1), 16 if kind == "version" else 10), p))
     return [p for _, _, p in sorted(found)]
 
 
 def _remove_partials(db_path: Path) -> None:
     """Leftovers of a copy that was interrupted (the process killed): never a finished copy."""
-    pattern = _pattern(db_path)
+    patterns = [_pattern(db_path), _pattern(db_path, "version")]
     for p in db_path.parent.iterdir():
         base, sep, rest = p.name.partition(PARTIAL)
-        if sep and rest in ("", "-journal") and pattern.match(base):
+        if sep and rest in ("", "-journal") and any(pattern.match(base) for pattern in patterns):
             p.unlink(missing_ok=True)
 
 
@@ -108,8 +134,8 @@ def _check(copy: Path, expected_version: int) -> None:
         con.close()
 
 
-def _prune(db_path: Path) -> None:
-    for old in copies(db_path)[:-KEEP]:
+def _prune(db_path: Path, kind: str) -> None:
+    for old in copies(db_path, kind)[:-(KEEP if kind == "schema" else KEEP_VERSIONS)]:
         try:
             old.unlink()
             _say(f"deleted an older safety copy: {old}")
@@ -117,24 +143,48 @@ def _prune(db_path: Path) -> None:
             _say(f"could not delete an older safety copy {old}: {exc}")
 
 
-def make(source: sqlite3.Connection, db_path: Path, from_version: int, to_version: int) -> Path:
-    """Copy the open database to a checked safety copy beside it and return the copy's path.
+def before_new_version(source: sqlite3.Connection, db_path: Path) -> Path | None:
+    """The first time this build of the app opens the database: a checked copy of it as it is, before anything
+    else is done. None when this build opened it before. Raises CopyFailed as make does; the caller opens the
+    database all the same (nothing is upgraded here) and says so. The build is noted only after the copy."""
+    if source.execute("PRAGMA application_id").fetchone()[0] == build_id():
+        return None
+    schema = int(source.execute("PRAGMA user_version").fetchone()[0])
+    copy = make(source, db_path, schema, schema, build=build_id())
+    note_build(source)
+    return copy
+
+
+def note_build(conn: sqlite3.Connection) -> None:
+    """This build has opened the database."""
+    try:
+        conn.execute(f"PRAGMA application_id = {build_id()}")
+    except sqlite3.Error as exc:
+        _say(f"could not note which build opened the database: {exc}")     # the next start makes the copy again
+
+
+def make(source: sqlite3.Connection, db_path: Path, from_version: int, to_version: int, build: int | None = None) -> Path:
+    """Copy the open database to a checked safety copy beside it and return the copy's path. build: the copy is
+    for a new version of the app, not for a layout update.
 
     Raises CopyFailed (with the reason in plain words) when the copy cannot be made or checked;
     nothing is left behind but the earlier copies.
     """
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    final = db_path.parent / f"{db_path.stem}.before-schema-{to_version}-{stamp}.db"
+    kind, number = ("schema", str(to_version)) if build is None else ("version", f"{build:08x}")
+    why = f"the schema {to_version} update" if build is None else "this new version of the app works on the library"
+    final = db_path.parent / f"{db_path.stem}.before-{kind}-{number}-{stamp}.db"
     partial = final.with_name(final.name + PARTIAL)
     started = time.monotonic()
     try:
         _remove_partials(db_path)
         size = sum(p.stat().st_size for p in (db_path, Path(f"{db_path}-wal")) if p.exists())
         free = shutil.disk_usage(db_path.parent).free
-        if free < size:
-            raise CopyFailed(f"not enough free disk space: the copy needs about {_mb(size)}, {_mb(free)} is free")
-        _say(f"making a safety copy before the schema {from_version} to {to_version} update ({_mb(size)}): {final}")
-        report = _Progress(f"safety copy before the schema {to_version} update")
+        need = size if build is None else size + LEAVE_FREE
+        if free < need:
+            raise CopyFailed(f"not enough free disk space: the copy needs about {_mb(need)}, {_mb(free)} is free")
+        _say(f"making a safety copy before {why} ({_mb(size)}): {final}")
+        report = _Progress(f"safety copy before {why}")
         target = sqlite3.connect(partial)
         # One read transaction on the source for the whole copy: SQLite's backup starts again from the first
         # page whenever the source changes between two steps, so a database that anything wrote to while it
@@ -167,5 +217,5 @@ def make(source: sqlite3.Connection, db_path: Path, from_version: int, to_versio
         _say(f"the safety copy failed: {reason}")
         raise CopyFailed(reason) from exc
     _say(f"safety copy made and checked in {time.monotonic() - started:.1f} s: {final}")
-    _prune(db_path)
+    _prune(db_path, kind)
     return final

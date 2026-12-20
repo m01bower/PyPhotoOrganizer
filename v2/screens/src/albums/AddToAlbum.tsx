@@ -1,5 +1,5 @@
 /**
- * Add to album (key A, Actions › Add to album…, right-click › Add to album…; Spec 7, Saved filters and Add
+ * Add to album (key A, right-click › Add to album…; Spec 7, Saved filters and Add
  * to album; board AddToAlbum; CC-069): every album, both kinds, as the album tree, recent albums first.
  * - A hand-picked album takes the photos (Undo takes out only the ones that were not in before).
  * - The albums are a tree like the left panel's (PickTree, shared with Move to album folder…): closed at first,
@@ -10,12 +10,14 @@
  * - A smart album whose rules can't be met that way (dates, places, folders…) is listed with the reason,
  *   and can't be chosen. + New album makes a hand-picked album inside the one chosen.
  */
+import { windowOver } from "../state/keyScope";
 import { Folder, Lock, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../api/client";
 import type { AlbumDetail, AlbumFolder, AlbumTarget } from "../api/types";
 import { useNotices } from "../state/notices";
 import { AlbumIcon } from "./icons";
+import { undoTreeChange } from "./albumUndo";
 import { NewAlbumDialog } from "./NewAlbumDialog";
 import { photoWords } from "./tree";
 import { CloseButton } from "../components/CloseButton";
@@ -64,7 +66,7 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
   // Esc closes the picker.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !making) {
+      if (e.key === "Escape" && !making && !windowOver(".al-pop")) {
         e.stopPropagation();
         onClose();
       }
@@ -195,12 +197,22 @@ export function AddToAlbum({ ids, onDone, onClose }: { ids: number[]; onDone: ()
       <NewAlbumDialog
         parentId={making.parent}
         onClose={() => setMaking(null)}
-        onMade={(a: AlbumDetail) => {
-          setToken((t) => t + 1);
-          setPicked({
-            target: { album_id: a.album_id, name: a.name, parent_id: a.parent_id, path: a.path, depth: a.path.length - 1, membership: a.membership, is_folder_tree: false, is_protected: a.is_protected, add_by: "photos", tags: [], reason: null },
-            folder: null,
-          });
+        adding={ids.length}
+        onMade={async (a: AlbumDetail) => {
+          // Made from here, so the photos go in at once: no second press (it was easy to leave the album empty).
+          const target: AlbumTarget = { album_id: a.album_id, name: a.name, parent_id: a.parent_id, path: a.path, depth: a.path.length - 1, membership: a.membership, is_folder_tree: false, is_protected: a.is_protected, add_by: "photos", tags: [], reason: null };
+          // The album and the photos put in it are one change: one Undo takes the album away again.
+          const said: Parameters<typeof notify>[] = [];
+          if (await putInAlbum(target, null, ids, (...m) => void said.push(m), fail, onDone)) {
+            const [, tone] = said[said.length - 1] ?? [];
+            notify(`Made the album ${a.path.join(" › ")} with ${photoWords(ids.length)} in it.`, tone ?? "done", { label: "Undo", run: () => undoTreeChange(a.album_id)().then(onDone) });
+            onClose();
+            return true;
+          }
+          said.forEach((m) => notify(...m));
+          setToken((t) => t + 1); // the photos did not go in (said already): the album is there, chosen, to try again
+          setPicked({ target, folder: null });
+          return false;
         }}
       />
     );

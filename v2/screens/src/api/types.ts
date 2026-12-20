@@ -56,6 +56,7 @@ export type JobState = "queued" | "running" | "paused" | "cancelling" | "succeed
 export type JoinWord = "and" | "or";
 export type KeepReason = "best_own_date" | "most_metadata" | "only_copy" | "operator";
 export type KeepRule = "largest" | "best_quality" | "camera_date" | "most_details" | "preferred_folder" | "sharpest" | "operator";
+export type LeftOutWhy = "filtered" | "not_photo" | "video" | "notes" | "big_notes" | "edited_copy" | "folder";
 export type LibraryCheck = "files" | "in_files" | "live_photos" | "complete" | "counts";
 export type MediaKind = "photo" | "video";
 export type Membership = "hand_picked" | "filter";
@@ -876,6 +877,7 @@ export interface EditList {
   iphone: IPhoneEdits | null;
   can_undo: boolean;
   can_redo: boolean;
+  undo_steps: number;
 }
 
 /** The root of a kind in use on this machine (CC-026). */
@@ -1090,6 +1092,7 @@ export interface FilterRule {
   cameras?: string[];
   session_ids?: string[];
   text?: string;
+  everywhere?: boolean;
   person_ids?: number[];
   photo_ids?: number[];
   root_ids?: number[];
@@ -1271,6 +1274,7 @@ export interface ImportFile {
   already_in_archive: boolean;
   filter_reason: string | null;
   problem: string | null;
+  can_try_again: boolean;
   went_to: string | null;
   exported: ExportedKind | null;
 }
@@ -1322,8 +1326,12 @@ export interface ImportSession {
   speed: ImportSpeed | "overnight";
   skip_videos: boolean;
   totals: ImportTotals;
+  photos_all_copied: boolean;
   safe_to_delete_originals: boolean;
+  left_out: LeftOut;
   originals_deleted: number;
+  originals_deleted_damaged: number;
+  originals_left: number;
   album_id: number | null;
   recent_photo_ids: number[];
 }
@@ -1364,6 +1372,8 @@ export interface ImportTotals {
   rejected: number;
   favourites_found: number;
   dates_to_check: number;
+  dates_to_check_waiting: number;
+  live_clips: number;
   iphone_edited_copies: number;
   iphone_edits_updated: number;
   iphone_edits_to_check: number;
@@ -1410,6 +1420,25 @@ export interface LayoutPreview {
 export interface LeftAlone {
   path: string;
   why: "system" | "link" | "other_album";
+}
+
+/** Files an import left out, and folders it passed over (CC-089): no copy of them is in the archive, so the originals are never "safe to delete" while there are any (CC-091). list_left_out_files gives them all. */
+export interface LeftOut {
+  count: number;
+  names: string[];
+}
+
+/** One file of an import's folders that has no copy in the archive (CC-091). */
+export interface LeftOutFile {
+  file_name: string;
+  original_folder: string;
+  why: LeftOutWhy;
+}
+
+/** The photos a filter finds but leaves out while its include_in_review switch is off (CC-010, CC-091). */
+export interface LeftOutForReview {
+  in_review: number;
+  waiting: number;
 }
 
 export interface LevelAccuracy {
@@ -1468,11 +1497,26 @@ export interface LocationSuggestion {
   city: string | null;
 }
 
+/** CC-089: stars or a label the file had at import and an earlier version's write removed. */
+export interface LostMark {
+  photo_id: number;
+  file_name: string;
+  rating: string | null;
+  colour_label: string | null;
+  written: string;
+}
+
+/** A photo a person had dated 1900, which the app made Date unknown, old photo (before 1950) at a start. */
+export interface MadeOld {
+  photo_id: number;
+  when: string;
+}
+
 /** One map area on disk (Settings › Map storage). */
 export interface MapArea {
   area_id: string;
   name: string;
-  status: "built_in" | "downloaded" | "downloading" | "failed";
+  status: "built_in" | "missing" | "downloaded" | "downloading" | "failed";
   size_bytes: number;
   automatic: boolean;
   job_id: number | null;
@@ -1494,6 +1538,14 @@ export interface MapBubble {
   photo_id: number | null;
   bounds: MapBounds;
   precision: PrecisionCounts;
+}
+
+/** Which of the files the map needs are on this computer (CC-087). */
+export interface MapData {
+  world_map: boolean;
+  place_names: boolean;
+  map_labels: boolean;
+  can_add_areas: boolean;
 }
 
 export interface MapFile {
@@ -1911,6 +1963,13 @@ export interface RenamePreview {
   sample: NamePreview[];
 }
 
+/** What bringing photos back did (CC-088). */
+export interface RestoreResult {
+  changed: number;
+  failed: Failure[];
+  waiting: number;
+}
+
 export interface RestoredFile {
   root_id: number;
   relative_path: string;
@@ -2125,7 +2184,7 @@ export interface SearchChip {
 }
 
 export interface SearchSuggestion {
-  kind: "place" | "year" | "tag" | "album" | "camera" | "original_folder" | "saved_filter" | "text";
+  kind: "place" | "year" | "month" | "tag" | "album" | "camera" | "original_folder" | "saved_filter" | "text";
   label: string;
   count: number;
   rule: FilterRule | null;
@@ -2559,6 +2618,12 @@ export interface VaultPurgePreview {
   oldest_deleted: string | null;
 }
 
+/** The safety copy of the database made when a new version of the app first opens it (CC-091). */
+export interface VersionCopy {
+  problem: string | null;
+  folder: string;
+}
+
 /** The video converter: the computer's own ffmpeg (nothing is bundled). platform says which computer the engine runs on ("linux", "windows", "mac", "other"), so the screen gives the right way to get it. */
 export interface VideoConverter {
   state: VideoConverterState;
@@ -2854,7 +2919,7 @@ export interface ApiFunctions {
   /** Refresh every smart album at once (Refresh filter albums utility, CC-004 item 25). */
   "albums/start_refresh_filter_albums": { params: {  }; result: number };
   /** Ctrl+Z on the Albums tab: reverse the newest tree change (move, rename, convert, protect, merge or delete) made by this user. */
-  "albums/undo_album_change": { params: {  }; result: AlbumHistoryEntry };
+  "albums/undo_album_change": { params: { album_id?: number | null }; result: AlbumHistoryEntry };
   /** Rename an album or change its settings (a smart album's rules, grouping, Write as tags, suggestion filter, sort, tag target, export settings). */
   "albums/update_album": { params: { album_id: number; changes: AlbumChange }; result: AlbumDetail };
   /** Rename folder (CC-067): a folder of a folder-tree album gets a new name. */
@@ -3061,7 +3126,7 @@ export interface ApiFunctions {
   "filters/find_next_issue": { params: { after_photo_id?: number | null }; result: PhotoSummary | null };
   /** Tablet and phone search: read plain words into filter chips and find the photos. */
   "filters/find_photos": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: FoundPhotos };
-  /** Suggestions as the operator types: places, years, tags, albums, cameras, original folders and saved filters, each with its photo count. */
+  /** Suggestions as the operator types: places, years, tags, albums, cameras, original folders and saved filters, each with its photo count. The first is what find_photos opens for the same words when they mean one thing, so its count is the count Enter gives (CC-090). */
   "filters/find_search_suggestions": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: Page<SearchSuggestion> };
   /** The shortcuts on the filter bar, in order (the default five until changed). */
   "filters/get_filter_bar_shortcuts": { params: {  }; result: FilterBarShortcuts };
@@ -3071,6 +3136,8 @@ export interface ApiFunctions {
   "filters/get_node_filter": { params: { node_ref: string }; result: Filter };
   /** Everything the details panel and evidence panel show for one photo. */
   "filters/get_photo": { params: { photo_id: number }; result: PhotoDetail };
+  /** How many photos the filter leaves out because they are in Needs review or wait for approval (CC-091). */
+  "filters/get_review_counts": { params: { filter?: Filter | null }; result: LeftOutForReview };
   /** One saved filter with its tree, grouping and sort. */
   "filters/get_saved_filter": { params: { filter_id: number }; result: SavedFilter };
   /** Which of these photos have edits (CC-053), for the Edited badge on screens whose photos come from another module (albums, similar, places, review, Trash). */
@@ -3147,6 +3214,8 @@ export interface ApiFunctions {
   "imports/list_import_sessions": { params: { state?: SessionState | null; source_root_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<ImportSession> };
   /** The sources on the Start an import view, in name order, with when each was last imported and how many new photos it has. */
   "imports/list_import_sources": { params: { cursor?: string | null; page_size?: number | null }; result: Page<ImportSource> };
+  /** Every file of an import's folders that has no copy in the archive because it was left out, and why (CC-091). */
+  "imports/list_left_out_files": { params: { session_id: string; cursor?: string | null; page_size?: number | null }; result: Page<LeftOutFile> };
   /** Every value read for a photo, from every copy and sidecar, verbatim (the evidence panel). */
   "imports/list_metadata_evidence": { params: { photo_id: number; origin?: EvidenceOrigin | null; sidecar_id?: number | null; text?: string | null; cursor?: string | null; page_size?: number | null }; result: Page<EvidenceLine> };
   /** Every sidecar of a photo with its link strength and stale flag, and each version written on export or read on check-in (never more than a few dozen). */
@@ -3199,6 +3268,8 @@ export interface ApiFunctions {
   "merge/list_copies": { params: { photo_id: number }; result: CopyChoice[] };
   /** Open duplicate groups (copies of the same picture) under the current duplicate rules, split into those with nothing to choose and those that need the operator; None gives both. */
   "merge/list_duplicate_groups": { params: { list_kind?: DuplicateListKind | null; cursor?: string | null; page_size?: number | null }; result: Page<DuplicateGroupSummary> };
+  /** Photos whose stars or colour label an earlier version took out of their file (CC-089): the file had them at import, nobody took them off, and a later write for another change removed them. Only reads: the import's record of each file, the change history and the files as they are now; a file that cannot be read is left out. */
+  "merge/list_lost_marks": { params: {  }; result: LostMark[] };
   /** Every merge decision for a photo, newest first: which value it took, from where, and by which rule. */
   "merge/list_metadata_resolutions": { params: { photo_id: number; cursor?: string | null; page_size?: number | null }; result: Page<MetadataResolution> };
   /** Better copies of archived photos found at import, waiting for Upgrade Review. */
@@ -3239,6 +3310,8 @@ export interface ApiFunctions {
   "places/delete_saved_place": { params: { place_id: number }; result: null };
   /** Find place names as the operator types, from the offline lookup (GeoNames data). */
   "places/find_places": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: Page<PlaceName> };
+  /** Which of the map's files are on this computer, so the screens can say plainly what is missing. */
+  "places/get_map_data": { params: {  }; result: MapData };
   /** The map file at an address below /maps/ (CC-004): world.pmtiles, area/<area_id>.pmtiles, or fonts/<font>/<range>.pbf. */
   "places/get_map_file": { params: { relative: string }; result: MapFile };
   /** The year bar under the map and the panel's counts for an area. */
@@ -3293,12 +3366,12 @@ export interface ApiFunctions {
   "ratings/set_photo_text": { params: { photo_ids: number[]; title?: string | null; caption?: string | null }; result: BatchResult };
   /** Give photos a star rating, 1 to 5, or 0 to remove the stars. */
   "ratings/set_rating": { params: { photo_ids: number[]; rating: number }; result: BatchResult };
-  /** Turn favourite on or off for photos, by the selection toggle rule (key F). */
+  /** Turn favourite on or off for photos, by the selection toggle rule (key F). One step of undo_last_apply (CC-090). */
   "ratings/toggle_favourite": { params: { photo_ids: number[] }; result: ToggleResult };
-  /** Turn the red X on or off for photos, by the selection toggle rule (key D). */
+  /** Turn the red X on or off for photos, by the selection toggle rule (key X). One step of undo_last_apply (CC-090). */
   "ratings/toggle_red_x": { params: { photo_ids: number[] }; result: ToggleResult };
   /** Undo the newest rating, colour label or tag change made by this user. */
-  "ratings/undo_last_apply": { params: {  }; result: BatchResult };
+  "ratings/undo_last_apply": { params: { photo_ids?: number[] | null }; result: BatchResult };
   /** Look for date clues on demand: photos with the same tag or album, photos taken nearby by GPS, other photos in the original folder, other copies of the picture, or the untouched original in the Prior Revision Archive. */
   "review/find_date_clues": { params: { photo_id: number; kind: ClueKind; cursor?: string | null; page_size?: number | null }; result: Page<DateClue> };
   /** After a photo's date is corrected, find the photos that should get the same fix: other undated photos from the same original folder (the same date), and photos from the same camera on the same day (the same shift). */
@@ -3309,6 +3382,8 @@ export interface ApiFunctions {
   "review/get_review_counts": { params: {  }; result: ReviewCounts };
   /** The spot-check rate: 1 in N photos approved at import is sampled (200); 0 means off. */
   "review/get_spot_check_rate": { params: {  }; result: number };
+  /** The photos dated 1900 by hand that the app made "Date unknown, old photo (before 1950)" when it started (CC-082), and that still are, newest change first (CC-091). */
+  "review/list_made_old": { params: {  }; result: MadeOld[] };
   /** Photos needing review, grouped by the clue they share: original folder, camera batch, tag or album, import session, duplicate group or time (the same few hours). */
   "review/list_review_groups": { params: { filter?: ReviewFilter | null; group_by?: GroupBy; sort?: ReviewSort; cursor?: string | null; page_size?: number | null }; result: Page<ReviewGroup> };
   /** The photos of one group (or of the whole filter when group_id is None), each with the date it will get and its current date. */
@@ -3328,7 +3403,7 @@ export interface ApiFunctions {
   /** Move photos' dates by the same amount, keeping each photo's own time of day. */
   "review/start_time_shift": { params: { photo_ids: number[]; shift: TimeShift }; result: number };
   /** Undo this user's newest review decision (a date, No date, a time shift or a spot-check dismissal). */
-  "review/undo_last_decision": { params: {  }; result: BatchResult };
+  "review/undo_last_decision": { params: { photo_ids?: number[] | null }; result: BatchResult };
   /** Add someone whose photos the archive keeps, such as a partner whose phone is imported. */
   "settings/add_person": { params: { name: string }; result: Person };
   /** The general archive settings no other module owns. */
@@ -3337,6 +3412,8 @@ export interface ApiFunctions {
   "settings/get_features": { params: {  }; result: FeatureInfo[] };
   /** The keys the operator changed in Settings › Keys: screen action name to key (CC-013). */
   "settings/get_key_bindings": { params: {  }; result: Record<string, string> };
+  /** The choices this computer's screens keep (theme, text size, tool bar, sidebar, folds...). */
+  "settings/get_screen_choices": { params: {  }; result: Record<string, string> };
   /** Everyone whose photos the archive keeps: the operator first, then the others by name. */
   "settings/list_people": { params: {  }; result: Person[] };
   /** Switch one optional feature on or off. */
@@ -3347,6 +3424,8 @@ export interface ApiFunctions {
   "settings/update_archive_settings": { params: { changes: ArchiveSettingsChange }; result: ArchiveSettings };
   /** Rename a person (the operator too). */
   "settings/update_person": { params: { person_id: number; name: string }; result: Person };
+  /** Keep some of this computer's screen choices; None forgets one, names left out stay as they are. */
+  "settings/update_screen_choices": { params: { changes: Record<string, string | null> }; result: Record<string, string> };
   /** Photos that look like one photo: shots taken within the time window, or the whole library. */
   "similar/find_similar": { params: { photo_id: number; scope?: "time_window" | "whole_library"; cursor?: string | null; page_size?: number | null }; result: Page<SimilarPhoto> };
   /** One stack with its members, each with its closeness and decision, and the suggested pick. */
@@ -3367,6 +3446,8 @@ export interface ApiFunctions {
   "storage/get_setup": { params: { base?: string | null }; result: SetupState };
   /** One storage root. */
   "storage/get_storage_root": { params: { root_id: number }; result: StorageRoot };
+  /** Whether the safety copy of the database, made the first time a new version of the app opens it, went wrong. */
+  "storage/get_version_copy": { params: {  }; result: VersionCopy };
   /** Whether videos are stored on their own video disks (off by default). */
   "storage/get_videos_on_own_disks": { params: {  }; result: boolean };
   /** The photo archive, videos, prior revisions and delete vault folders in use that this computer cannot find now (CC-083): no place known here, or the place is not there (a renamed or moved base folder, a disk not connected). Empty when all are there. */
@@ -3458,7 +3539,7 @@ export interface ApiFunctions {
   /** How many files, and how much space, Empty the vault would erase. */
   "vault/preview_purge_vault": { params: {  }; result: VaultPurgePreview };
   /** Bring photos back from the delete vault. */
-  "vault/restore_deleted_photos": { params: { photo_ids: number[] }; result: BatchResult };
+  "vault/restore_deleted_photos": { params: { photo_ids: number[]; keep_red_x?: boolean }; result: RestoreResult };
   /** Erase and forget completely: chosen vault photos, their files erased or not (CC-041, D-46). */
   "vault/start_forget_deleted_photos": { params: { photo_ids: number[] }; result: number };
   /** Erase the files of chosen photos in the vault (today's Permanently Delete Selected). */
@@ -3551,6 +3632,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "imports/list_import_files",
   "imports/list_import_sessions",
   "imports/list_import_sources",
+  "imports/list_left_out_files",
   "imports/list_metadata_evidence",
   "imports/list_sidecars",
   "imports/list_watched_folders",
@@ -3560,10 +3642,12 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "merge/get_sidecar_conflict",
   "merge/list_copies",
   "merge/list_duplicate_groups",
+  "merge/list_lost_marks",
   "merge/list_metadata_resolutions",
   "merge/list_upgrade_candidates",
   "migration/get_migration_report",
   "places/find_places",
+  "places/get_map_data",
   "places/list_location_groups",
   "places/list_location_suggestions",
   "places/list_map_areas",
@@ -3580,9 +3664,11 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "review/get_date_review",
   "review/get_review_counts",
   "review/get_spot_check_rate",
+  "review/list_made_old",
   "settings/get_archive_settings",
   "settings/get_features",
   "settings/get_key_bindings",
+  "settings/get_screen_choices",
   "settings/list_people",
   "similar/find_similar",
   "similar/get_similar_group",
@@ -3591,6 +3677,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "storage/get_root_in_use",
   "storage/get_setup",
   "storage/get_storage_root",
+  "storage/get_version_copy",
   "storage/get_videos_on_own_disks",
   "storage/list_missing_folders",
   "storage/list_missing_root_locations",

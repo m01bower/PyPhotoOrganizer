@@ -153,7 +153,9 @@ def test_move_history_and_undo(impl, ctx):
     assert moved["parent_id"] is None
     history = albums.list_album_history(ctx, 2)["items"]
     assert history[0]["action"] == "move" and history[0]["old_parent"] == 1
-    undone = albums.undo_album_change(ctx)
+    assert code_of(lambda: albums.undo_album_change(ctx, 1)) is ErrorCode.CONFLICT       # album 2's change (CC-090)
+    assert albums.get_album(ctx, 2)["parent_id"] is None
+    undone = albums.undo_album_change(ctx, 2)
     assert undone["action"] == "move" and albums.get_album(ctx, 2)["parent_id"] == 1
     albums.delete_album(ctx, 2)
     albums.undo_album_change(ctx)

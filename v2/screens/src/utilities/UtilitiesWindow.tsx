@@ -5,17 +5,19 @@
  * Run now, Schedule…, the run in progress (Pause, Stop) and its last run and result. At the foot
  * of the list, Schedules: the one list of every schedule, and whether the scheduler service runs.
  */
+import { useLibraryVersion } from "../state/changes";
 import { AlertTriangle, Clock, HardDrive, Play, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, callAll } from "../api/client";
 import type { JobStatus, Schedule, SchedulerStatus, StorageRoot, Utility, UtilityGroup, UtilityKey } from "../api/types";
 import { useNotices } from "../state/notices";
+import { IMPORT_FINAL } from "../import/words";
 import { UTILITY_PANES, type Options } from "./panes";
 import { ScheduleDialog } from "./ScheduleDialog";
-import { ACTIVE_STATES, duration, problemParts, resultWords, scheduleWords, schedulesLine, when } from "./words";
+import { ACTIVE_STATES, duration, problemParts, resultWords, scheduleWords, schedulesLine, when, plainUtility } from "./words";
 import "./utilities.css";
 import { BackToPhotos } from "../components/BackToPhotos";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 import { BackupWhereWindow, needsBackupFolder } from "../settings/BackupWhere";
 
@@ -28,6 +30,14 @@ export const NEEDS_ARCHIVE: UtilityKey[] = [
   "import", "check_archive", "find_similar", "rename_archive_files", "apply_rotations", "rebuild_thumbnails",
   "refresh_filter_albums", "write_to_files", "location_suggestions",
 ];
+/** Utilities that change photos or their files and have no undo: what Undo says instead of taking back an older change. */
+export const FINAL: Record<string, string> = {
+  apply_rotations: "the turns are drawn into new copies of the photos. Press R on a photo to turn it again.",
+  rename_archive_files: "the files have their new names.",
+  watched_folders: IMPORT_FINAL,
+  purge_audit: "entries taken out of the history are only in the exported file.",
+};
+
 /** Utilities the engine has that Spec 7's Utilities list does not show. */
 const NOT_LISTED: UtilityKey[] = ["import"];
 export const NO_ARCHIVE_WORDS =
@@ -53,11 +63,12 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
   const [runs, setRuns] = useState<Partial<Record<UtilityKey, number>>>({});
   /** Whether the library has an archive disk (null until known). */
   const [hasArchive, setHasArchive] = useState<boolean | null>(null);
+  const version = useLibraryVersion("settings", "copies", "storage", "photos", "albums", "sources");
   useEffect(() => {
     callAll<"storage/list_storage_roots", StorageRoot>("storage/list_storage_roots", { kind: "archive", page_size: 50 })
       .then((roots) => setHasArchive(roots.length > 0))
       .catch(() => setHasArchive(null));
-  }, []);
+  }, [version]);
   /** A utility's latest run: the one started here, or the owner's latest job. */
   const jobOf = (u: Utility): JobStatus | null => {
     const id = Math.max(runs[u.utility] ?? -1, u.last_job_id ?? -1);
@@ -70,7 +81,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
         call("utilities/list_utilities", { page_size: 1000 }),
         call("utilities/list_schedules", { page_size: 1000 }),
       ]);
-      setUtilities(u.items);
+      setUtilities(u.items.map(plainUtility));
       setSchedules(s.items);
       setChosen((c) => c ?? u.items.find((x) => !NOT_LISTED.includes(x.utility))?.utility ?? "schedules");
       const ids = u.items.map((x) => x.last_job_id).filter((x): x is number => x != null);
@@ -84,11 +95,11 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".ut-schedule-dialog, .bk-where-window")) {
+      if (e.key === "Escape" && !windowOver(null)) {
         e.stopPropagation();
         onClose();
       }
@@ -238,7 +249,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
       if (given) setOptions(given);
       const id = await call("utilities/start_utility", { utility: utility.utility, options: opts });
       onStarted(await call("jobs/get_job", { job_id: id }));
-      notify(`${utility.name} started. You can close this window; Photo Review shows its progress at the bottom.`, "done");
+      notify(`${utility.name} started. You can close this window; its progress also shows at the bottom of Photos.`, "done", undefined, FINAL[utility.utility] ? { final: FINAL[utility.utility] } : undefined);
     } catch (e) {
       if (needsBackupFolder(e)) setAskWhere(true);
       else fail(e, `Starting ${utility.name}`);
@@ -249,7 +260,6 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
 
   const schedule = (answered = false) => {
     if (!utility.can_run) return notify(`${utility.name} is a view; there is nothing to schedule.`);
-    if (!utility.can_schedule) return notify(`${utility.name} is never scheduled; it runs only when you run it.`);
     if (noArchive) return notify(NO_ARCHIVE_WORDS, "warn", onOpenDisks && { label: "Archive and disks", run: onOpenDisks });
     const why = pane.check?.(options);
     if (why) return notify(why);
@@ -276,7 +286,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
           <Description text={utility.description} />
         </div>
         <div className="row-gap">
-          {utility.utility !== "import_logs" && (
+          {utility.can_schedule && (
             <button className="btn ut-icon-btn" onClick={() => schedule()}>
               <Clock size={14} aria-hidden /> Schedule…
             </button>
@@ -334,7 +344,7 @@ function UtilityView({ utility, job, schedules, selectedIds, onStarted, onChange
           <div className="ut-bar" role="progressbar" aria-valuenow={job.progress_done} aria-valuemax={job.progress_total ?? undefined}>
             <div style={{ width: `${job.progress_total ? Math.min(100, (100 * job.progress_done) / job.progress_total) : 5}%` }} />
           </div>
-          <p className="muted">You can close this window. It keeps running, and Photo Review shows its progress at the bottom.</p>
+          <p className="muted">You can close this window. It keeps running, and its progress also shows at the bottom of Photos.</p>
         </section>
       )}
       {problems.length > 0 && (
@@ -448,7 +458,7 @@ function SchedulesView({ schedules, utilities, jobs, onChanged }: {
       <div className="ut-title">
         <div>
           <h2>Schedules</h2>
-          <p className="muted">Every scheduled utility, by next run. They run one at a time, even when Photo Review is closed.</p>
+          <p className="muted">Every scheduled utility, by next run. They run one at a time, even when the app&apos;s window is closed.</p>
         </div>
       </div>
       {status && (

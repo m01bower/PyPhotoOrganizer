@@ -49,8 +49,8 @@ When the app starts and a folder is not where it was (you renamed `PyPhotoOrgani
 4. Choose **Copy** (your originals stay where they are) or **Move**. See [Copy or Move: your originals](#copy-or-move).
 5. Press the import button, or `Ctrl+Enter`.
 
-You can close the Import window while it works and carry on in Photo Review. The **Import** tab shows how far it is.
+You can close the Import window while it works and carry on in Photos. The **Import** tab shows how far it is.
 
 ## 3. Look at your photos
 
-Photo Review is the main window: folders and albums on the left, the photos in the middle, the details of the chosen photo on the right. See [Photo Review](#photo-review).
+**Photos** is the main window: folders and albums on the left, the photos in the middle, the details of the chosen photo on the right. See [Photos: the main window](#photo-review).

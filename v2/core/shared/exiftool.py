@@ -129,10 +129,18 @@ def read_tags(paths: Sequence[Path]) -> list[dict[str, Any]]:
 
     One dict per path, in order; a file ExifTool cannot read gets {"SourceFile": path,
     "Error": text}. Raises EXTERNAL_FAILED only if ExifTool itself fails.
+    ExifTool says something about every file that is there, so no answer at all is a failure: it is asked once more
+    with a new process, then EXTERNAL_FAILED. Taken as "no tags", it would file a whole batch of photos as undated.
     """
     if not paths:
         return []
-    text, _ = _process().run([*READ_ARGS, *(str(p) for p in paths)])
+    args = [*READ_ARGS, *(str(p) for p in paths)]
+    text, _ = _process().run(args)
+    if not text.strip() and any(Path(p).is_file() for p in paths):
+        close()
+        text, _ = _process().run(args)
+        if not text.strip():
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, "ExifTool gave no answer about the files")
     rows = json.loads(text) if text.strip() else []
     by_path = {str(Path(r.get("SourceFile", ""))): r for r in rows}
     return [by_path.get(str(p), {"SourceFile": str(p), "Error": "not read"}) for p in paths]
@@ -148,8 +156,9 @@ def write_tags(path: Path, tags: dict[str, Any], *, keep_modified_time: bool = T
         if value is None:
             args.append(f"-{name}=")
         elif isinstance(value, (list, tuple)):
-            args.append(f"-{name}=")
-            args += [f"-{name}+={v}" for v in value]
+            # "=" for every item replaces the whole list. "-TAG=" followed by "-TAG+=" does not: ExifTool then adds
+            # to what the file holds, so a tag was written twice and a removed one stayed.
+            args += [f"-{name}={v}" for v in value] or [f"-{name}="]
         else:
             args.append(f"-{name}={value}")
     out, errors = _process().run([*args, str(path)])

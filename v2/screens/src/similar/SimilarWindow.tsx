@@ -9,7 +9,7 @@
  * sidebar stays on the left, "Similar photos" sits where the tabs are, the stacks take the middle and
  * the chosen stack takes the details column. Back to photos, × and Esc go back to the photos.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { photoStore } from "../state/photoStore";
 import { call } from "../api/client";
 import { Thumb } from "../components/Thumb";
@@ -21,7 +21,7 @@ import { useNotices } from "../state/notices";
 import { closenessWords } from "./words";
 import "./similar.css";
 import { BackToPhotos } from "../components/BackToPhotos";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
 const STATUS_WORDS: Record<GroupStatus, string> = { open: "To look at", kept_all: "Kept all", settled: "Settled" };
@@ -41,10 +41,10 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarg
   const [tab, setTab] = useState(start);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (topWindowOpen() || document.querySelector(".large-view")) return;
+      if (windowOver(".similar-pane")) return;
       const t = e.target as HTMLElement | null;
       if (!(t && (t.tagName === "INPUT" || t.tagName === "SELECT"))) e.stopPropagation(); // not the grid's keys
-      if (e.key === "Escape" && !document.querySelector(".compare-view")) onClose();
+      if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -107,9 +107,14 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
     [status, fail],
   );
 
+  const listed = useRef<unknown>(null);
   useEffect(() => {
-    setGroups(null);
-    setChosen(null);
+    // The same list read again (something changed elsewhere) keeps its place and the stack being looked at.
+    if (listed.current !== load) {
+      setGroups(null);
+      setChosen(null);
+    }
+    listed.current = load;
     void load(null);
   }, [load, refreshToken]);
 
@@ -125,10 +130,12 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
   );
 
   // The first stack is open from the start, so its photos show at once.
-  const first = groups?.[0]?.group_id ?? null;
+  const open = groups?.some((g) => g.group_id === chosen?.group_id) ? chosen!.group_id : (groups?.[0]?.group_id ?? null);
   useEffect(() => {
-    if (first !== null) void choose(first);
-  }, [first, choose]);
+    if (open !== null) void choose(open);
+    else if (groups) setChosen(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- groups: a list read again opens the stack again
+  }, [groups, choose]);
 
   // A few photos of each stack in the list (the first 40 stacks), to see which is which.
   const listKey = (groups ?? []).slice(0, 40).map((g) => g.group_id).join(",");
@@ -343,7 +350,7 @@ function LookAlikes({ seg, photoId, onOpenLarge }: { seg: ReactNode; photoId: nu
       {found === null ? (
         <p className="muted">Searching…</p>
       ) : found.length === 0 ? (
-        <p className="muted">Nothing looks like this photo{scope === "time_window" ? " among the shots taken around it" : ""}. A photo whose look-alike fingerprint is not made yet finds nothing until Find similar photos has run.</p>
+        <p className="muted">Nothing looks like this photo{scope === "time_window" ? " among the shots taken around it" : ""}. A photo the app has not compared yet finds nothing until Find similar photos has run (Utilities).</p>
       ) : (
         <div className="similar-strip wrap">
           {found.map((s) => (

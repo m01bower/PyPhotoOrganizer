@@ -10,8 +10,9 @@ import { GridEmpty } from "../../components/GridEmpty";
 import { NoticeArea, NoticeProvider } from "../../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../../test/fakeEngine";
 import { ImportWindow, type ImportView } from "../ImportWindow";
+import { InterruptedImport } from "../InterruptedImport";
 import { JustImportedBanner } from "../JustImportedNote";
-import { endingsWords, importOutcome, justImportedWords, originalsNote } from "../result";
+import { endingsWords, importOutcome, justImportedWords, originalsNote, moveWords, notYetWords } from "../result";
 import { yesThisFolder } from "../../test/folderConfirm";
 
 let engine: FakeEngine;
@@ -25,7 +26,7 @@ function source(root_id: number, name: string, extra: Partial<ImportSource> = {}
 function totals(extra: Partial<ImportTotals> = {}): ImportTotals {
   return {
     found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
-    filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0,
+    filtered: 0, skipped: 0, unpaired: 0, failed: 0, live_clips: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, dates_to_check_waiting: 0,
   iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0, ...extra,
   };
 }
@@ -34,7 +35,7 @@ function session(extra: Partial<ImportSession> = {}, t: Partial<ImportTotals> = 
   return {
     session_id: "s9", job_id: 9, source_root_id: 6, source_name: "Trip duplicates", started: "2026-12-17T02:04:00", finished: "2026-12-17T02:04:01",
     state: "finished", originals: "copy", review_before_archive: false, speed: "normal", skip_videos: false, totals: totals(t),
-    safe_to_delete_originals: true, originals_deleted: 0, album_id: null, recent_photo_ids: [], ...extra,
+    photos_all_copied: true, safe_to_delete_originals: true, left_out: { count: 0, names: [] }, originals_deleted: 0, originals_deleted_damaged: 0, originals_left: 0, album_id: null, recent_photo_ids: [], ...extra,
   };
 }
 
@@ -53,7 +54,7 @@ beforeEach(() => {
   engine.on("jobs/list_jobs", () => page([]));
   engine.on("imports/get_import_settings", () => ({ file_endings: ENDINGS, sidecar_extensions: [".xmp"], import_speed: "normal", skipped_folder_names: [] }));
   engine.on("copies/get_photo_filter_settings", () => ({ min_file_size: 51200 }));
-  engine.on("settings/get_features", () => [{ feature: "review_before_archive", on: false, name: "Review before archive", note: null }]);
+  engine.on("settings/get_features", () => [{ feature: "review_before_archive", on: false, name: "Wait for my approval", note: null }]);
   engine.on("imports/preview_import", (p) => {
     const n = (p.request as { sources: unknown[] }).sources.length;
     return { sources: [], straight_to_archive: 5 * n, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 5 * n };
@@ -66,13 +67,13 @@ afterEach(() => {
 
 function open(view: ImportView = "start") {
   const onShowPhotos = vi.fn();
-  render(
+  const { unmount } = render(
     <NoticeProvider>
       <ImportWindow initial={view} onClose={vi.fn()} onShowPhotos={onShowPhotos} onOpenUtilities={vi.fn()} />
       <NoticeArea />
     </NoticeProvider>,
   );
-  return { onShowPhotos };
+  return { onShowPhotos, unmount };
 }
 
 describe("an import reads only the folders picked", () => {
@@ -159,7 +160,7 @@ describe("what an import came to, in words", () => {
 
   it("new, already there and skipped", () => {
     const o = importOutcome([session({}, { found: 40, added: 12, already_in_archive: 25, filtered: 3 })], "succeeded", ENDINGS);
-    expect(o.text).toBe("12 new photos imported, 25 already in your archive, 3 skipped (too small to be photos).");
+    expect(o.text).toBe("12 new photos imported, 25 already in your archive, 3 left out (small pictures or icons, see What to skip).");
     expect(o.show).toBe("new");
   });
 
@@ -181,12 +182,66 @@ describe("the originals note", () => {
   it("is safe only when photos were found and the engine says every file has a checked copy", () => {
     expect(originalsNote([session({}, { found: 0 })])).toBe("nothing");
     expect(originalsNote([session({}, { found: 2, skipped: 2 })])).toBe("nothing");        // only files that are not photos
-    expect(originalsNote([session({ state: "running", finished: null, safe_to_delete_originals: false }, { found: 0 })])).toBe("not_yet");
+    expect(originalsNote([session({ state: "running", finished: null, photos_all_copied: false, safe_to_delete_originals: false }, { found: 0 })])).toBe("not_yet");
     expect(originalsNote([session({}, { found: 5, added: 5 })])).toBe("safe");
-    expect(originalsNote([session({ safe_to_delete_originals: false }, { found: 5, added: 4, failed: 1 })])).toBe("not_yet");
+    expect(originalsNote([session({ photos_all_copied: false, safe_to_delete_originals: false }, { found: 5, added: 4, failed: 1 })])).toBe("not_yet");
     // two sources, one of them empty: the photos of the other decide
     expect(originalsNote([session({}, { found: 5, added: 5 }), session({ session_id: "s10" }, { found: 0 })])).toBe("safe");
     expect(originalsNote([])).toBe("not_yet");
+  });
+
+  it("is not safe while photos wait for approval, and says why (CC-088)", () => {
+    const waits = [session({ state: "waiting_for_approval", photos_all_copied: false, safe_to_delete_originals: false }, { found: 5, waiting: 2, added: 3 })];
+    expect(originalsNote(waits)).toBe("not_yet");
+    expect(notYetWords(waits)).toBe("2 photos still wait for your approval.");
+    expect(notYetWords([session({ photos_all_copied: false, safe_to_delete_originals: false }, { found: 5, added: 3, rejected: 1, failed: 1 })]))
+      .toBe("1 photo was rejected, so it is not in the archive; 1 file had a problem.");
+  });
+
+  it("a file with no copy is never under a green line: it is named, and all of them can be seen (CC-091)", async () => {
+    const kept = session({ safe_to_delete_originals: false, left_out: { count: 7, names: ["tiny.jpg", "a.txt", "b.txt", "c.txt", "Thumbnails/"] } }, { found: 11, added: 4, filtered: 1, skipped: 5 });
+    engine.on("imports/list_import_sessions", () => page([kept]));
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("imports/list_left_out_files", () => ({
+      ...page([{ file_name: "tiny.jpg", original_folder: "/cards/one", why: "filtered" }, { file_name: "c2.txt", original_folder: "/cards/one", why: "not_photo" }]),
+      next_cursor: "",
+    }));
+    for (const view of ["history", "running"] as const) {
+      const { unmount } = open(view);
+      const words = await screen.findByText(/All your photos are copied/);
+      const note = words.closest(".iw-callout")!;
+      expect(note).toHaveTextContent("All your photos are copied. Before you delete this folder, keep these files, they have no copy: tiny.jpg, a.txt, b.txt, c.txt, Thumbnails/ and 2 more. See all 7");
+      expect(note).not.toHaveClass("green");
+      expect(screen.queryByText(/Safe to delete/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "See all 7" }));
+      expect(await screen.findByText("c2.txt")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("Move says exactly what was and was not removed (CC-091)", () => {
+    const move = (extra: Partial<ImportSession>, t = { found: 150, added: 137 }) => [session({ originals: "move", safe_to_delete_originals: false, ...extra }, t)];
+    expect(moveWords(move({ state: "interrupted", finished: null, originals_deleted: 137, originals_left: 13 }))).toBe(
+      "137 originals were already removed, each after its copy in the archive was checked. 13 files were not removed and are still where they were.");
+    expect(moveWords(move({ state: "running", finished: null, originals_left: 150 }))).toMatch(/^no original has been removed so far/);
+    expect(moveWords(move({ originals_deleted: 3, originals_deleted_damaged: 1 }))).toBe(
+      "3 originals were removed, each after its copy in the archive was checked. 1 of them was damaged already; the archive has an exact copy of it.");
+    expect(originalsNote(move({ originals_deleted: 150 }))).toBe("moved");
+    expect(originalsNote(move({ originals_deleted: 149, originals_left: 1 }))).toBe("move");          // not green: a file is still there
+    expect(originalsNote(move({ originals_deleted: 150, left_out: { count: 1, names: ["Old/"] } }))).toBe("move");
+  });
+
+  it("the question after an interrupted Move does not say nothing was deleted (CC-091)", async () => {
+    engine.on("jobs/list_jobs", () => page([job({ state: "interrupted" })]));
+    let s = session({ originals: "move", state: "interrupted", finished: null, originals_deleted: 137, originals_left: 13 });
+    engine.on("imports/list_import_sessions", () => page([s, session({ job_id: 1 })]));
+    const { unmount } = render(<NoticeProvider><InterruptedImport onShow={() => undefined} /></NoticeProvider>);
+    expect(await screen.findByText(/137 originals were already removed.*13 files were not removed.*Carry on goes on with the rest/)).toBeInTheDocument();
+    expect(screen.queryByText(/nothing is deleted/i)).not.toBeInTheDocument();
+    unmount();
+    s = session({ state: "interrupted", finished: null });
+    render(<NoticeProvider><InterruptedImport onShow={() => undefined} /></NoticeProvider>);
+    expect(await screen.findByText(/Nothing is deleted from your originals/)).toBeInTheDocument();
   });
 
   it("Import history leaves the note out for an import that found nothing", async () => {
@@ -195,6 +250,21 @@ describe("the originals note", () => {
     open("history");
     expect(await screen.findByText("Added to the archive")).toBeInTheDocument();
     expect(screen.queryByText(/Safe to delete the originals/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a folder the import passed over (CC-089)", () => {
+  it("Import anyway says how to import it, not that its type is unknown", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 2 })]));
+    engine.on("imports/list_import_files", () =>
+      page<ImportFile>([{
+        file_id: 1, session_id: "s1", file_name: ".thumbnails/", original_folder: "x", media_kind: null, file_size: 0, status: "Skipped", status_time: "",
+        photo_id: null, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: false, filter_reason: null, problem: null, can_try_again: false, went_to: null, exported: null,
+      }]));
+    open("history");
+    fireEvent.click(await screen.findByRole("button", { name: "Import anyway" }));
+    expect(await screen.findByText(/add this folder itself in New import/)).toBeInTheDocument();
+    expect(screen.queryByText(/not a type the app reads/)).not.toBeInTheDocument();
   });
 });
 
@@ -228,7 +298,7 @@ describe("the Running view once the import has ended", () => {
     engine.on("imports/list_import_sessions", () => page([session({}, { found: 2, already_in_archive: 2 })]));
     const file = (id: number, photo_id: number): ImportFile => ({
       file_id: id, session_id: "s9", file_name: `IMG_${id}.jpg`, original_folder: "x", media_kind: "photo", file_size: 1, status: "NotKept", status_time: "",
-      photo_id, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, went_to: null, exported: null,
+      photo_id, is_kept: false, keep_reason: null, own_date_score: null, already_in_archive: true, filter_reason: null, problem: null, can_try_again: false, went_to: null, exported: null,
     });
     engine.on("imports/list_import_files", () => page([file(1, 31), file(2, 32)]));
     const { onShowPhotos } = open("running");
@@ -289,7 +359,7 @@ describe("Just imported after a stopped import", () => {
       "Your last import, from Old drive, was stopped before any new photo came in.",
     );
     expect(justImportedWords([session({}, { found: 5, already_in_archive: 3, filtered: 2 })], ENDINGS)).toBe(
-      "Your last import added no new photos: of the 5 photos it found in Trip duplicates, 3 already in your archive, 2 skipped (too small to be photos).",
+      "Your last import added no new photos: of the 5 photos it found in Trip duplicates, 3 already in your archive, 2 left out (small pictures or icons, see What to skip).",
     );
   });
 });
@@ -305,5 +375,43 @@ describe("iPhone edits in the outcome (CC-058)", () => {
   it("points to Needs review when the iPhone and the operator changed the same thing", () => {
     const out = importOutcome([session({}, { found: 1, already_in_archive: 1, iphone_edits_to_check: 1 })], "succeeded", ENDINGS);
     expect(out.text).toContain("1 photo edited both on the iPhone and here: it waits for your choice in Needs review.");
+  });
+});
+
+describe("the end of an import (N1, N2, F6, CC-089)", () => {
+  it("says nothing of the outcome until the last counts are read", async () => {
+    let first = true;
+    engine.on("imports/list_import_sessions", () => {
+      const s = first ? session({ state: "running", finished: null }, { found: 27 }) : session({ state: "waiting_for_approval" }, { found: 27, live_clips: 2, waiting: 25 });
+      first = false;
+      return page([s]);
+    });
+    engine.on("jobs/list_jobs", () => page([job()]));
+    engine.on("jobs/get_job", () => job());
+    engine.on("filewriter/get_pending_writes_summary", () => ({ photos: 0, videos: 0, by_kind: {} }));
+    render(
+      <NoticeProvider>
+        <ImportWindow initial="running" onClose={vi.fn()} onShowPhotos={vi.fn()} onOpenUtilities={vi.fn()} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    await waitFor(() => expect(engine.callsTo("imports/list_import_sessions").length).toBeGreaterThan(0));
+    expect(screen.queryByText(/Nothing new imported/)).toBeNull();
+    const box = await screen.findByRole("status", { name: "What the import came to" }, { timeout: 4000 });
+    expect(box).toHaveTextContent("25 new photos waiting for your approval.");
+  });
+
+  it("a large import says its details wait for Run now; a Live Photo is one photo", async () => {
+    engine.on("imports/list_import_sessions", () => page([session({}, { found: 232, live_clips: 2, added: 230 })]));
+    engine.on("jobs/get_job", () => job());
+    engine.on("jobs/list_jobs", (p) => page(p.job_type === "write_to_files" ? [] : [job()]));
+    engine.on("filewriter/get_pending_writes_summary", () => ({ photos: 230, videos: 0, by_kind: {} }));
+    render(
+      <NoticeProvider>
+        <ImportWindow initial="running" onClose={vi.fn()} onShowPhotos={vi.fn()} onOpenUtilities={vi.fn()} />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText(/230 photos wait to get their details written into the files/)).toHaveTextContent("Run now");
+    expect(importOutcome([session({}, { found: 7, live_clips: 1, already_in_archive: 6 })], "succeeded", ENDINGS).text).toMatch(/^6 photos found .*all 6 are already in your archive/);
   });
 });

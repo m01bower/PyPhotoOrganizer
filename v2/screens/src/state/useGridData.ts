@@ -4,7 +4,7 @@
  * Without grouping there is one group with no heading.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { call, callAll } from "../api/client";
+import { call } from "../api/client";
 import type { Filter, GroupLevel, PhotoGroup, SortKey } from "../api/types";
 import { photoStore } from "./photoStore";
 
@@ -148,16 +148,12 @@ export function useGridData(filter: Filter | null, groupBy: GroupLevel[], newest
         if (!g.length || query.current.none) {
           await fetchPage("", [], gen);
         } else {
-          const res = await call("filters/list_photo_groups", { filter: f, group_by: g, newest_first: n, page_size: 1000 });
-          let items: PhotoGroup[] = res.groups.items;
-          if (res.groups.next_cursor) {
-            const rest = await callAll<"filters/list_photo_groups", PhotoGroup>("filters/list_photo_groups", {
-              filter: f,
-              group_by: g,
-              newest_first: n,
-              cursor: res.groups.next_cursor,
-            } as never);
-            items = items.concat(rest);
+          // Every page of the headings (a library photographed on more than 1,000 days has several).
+          let res = await call("filters/list_photo_groups", { filter: f, group_by: g, newest_first: n, page_size: 1000 });
+          const items: PhotoGroup[] = [...res.groups.items];
+          while (res.groups.next_cursor && gen === generation.current) {
+            res = await call("filters/list_photo_groups", { filter: f, group_by: g, newest_first: n, page_size: 1000, cursor: res.groups.next_cursor });
+            items.push(...res.groups.items);
           }
           if (gen !== generation.current) return;
           setTotal(res.photo_count);

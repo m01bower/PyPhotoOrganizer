@@ -228,6 +228,20 @@ describe("a smart album (frames 3 and 4)", () => {
     expect(await screen.findByText(/24 photos · inside Italy/)).toBeInTheDocument();
   });
 
+  it("says how many photos it leaves out because they are in Needs review, and shows them (CC-091)", async () => {
+    const asked: boolean[] = [];
+    engine.on("filters/get_review_counts", (p) => ((p.filter as { include_in_review?: boolean }).include_in_review ? { in_review: 0, waiting: 0 } : { in_review: 5, waiting: 0 }));
+    engine.on("filters/list_photos", (p) => {
+      asked.push(!!(p.filter as { include_in_review?: boolean } | null)?.include_in_review);
+      return { items: [], next_cursor: "", total: 0 };
+    });
+    tab({ kind: "album", id: 3 });
+    expect(await screen.findByText(/5 more are in Needs review\. A smart album leaves them out\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show them too" }));
+    await waitFor(() => expect(asked[asked.length - 1]).toBe(true));
+    await waitFor(() => expect(screen.queryByText(/more are in Needs review/)).toBeNull());
+  });
+
   it("changing a rule says 31 will match, 7 more than now; Save rules saves this album's rules", async () => {
     engine.on("albums/update_album", (p) => {
       rules.set(3, (p.changes as { rules: Filter }).rules);

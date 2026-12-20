@@ -47,7 +47,7 @@
 .bk-wontfit > svg { flex: none; margin-top: 2px; }
 
 /* Restore… */
-.modal.bk-restore { width: min(920px, 94vw); }
+.modal.bk-restore { width: min(920px, calc(var(--vw) * 94)); }
 .bk-restore .modal-body { display: flex; flex-direction: column; gap: 10px; }
 .bk-snapshots { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 .bk-snapshots table { width: 100%; border-collapse: collapse; }
@@ -75,7 +75,8 @@
 .bk-reminder .btn { flex: none; }
 
 /* "Where should your backup go?" (CC-077): big, plain, one question. */
-.modal.bk-where-window { width: min(720px, 94vw); }
+.modal.bk-where-window { width: min(720px, calc(var(--vw) * 94)); }
+.bk-where-window .modal-head strong, .bk-where-window .modal-head h2 { font-size: 26px; font-weight: 700; line-height: 1.25; }
 .bk-where { display: flex; flex-direction: column; gap: 14px; font-size: 16px; }
 .bk-where-why { margin: 0; font-size: 17px; }
 .bk-where-suggest, .bk-where-warn { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1.5px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); }

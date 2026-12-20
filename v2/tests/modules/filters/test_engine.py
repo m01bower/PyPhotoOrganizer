@@ -330,11 +330,26 @@ def test_tree_shapes(photos_db, ctx):
 
 def test_search_reads_phrases(photos_db, ctx):
     found_ = filters.find_photos(ctx, "best of spain 2020 beach")
-    assert [c["label"] for c in found_["chips"]] == ["Album: Best of Spain", "Taken in 2020", "Title, caption or tag: beach"]
+    assert [c["label"] for c in found_["chips"]] == ["Album: Best of Spain", "Taken in 2020", "Anywhere: beach"]
     assert [p["photo_id"] for p in found_["photos"]["items"]] == [1]
     s = filters.find_search_suggestions(ctx, "spa")["items"]
     assert ("Place: Spain", 2) in [(x["label"], x["count"]) for x in s]
     assert ("Album: Spain", 3) in [(x["label"], x["count"]) for x in s]
+
+
+def test_the_top_folders_every_photo_shares_find_nothing():
+    from core.filters import _plainwords
+    paths = [p.split("/") for p in ("/home/anna/Pictures/Italy", "/home/anna/Pictures/Anna at school")]
+    assert _plainwords.below_common(paths) == [["Italy"], ["Anna at school"]]
+    assert _plainwords.below_common([["", "home", "anna"]]) == [["anna"]]
+
+
+def test_a_folder_named_as_a_year_does_not_hide_the_year(photos_db, ctx):
+    runtime.db().write(lambda c: c.execute("INSERT INTO PhotoFolders (photo_id, folder_path, is_original, "
+                                           "added_timestamp) VALUES (2, 'D:/Sorted/2020', 0, '2022-01-01T00:00:00Z')"))
+    assert [c["label"] for c in filters.find_photos(ctx, "2020")["chips"]] == ["Taken in 2020"]
+    labels = [s["label"] for s in filters.find_search_suggestions(ctx, "2020")["items"]]
+    assert labels[0] == "Taken in 2020" and "Original folder: 2020" in labels
 
 
 def test_get_photo_details(photos_db, ctx):

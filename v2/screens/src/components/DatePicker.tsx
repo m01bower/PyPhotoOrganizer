@@ -126,10 +126,19 @@ export function DatePicker({ precision, value, onChange, near, label = "The date
   const last = lastYear();
   const limitNote = `Choose a year from ${FIRST_YEAR} to ${last}.`;
 
+  // Opened to type in (the D key): the date there is selected, so typing replaces it.
+  const replaceByTyping = useRef(!!autoFocus);
+  useEffect(() => {
+    if (!replaceByTyping.current) return;
+    replaceByTyping.current = false;
+    textBox.current?.select();
+  }, [text]);
+
   // The value changed from outside (a new photo, a reset): the text box and calendar follow it.
   useEffect(() => {
     if (value === (readDate(text)?.value ?? "")) return;
     setText(value);
+    if (document.activeElement === textBox.current) replaceByTyping.current = true;
     const s = spotOf(value);
     if (s) setCur(s);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -375,7 +384,7 @@ export function DatePicker({ precision, value, onChange, near, label = "The date
   }
 
   const seg = (
-    <div className="seg" role="group" aria-label="How exact">
+    <div className="seg dp-exact" role="group" aria-label="How exact">
       {(["day", "month", "year"] as const).map((p) => (
         <button
           key={p}

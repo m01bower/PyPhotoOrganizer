@@ -37,6 +37,7 @@ const photoFiles = require('./photofiles');
 const { appKey, macAppMenu } = require('./menu');
 const { recentCalls, hangWatch, HANG_MS } = require('./watchdog');
 const { singleInstance } = require('./single');
+const { APP_NAME, windowTitle } = require('./title');
 
 const argv = process.argv.slice(app.isPackaged ? 1 : 2);
 const isDev = !app.isPackaged;
@@ -268,13 +269,13 @@ async function start() {
     show: false,
     backgroundColor: '#1e1f22',
     autoHideMenuBar: true,
-    title: `PyPhotoOrganizer - ${dbPath}`,
+    title: APP_NAME,
     webPreferences: security.webPreferences(),
   });
-  // The title always names the open database (until the first-run chooser screen exists).
+  // The title is the app's name; which database is open is in Settings › Archive and disks and in the log.
   mainWindow.on('page-title-updated', (event, pageTitle) => {
     event.preventDefault();
-    mainWindow.setTitle(`${pageTitle || 'PyPhotoOrganizer'} - ${dbPath}`);
+    mainWindow.setTitle(windowTitle(pageTitle));
   });
   mainWindow.once('ready-to-show', () => {
     if (smokeTest) return;

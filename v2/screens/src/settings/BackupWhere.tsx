@@ -222,5 +222,5 @@ export function BackupWhereAtStart() {
     };
   }, []);
   if (!open) return null;
-  return <BackupWhereWindow onClose={() => setOpen(false)} then={() => window.dispatchEvent(new CustomEvent("pyphoto:backup-chosen"))} />;
+  return <BackupWhereWindow onClose={() => setOpen(false)} then={() => undefined} />;
 }

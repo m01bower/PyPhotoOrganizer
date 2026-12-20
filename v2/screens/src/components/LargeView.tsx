@@ -13,26 +13,32 @@ import {
   Calendar, ChevronLeft, ChevronRight, ExternalLink, Heart, Info, Pencil, RotateCw, SquarePlus, Trash2, TriangleAlert, Wand2,
   Printer, Type, X, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { call, photoImage } from "../api/client";
 import { CheckedOutBadge, Thumb } from "./Thumb";
 import { issueSeriousness, issueWords, sortIssues } from "../api/filters";
 import type { PhotoDetail } from "../api/types";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
+import { useAsk } from "../state/useAsk";
 import { Colours, DetailsPanel, Stars, runMenu, useQuickEdits } from "./DetailsPanel";
 import { photoDateWords } from "./IssuesBox";
 import { LevelBadge, RedX, waitingLevel } from "./PhotoCell";
-import { keepsOwnKeys, tookPrintKey, topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, tookPrintKey, windowOver } from "../state/keyScope";
 import { CloseButton } from "./CloseButton";
 import { VideoPlayer } from "./VideoPlayer";
 import { LiveBadge, LiveMotion } from "./livePhoto";
 import { MOTION_WITHOUT_PHOTO } from "./PhotoCell";
 import { openOwnWindow } from "../viewer/ownWindow";
+import { FitGhost, MoreMenu, useFitBar } from "./fitBar";
 import { useNotices } from "../state/notices";
+import { pageZoom } from "../state/pageZoom";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const STRIP_EACH_SIDE = 8;
+
+/** The bottom bar's buttons from the one used most to the one used least (they go behind More from the end). */
+export const LARGE_BY_USE = ["Delete", "Rotate", "Edit", "Title", "Correct date", "Add to album", "Quick Fix", "Information", "Print"];
 
 /** The issue button's words: the same headings as the Issues box, short. */
 const ISSUE_BUTTON: Record<string, string> = {
@@ -64,9 +70,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [details, setDetails] = useState(false);
-  const [datesToken, setDatesToken] = useState(0);
+  const datesAsk = useAsk(current);
   /** Enter: the details open with the cursor in the Title (CC-073). */
-  const [titleToken, setTitleToken] = useState(0);
+  const titleAsk = useAsk(current);
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -139,14 +145,14 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
   /** Enter: the details open with the cursor in the Title. */
   const askTitle = useCallback(() => {
     setDetails(true);
-    setTitleToken((t) => t + 1);
-  }, []);
+    titleAsk.ask();
+  }, [titleAsk]);
 
   /** D: the details open on the date choice (Another date in the Issues box, or Correct date). */
   const correctDate = useCallback(() => {
     setDetails(true);
-    setDatesToken((t) => t + 1);
-  }, []);
+    datesAsk.ask();
+  }, [datesAsk]);
 
   const del = useCallback(() => {
     onClose(current);
@@ -158,7 +164,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       // A window over the view (All file information, Print) has the keyboard.
-      if (topWindowOpen() || keepsOwnKeys(e) || document.querySelector(".modal-back") || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
+      if (windowOver(".large-view") || keepsOwnKeys(e) || (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"))) return;
       // A playing video keeps Space (play and pause) and the arrows (jump back and on) for itself; Esc still goes back.
       if (target?.tagName === "VIDEO" && (e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const ctrl = e.ctrlKey || e.metaKey;
@@ -207,7 +213,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
   };
   const onPointerMove = (e: PointerEvent) => {
     if (!drag.current) return;
-    setOffset({ x: drag.current.ox + e.clientX - drag.current.x, y: drag.current.oy + e.clientY - drag.current.y });
+    const z = pageZoom();
+    setOffset({ x: drag.current.ox + (e.clientX - drag.current.x) / z, y: drag.current.oy + (e.clientY - drag.current.y) / z });
   };
   const onPointerUp = () => {
     drag.current = null;
@@ -233,6 +240,27 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
           next: () => setCurrent(withIssue[(issueAt + 1) % withIssue.length]),
         };
 
+  // The bottom bar's buttons, in their places; those the window has no room for are behind More, least used last.
+  const tools: { name: string; icon: ReactNode; keys?: string; run: () => void; tip?: string; push?: boolean }[] = [
+    { name: "Quick Fix", icon: <Wand2 size={14} aria-hidden="true" />, run: () => void quickEdit("Quick Fix", one) },
+    { name: "Rotate", icon: <RotateCw size={14} aria-hidden="true" />, keys: "R", run: () => void quickEdit("Rotate", one) },
+    { name: "Edit", icon: <Pencil size={14} aria-hidden="true" />, keys: "E", run: () => thenMenu("review.edit") },
+    { name: "Title", icon: <Type size={14} aria-hidden="true" />, keys: "Enter", run: askTitle, push: true },
+    ...(onFileInfo ? [{ name: "Information", icon: <Info size={14} aria-hidden="true" />, keys: "I", run: () => onFileInfo(current), tip: "All file information: every field in the photo's file" }] : []),
+    ...(onPrint ? [{ name: "Print", icon: <Printer size={14} aria-hidden="true" />, keys: "Ctrl+P", run: () => onPrint(current) }] : []),
+    { name: "Correct date", icon: <Calendar size={14} aria-hidden="true" />, keys: "D", run: correctDate },
+    { name: "Add to album", icon: <SquarePlus size={14} aria-hidden="true" />, run: () => thenMenu("albums.add") },
+    { name: "Delete", icon: <Trash2 size={14} aria-hidden="true" />, keys: "Del", run: del },
+  ];
+  const fit = useFitBar(LARGE_BY_USE.filter((n) => tools.some((t) => t.name === n)));
+  const face = (t: (typeof tools)[number]) => (
+    <>
+      {t.icon} {t.name} {t.keys && <span className="kbd">{t.keys}</span>}
+    </>
+  );
+  const inBar = tools.filter((t) => !fit.hidden.includes(t.name));
+  const pushed = inBar.find((t) => tools.indexOf(t) >= tools.findIndex((x) => x.push))?.name; // the right-hand half starts here
+
   return (
     <div className="large-view" role="dialog" aria-label="Large photo view" aria-modal="true">
       <div className="large-top">
@@ -242,7 +270,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
         <strong className={`large-name${detail?.title ? " large-title" : ""}`} title={detail?.title ? `${detail.title} (${photo?.file_name ?? ""})` : photo?.file_name}>
           {name}
         </strong>
-        <span className="muted">
+        <span className="muted large-when">
           {photoDateWords(photo)}
           {place ? ` · ${place}` : ""}
         </span>
@@ -270,7 +298,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
         </span>
         {clip !== null && (
           <button className="btn live-button" aria-pressed={moving} onClick={() => setMoving((m) => !m)}
-                  title="Play the Live Photo's movement" aria-label="LIVE: play the movement">
+                  title={moving ? "Click to stop the movement" : "Live Photo: click to see it move"} aria-label="LIVE: play the movement">
             <LiveBadge big />
           </button>
         )}
@@ -366,8 +394,8 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
             onChanged={onChanged}
             issueNav={issueNav}
             inLarge
-            datesToken={datesToken}
-            titleToken={titleToken}
+            datesAsk={datesAsk}
+            titleAsk={titleAsk}
           />
         )}
       </div>
@@ -395,38 +423,15 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
           <X size={13} aria-hidden="true" /> Red X <span className="kbd">X</span>
         </button>
         <span className="bar-sep" />
-        <button className="btn ghost" onClick={() => void quickEdit("Quick Fix", one)}>
-          <Wand2 size={14} aria-hidden="true" /> Quick Fix
-        </button>
-        <button className="btn ghost" onClick={() => void quickEdit("Rotate", one)}>
-          <RotateCw size={14} aria-hidden="true" /> Rotate <span className="kbd">R</span>
-        </button>
-        <button className="btn ghost" onClick={() => thenMenu("review.edit")}>
-          <Pencil size={14} aria-hidden="true" /> Edit <span className="kbd">E</span>
-        </button>
-        <span className="spacer" />
-        <button className="btn ghost" onClick={askTitle}>
-          <Type size={14} aria-hidden="true" /> Title <span className="kbd">Enter</span>
-        </button>
-        {onFileInfo && (
-          <button className="btn ghost" onClick={() => onFileInfo(current)} title="All file information: every field in the photo's file">
-            <Info size={14} aria-hidden="true" /> Information <span className="kbd">I</span>
-          </button>
-        )}
-        {onPrint && (
-          <button className="btn ghost" onClick={() => onPrint(current)}>
-            <Printer size={14} aria-hidden="true" /> Print <span className="kbd">Ctrl+P</span>
-          </button>
-        )}
-        <button className="btn ghost" onClick={correctDate}>
-          <Calendar size={14} aria-hidden="true" /> Correct date <span className="kbd">D</span>
-        </button>
-        <button className="btn ghost" onClick={() => thenMenu("albums.add")}>
-          <SquarePlus size={14} aria-hidden="true" /> Add to album
-        </button>
-        <button className="btn ghost" onClick={del}>
-          <Trash2 size={14} aria-hidden="true" /> Delete <span className="kbd">Del</span>
-        </button>
+        <FitGhost ghostRef={fit.ghostRef} className="btn ghost" items={tools.map((t) => ({ name: t.name, face: face(t) }))} />
+        <div className="large-tools" ref={fit.rowRef}>
+          {inBar.map((t) => (
+            <button key={t.name} className={`btn ghost${t.name === pushed ? " push" : ""}`} title={t.tip} onClick={t.run}>
+              {face(t)}
+            </button>
+          ))}
+          <MoreMenu className="btn ghost" items={fit.hidden.map((n) => tools.find((t) => t.name === n)!)} />
+        </div>
       </div>
     </div>
   );

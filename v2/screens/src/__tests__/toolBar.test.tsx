@@ -4,7 +4,7 @@
  * the right panel has no Quick edits any more.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { HIDDEN_WORDS, SHOWN_WORDS, TOOL_BAR_KEY } from "../components/ToolBar";
 import { CHANGEABLE } from "../help/keys";
@@ -115,5 +115,61 @@ describe("Settings › Appearance", () => {
     fireEvent.click(sw);
     expect(sw).toHaveAttribute("aria-checked", "false");
     expect(readShowToolBar()).toBe(false);
+  });
+});
+
+describe("a tool bar narrower than its tools", () => {
+  it("keeps one row: the least used tools are in the More menu and work from there", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("photo-toolbar-tools") ? 640 : 0;
+    });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 30, width: this.dataset.fit ? 100 : 0, height: 30, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      await start();
+      const row = document.querySelector(".photo-toolbar-tools") as HTMLElement;
+      await waitFor(() => expect(within(row).getByRole("button", { name: /More/ })).toBeInTheDocument());
+      expect(within(row).queryByRole("button", { name: /Underwater fix$/ })).toBeNull();
+      expect(within(row).getByRole("button", { name: /Rotate$/ })).toBeInTheDocument();
+      fireEvent.click(cell(1));
+      fireEvent.click(within(row).getByRole("button", { name: /More/ }));
+      const items = within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem");
+      expect(items.at(-1)).toHaveTextContent("Underwater fix"); // least used last
+      fireEvent.click(within(screen.getByRole("menu", { name: "More" })).getByRole("menuitem", { name: /Quick Fix/ }));
+      await waitFor(() => expect(engine.callsTo("edits/add_edit")).toHaveLength(1));
+      expect(screen.queryByRole("menu", { name: "More" })).toBeNull();
+    } finally {
+      width.mockRestore();
+      rect.mockRestore();
+    }
+  });
+});
+
+describe("the large view's bottom bar in a narrow window", () => {
+  it("keeps Delete and Rotate in sight and puts the buttons used least behind More", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("large-tools") ? 640 : 0;
+    });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 30, width: this.dataset.fit ? 100 : 0, height: 30, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      await start();
+      fireEvent.doubleClick(cell(1));
+      const view = await waitFor(() => {
+        const v = document.querySelector<HTMLElement>(".large-bottom");
+        expect(v).not.toBeNull();
+        return v!;
+      });
+      expect(within(view).getByRole("button", { name: /^Delete/ })).toBeInTheDocument();
+      expect(within(view).getByRole("button", { name: /^Rotate/ })).toBeInTheDocument();
+      expect(within(view).queryByRole("button", { name: /^Print/ })).toBeNull();
+      fireEvent.click(within(view).getByRole("button", { name: "More" }));
+      expect(within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").at(-1)).toHaveTextContent("Print");
+    } finally {
+      width.mockRestore();
+      rect.mockRestore();
+    }
   });
 });

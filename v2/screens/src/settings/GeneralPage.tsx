@@ -3,22 +3,55 @@
  * names are made, Rotate the pixels, whose photos the archive keeps, and the two "Behaving like
  * today's app" album settings. Every value is the engine's (settings, archive), saved as changed.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { call } from "../api/client";
 import type { ArchiveSettings, ArchiveSettingsChange, FilenameTemplate } from "../api/types";
 import { PeopleWindow } from "../people/PeopleWindow";
 import { usePeople } from "../people/people";
-import { useNotices } from "../state/notices";
 import { NAME_TEMPLATES } from "../utilities/panes";
 import { ConverterHelp, converterWords, useVideoConverter } from "../components/VideoConverterHelp";
 import { Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
 
 export const FOLDER_TEMPLATES: [string, string][] = [
-  ["{YYYY}/{MM}/{DD}", "Year / month / day (2019/06/16)"],
-  ["{YYYY}/{MM}-{month_sname}/{DD}", "Year / month and name / day (2019/06-Jun/16)"],
-  ["{YYYY}/{MM}", "Year / month (2019/06)"],
-  ["{YYYY}", "Year only (2019)"],
+  ["{YYYY}/{MM}/{DD}", "Year, month and day"],
+  ["{YYYY}/{MM}-{month_sname}/{DD}", "Year, month with its name, and day"],
+  ["{YYYY}/{MM}", "Year and month"],
+  ["{YYYY}", "Year only"],
 ];
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** The folders a photo taken on `day` goes into: "2026 / 12 / 19". */
+export function folderExample(template: string, day: Date): string {
+  const part: Record<string, string> = {
+    YYYY: String(day.getFullYear()),
+    MM: two(day.getMonth() + 1),
+    DD: two(day.getDate()),
+    month_name: day.toLocaleDateString("en-GB", { month: "long" }),
+    month_sname: day.toLocaleDateString("en-GB", { month: "short" }),
+    day_name: day.toLocaleDateString("en-GB", { weekday: "long" }),
+  };
+  return template.replace(/\{(\w+)\}/g, (all, k: string) => part[k] ?? all).split("/").join(" / ");
+}
+
+/** A photo's file name under one of the offered choices: "2026-12-19-154501.jpg". */
+export function nameExample(template: string, at: Date): string {
+  const part: Record<string, string> = {
+    year: String(at.getFullYear()), month: two(at.getMonth() + 1), day: two(at.getDate()),
+    hour: two(at.getHours()), minute: two(at.getMinutes()), second: two(at.getSeconds()), original_name: "IMG_4021",
+  };
+  return `${template.replace(/\{(\w+)\}/g, (all, k: string) => part[k] ?? all)}.jpg`;
+}
+
+/** A choice: what it is, and what it makes of a photo taken today. */
+function Choice({ words, example }: { words: string; example: string }) {
+  return (
+    <span>
+      {words} <span className="muted">· a photo taken now: </span>
+      <strong className="st-example">{example}</strong>
+    </span>
+  );
+}
 
 export function useArchiveSettings() {
   const s = useSetting<ArchiveSettings>(() => call("settings/get_archive_settings", {}), "Reading the settings");
@@ -27,7 +60,6 @@ export function useArchiveSettings() {
 }
 
 export function GeneralPage() {
-  const { notify } = useNotices();
   const { settings, change } = useArchiveSettings();
   const names = useSetting<FilenameTemplate>(() => call("archive/get_filename_template", {}), "Reading the name template");
   const { people } = usePeople();
@@ -36,6 +68,9 @@ export function GeneralPage() {
 
   const folder = settings?.organization_template ?? "";
   const ownFolder = !!settings && !FOLDER_TEMPLATES.some(([t]) => t === folder);
+  /** The operator asked to write a pattern of their own; until then the pattern boxes stay out of sight. */
+  const [writing, setWriting] = useState({ folder: false, name: false });
+  const now = new Date();
   const name = names.value?.template ?? "";
   const ownName = !!names.value && !NAME_TEMPLATES.some((t) => t.template === name);
   return (
@@ -44,13 +79,21 @@ export function GeneralPage() {
         <Radios<string>
           name="folders"
           label="Archive folders"
-          value={ownFolder ? "own" : folder}
-          options={[...FOLDER_TEMPLATES.map(([t, w]) => [t, w] as [string, string]), ["own", "Your own pattern"]]}
-          onPick={(t) => (t === "own" ? notify("Type your own pattern below, such as {YYYY}/{MM}-{month_name}.") : void change({ organization_template: t }))}
+          value={ownFolder || writing.folder ? "own" : folder}
+          options={[
+            ...FOLDER_TEMPLATES.map(([t, w]) => [t, <Choice words={w} example={folderExample(t, now)} />] as [string, ReactNode]),
+            ["own", ownFolder ? <Choice words="Your own pattern" example={folderExample(folder, now)} /> : "Your own pattern…"],
+          ]}
+          onPick={(t) => {
+            setWriting((w) => ({ ...w, folder: t === "own" }));
+            if (t !== "own") void change({ organization_template: t });
+          }}
         />
-        <Row label="Pattern" note="{YYYY} year, {MM} month, {DD} day, {month_name} June, {month_sname} Jun, {day_name} Sunday.">
-          <SaveOnBlur wide label="Folder pattern" value={folder} onSave={(t) => void change({ organization_template: t })} />
-        </Row>
+        {(ownFolder || writing.folder) && (
+          <Row label="Your own pattern" note="Write / between folders. {YYYY} is the year, {MM} the month, {DD} the day, {month_name} June, {month_sname} Jun, {day_name} Sunday.">
+            <SaveOnBlur wide label="Folder pattern" value={folder} onSave={(t) => void change({ organization_template: t })} />
+          </Row>
+        )}
       </Section>
       <Section
         title="File names"
@@ -59,25 +102,31 @@ export function GeneralPage() {
         <Radios<string>
           name="names"
           label="File names"
-          value={ownName ? "own" : name}
-          options={[...NAME_TEMPLATES.map((t) => [t.template, t.words] as [string, string]), ["own", "Your own pattern"]]}
-          onPick={(t) =>
-            t === "own" ? notify("Type your own pattern below, such as {year}{month}{day}_{original_name}.") : void names.save(() => call("archive/set_filename_template", { template: t }), "Changing the file names")
-          }
+          value={ownName || writing.name ? "own" : name}
+          options={[
+            ...NAME_TEMPLATES.map((t) => [t.template, <Choice words={t.words} example={nameExample(t.template, now)} />] as [string, ReactNode]),
+            ["own", ownName ? "Your own pattern" : "Your own pattern…"],
+          ]}
+          onPick={(t) => {
+            setWriting((w) => ({ ...w, name: t === "own" }));
+            if (t !== "own") void names.save(() => call("archive/set_filename_template", { template: t }), "Changing the file names");
+          }}
         />
-        <Row label="Pattern" note={names.value ? `Placeholders: ${names.value.placeholders.map((p) => `{${p}}`).join(" ")}` : undefined}>
-          <SaveOnBlur wide label="File name pattern" value={name} onSave={(t) => void names.save(() => call("archive/set_filename_template", { template: t }), "Changing the file names")} />
-        </Row>
+        {(ownName || writing.name) && (
+          <Row label="Your own pattern" note={names.value ? `The app fills in the parts in braces: ${names.value.placeholders.map((p) => `{${p}}`).join(" ")}` : undefined}>
+            <SaveOnBlur wide label="File name pattern" value={name} onSave={(t) => void names.save(() => call("archive/set_filename_template", { template: t }), "Changing the file names")} />
+          </Row>
+        )}
       </Section>
       <Section title="Turning photos">
         <SwitchLine
           on={settings?.rotate_pixels ?? false}
           label="Turn the picture itself"
-          note="When on, a quarter turn rewrites the picture losslessly instead of only setting its orientation flag, for apps that ignore the flag."
+          note="Usually the app only notes in the file which way is up. Turn this on if another program still shows your photos on their side: the picture itself is turned, with no loss of quality."
           onToggle={() => settings && void change({ rotate_pixels: !settings.rotate_pixels })}
         />
       </Section>
-      <Section title="Videos" note="Newer iPhone videos (HEVC), AVI and WMV are converted while they play, by ffmpeg on this computer. Your video files are never changed.">
+      <Section title="Videos" note="Newer iPhone videos, AVI and WMV are converted while they play, by ffmpeg, a free video tool on this computer. Your video files are never changed.">
         <Row label="Video converter">
           <span data-state={video.converter?.state ?? "asking"}>{video.converter ? converterWords(video.converter) : "Checking…"}</span>
           <ConverterHelp converter={video.converter} onRecheck={() => void video.recheck()} />

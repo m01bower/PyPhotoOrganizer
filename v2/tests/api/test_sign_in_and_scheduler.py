@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 import core.albumexport.service as albumexport
@@ -73,6 +74,26 @@ def test_engine_runs_the_scheduler_and_stops_it(tmp_path):
         if proc.stdout:
             proc.stdout.close()
     assert _heartbeat(db_path)[0] is None          # stopped with the engine
+
+
+@pytest.mark.parametrize("step", ["build_app", "runtime.start_catch_ups"])
+def test_a_stop_during_start_up_is_a_clean_stop(tmp_path, step):
+    """SIGTERM between the scheduler's start and serving: the heartbeat is cleared, exit code 0."""
+    db_path = tmp_path / "early.db"
+    create_database(db_path).close()
+    code = f"""
+import os, signal, sys
+import api.__main__ as entry
+real = entry.{step}
+def stopped_here(*a, **k):
+    os.kill(os.getpid(), signal.SIGTERM)
+    return real(*a, **k)
+entry.{step} = stopped_here
+sys.exit(entry.main(["--db", {str(db_path)!r}, "--standins", "all"]))
+"""
+    done = subprocess.run([sys.executable, "-c", code], cwd=V2, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert _heartbeat(db_path)[0] is None
 
 
 def test_engine_knows_its_own_address_for_the_google_return(tmp_path, monkeypatch, capsys):

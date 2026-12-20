@@ -57,17 +57,18 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
     }
     try {
       const jobId = await call("migration/start_migration", { old_database: place.trim() });
+      notify("Moving over started.", "info", undefined, { final: "moving over again replaces what this one brought in." });
       const job = await waitForJob(jobId, 1000, setProgress);
       setReport({ report: await call("migration/get_migration_report", { job_id: jobId }), job });
     } catch (e) {
-      fail(e, "Migrating");
+      fail(e, "Moving over");
       setProgress(null);
     }
   };
 
   return (
     <Modal
-      title="Migrate from PyPhotoOrganizer 2.x"
+      title="Move over from PyPhotoOrganizer 2.x"
       className="migration-window"
       onClose={onClose}
       back
@@ -76,7 +77,7 @@ export function MigrationWindow({ onClose }: { onClose: () => void }) {
           <span className="muted small">
             {busy
               ? progressText(progress)
-              : "Today's database and the archive files are only read. A new migration replaces the last one."}
+              : "Today's database and the archive files are only read. Moving over again replaces the last one."}
           </span>
           <span className="spacer" />
           <button className="btn" onClick={onClose}>

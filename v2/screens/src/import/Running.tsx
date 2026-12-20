@@ -1,10 +1,10 @@
 /**
  * Running (Spec 7, Import window): a progress bar, the steps in plain words, eight totals and the
- * photos just copied. Pause, and Stop, which asks first. A note says not to delete the originals
- * until every file has a copy (Copy), and turns green when it is safe.
+ * photos just copied. Pause, and Stop, which asks first. A note says what may be done with the
+ * originals (OriginalsNote.tsx).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, CircleCheck, LoaderCircle, TriangleExclamationPoint } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import { call, photoImage } from "../api/client";
 import type { Filter, ImportSession, ImportTotals, JobStatus } from "../api/types";
 import { makeFilter } from "../api/filters";
@@ -13,8 +13,9 @@ import { photoStore } from "../state/photoStore";
 import { useNotices } from "../state/notices";
 import { usePhotoSummaries } from "./engine";
 import { IMPORT_STEPS, importProgress, isActive, type ImportProgress } from "./progress";
-import { alreadyFilter, importOutcome, lookedFor, originalsNote } from "./result";
-import { clockWords, plural } from "./words";
+import { allEnded, alreadyFilter, mediaOf, datesToCheckFilter, importOutcome, lookedFor, } from "./result";
+import { OriginalsNote, originalsStay } from "./OriginalsNote";
+import { IMPORT_FINAL, clockWords, plural } from "./words";
 
 const SESSION_POLL_MS = 2000;
 
@@ -30,15 +31,28 @@ interface Props {
 export function sumTotals(sessions: ImportSession[]): ImportTotals {
   const zero: ImportTotals = {
     found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
-    filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0,
+    filtered: 0, skipped: 0, unpaired: 0, failed: 0, live_clips: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, dates_to_check_waiting: 0,
   iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0,
   };
   for (const s of sessions) for (const k of Object.keys(zero) as (keyof ImportTotals)[]) zero[k] += s.totals[k];
   return zero;
 }
 
+/** Photos whose changes wait for Run now; 0 while they are being written, or when it cannot be read. */
+async function pendingWrites(): Promise<number> {
+  try {
+    const jobs = await call("jobs/list_jobs", { job_type: "write_to_files", page_size: 1 });
+    if (jobs.items[0] && ["queued", "running"].includes(jobs.items[0].state)) return 0;
+    return (await call("filewriter/get_pending_writes_summary", {})).photos;
+  } catch {
+    return 0;
+  }
+}
+
 export function sessionFilter(ids: string[]): Filter {
-  return makeFilter([{ type: "rule", kind: "import_session", session_ids: ids }]);
+  // every photo the import brought in, those whose dates still wait in Needs review or Spot-check too (CC-015):
+  // without it 1,100 new photos showed as 1,095, with no word about the rest
+  return { ...makeFilter([{ type: "rule", kind: "import_session", session_ids: ids }]), include_in_review: true };
 }
 
 interface Sample {
@@ -80,9 +94,9 @@ function stepDetail(i: number, state: string, t: ImportTotals, sources: number, 
         ? `${t.already_in_archive.toLocaleString()} already in the archive, ${t.copies_in_import.toLocaleString()} twice in this import`
         : s.detail;
     case "Grouping copies":
-      return reviewOn ? (t.similar_shots ? `${plural(t.similar_shots, "group")} of similar shots, because Review first is on` : "Similar shots too, because Review first is on") : s.detail;
+      return reviewOn ? (t.similar_shots ? `${plural(t.similar_shots, "group")} of similar shots, because they wait for your approval` : "Similar shots too, because they wait for your approval") : s.detail;
     case "Judging dates":
-      return t.dates_to_check ? `${t.dates_to_check.toLocaleString()} doubtful so far` : s.detail;
+      return t.dates_to_check + t.dates_to_check_waiting ? `${(t.dates_to_check + t.dates_to_check_waiting).toLocaleString()} to check` : s.detail;
     default:
       return s.detail;
   }
@@ -102,6 +116,9 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
     void lookedFor().then(setEndings);
   }, []);
 
+  // The job may end before its sessions' last counts are read: until then nothing is said about what it came to.
+  const settled = job?.state === "interrupted" || allEnded(sessions);
+
   const loadSessions = useCallback(async () => {
     if (!job) return;
     try {
@@ -114,10 +131,21 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
 
   useEffect(() => {
     void loadSessions();
-    if (!active) return;
+    if (!active && settled) return;
     const timer = setInterval(() => void loadSessions(), SESSION_POLL_MS);
     return () => clearInterval(timer);
-  }, [loadSessions, active, job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loadSessions, active, settled, job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A large import is not written into its files at once: Run now or the schedule does it (Spec 3, CC-089).
+  const [later, setLater] = useState(0);
+  useEffect(() => {
+    if (active || !settled) return setLater(0);
+    let live = true;
+    void pendingWrites().then((n) => live && setLater(n));
+    return () => {
+      live = false;
+    };
+  }, [active, settled, job?.job_id]);
 
   const recent = sessions.flatMap((s) => s.recent_photo_ids).slice(0, 12);
   usePhotoSummaries(recent);
@@ -154,11 +182,8 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
   const reviewOn = sessions.some((s) => s.review_before_archive);
   const straight = sessions.filter((s) => !s.review_before_archive && s.totals.added);
   const held = sessions.filter((s) => s.review_before_archive);
-  const moving = sessions.some((s) => s.originals === "move");
-  const note = originalsNote(sessions);
-  const safe = note === "safe";
   const sessionIds = sessions.map((s) => s.session_id);
-  const ended = !active && sessions.length > 0 && ["succeeded", "cancelled", "failed"].includes(job.state);
+  const ended = !active && allEnded(sessions) && ["succeeded", "cancelled", "failed"].includes(job.state);
   const outcome = ended ? importOutcome(sessions, job.state, endings) : null;
   const showAlready = () =>
     void alreadyFilter(sessionIds).then((f) => (f ? onShowPhotos(f, "Already in your archive") : notify("Those photos are no longer in the archive.", "info")));
@@ -166,6 +191,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
   const pause = async () => {
     try {
       onJob(job.state === "paused" || job.state === "interrupted" ? await call("jobs/resume_job", { job_id: job.job_id }) : await call("jobs/pause_job", { job_id: job.job_id }));
+      if (job.state === "interrupted") notify("The import carries on.", "info", undefined, { final: IMPORT_FINAL });
     } catch (e) {
       fail(e, job.state === "paused" ? "Resume" : "Pause");
     }
@@ -181,7 +207,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
     }
   };
 
-  const media = totals.found - totals.skipped - totals.unpaired;
+  const media = mediaOf(totals);
   const title = active
     ? `${job.state === "paused" ? "Paused" : job.state === "interrupted" ? "Interrupted" : "Importing"}${media > 0 ? ` ${plural(media, "photo")}` : ""}`
     : job.state === "succeeded"
@@ -191,14 +217,14 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
         : "The import did not finish";
 
   const boxes: { n: number; title: string; note: string; tone?: string; go?: () => void; goWords?: string }[] = [
-    { n: totals.added, title: "Added to the archive", note: straight.length ? `From ${names(straight)}, by date` : "Filed by date", tone: "green", go: () => onShowPhotos(sessionFilter(sessionIds), "This import"), goWords: "Show in Photo Review" },
-    { n: totals.waiting, title: "Waiting for approval", note: held.length ? `From ${names(held)}, in staging` : "In staging, from sources with Review first", tone: "orange", go: onWaiting, goWords: "Open" },
+    { n: totals.added, title: "Added to the archive", note: straight.length ? `From ${names(straight)}, by date` : "Filed by date", tone: "green", go: () => onShowPhotos(sessionFilter(sessionIds), "This import"), goWords: "Show in Photos" },
+    { n: totals.waiting, title: "Waiting for approval", note: held.length ? `From ${names(held)}, kept aside` : "From sources with Wait for my approval ticked", tone: "orange", go: onWaiting, goWords: "Open" },
     { n: totals.already_in_archive, title: "Already in the archive", note: "Not copied again; new details added" },
     { n: totals.copies_in_import, title: "Copies in this import", note: "The best copy of each kept" },
     { n: totals.similar_shots, title: "Similar shots", note: held.length ? `Groups in ${names(held)} to pick from` : "Groups to pick from", tone: "accent" },
     { n: totals.looks_like_archived, title: "Looks like one in the archive", note: held.length ? `In ${names(held)}: you decide` : "You decide", tone: "accent" },
-    { n: totals.skipped + totals.filtered + totals.unpaired, title: "Skipped", note: totals.filtered ? `Not photos: ${plural(totals.filtered, "small icon file")} and the like` : "Not photos, or too small to be one" },
-    { n: totals.failed, title: "Problems", note: "Files that could not be read", tone: totals.failed ? "red" : undefined },
+    { n: totals.skipped + totals.filtered + totals.unpaired, title: "Skipped", note: totals.filtered ? `${plural(totals.filtered, "picture")} left out by What to skip; see Import history` : "Not photos, or too small to be one" },
+    { n: totals.failed, title: "Problems", note: "Files that could not be read, or are damaged; see Import history", tone: totals.failed ? "red" : undefined },
   ];
 
   return (
@@ -249,6 +275,13 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
               Show them
             </button>
           )}
+        </div>
+      )}
+      {outcome && later > 0 && (
+        <div className="iw-outcome info" role="status" aria-label="Writing into the files">
+          <span>
+            {plural(later, "photo")} {later === 1 ? "waits" : "wait"} to get {later === 1 ? "its" : "their"} details written into the {later === 1 ? "file" : "files"}. Your photos are safe and you can use them now. To write them: Utilities, Write changes to files, Run now.
+          </span>
         </div>
       )}
       {job.state === "cancelling" && (
@@ -313,7 +346,14 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
             <div className="box-head">
               <span className="box-toggle">Just copied</span>
               <span className="spacer" />
-              {totals.dates_to_check > 0 && <span className="muted small">Dates to check so far: {totals.dates_to_check.toLocaleString()}, shown in Needs review</span>}
+              {totals.dates_to_check > 0 && (
+                <span className="muted small">
+                  Dates to check{active ? " so far" : ""}: {totals.dates_to_check.toLocaleString()}, in Needs review{" "}
+                  <button className="link" onClick={() => onShowPhotos(datesToCheckFilter(sessionIds), "Dates to check, this import")}>
+                    Show them
+                  </button>
+                </span>
+              )}
             </div>
             <div className="iw-strip">
               {recent.length === 0 && <span className="muted small">Photos show here as they are copied.</span>}
@@ -328,21 +368,8 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
               })}
             </div>
           </div>
-          {moving ? (
-            <div className={`iw-callout ${safe ? "green" : "amber"}`}>
-              <strong>Move:</strong> each original is deleted only after its copy is read back and matches, and only once the whole import has finished.
-              {sessions.some((s) => s.originals_deleted) ? ` ${plural(sessions.reduce((n, s) => n + s.originals_deleted, 0), "original")} deleted so far.` : ""}
-            </div>
-          ) : note === "nothing" ? null : safe ? (
-            <div className="iw-callout green">
-              <CircleCheck size={16} aria-hidden="true" /> <span><strong>Safe to delete the originals.</strong> Every file from this import has a copy in the archive or in staging.</span>
-            </div>
-          ) : (
-            <div className="iw-callout amber">
-              <TriangleExclamationPoint size={16} aria-hidden="true" /> <span><strong>Don't delete the originals yet.</strong> Once every file has a copy in the archive or staging, this turns green and says so.</span>
-            </div>
-          )}
-          {active && <p className="muted small">You can close this window and keep working in Photo Review. The import carries on; Import › Import… shows how far it is.</p>}
+          <OriginalsNote sessions={sessions} />
+          {active && <p className="muted small">You can close this window and keep working in Photos. The import carries on; the Import tab shows how far it is.</p>}
           {job.state === "failed" && job.errors.length > 0 && (
             <ul className="iw-error">
               {job.errors.slice(0, 5).map((e, i) => (
@@ -369,7 +396,7 @@ export function Running({ job, onJob, onNewImport, onWaiting, onHistory, onShowP
             </>
           }
         >
-          <p>It stops within a few seconds, once the files in hand are done. Everything already copied stays, nothing is left half-copied, and nothing is deleted from your originals.</p>
+          <p>It stops within a few seconds, once the files in hand are done. Everything already copied stays, and nothing is left half-copied. {originalsStay(sessions)}</p>
           <p className="muted">To carry on later instead, use Pause.</p>
         </Modal>
       )}

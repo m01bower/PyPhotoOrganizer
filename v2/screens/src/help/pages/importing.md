@@ -13,7 +13,7 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
 - **Copy or Move:** what happens to the files you import from. See [Copy or Move: your originals](#copy-or-move).
 - **Speed:** **Background** uses about a quarter of the computer's cores, **Normal** about half, **Full** every core but one.
 - **Whose photos:** the person the source's photos belong to. See [People and whose photos](#people).
-- **Review first:** that source's photos wait in staging until you approve them. See [Waiting for approval](#import-waiting).
+- **Wait for my approval:** that source's photos are kept aside until you approve them. Turn it on once in **Settings › Features**; then tick it for each source you want to look over. See [Waiting for approval](#import-waiting).
 - **Becomes an album:** tick **Make an album from its folders** when the source is a folder tree you use to find things, such as My Homes › Spain, NH, Boston or Xmas › 2025, 2024, 2023. On disk, every photo still goes into the date folders; the tree lives on as an album and as tags.
   - The source becomes one album with its name. Open it on the Albums tab and its folders are there as a tree, just as on your drive: open and close each folder with its arrow, and click a folder to see its photos.
   - Each photo is tagged with its folder path from the top folder: My Homes|NH, Xmas|2025. Search for "My Homes/NH" to find that folder only. Search for "NH" and each NH is suggested with its whole path (My Homes › NH, Paintball › NH), so you can pick the one you mean.
@@ -25,11 +25,15 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
   - In Photos, click the album in the sidebar and its folders open under it; click a folder to see its photos, or drag photos from the grid onto it.
   - Importing the same source again adds the new photos to the same album, and keeps the photos you moved where you put them.
   - Your choice is remembered for the source's next import.
-- **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
+- **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. The size is kept for next time; type 0 to skip no file for its size. Very small pictures (under 800 × 600) and icons are still left out unless a camera took them: change that in **Settings › Import**. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
 
 ## Photos already in the archive
 
 A photo that is already in the archive is not copied again. Any details it brings that the archive lacks, such as a place or a caption, are added to the photo already there. When the same file is found twice in one import, the best copy is kept.
+
+## Live Photos
+
+An iPhone's Live Photo is two files, a picture and a short clip. The app counts it as one photo everywhere; only **Every file** in Import history lists both files.
 
 ## Companion files
 

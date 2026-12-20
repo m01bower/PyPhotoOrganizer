@@ -19,12 +19,16 @@ import { Modal } from "../components/Dialogs";
 import { jobFailures, waitForJob } from "../import/engine";
 import { chooseFolderPath, hasFolderPicker } from "../components/FolderChooser";
 import { useNotices } from "../state/notices";
+import { whileChanging } from "../state/pending";
 import { PICTURE_WORDS, keepPicture, keepUpright, readPicture, readSelection, readUpright, type SelectionKinds } from "./picture";
 import { photoLines, summarise } from "./summary";
-import { FORMATS, FORMAT_WORDS, SIDECAR_WORDS, plural } from "./words";
+import { FORMATS, FORMAT_WORDS, SIDECAR_WORDS, plural, MODE_WORDS } from "./words";
 import { folderName, showFolder } from "./folder";
 import { LastExportLine } from "./LastExport";
 import "./export.css";
+
+/** Why Undo cannot take a check-out back. */
+const CHECK_OUT_FINAL = "the copies are in the folder already. To end a check-out, open Import, Checked-out photos: bring the changes back, then keep them or turn them down.";
 
 interface Props {
   photoIds: number[];
@@ -116,18 +120,20 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
 
   const keepFormats = async () => {
     if (!formats?.length) {
-      notify("Tick at least one sidecar type first.", "warn");
+      notify("Tick at least one kind of companion file first.", "warn");
       return;
     }
     try {
       setFormats(await call("checkout/set_sidecar_formats", { formats }));
-      notify("These sidecar types are now the default for every export.");
+      notify("Every export now starts with these companion files ticked.");
     } catch (e) {
-      fail(e, "Keeping the sidecar types");
+      fail(e, "Keeping the companion files");
     }
   };
 
-  const start = async () => {
+  // A check-out changes the library (the photos are marked as out): Undo waits for its step (CC-091).
+  const start = () => (checkOut ? whileChanging(send) : send());
+  const send = async () => {
     if (busy) {
       notify(`${busy} Wait for it to finish.`);
       return;
@@ -137,7 +143,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
       return;
     }
     if (!formats?.length) {
-      notify("Tick at least one sidecar type. Standard XMP carries the archive's knowledge.", "warn");
+      notify("Tick at least one kind of companion file. The standard notes file (.xmp) carries the dates, tags and ratings.", "warn");
       return;
     }
     if (!folder.trim()) {
@@ -163,6 +169,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
           `${plural(done, "photo")} ${done === 1 ? "is" : "are"} checked out to ${name}. Bring the changes back when you're done.${notGone}`,
           problems.length ? "warn" : "done",
           done ? { label: "Bring back changes", run: () => onShowCheckOuts(name) } : undefined,
+          done ? { final: CHECK_OUT_FINAL } : undefined,
         );
       } else {
         const where = folder.trim();
@@ -205,7 +212,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
             Folder
             <div className="row-gap">
               <input
-                className="input wide"
+                className="input wide ex-folder"
                 aria-label="Folder"
                 placeholder={pick ? "Choose a folder" : "The full path, such as /media/Photos/Lightroom in"}
                 value={folder}
@@ -261,23 +268,23 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
           </div>
 
           <div className="col">
-            Dates, keywords and ratings
+            Dates, tags and ratings
             <div className="seg" role="radiogroup" aria-label="Export mode">
               {(["enriched", "original"] as const).map((m) => (
                 <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
-                  {m === "enriched" ? "Enriched" : "Original"}
+                  {MODE_WORDS[m]}
                 </button>
               ))}
             </div>
             <span className="muted small">
               {mode === "enriched"
-                ? "The sidecar as imported, plus the archive's approved dates, keywords, places and ratings. Anything not yet approved goes out as it was imported."
-                : "Every sidecar exactly as it was imported, byte for byte."}
+                ? "The copies carry the dates, tags, places and ratings you have in the app. Anything you have not approved yet goes out as it was imported."
+                : "The files exactly as they were imported, without what you added in the app."}
             </span>
           </div>
 
           <fieldset className="col ex-formats">
-            <legend>Sidecar types to write</legend>
+            <legend>Companion files to write beside the photos</legend>
             {FORMATS.map((f) => (
               <label key={f} className="row-gap">
                 <input type="checkbox" checked={!!formats?.includes(f)} onChange={() => toggleFormat(f)} />
@@ -310,7 +317,7 @@ export function ExportDialog({ photoIds, onClose, onShowCheckOuts }: Props) {
           {!photoIds.length ? (
             <p className="muted">No photos are selected. Select photos in the grid, then choose Export.</p>
           ) : !preview ? (
-            <p className="muted">{formats?.length === 0 ? "Tick a sidecar type to see what goes out." : "Working out what goes out…"}</p>
+            <p className="muted">{formats?.length === 0 ? "Tick a kind of companion file to see what goes out." : "Working out what goes out…"}</p>
           ) : (
             <>
               <p>

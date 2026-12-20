@@ -4,9 +4,20 @@
  * the picker.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DatePicker, FIRST_YEAR, lastYear, readDate, type DatePrecision } from "../components/DatePicker";
+
+describe("the typed date's box", () => {
+  it("always has room for a whole date, on a line of its own when the panel is narrow (F6)", () => {
+    const css = readFileSync(join(process.cwd(), "src", "styles.css"), "utf8");
+    const box = css.match(/\.date-picker \.input\.dp-text \{([^}]*)\}/)![1];
+    expect(Number(box.match(/min-width: (\d+)ch/)![1])).toBeGreaterThanOrEqual(13);   // "2019-06-16" is 10
+    expect(css.match(/\.dp-line \{([^}]*)\}/)![1]).toContain("flex-wrap: wrap");
+  });
+});
 
 function Harness({ start = "", exact = "day", near, onSeen, onSubmit, onCancel }: {
   start?: string;

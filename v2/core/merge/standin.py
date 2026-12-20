@@ -21,7 +21,7 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId
 from core.db.connection import utc_now
 from core.merge.service import (CopyChoice, DuplicateGroupSummary, DuplicateListKind, DuplicateRules,
-                                DuplicateRulesSaved, MergeKind, MergeResult, MergeView, MetadataResolution,
+                                DuplicateRulesSaved, LostMark, MergeKind, MergeResult, MergeView, MetadataResolution,
                                 SettlePreview, SidecarConflict, SidecarKeep, SidecarSettled,
                                 UpgradeCandidate)
 from core.shared import fakes, features, runtime
@@ -436,6 +436,10 @@ def approve_merge(ctx: RequestContext, kind: MergeKind, target_id: int, kept_pho
             rec["links"] = 1
     return {"merge_id": rec["merge_id"], "kept_photo_ids": kept, "sent_to_vault": list(view["to_vault"]),
             "fields_filled": filled, "folders_added": folders}
+
+
+def list_lost_marks(ctx: RequestContext) -> list[LostMark]:
+    return []                       # the sample library was never written by an earlier version
 
 
 def undo_merge(ctx: RequestContext, merge_id: int) -> BatchResult:

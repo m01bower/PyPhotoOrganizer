@@ -93,6 +93,18 @@ def test_one_undo_per_multi_photo_change_and_redo(impl, ctx):
     assert all(len(edits.get_edits(ctx, i)["edits"]) == 1 for i in (1, 2, 3))
 
 
+def test_undo_steps_count_what_undo_can_take_back(impl, ctx):
+    """CC-090: a screen that remembers the count knows whether the newest change is still its own."""
+    start = edits.get_edits(ctx, 1)["undo_steps"]
+    edits.add_edit(ctx, [1], BRIGHT)  # type: ignore[arg-type]
+    edits.update_orientation(ctx, [1, 2], 1)
+    assert edits.get_edits(ctx, 1)["undo_steps"] == start + 2
+    edits.undo_edit(ctx, 1)
+    assert edits.get_edits(ctx, 1)["undo_steps"] == start + 1
+    edits.restore_edit(ctx, 1)
+    assert edits.get_edits(ctx, 1)["undo_steps"] == start + 2
+
+
 def test_new_change_drops_redo_and_nothing_to_undo_is_conflict(impl, ctx):
     with pytest.raises(ServiceError) as e:
         edits.undo_edit(ctx, 5)

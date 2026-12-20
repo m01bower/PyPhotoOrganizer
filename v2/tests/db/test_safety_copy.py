@@ -267,3 +267,86 @@ def test_a_database_written_while_it_is_copied_is_copied_once_as_it_was(tmp_path
     assert not source.in_transaction
     source.close()
     writer.close()
+
+
+# -- a new version of the app, the same layout (CC-091) ---------------------------------------------
+
+def _of_another_build(path: Path, people: int = PHOTOS) -> None:
+    """A current library that an earlier build of the app (which noted nothing) worked on."""
+    db = create_database(path)
+    db.write(lambda c: c.executemany("INSERT INTO People (name, is_operator, created_timestamp) VALUES "
+                                     "(?, 0, '2026-01-01T00:00:00Z')", [(f"person {i}",) for i in range(people)]))
+    db.connection().execute("PRAGMA application_id = 0")
+    db.close()
+
+
+def _versions(path: Path) -> list[Path]:
+    return safety_copy.copies(path, "version")
+
+
+def test_a_new_version_copies_the_database_once_though_the_layout_is_the_same(tmp_path, monkeypatch):
+    path = tmp_path / "library.db"
+    _of_another_build(path)
+    open_database(path).close()
+    assert _versions(path) == []                                           # only the app opening its library
+    db = open_database(path, copy_for_new_version=True)
+    assert db.version_copy_problem is None
+    [copy] = _versions(path)
+    assert _rows(copy) == PHOTOS + 1 and _at(copy)[0] == SCHEMA_VERSION
+    assert copy.name.startswith("library.before-version-") and safety_copy.copies(path) == []
+    db.write(lambda c: c.execute("DELETE FROM People WHERE is_operator = 0"))
+    db.close()
+    open_database(path, copy_for_new_version=True).close()                 # the same build again
+    assert _versions(path) == [copy] and _rows(copy) == PHOTOS + 1
+    monkeypatch.setattr(safety_copy, "build_id", lambda: 7)                # the next build
+    monkeypatch.setattr(safety_copy, "datetime", type("D", (), {"now": staticmethod(
+        lambda tz: __import__("datetime").datetime(2031, 1, 1, tzinfo=tz))}))
+    open_database(path, copy_for_new_version=True).close()
+    assert len(_versions(path)) == 2 and "before-version-00000007-" in _versions(path)[-1].name
+
+
+def test_the_newest_two_version_copies_stay_and_the_layout_copies_are_not_touched(tmp_path):
+    path = tmp_path / "library.db"
+    _of_another_build(path)
+    old = [tmp_path / f"library.before-version-0000000{d}-2025010{d}T000000Z.db" for d in (1, 2, 3)]
+    layout = [tmp_path / f"library.before-schema-9-2025010{d}T000000Z.db" for d in (1, 2, 3)]
+    for p in old + layout:
+        p.write_bytes(b"older copy")
+    open_database(path, copy_for_new_version=True).close()
+    kept = _versions(path)
+    assert len(kept) == safety_copy.KEEP_VERSIONS == 2 and kept[0] == old[2]
+    assert safety_copy.copies(path) == layout
+
+
+@pytest.mark.parametrize("what", ["full", "fsync"])
+def test_a_full_disk_never_stops_the_app_from_opening(tmp_path, monkeypatch, what):
+    path = tmp_path / "library.db"
+    _of_another_build(path)
+    with monkeypatch.context() as m:
+        if what == "full":      # room for the copy, but not for working on afterwards
+            m.setattr(safety_copy.shutil, "disk_usage", lambda p: type("U", (), {"free": safety_copy.LEAVE_FREE})())
+        else:
+            m.setattr(safety_copy.os, "fsync", lambda fd: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left on device")))
+        db = open_database(path, copy_for_new_version=True)
+        assert "space" in (db.version_copy_problem or "") and db.query_one("SELECT COUNT(*) FROM People")[0] == PHOTOS + 1
+        db.close()
+        assert _versions(path) == [] and not [p for p in tmp_path.iterdir() if safety_copy.PARTIAL in p.name]
+    db = open_database(path, copy_for_new_version=True)                    # the next start tries again
+    assert db.version_copy_problem is None and len(_versions(path)) == 1
+    db.close()
+
+
+def test_a_new_library_gets_no_copy_and_the_build_number_follows_the_source(tmp_path):
+    path = tmp_path / "library.db"
+    create_database(path).close()
+    open_database(path, copy_for_new_version=True).close()
+    assert _versions(path) == []
+    assert 0 < safety_copy.build_id() < 2 ** 31
+
+
+def test_a_layout_update_by_a_new_version_makes_one_copy_not_two(tmp_path):
+    path = tmp_path / "library.db"
+    _library_at_3(path)
+    open_database(path, copy_for_new_version=True).close()
+    open_database(path, copy_for_new_version=True).close()
+    assert len(safety_copy.copies(path)) == 1 and _versions(path) == []

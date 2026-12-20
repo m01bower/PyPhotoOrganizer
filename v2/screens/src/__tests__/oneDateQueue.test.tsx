@@ -120,8 +120,8 @@ describe("a date job finishing in the background", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       let state = "running";
-      engine.on("jobs/list_jobs", (p) =>
-        page(p.job_type === "rescore" ? [{ job_id: 7, type: "rescore", state, progress_done: 0, progress_total: 10, message: null, result: null, errors: [], created: "", started: null, finished: null }] : []),
+      engine.on("jobs/list_jobs", () =>
+        page([{ job_id: 7, type: "rescore", state, progress_done: 0, progress_total: 10, message: null, result: null, errors: [], created: "", started: null, finished: null }]),
       );
       render(<App />);
       await screen.findByRole("gridcell", { name: /IMG_1001/ });

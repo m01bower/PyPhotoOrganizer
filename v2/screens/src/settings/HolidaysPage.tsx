@@ -5,21 +5,17 @@
  * holidays of one country or religion; add their own dates (birthdays, anniversaries). The Filter window's
  * Holidays rule and the holiday grouping use the holidays switched on here.
  */
+import { useLibraryVersion } from "../state/changes";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { Holiday, HolidayCalendar, HolidayDate, LibraryHoliday, SameDayHoliday } from "../api/types";
 import { useNotices } from "../state/notices";
-import { HOLIDAYS_CHANGED } from "./holidaysFeature";
 import { Page, Row, Section } from "./parts";
 
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const RESULTS = 25;
-
-function changed() {
-  window.dispatchEvent(new Event(HOLIDAYS_CHANGED));
-}
 
 /** "Thursday 26 November" from "2026-11-26T00:00:00". */
 function dayWords(iso: string): string {
@@ -82,16 +78,16 @@ export function HolidaysPage({ onFeatures }: { onFeatures?: () => void }) {
       .catch(() => undefined); // the picker then says there is nothing to choose
   }, []);
 
+  const version = useLibraryVersion("settings");
   useEffect(() => {
     void load();
     loadCalendars();
-  }, [load, loadCalendars]);
+  }, [load, loadCalendars, version]);
 
   const names = useMemo(() => new Map(calendars.map((c) => [c.calendar, c.name])), [calendars]);
   const after = () => {
     void load();
     loadCalendars();
-    changed();
   };
 
   const sorted = useMemo(() => {

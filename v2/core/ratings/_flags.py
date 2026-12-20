@@ -37,7 +37,26 @@ def _flagged(conn: sqlite3.Connection, action: str, ids: list[int]) -> set[int]:
     return found
 
 
-def toggle(ctx: RequestContext, photo_ids: list[Any], flag: Literal["favourite", "red_x"]) -> dict[str, Any]:
+def put_flag(conn: sqlite3.Connection, pid: int, flag: str, on: bool, now: str) -> None:
+    """Set or clear one photo's flag: a new TriageActions row, or the open one closed."""
+    if on:
+        cur = _common.current_revision(conn, pid)
+        conn.execute("INSERT INTO TriageActions (file_hash, action_type, marked_timestamp, photo_id, origin) "
+                     "VALUES (?, ?, ?, ?, 'operator')",
+                     (cur["file_hash"] if cur is not None else None, ACTION[flag], now, pid))
+    else:
+        conn.execute("UPDATE TriageActions SET unmarked_timestamp = ? WHERE photo_id = ? AND action_type = ? "
+                     "AND unmarked_timestamp IS NULL", (now, pid, ACTION[flag]))
+
+
+def has_flag(conn: sqlite3.Connection, pid: int, flag: str) -> bool:
+    return bool(_flagged(conn, ACTION[flag], [pid]))
+
+
+def toggle(ctx: RequestContext, photo_ids: list[Any], flag: Literal["favourite", "red_x"], *,
+           step: bool = True) -> dict[str, Any]:
+    """step: the operator's own key or click, one Undo step like stars and labels (CC-090); False when the
+    engine sets the flag as part of something else (a restore, a rejection)."""
     ids = _common.check_ids(photo_ids)
     action = ACTION[flag]
 
@@ -49,20 +68,17 @@ def toggle(ctx: RequestContext, photo_ids: list[Any], flag: Literal["favourite",
         changed: list[int] = []
         failed: list[Failure] = []
         now = utc_now()
+        to_change = [p for p in known if (p in have) != value]
+        if step and to_change:
+            audit_route.record_change(ctx, conn, "photo", to_change[0], "apply", None,
+                                      {"kind": flag, "photos": len(to_change)})
         for pid in ids:
             if pid not in live:
                 failed.append(_common.not_found(pid))
                 continue
             if (pid in have) == value:
                 continue
-            if value:
-                cur = _common.current_revision(conn, pid)
-                conn.execute("INSERT INTO TriageActions (file_hash, action_type, marked_timestamp, photo_id, origin) "
-                             "VALUES (?, ?, ?, ?, 'operator')",
-                             (cur["file_hash"] if cur is not None else None, action, now, pid))
-            else:
-                conn.execute("UPDATE TriageActions SET unmarked_timestamp = ? WHERE photo_id = ? AND action_type = ? "
-                             "AND unmarked_timestamp IS NULL", (now, pid, action))
+            put_flag(conn, pid, flag, value, now)
             audit_route.record_change(ctx, conn, "photo", pid, flag, not value, value)
             changed.append(pid)
         return value, changed, failed
@@ -71,6 +87,17 @@ def toggle(ctx: RequestContext, photo_ids: list[Any], flag: Literal["favourite",
     if changed and flag == "favourite":
         _common.queue_writes(ctx, changed, ["favourite"])
     return {"action": "added" if value else "removed", "changed": len(changed), "failed": failed}
+
+
+def set_red_x(ctx: RequestContext, photo_ids: list[Any], on: bool) -> dict[str, Any]:
+    """The red X set or cleared by the engine itself: no Undo step."""
+    ids = _common.check_ids(photo_ids)
+    have = _flagged(runtime.db().connection(), "delete", ids)
+    todo = [p for p in ids if (p in have) != on]
+    if not todo:
+        return {"changed": 0, "failed": []}
+    r = toggle(ctx, todo, "red_x", step=False)
+    return {"changed": r["changed"], "failed": r["failed"]}
 
 
 # -- Delete marked photos -------------------------------------------------------------------

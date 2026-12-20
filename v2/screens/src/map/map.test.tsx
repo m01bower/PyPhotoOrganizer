@@ -16,16 +16,20 @@ import { AREA_FROM_ZOOM, ATTRIBUTION, mapStyle } from "./mapStyle";
 const fitted: unknown[] = [];
 const resized: number[] = [];
 const made: number[] = [];
+/** How the stand-in map fails: it throws (no WebGL2), an error comes instead of the map, or nothing ever comes. */
+const broken = vi.hoisted(() => ({ how: null as null | "throws" | "error" | "never" }));
 vi.mock("maplibre-gl", () => {
   class FakeMap {
     constructor() {
+      if (broken.how === "throws") throw Object.assign(new Error("WebGL2 is required to display this map."), { name: "GPUInitializationError" });
       made.push(1);
     }
     resize() {
       resized.push(1);
     }
-    on(event: string, run: () => void) {
-      if (event === "load") setTimeout(run, 0);
+    on(event: string, run: (e?: unknown) => void) {
+      if (event === "error" && broken.how === "error") setTimeout(() => run({ error: new Error("the map file is damaged") }), 0);
+      if (event === "load" && !broken.how) setTimeout(run, 0);
     }
     addControl() {}
     remove() {}
@@ -569,5 +573,56 @@ describe("more room for the photos beside the map", () => {
     expect(menu).toHaveTextContent("2 photos");
     expect(menu).toHaveTextContent("Add to album…");
     expect(menu).toHaveTextContent("Open large");
+  });
+});
+
+describe("a map that can't be shown", () => {
+  const groups = (items: [string[], number][]) => ({ groups: page(items.map(([keys, count]) => ({ keys, label: keys.at(-1)!, level: keys.length, count }))), photo_count: 9 });
+  const open = () =>
+    render(
+      <NoticeProvider>
+        <NoticeArea />
+        <MapView onLocationReview={() => undefined} onMapStorage={() => undefined} onClose={() => undefined} />
+      </NoticeProvider>,
+    );
+  beforeEach(() => {
+    engine.on("places/get_map_summary", () => WORLD_SUMMARY(9, 2));
+    engine.on("filters/list_photo_groups", (p) =>
+      JSON.stringify(p.filter).includes("gps_area") ? groups([[["Italy"], 7], [["Italy", "Siena"], 7], [["No location"], 2]]) : groups([[["Italy"], 7], [["Italy", "Siena"], 7], [["No location"], 40]]),
+    );
+  });
+  afterEach(() => {
+    broken.how = null;
+    vi.useRealTimers();
+  });
+
+  it("says so in plain words and lists the places, whose photos open beside it", async () => {
+    broken.how = "throws";
+    open();
+    expect(await screen.findByText("This computer can't draw the map")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/WebGL/i);
+    expect(await screen.findByText("9 photos with a place", { selector: ".muted" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).toBeNull();
+    // the photos with a position but no name are there too, not the 40 without any position
+    expect(await screen.findByRole("button", { name: /Other places, name not known.*2 photos/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Siena/ }));
+    expect(await screen.findByText("3 photos here")).toBeInTheDocument();
+    expect(engine.callsTo("filters/list_photos").at(-1)?.group_keys).toEqual(["Italy", "Siena"]);
+    // Try again, now that it works
+    broken.how = null;
+    engine.on("places/list_map_bubbles", () => page([bubble(43.3, 11.3, 9)]));
+    fireEvent.click(screen.getByRole("button", { name: /Try the map again/ }));
+    await waitFor(() => expect(document.querySelector(".map-bubble")).toHaveTextContent("9"));
+    expect(screen.queryByText("This computer can't draw the map")).toBeNull();
+  });
+
+  it.each([["never", 12_100, "The map is taking a long time"], ["error", 3_100, "The map could not be shown"]] as const)("a map that gives %s is explained after a while", async (how, ms, words) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    broken.how = how;
+    open();
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(screen.queryByText(words)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+    expect(screen.getByText(words)).toBeInTheDocument();
   });
 });

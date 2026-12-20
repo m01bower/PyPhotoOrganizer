@@ -11,6 +11,7 @@
  * year folders sit straight in a folder chosen before (storage.preview_vault_own_folder, then
  * storage.set_vault_own_folder).
  */
+import { useLibraryVersion } from "../state/changes";
 import { useCallback, useEffect, useState } from "react";
 import { ApiCallError, call, callAll } from "../api/client";
 import type { RootKind, SpecialKind, StorageRoot, StorageRootChanges, TidyPreview } from "../api/types";
@@ -44,9 +45,10 @@ export function ArchiveDisks() {
     }
   }, [fail]);
 
+  const version = useLibraryVersion("storage", "photos");
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   const setup = useSetupScreen();
   const replace = (r: StorageRoot) => setRoots((list) => (list ?? []).map((x) => (x.root_id === r.root_id ? r : x)));

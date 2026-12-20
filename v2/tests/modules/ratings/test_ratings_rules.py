@@ -219,7 +219,10 @@ def test_undo_is_one_call_even_within_one_request(lib, ctx):
     a, b = lib.photo("a.jpg"), lib.photo("b.jpg")
     ratings.set_rating(ctx, [a, b], 5)
     ratings.set_rating(ctx, [a], 2)
-    ratings.toggle_favourite(ctx, [a])                    # not an Apply: not undone
+    ratings.toggle_favourite(ctx, [a])                    # a step of its own (CC-090)
+    assert ratings.undo_last_apply(ctx) == {"changed": 1, "failed": []}
+    assert lib.db.query_one("SELECT 1 FROM TriageActions WHERE unmarked_timestamp IS NULL") is None
+    assert lib.db.query_one("SELECT rating FROM PhotoMarks WHERE photo_id = ?", (a,))[0] == 2    # the stars stay
     assert ratings.undo_last_apply(ctx) == {"changed": 1, "failed": []}
     assert lib.db.query_one("SELECT rating FROM PhotoMarks WHERE photo_id = ?", (a,))[0] == 5
     assert ratings.undo_last_apply(ctx)["changed"] == 2
@@ -227,7 +230,19 @@ def test_undo_is_one_call_even_within_one_request(lib, ctx):
     assert _code(ratings.undo_last_apply, ctx) is ErrorCode.CONFLICT
     undo_rows = lib.db.query("SELECT * FROM ChangeLog WHERE undoes_change_id IS NOT NULL AND field = 'rating'")
     assert len(undo_rows) == 3
-    assert lib.db.query_one("SELECT 1 FROM TriageActions WHERE unmarked_timestamp IS NULL") is not None
+
+
+def test_undo_of_favourite_is_written_and_of_red_x_is_not(lib, ctx):
+    a = lib.photo("a.jpg")
+    ratings.toggle_favourite(ctx, [a])
+    ratings.toggle_favourite(ctx, [a])                    # off again; Undo puts it back on
+    assert ratings.undo_last_apply(ctx)["changed"] == 1
+    assert lib.db.query_one("SELECT COUNT(*) FROM TriageActions WHERE unmarked_timestamp IS NULL")[0] == 1
+    assert lib.queued[-1] == ([a], ["favourite"])
+    queued = len(lib.queued)
+    ratings.toggle_red_x(ctx, [a])
+    assert ratings.undo_last_apply(ctx)["changed"] == 1
+    assert ratings.list_red_x_photos(ctx)["count"] == 0 and len(lib.queued) == queued
 
 
 def test_undo_tags_brings_back_removed_rows(lib, ctx):

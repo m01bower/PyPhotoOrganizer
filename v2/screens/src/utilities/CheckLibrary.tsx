@@ -101,7 +101,7 @@ function Report({ report, jobId, onShowPhoto }: { report: NonNullable<ReturnType
     try {
       const done = await call("dates/start_library_fix", { job_id: jobId, finding_id: f.finding_id });
       setFixing((x) => ({ ...x, [f.finding_id]: done.message }));
-      notify(done.message, "done");
+      notify(done.message, "done", undefined, { final: "the fix is made already. Check again to see how things are now." });
     } catch (e) {
       fail(e, "Fix it");
     }

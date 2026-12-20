@@ -70,11 +70,7 @@ export function useSaveText(onChanged: (ids: number[]) => void) {
       const words = `${what.replace(/^./, (c) => c.toUpperCase())} ${cleared ? "cleared on" : "set on"} ${who}.${r.failed.length ? ` ${r.failed.length} could not be changed: ${reasonsWords(r.failed)}.` : ""}`;
       notify(words, r.failed.length ? "warn" : "done", r.changed ? {
         label: "Undo",
-        run: () =>
-          void call("ratings/undo_last_apply", {}).then(
-            () => onChanged(ids), // the photos load again, with their old text
-            (e) => fail(e, "Undo"),
-          ),
+        run: () => call("ratings/undo_last_apply", { photo_ids: ids }).then(() => onChanged(ids)), // the photos load again, with their old text
       } : undefined);
       return true;
     } catch (e) {
@@ -84,10 +80,10 @@ export function useSaveText(onChanged: (ids: number[]) => void) {
   };
 }
 
-/** One line of text that is edited in place: click, type, Enter keeps it, Esc puts it back. `focusToken`: a
- * change puts the cursor in it (Enter in a grid, CC-073). With several photos, replacing a value some of them
+/** One line of text that is edited in place: click, type, Enter keeps it, Esc puts it back. `focusToken`: not 0
+ * puts the cursor in it once (Enter in a grid, CC-073) and says so with `onFocused`. With several photos, replacing a value some of them
  * already have is asked first. */
-function InPlace({ field, ids, onChanged, multiline = false, focusToken = 0 }: { field: TextField; ids: number[]; onChanged: (ids: number[]) => void; multiline?: boolean; focusToken?: number }) {
+function InPlace({ field, ids, onChanged, multiline = false, focusToken = 0, onFocused }: { field: TextField; ids: number[]; onChanged: (ids: number[]) => void; multiline?: boolean; focusToken?: number; onFocused?: () => void }) {
   usePhotoStoreVersion();
   const save = useSaveText(onChanged);
   const shared = sharedText(ids, field);
@@ -96,17 +92,26 @@ function InPlace({ field, ids, onChanged, multiline = false, focusToken = 0 }: {
   /** Several photos, some with a value already: replace theirs too, or only fill the empty ones? */
   const [asking, setAsking] = useState<{ value: string; have: number } | null>(null);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  const key = ids.join(",");
   useEffect(() => {
     if (!editing) setText(shared.text);
-  }, [shared.text, editing, key]);
-  useEffect(() => setEditing(false), [key]);
+  }, [shared.text, editing]);
   useEffect(() => {
     if (!focusToken || !ref.current) return;
     const el = ref.current;
     el.focus();
     el.setSelectionRange?.(el.value.length, el.value.length);
+    onFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusToken]);
+  // The box goes away while a text is being typed (the photo left the view, the panel was hidden) and no blur
+  // was heard: what was typed is kept, on the photos it was typed for.
+  const leave = useRef<() => void>(() => undefined);
+  leave.current = () => {
+    if (!editing || text.trim() === shared.text.trim()) return;
+    if (ids.length > 1 && haveText(ids, field, text).differ > 0) return; // replacing several needs its question
+    void save(ids, { [field]: text });
+  };
+  useEffect(() => () => leave.current(), []);
   const words = WORDS[field];
   const n = ids.length;
   const { have } = haveText(ids, field);
@@ -196,12 +201,15 @@ function InPlace({ field, ids, onChanged, multiline = false, focusToken = 0 }: {
   );
 }
 
-/** The details panel's title and caption, under the photo. `focusToken`: Enter in a grid (CC-073). */
-export function TitleFields({ ids, onChanged, focusToken = 0 }: { ids: number[]; onChanged: (ids: number[]) => void; focusToken?: number }) {
+/** The details panel's title and caption, under the photo. `focusToken`: Enter in a grid (CC-073), told once
+ * with `onFocused`. The boxes belong to the photos shown (`key`): other photos get boxes of their own, so a
+ * text typed for one photo can never be left standing in another's. */
+export function TitleFields({ ids, onChanged, focusToken = 0, onFocused }: { ids: number[]; onChanged: (ids: number[]) => void; focusToken?: number; onFocused?: () => void }) {
+  const who = ids.join(",");
   return (
     <section className="title-fields" aria-label="Title and caption">
-      <InPlace field="title" ids={ids} onChanged={onChanged} focusToken={focusToken} />
-      <InPlace field="caption" ids={ids} onChanged={onChanged} multiline />
+      <InPlace key={`title:${who}`} field="title" ids={ids} onChanged={onChanged} focusToken={focusToken} onFocused={onFocused} />
+      <InPlace key={`caption:${who}`} field="caption" ids={ids} onChanged={onChanged} multiline />
     </section>
   );
 }

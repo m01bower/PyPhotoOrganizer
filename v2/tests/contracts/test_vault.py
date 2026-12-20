@@ -47,6 +47,18 @@ def test_restore_brings_photo_back_and_reports_unknown(impl, ctx):
     assert e.value.code is ErrorCode.INVALID_INPUT
 
 
+def test_undo_of_a_delete_keeps_the_red_x(impl, ctx):
+    """CC-090: Restore clears the red X; Undo of the delete puts the photo back as it was, marked."""
+    def marked() -> list[int]:
+        return [p["photo_id"] for p in ratings.list_red_x_photos(ctx)["photos"]["items"]]
+    _delete(ctx, 1)
+    assert vault.restore_deleted_photos(ctx, [1], keep_red_x=True)["changed"] == 1
+    assert 1 in marked()
+    assert ratings.delete_red_x_photos(ctx, [1])["changed"] == 1
+    assert vault.restore_deleted_photos(ctx, [1])["changed"] == 1
+    assert 1 not in marked()
+
+
 def test_purge_keeps_records_and_blocks_restore(impl, ctx):
     _delete(ctx, 1)
     before = vault.preview_purge_vault(ctx)
@@ -98,3 +110,25 @@ def test_forget_removes_the_photo_from_the_vault_list(impl, ctx):
     with pytest.raises(ServiceError) as e:
         vault.start_forget_deleted_photos(ctx, [])
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_a_rejected_photo_brought_back_waits_for_approval_again(impl, ctx):    # CC-088
+    from core.archive import service as archive
+    from core.ratings import service as marks
+    session = "2024-07-01_090000"
+
+    def waiting():  # type: ignore[no-untyped-def]
+        return archive.list_waiting_photos(ctx, session)["items"]
+    before = waiting()
+    _wait_result(ctx, archive.reject_waiting_photos(ctx, [9104]))
+    assert len(waiting()) == len(before) - 1
+    r = vault.restore_deleted_photos(ctx, [9104])
+    assert (r["changed"], r["waiting"], r["failed"]) == (1, 1, [])
+    assert waiting() == before                                   # its group, date, name, place and marks as before
+    assert 9104 not in _ids(vault.list_deleted_photos(ctx))
+    again = vault.restore_deleted_photos(ctx, [9104])
+    assert again["changed"] == 0 and len(again["failed"]) == 1
+    _wait_result(ctx, archive.approve_waiting_photos(ctx, [9104]))        # it can still be approved
+    assert marks.list_photo_tags(ctx, 9104) is not None
+    _delete(ctx, 1)
+    assert vault.restore_deleted_photos(ctx, [1])["waiting"] == 0         # a photo of the archive goes back there

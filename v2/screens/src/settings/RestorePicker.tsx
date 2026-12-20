@@ -2,7 +2,7 @@
  * Restore… (Settings › Backup): pick one backup (backup.list_backup_snapshots, newest first), an
  * empty new folder, and start (backup.start_restore). The restore's job is asked how far it is
  * every two seconds; at the end its proof (RestoreCheck) is shown: the database opens and passes
- * its integrity check, the counts match, every file matches its checksum, and any file names this
+ * its integrity check, the counts match, every file is the same as in the backup, and any file names this
  * disk could not hold as they were. The library in use is never touched.
  */
 import { Check, CircleCheck, FolderOpen, TriangleAlert, X } from "lucide-react";
@@ -259,7 +259,7 @@ function RestoreResult({ proof }: { proof: RestoreProof }) {
         >{`Photo and album counts match the backup (${(proof.photos ?? 0).toLocaleString()} photos, ${(proof.albums ?? 0).toLocaleString()} albums)`}</Tick>
         <Tick
           ok={proof.hashes_match}
-        >{`Every file matches its checksum (${(proof.files_restored ?? 0).toLocaleString()} restored${proof.files_failed ? `, ${proof.files_failed.toLocaleString()} failed` : ""})`}</Tick>
+        >{`Every file is the same as in the backup (${(proof.files_restored ?? 0).toLocaleString()} restored${proof.files_failed ? `, ${proof.files_failed.toLocaleString()} failed` : ""})`}</Tick>
       </ul>
       {proof.folder && (
         <p className="st-note">

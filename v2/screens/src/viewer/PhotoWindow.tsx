@@ -3,10 +3,13 @@
  *
  * The page at /?photo=<id>: the photo fitted to the window on a dark backdrop, its name and date at the
  * top. Click the photo, or Zoom, to see it at full size (drag the bars to look around); click again to
- * fit. A video plays here with its controls (VideoPlayer). Esc closes the window. Nothing here changes
+ * fit. Its stars, favourite, colour and red X show as they are in the main window. A video plays here with its controls (VideoPlayer). Esc closes the window. Nothing here changes
  * the photo.
  */
-import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { useTheme } from "../theme/useTheme";
+import { COLOUR_HEX, RedX } from "../components/PhotoCell";
+import { useLibraryVersion } from "../state/changes";
+import { Heart, Maximize, Star, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiCallError, call, photoImage } from "../api/client";
 import type { PhotoDetail } from "../api/types";
@@ -15,23 +18,26 @@ import { VideoPlayer } from "../components/VideoPlayer";
 import "./viewer.css";
 
 export function PhotoWindow({ photoId }: { photoId: number }) {
+  useTheme(); // follows Settings › Appearance in the main window
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [full, setFull] = useState(false);
 
+  const version = useLibraryVersion("photos");
   useEffect(() => {
     let live = true;
     call("filters/get_photo", { photo_id: photoId })
       .then((d) => {
         if (!live) return;
         setDetail(d);
+        setProblem(null); // brought back from Trash while this window was open
         document.title = `${d.title || d.summary.file_name} - PyPhotoOrganizer`;
       })
       .catch((e) => live && setProblem(e instanceof ApiCallError && e.code === "NOT_FOUND" ? "This photo is no longer in the library." : `This photo could not be shown. ${e instanceof ApiCallError ? e.plain : ""}`.trim()));
     return () => {
       live = false;
     };
-  }, [photoId]);
+  }, [photoId, version]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -51,6 +57,22 @@ export function PhotoWindow({ photoId }: { photoId: number }) {
           {detail?.title || photo?.file_name || "Loading…"}
         </strong>
         {photo && <span className="muted">{photoDateWords(photo)}</span>}
+        {photo && (
+          <span className="pw-marks" aria-label="Marks">
+            {photo.rating > 0 && (
+              <span title={`${photo.rating} stars`}>
+                <Star size={16} fill="currentColor" aria-hidden="true" /> {photo.rating}
+              </span>
+            )}
+            {photo.favourite && (
+              <span title="Favourite" className="pw-heart">
+                <Heart size={16} fill="currentColor" aria-hidden="true" /> Favourite
+              </span>
+            )}
+            {photo.colour_label && <span className="swatch" title={photo.colour_label} style={{ background: COLOUR_HEX[photo.colour_label] }} />}
+            {photo.red_x && <span className="pw-x">Marked to delete</span>}
+          </span>
+        )}
         <span className="spacer" />
         {photo && !video && (
           <button className="btn" onClick={() => setFull((f) => !f)} aria-pressed={full} title={full ? "Fit the photo to the window" : "See it at full size"}>
@@ -78,12 +100,15 @@ export function PhotoWindow({ photoId }: { photoId: number }) {
         ) : video ? (
           <VideoPlayer photo={photo} autoPlay />
         ) : (
+          <>
           <img
             src={photoImage(photo, full ? "full" : "screen")}
             alt={photo.file_name}
             onClick={() => setFull((f) => !f)}
             title={full ? "Click to fit" : "Click to see full size"}
           />
+          {photo.red_x && !full && <RedX />}
+          </>
         )}
       </main>
     </div>

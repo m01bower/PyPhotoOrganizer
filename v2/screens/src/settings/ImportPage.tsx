@@ -37,7 +37,7 @@ export function ImportPage() {
         <Row label="Photo and video files">
           <SaveOnBlur wide label="Photo and video file endings" value={s ? listWords(s.file_endings) : ""} onSave={(t) => setList("file_endings", "imports/set_file_endings", t)} />
         </Row>
-        <Row label="Companion files" note="Sidecars such as .xmp and .aae.">
+        <Row label="Companion files" note="Small files that other programs keep beside a photo, such as .xmp and .aae.">
           <SaveOnBlur wide label="Companion file endings" value={s ? listWords(s.sidecar_extensions) : ""} onSave={(t) => setList("sidecar_extensions", "imports/set_sidecar_extensions", t)} />
         </Row>
         <Row label="Folders skipped" note="Folders with these names are never looked in. * matches any letters.">

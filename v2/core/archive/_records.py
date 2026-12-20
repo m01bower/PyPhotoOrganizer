@@ -14,6 +14,9 @@ Rules:
   flag, which the HEIF standard makes informative only (core.shared.heif).
 - The original folder is never overwritten: a photo keeps its first original
   folder; every other folder a copy was found in is added as "also found in".
+- A suggested date that is only a limit ("taken before 2026-12-19", a file's copy date, Level 5) is never
+  the photo's date: the photo is filed undated, in 0000/00/00 (Spec 3, No date at all); the limit stays in
+  its Needs review row.
 - A photo needs a look when it has no date, a level below Good, or a date
   before 1900; it gets an UnreliableDates row, review status Pending (D-02).
 """
@@ -45,6 +48,8 @@ _FIELD_TAGS: dict[str, tuple[str, ...]] = {
     "caption": ("Description", "ImageDescription", "Caption-Abstract"),
     "taken_utc_offset": ("OffsetTimeOriginal", "OffsetTime"),
 }
+PARTIAL_CONFIRMED = (89, 2)
+"""Score and level of a month or year a person confirmed: accepted, never Level 1 (D-29)."""
 _NUMBERS = {"width": int, "height": int, "orientation": int, "duration_seconds": float}
 
 
@@ -54,11 +59,24 @@ def folder_of(source_path: str) -> str:
     return folder or "/"
 
 
+def filed_date(row: Any) -> str | None:
+    """The date a copy is filed under: its suggested date, or None when that is only a limit ("taken before")."""
+    return None if row["date_is_limit"] else row["suggested_date"]
+
+
 def needs_look(row: Any) -> bool:
     value, level = row["suggested_date"], row["date_level"]
-    if not value and level == 1 and row["date_score"] == 100:
-        return False             # Date unknown, no idea at all, decided by a person (CC-082): settled
+    if person_decided(row):
+        return False
     return not value or level is None or level >= 2 or value[:4] < "1900"
+
+
+def person_decided(row: Any) -> bool:
+    """A person decided the date: the one way an undated photo, a month or year, or a date before 1900 has
+    score 100 at Level 1 (Date unknown, CC-082; a date given while the photo waited, CC-088). It is settled."""
+    value = row["suggested_date"]
+    return row["date_level"] == 1 and row["date_score"] == 100 and (
+        not value or value[:4] < "1900" or row["date_precision"] in ("year", "month"))
 
 
 def flag_reason(row: Any) -> str:
@@ -70,7 +88,9 @@ def flag_reason(row: Any) -> str:
 
 def reason_text(row: Any) -> str | None:
     """Why a waiting photo needs a look, in plain words (None when it does not)."""
-    value = row["suggested_date"]
+    value = filed_date(row)
+    if person_decided(row):
+        return None
     if not value:
         return "no date"
     if value[:4] < "1900":
@@ -88,7 +108,11 @@ def reason_text(row: Any) -> str | None:
 
 def date_family(conn: sqlite3.Connection, row: Any) -> str | None:
     """Where the suggested date came from; a Date unknown answer brought back by its marker (CC-082) is its
-    own source (unknown_before_1900, unknown_before_1950, unknown)."""
+    own source (unknown_before_1900, unknown_before_1950, unknown), and so is what a person decided while the
+    photo waited for approval (CC-088)."""
+    given = date_unknown.given(conn, row["photo_id"])
+    if given is not None and row["date_level"] == 1:
+        return date_unknown.given_source(given[2])
     if row["date_level"] == 1:
         for (label,) in conn.execute("SELECT source_label FROM DateEvidence WHERE photo_id = ? AND family = 'operator' "
                                      "AND role = 'candidate'", (row["photo_id"],)).fetchall():
@@ -144,7 +168,7 @@ def write_photo_info(conn: sqlite3.Connection, row: Any, source_device: str | No
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (row["photo_id"], row["media_kind"] or "photo", f["title"], f["caption"], f["camera_make"],
              f["camera_model"], f["lens"], f["width"], f["height"], f["software"], f["orientation"],
-             f["duration_seconds"], row["suggested_date"], f["taken_utc_offset"]))
+             f["duration_seconds"], filed_date(row), f["taken_utc_offset"]))
         owner = conn.execute("SELECT owner_id FROM SourceDirectories WHERE root_id = ?",
                              (row["source_root_id"],)).fetchone() if row["source_root_id"] is not None else None
         if owner is not None:      # a new photo belongs to its source's owner (CC-004, D-39)
@@ -180,7 +204,7 @@ def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, k
                    spot_check_rate: int, flag: bool = True) -> None:
     """UniquePhotos for a photo now in the archive (a new revision when the photo was there with other
     contents), and (flag) UnreliableDates when it needs a look or is picked for the spot check."""
-    value = row["suggested_date"]
+    value = filed_date(row)
     parts = (value or "").split("T")[0].split("-") if value else []
     year, month, day = (parts + [None, None, None])[:3] if parts else ("0000", "00", "00")
     month, day = month or "00", day or "00"
@@ -188,6 +212,9 @@ def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, k
     previous = current_hash(conn, row["photo_id"])
     now = utc_now()
     look = needs_look(row)
+    score, level = row["date_score"], row["date_level"]
+    if family == "operator" and row["date_precision"] in ("year", "month") and date_unknown.given(conn, row["photo_id"]):
+        score, level = PARTIAL_CONFIRMED
     conn.execute(
         "INSERT INTO UniquePhotos (file_hash, file_size, file_name, source_path, revised_photo, revision_reason, "
         "revision_timestamp, create_datetime, create_year, create_month, create_day, content_hash, relative_path, "
@@ -195,8 +222,8 @@ def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, k
         "perceptual_hash, import_session_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (row["file_hash"], row["file_size"] or 0, row["original_filename"], row["source_path"], previous,
          "metadata_upgrade" if previous else None, now, value, year, month, day, row["content_hash"], rel, kind,
-         family, 0 if look else 1, row["photo_id"], root_id, row["date_score"], row["date_level"],
-         row["date_precision"], row["perceptual_hash"], row["session_id"]))
+         None if row["date_is_limit"] else family, 0 if look else 1, row["photo_id"], root_id, score,
+         level, None if row["date_is_limit"] else row["date_precision"], row["perceptual_hash"], row["session_id"]))
     # A favourite or red X given while the photo waited has no file yet (CC-004 item 16): it gets this one.
     conn.execute("UPDATE TriageActions SET file_hash = ? WHERE photo_id = ? AND file_hash IS NULL",
                  (row["file_hash"], row["photo_id"]))

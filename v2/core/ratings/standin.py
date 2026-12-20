@@ -105,6 +105,19 @@ def remove_tags(ctx: RequestContext, photo_ids: list[PhotoId], tag_paths: list[s
     return _apply(photo_ids, change)
 
 
+def run_set_red_x(ctx: RequestContext, photo_ids: list[PhotoId], on: bool) -> BatchResult:
+    _check_ids(photo_ids)
+    lib, changed, failed = fakes.library(), 0, []
+    with fakes.lock():
+        for p in dict.fromkeys(photo_ids):
+            if p not in lib.photos:
+                failed.append(Failure(id=p, code=str(ErrorCode.NOT_FOUND), reason="photo not found"))
+            elif lib.photos[p].red_x != on:
+                lib.photos[p].red_x = on
+                changed += 1
+    return {"changed": changed, "failed": failed}
+
+
 def _toggle(photo_ids: list[PhotoId], attr: str) -> ToggleResult:
     _check_ids(photo_ids)
     lib = fakes.library()
@@ -128,11 +141,13 @@ def toggle_red_x(ctx: RequestContext, photo_ids: list[PhotoId]) -> ToggleResult:
     return _toggle(photo_ids, "red_x")
 
 
-def undo_last_apply(ctx: RequestContext) -> BatchResult:
+def undo_last_apply(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> BatchResult:
     with fakes.lock():
         applies = fakes.library().applies
         if not applies:
             raise ServiceError(ErrorCode.CONFLICT, "there is nothing to undo")
+        if photo_ids is not None and not {u[0] for u in applies[-1]["undo"]} & set(photo_ids):
+            raise ServiceError(ErrorCode.CONFLICT, "that change can no longer be undone; nothing was changed")
         last = applies.pop()
         for pid, attr, old in last["undo"]:
             setattr(fakes.library().photos[pid], attr, old)

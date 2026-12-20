@@ -26,8 +26,8 @@ import { ArrowLeft, Check, ChevronDown, ChevronRight, Filter as FilterIcon, Fold
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { call } from "../api/client";
 import { groupPhotoIds } from "../state/groupIds";
-import { reasonsWords } from "../state/failureWords";
 import { findTarget, putInAlbum } from "./putIn";
+import { takeOutOfAlbum } from "./takeOut";
 import { makeFilter } from "../api/filters";
 import type { AlbumDetail, AlbumNode, Filter, GroupLevel, SortKey } from "../api/types";
 import type { GridGroup } from "../state/useGridData";
@@ -45,14 +45,17 @@ import { EMPTY_SELECTION, targetIds, type Selection } from "../state/selection";
 import { useGridData } from "../state/useGridData";
 import { useMarks } from "../state/useMarks";
 import { useSelectionPrune } from "../state/useSelectionPrune";
+import { useAsk } from "../state/useAsk";
 import { AlbumPanel, type NewAlbumForm } from "./AlbumPanel";
 import { CoverWall, EmptyAlbums } from "./CoverWall";
+import { undoTreeChange } from "./albumUndo";
 import { AlbumThumb, useCovers } from "./covers";
 import { KIND_WORDS } from "./icons";
+import { InReviewNote } from "../components/InReviewNote";
 import { nameProblem } from "./NewAlbumDialog";
 import { SORTS, albumPhotosFilter, allPhotosFilter, hasRules, loadAlbums, photoWords, sortChoice } from "./tree";
 import "./albumsTab.css";
-import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, windowOver } from "../state/keyScope";
 import { useGroupFolds } from "../state/useGroupFolds";
 import { GroupFoldButtons } from "../components/GroupFoldButtons";
 
@@ -64,9 +67,6 @@ export { DRAG_PHOTOS };
 
 /** A filter that matches no photo: the cover wall, and a new hand-picked album. */
 const NOTHING: Filter = makeFilter([{ type: "rule", kind: "photo_ids", photo_ids: [] }]);
-
-/** Windows over the album's photos that keep the keyboard while open (menus, dialogs, Edit, Compare, the large view). */
-const OVER_ALBUM = ".popover, .modal-back, .large-view, .ed-view, .compare-view, .al-pop-back, .map-overlay, .ae-window";
 
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -113,9 +113,9 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   /** The chosen photos' details in the right panel, only when asked for (right-click › Details, or D). */
   const [showDetails, setShowDetails] = useState(false);
   /** D (Dates) with one photo: the details show and open the date choice. */
-  const [datesToken, setDatesToken] = useState(0);
+  const datesAsk = useAsk(selection);
   /** Enter (CC-073): the photo details open with the cursor in the Title. */
-  const [titleToken, setTitleToken] = useState(0);
+  const titleAsk = useAsk(selection);
   /** Opening an album again: its groups start as its "When opened" choice says (CC-071). */
   const [entered, setEntered] = useState(0);
   /** Folder-tree albums whose folders show under them in the album list (CC-067); opening one opens it. */
@@ -178,11 +178,14 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const smart = isNew ? mode.smart : detail?.membership === "filter" || converting;
   const changed = !isNew && !converting && smart && !same(draft, detail?.rules ?? null);
   const sort = sortChoice(sortKey ? SORTS.find((s) => s.key === sortKey)?.sort : detail?.sort, smart);
+  /** The rules of a smart album whose photos in Needs review are shown too (InReviewNote): the view only, until another
+   * album or other rules are shown; the album itself still leaves them out. */
+  const [withReview, setWithReview] = useState<Filter | null>(null);
   const gridFilter = useMemo<Filter>(() => {
-    if (smart) return hasRules(draft) ? draft : ALL_PHOTOS;
+    if (smart) return !hasRules(draft) ? ALL_PHOTOS : draft === withReview ? { ...draft, include_in_review: true } : draft;
     if (isNew || !detail) return NOTHING;
     return albumPhotosFilter(detail, null);
-  }, [smart, draft, isNew, detail]);
+  }, [smart, draft, withReview, isNew, detail]);
   // A folder-tree album (CC-067): its folders, where you are in them, and Folders or List.
   const reloadGrid = useRef<() => void>(() => undefined);
   const afterFolders = useCallback(() => {
@@ -220,6 +223,26 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     void reload();
     onChanged();
   }, [reload, onChanged]);
+
+  /** An album's change was taken back: the album, its rules and its photos as they are again, when it is still open. */
+  const shownAgain = useCallback((id: number) => {
+    changedAll();
+    setCoverVersion((v) => v + 1);
+    const k = latestAlbum.current;
+    if (k.albumId !== id) return;
+    setConverting(false);
+    setSortKey(null);
+    void k.loadDetail(id).then((d) => {
+      if (!d) return;
+      setDraft(d.rules);
+      k.data.reload();
+    });
+  }, [changedAll]);
+  /** The album was made a moment ago and Undo took it away again: back to every album. */
+  const madeUndone = useCallback((id: number) => {
+    if (latestAlbum.current.albumId === id) setMode({ kind: "wall" });
+    changedAll();
+  }, [changedAll]);
 
   // After any change to photos (from here or another window) the photos, the count and the list load again.
   const seenToken = useRef(refreshToken);
@@ -274,7 +297,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
 
   // --- the photos' controls: those of the Photos grid (usePhotoGridControls), plus Remove from album --------
   const ownMarks = useMarks(() => data.reload());
-  const elsewhere = (what: string) => () => notify(`${what} opens from Photo Review: open the album there.`);
+  const elsewhere = (what: string) => () => notify(`${what} opens from the Photos tab: open the album there.`);
   /** Back from the large view or the editor: the photo last shown is focused (and chosen, unless several
    * were), and the album's grid keeps it in view. */
   const backToPhoto = useCallback(
@@ -283,14 +306,14 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   );
   const askDates = useCallback(() => {
     setShowDetails(true);
-    setDatesToken((t) => t + 1);
-  }, []);
+    datesAsk.ask();
+  }, [datesAsk]);
   const askTitle = useCallback(() => {
     setShowDetails(true);
-    setTitleToken((t) => t + 1);
-  }, []);
+    titleAsk.ask();
+  }, [titleAsk]);
   const acts: PhotoActions = actions
-    ? { ...actions, openEdit: () => actions.openEdit(backToPhoto), openUnderwater: () => actions.openUnderwater(backToPhoto), askDates, askTitle }
+    ? { ...actions, openEdit: (_back, tool) => actions.openEdit(backToPhoto, tool), openUnderwater: () => actions.openUnderwater(backToPhoto), askDates, askTitle }
     : {
       marks: ownMarks,
       showMarks: true,
@@ -312,55 +335,22 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   const removeFromAlbum = async (ids: number[]) => {
     setAsking(null);
     if (!detail || !handPicked) return;
-    if (!ids.length) return notify("Choose photos first: click one in the album, or Ctrl+A for all. Then Remove from album takes them out.");
     const album = detail;
-    try {
-      const r = await call("albums/remove_from_album", { album_id: album.album_id, photo_ids: ids });
-      const failed = new Set(r.failed.map((f) => f.id));
-      const out = ids.filter((id) => !failed.has(id));
-      notify(
-        `${photoWords(r.changed)} taken out of ${album.name}. They stay in your archive.${r.failed.length ? ` ${r.failed.length} could not be taken out.` : ""}`,
-        r.failed.length ? "warn" : "done",
-        out.length
-          ? {
-              label: "Undo",
-              run: () =>
-                void call("albums/add_to_album", { album_id: album.album_id, photo_ids: out }).then(() => {
-                  data.reload();
-                  void loadDetail(album.album_id);
-                  changedAll();
-                }, (e) => fail(e, "Undo")),
-            }
-          : undefined,
-      );
-      setSelection(EMPTY_SELECTION);
+    const ok = await takeOutOfAlbum(album, ids, notify, fail, () => {
       data.reload();
       void loadDetail(album.album_id);
       changedAll();
-    } catch (e) {
-      fail(e, "Remove from album");
-    }
+    });
+    if (ok) setSelection(EMPTY_SELECTION);
   };
-  /** A folder-tree album lets go of photos put in its folders by hand (CC-069); those from the drive stay. */
   const removeFromTree = async (ids: number[]) => {
     if (!detail || !fa.isTree) return;
-    if (!ids.length) return notify("Choose photos first: click one in the album, or Ctrl+A for all. Then Remove from album takes them out.");
     const album = detail;
-    try {
-      const r = await call("albums/remove_from_album", { album_id: album.album_id, photo_ids: ids });
-      if (!r.changed)
-        return notify(r.failed.length ? `Those photos stay in ${album.name}: ${reasonsWords(r.failed)}.` : `Those photos are not in ${album.name}.`, "info");
-      notify(
-        `${photoWords(r.changed)} taken out of ${album.name}. They stay in your archive.${r.failed.length ? ` ${photoWords(r.failed.length)} stayed: ${reasonsWords(r.failed)}.` : ""}`,
-        r.failed.length ? "warn" : "done",
-        { label: "Undo", run: () => void call("albums/undo_album_change", {}).then(afterFolders, (e) => fail(e, "Undo")) },
-      );
-      setSelection(EMPTY_SELECTION);
+    const ok = await takeOutOfAlbum(album, ids, notify, fail, () => {
       afterFolders();
       void loadDetail(album.album_id);
-    } catch (e) {
-      fail(e, "Remove from album");
-    }
+    });
+    if (ok) setSelection(EMPTY_SELECTION);
   };
   /** Set as album cover (CC-062): the one chosen photo becomes the cover the wall and the list show. */
   const setCover = async (ids: number[]) => {
@@ -368,27 +358,20 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     const album = detail;
     if (ids.length !== 1)
       return notify(ids.length ? `Choose just one photo to be the cover of ${album.name}.` : `Click the photo you want on the cover of ${album.name}, then choose Set as album cover.`);
+    await coverTo(album.album_id, ids[0], `This photo is now the cover of ${album.name}.`, "Set as album cover");
+  };
+  /** The cover chosen, or with null the album's first photo; Undo brings back the cover shown before. */
+  const coverTo = async (album_id: number, photo_id: number | null, said: string, what: string) => {
+    const put = (p: number | null) => call("albums/set_album_cover", { album_id, photo_id: p }).then(() => setCoverVersion((v) => v + 1));
     try {
-      await call("albums/set_album_cover", { album_id: album.album_id, photo_id: ids[0] });
-      setCoverVersion((v) => v + 1);
-      notify(`This photo is now the cover of ${album.name}.`, "done", {
-        label: "Use the first photo",
-        run: () => void firstPhotoCover(album.album_id, album.name),
-      });
+      const before = await call("albums/get_album_cover", { album_id });
+      await put(photo_id);
+      notify(said, "done", { label: "Undo", run: () => put(before?.photo_id ?? null) });
     } catch (e) {
-      fail(e, "Set as album cover");
+      fail(e, what);
     }
   };
-  /** Back to the album's first photo as its cover. */
-  const firstPhotoCover = async (albumId: number, name: string) => {
-    try {
-      await call("albums/set_album_cover", { album_id: albumId, photo_id: null });
-      setCoverVersion((v) => v + 1);
-      notify(`${name} shows its first photo as its cover again.`, "done");
-    } catch (e) {
-      fail(e, "Use the first photo as cover");
-    }
-  };
+  const firstPhotoCover = (id: number, name: string) => coverTo(id, null, `${name} shows its first photo as its cover again.`, "Use the first photo as cover");
   const inAlbum = mode.kind === "album" && !!detail && !converting;
   const extras: GridExtra[] = [
     { label: "Details", run: openDetails },
@@ -404,7 +387,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
     setSelection,
     order,
     openLargeIds: (ids, startId) => onOpenLarge(ids, startId, backToPhoto),
-    filter: gridFilter,
+    filter: shownFilter, // the photos shown: in Folders view this folder's own, not the whole album's
     sort: sort.sort as SortKey[],
     sizeKey: "pyphoto.albumGridSize",
     defaultSize: "small",
@@ -423,7 +406,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   keys.current = { toWall, mode, grid, showDetails, openDetails };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(OVER_ALBUM)) return;
+      if (isTyping(e.target) || keepsOwnKeys(e) || windowOver(null)) return;
       const k = keys.current;
       const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
       if (k.mode.kind !== "wall" && plain && e.key === "Escape" && k.showDetails) {
@@ -455,7 +438,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       const where = parent === null ? "the top level" : byId.get(parent)?.name ?? "the album";
       notify(`Moved ${a.name} into ${where}.`, "done", {
         label: "Undo",
-        run: () => void call("albums/undo_album_change", {}).then(changedAll, (e) => fail(e, "Undo")),
+        run: () => undoTreeChange(id)().then(() => shownAgain(id)),
       });
       changedAll();
       if (albumId === id) void loadDetail(id);
@@ -513,10 +496,25 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       const d = await call("albums/update_album", { album_id: detail.album_id, changes: { rules: draft ?? makeFilter() } });
       setDetail(d);
       setDraft(d.rules);
-      notify(`Saved the rules of ${d.name}: it holds ${photoWords(d.photo_count)} now.`, "done");
+      notify(`Saved the rules of ${d.name}: it holds ${photoWords(d.photo_count)} now.`, "done", {
+        label: "Undo",
+        run: () => call("albums/update_album", { album_id: d.album_id, changes: { rules: detail.rules ?? makeFilter() } }).then(() => shownAgain(d.album_id)),
+      });
       changedAll();
     } catch (e) {
       fail(e, "Save rules");
+    }
+  };
+  const saveSort = async (a: AlbumDetail, by: SortKey[], words: string) => {
+    try {
+      await call("albums/update_album", { album_id: a.album_id, changes: { sort: by } });
+      notify(`${a.name} is sorted: ${words}.`, "done", {
+        label: "Undo",
+        run: () => call("albums/update_album", { album_id: a.album_id, changes: { sort: a.sort } }).then(() => shownAgain(a.album_id)),
+      });
+      void loadDetail(a.album_id);
+    } catch (e) {
+      fail(e, "Sort");
     }
   };
   const cancelRules = () => {
@@ -531,7 +529,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
       setConverting(false);
       setDetail(d);
       setDraft(d.rules);
-      notify(`${d.name} is a smart album now: it holds ${photoWords(d.photo_count)} and fills itself.`, "done");
+      notify(`${d.name} is a smart album now: it holds ${photoWords(d.photo_count)} and fills itself.`, "done", { label: "Undo", run: () => undoTreeChange(d.album_id)().then(() => shownAgain(d.album_id)) });
       changedAll();
     } catch (e) {
       fail(e, "Change to smart album");
@@ -556,7 +554,10 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
         },
       });
       if (form.people.length) a = await call("albums/set_album_shared_with", { album_id: a.album_id, person_ids: form.people });
-      notify(mode.smart ? `Made the smart album ${a.name} with ${photoWords(a.photo_count)}.` : `Made the album ${a.name}. Add photos from Photos with Add to album, or drag them here.`, "done");
+      notify(mode.smart ? `Made the smart album ${a.name} with ${photoWords(a.photo_count)}.` : `Made the album ${a.name}. Add photos from Photos with Add to album, or drag them here.`, "done", {
+        label: "Undo",
+        run: () => undoTreeChange(a.album_id)().then(() => madeUndone(a.album_id)),
+      });
       changedAll();
       setMode({ kind: "album", id: a.album_id });
     } catch (e) {
@@ -576,7 +577,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           if (on) ids.add(id);
           else ids.delete(id);
         }
-        return { ...s, ids };
+        return { ...s, ids, every: false };
       });
     } catch (e) {
       fail(e, "Choose the folder's photos");
@@ -830,6 +831,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
         {strip}
         <div className="al-head">
           <strong>{fa.isTree && fa.folder && detail ? [detail.name, ...fa.folder.split("/")].join(" › ") : title}</strong> <span className="muted">{headWords}</span>
+          {smart && hasRules(draft) && <InReviewNote filter={gridFilter} onShow={() => setWithReview(draft)} also="A smart album leaves them out." />}
           <span className="spacer" />
           {!isNew && detail && (
             <button className="btn ghost small" onClick={() => {
@@ -855,7 +857,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
                         onClick={() => {
                           setSortOpen(false);
                           setSortKey(s.key);
-                          if (detail && !isNew) void call("albums/update_album", { album_id: detail.album_id, changes: { sort: s.sort } }).catch((e) => fail(e, "Sort"));
+                          if (detail && !isNew && s.key !== sort.key) void saveSort(detail, s.sort, s.words);
                         }}
                       >
                         <span className="menu-check">{s.key === sort.key ? <Check size={13} aria-hidden="true" /> : null}</span>
@@ -936,8 +938,8 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           onOpenLarge={(id) => grid.openLarge(id)}
           onNextIssue={() => void grid.nextIssue()}
           onChanged={acts.refresh}
-          datesToken={datesToken}
-          titleToken={titleToken}
+          datesAsk={datesAsk}
+          titleAsk={titleAsk}
         />
         </>
       ) : (
@@ -952,6 +954,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           setDetail(d);
           changedAll();
         }}
+        onUndone={shownAgain}
         onDeleted={() => {
           setMode({ kind: "wall" });
           changedAll();
@@ -988,7 +991,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
           <p>
             Take {photoWords(asking.length)} out of <strong>{detail.name}</strong>? {asking.length === 1 ? "It stays" : "They stay"} in your archive and in your other albums; nothing is deleted.
           </p>
-          <p className="muted small">To delete photos, mark them with a red X (D) and use Delete marked photos… (Ctrl+Delete).</p>
+          <p className="muted small">To delete photos, mark them with a red X (X), then choose Delete marked photos… (Ctrl+Delete).</p>
         </Modal>
       )}
       {filterWindow && (

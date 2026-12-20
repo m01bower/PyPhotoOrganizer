@@ -18,7 +18,7 @@ from core.shared import fakes, runtime
 from core.shared.features import ALL_FEATURES
 
 NAMES: dict[str, tuple[str, str | None]] = {
-    "review_before_archive": ("Review before archive", None),
+    "review_before_archive": ("Wait for my approval", None),
     "date_names": ("Date-based file names", None),
     "similar_photos": ("Similar photos", None),
     "map_places": ("Map and places", None),
@@ -163,3 +163,13 @@ def set_key_bindings(ctx: RequestContext, bindings: dict[str, str]) -> dict[str,
     runtime.db().write(lambda c: c.execute("UPDATE DatabaseMetadata SET photo_review_state = ? WHERE id = 1",
                                            (json.dumps(state),)))
     return new
+
+
+def get_screen_choices(ctx: RequestContext) -> dict[str, str]:
+    from core.settings import _screens
+    return _screens.get(ctx)
+
+
+def update_screen_choices(ctx: RequestContext, changes: dict[str, str | None]) -> dict[str, str]:
+    from core.settings import _screens
+    return _screens.update(ctx, changes)

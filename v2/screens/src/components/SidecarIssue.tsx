@@ -45,13 +45,10 @@ export function SidecarIssue({ photoId, onChanged }: { photoId: number; onChange
       notify(r.left.length ? `${words} ${r.left.length} more to choose.` : `${words} The photo and its notes file agree now.`, "done", {
         label: "Undo",
         run: () =>
-          void call("merge/undo_merge", { merge_id: r.merge_id }).then(
-            () => {
-              setVersion((v) => v + 1);
-              onChanged();
-            },
-            (e) => fail(e, "Undo"),
-          ),
+          call("merge/undo_merge", { merge_id: r.merge_id }).then(() => {
+            setVersion((v) => v + 1);
+            onChanged();
+          }),
       });
       setVersion((v) => v + 1);
       onChanged();

@@ -1,5 +1,19 @@
 /** Plain words for the Utilities window: schedules, times and results. */
-import type { JobStatus, Schedule, ScheduleSpec } from "../api/types";
+import type { JobStatus, Schedule, ScheduleSpec, Utility, UtilityKey } from "../api/types";
+
+/** The engine's own names and descriptions that need plainer words on the screen. */
+const PLAIN: Partial<Record<UtilityKey, { name?: string; description: string }>> = {
+  purge_audit: { name: "Remove old change history", description: "Saves the record of changes older than a day you choose to a file, then removes it from the library. It runs only when you run it." },
+  refresh_filter_albums: { name: "Refresh smart albums", description: "Works out again which photos your smart albums hold, for rules such as the last 30 days." },
+  find_similar: { description: "Groups photos that look alike, such as bursts and near copies: in the whole archive, a range of dates, or the photos you chose." },
+  backup_database: { description: "Backs up your whole library: the database and every photo, to the folder chosen in Settings › Backup." },
+  rename_archive_files: { description: "Gives every file in the archive a name made the way Settings › General › File names says. It can be paused, and carries on after a restart." },
+  refresh_all_exports: { description: "Brings every exported album up to date. It runs only when you run it, because you load the export folder by hand." },
+  location_suggestions: { description: "Suggests where photos were taken, from photos taken close in time, recorded tracks and place words." },
+};
+export function plainUtility(u: Utility): Utility {
+  return { ...u, ...PLAIN[u.utility] };
+}
 
 export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -82,7 +96,7 @@ export function resultWords(job: JobStatus | null): { text: string; tone: "fine"
       }
       const groups = typeof job.result?.groups_found === "number" ? (job.result.groups_found as number) : null;
       if (groups != null && !problems)
-        return { text: groups ? `${groups.toLocaleString()} group${groups === 1 ? "" : "s"} of similar photos found` : "No similar photos found", tone: "fine" };
+        return { text: groups ? `${groups.toLocaleString()} new group${groups === 1 ? "" : "s"} of similar photos found` : "No new similar photos found", tone: "fine" };
       const suggested = typeof job.result?.suggested === "number" ? (job.result.suggested as number) : null;
       if (suggested != null && !problems)
         return { text: suggested ? `${suggested.toLocaleString()} position${suggested === 1 ? "" : "s"} suggested; they wait in Location review` : "No new positions suggested", tone: "fine" };

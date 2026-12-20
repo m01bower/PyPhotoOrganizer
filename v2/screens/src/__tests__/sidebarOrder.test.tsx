@@ -6,7 +6,8 @@
  * Undated line (Review › Needs review › Needs a date holds those photos). Features switched off hide
  * their sections and lines.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { signalChange } from "../state/changes";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { COMMAND_HOMES } from "../PhotoReview";
@@ -263,7 +264,7 @@ describe("features switched off", () => {
     await start();
     await waitFor(() => expect(headings()).not.toContain("Tags"));
     featuresOff();
-    window.dispatchEvent(new Event("pyphoto:features-changed"));
+    act(() => signalChange(["settings"]));
     await waitFor(() => expect(headings()).toContain("Tags"));
   });
 });

@@ -76,13 +76,13 @@ describe("Export is a plain copy by default", () => {
     await exportTo(await rightClickExport(), "/media/Photos/For Mum", "Export 1 photo");
     expect(engine.callsTo("checkout/start_export")[0]).toMatchObject({ check_out: false, destination: "/media/Photos/For Mum" });
     const notice = (await screen.findByText("Exported 1 photo to For Mum.")).closest(".notice") as HTMLElement;
-    expect(screen.queryByRole("dialog", { name: /Bring back changes/ })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /Checked-out photos/ })).toBeNull();
     expect(within(notice).queryByRole("button", { name: "Bring back changes" })).toBeNull();
     fireEvent.click(within(notice).getByRole("button", { name: "Show folder" }));
     await waitFor(() => expect(showPickedFolder).toHaveBeenCalledWith("/media/Photos/For Mum"));
     // nothing opens later either
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByRole("dialog", { name: /Bring back changes/ })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /Checked-out photos/ })).toBeNull();
     expect(engine.callsTo("checkout/list_check_outs")).toEqual([]);
   });
 
@@ -103,7 +103,7 @@ describe("Export is a plain copy by default", () => {
     const text = await screen.findByText("1 photo is checked out to Lightroom in. Bring the changes back when you're done.");
     // a gentle notice; the review is not opened by itself
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByRole("dialog", { name: /Bring back changes/ })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /Checked-out photos/ })).toBeNull();
 
     // the next export starts plain again
     dialog = await rightClickExport(2);
@@ -112,7 +112,7 @@ describe("Export is a plain copy by default", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     fireEvent.click(within(text.closest(".notice") as HTMLElement).getByRole("button", { name: "Bring back changes" }));
-    expect(await screen.findByRole("dialog", { name: "Bring back changes from Lightroom in" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Checked-out photos in Lightroom in" })).toBeInTheDocument();
   });
 
   it("names the folder by its last part only", () => {

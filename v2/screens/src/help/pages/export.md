@@ -1,6 +1,6 @@
 ## Export photos
 
-Select photos, right-click one and choose **Export…**. Export makes plain copies, for example to send to someone: choose the folder, the pictures (as you see them, or the original files) and what goes out: **Enriched** (the companion file as imported, plus the archive's approved dates, keywords, places and ratings) or **Original** (every companion file exactly as it was imported). The right side shows what will be written, with any warnings. When it is done, **Show folder** on the message opens the folder.
+Select photos, right-click one and choose **Export…**. Export makes plain copies, for example to send to someone: choose the folder, the pictures (as you see them, or the original files) and what goes out with them: **With the app's details** (the dates, tags, places and ratings you have in the app; anything not approved yet goes out as it was imported) or **As imported** (the files exactly as they were imported). The right side shows what will be written, with any warnings. When it is done, **Show folder** on the message opens the folder.
 
 With Live Photos among them, choose **Photo only** (the standard) or **Photo and motion**: the photo and its short movie go out with the same name, so a phone or Apple Photos shows it moving again.
 

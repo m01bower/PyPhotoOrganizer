@@ -71,7 +71,7 @@ def test_review_on_stages_then_approve_files(lib, ctx):
 def test_reject_records_red_x_and_vault(lib, ctx, monkeypatch):
     sid, (s1, p1, _), _ = _staged_session(lib, ctx)
     calls = []
-    monkeypatch.setattr(ratings, "toggle_red_x", lambda ctx, ids: calls.append(("red_x", ids)))
+    monkeypatch.setattr(ratings, "run_set_red_x", lambda ctx, ids, on: on and calls.append(("red_x", ids)))
     monkeypatch.setattr(ratings, "delete_red_x_photos",
                         lambda ctx, ids: calls.append(("vault", ids)) or {"changed": 1, "failed": []})
     assert _finish(ctx, archive.reject_waiting_photos(ctx, [p1])) == {"changed": 1, "failed": []}

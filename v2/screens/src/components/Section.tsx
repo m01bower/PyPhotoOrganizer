@@ -4,26 +4,21 @@
  * and a folded section can show a one-line summary in its heading. The fold is remembered.
  */
 import { useEffect, useState, type ReactNode } from "react";
+import { keepChoice, readChoice } from "../state/choices";
 
 const STORE = "pyphoto.folds";
 
 /** The remembered folds, by id (also the sidebar's folding lines: Review › Needs review, Trash). */
 export function readFolds(): Record<string, boolean> {
   try {
-    return JSON.parse(localStorage.getItem(STORE) ?? "{}");
+    return JSON.parse(readChoice(STORE) ?? "{}");
   } catch {
     return {};
   }
 }
 
 export function saveFold(id: string, open: boolean): void {
-  try {
-    const all = readFolds();
-    all[id] = open;
-    localStorage.setItem(STORE, JSON.stringify(all));
-  } catch {
-    /* not kept */
-  }
+  keepChoice(STORE, JSON.stringify({ ...readFolds(), [id]: open }));
 }
 
 interface Props {

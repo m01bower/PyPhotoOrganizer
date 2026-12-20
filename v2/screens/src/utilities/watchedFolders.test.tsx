@@ -87,6 +87,20 @@ describe("Utilities › Watched folders (CC-077)", () => {
     expect(screen.getAllByRole("button", { name: /Run now/ })).toHaveLength(1);
   });
 
+  it("shows each person and each album once", async () => {
+    engine.on("albums/list_album_targets", () => [
+      { album_id: 7, name: "Holiday", parent_id: null, path: ["Holiday"], depth: 0, membership: "hand_picked", is_folder_tree: false, is_protected: false, add_by: "hand_picked", tags: [], reason: null },
+      { album_id: 8, name: "Spain", parent_id: 7, path: ["Holiday", "Spain"], depth: 1, membership: "hand_picked", is_folder_tree: false, is_protected: false, add_by: "hand_picked", tags: [], reason: null },
+    ]);
+    watched = { ...watched, folders: [folder({ album_mode: "album", album_id: 7, album_name: "Holiday" })] };
+    show("watched_folders");
+    const card = await screen.findByRole("article", { name: "Watched folder Old Bower Pictures" });
+    expect(await within(card).findByRole("option", { name: "Holiday › Spain" })).toBeInTheDocument();
+    expect(within(card).getByRole("option", { name: "Holiday" })).toBeInTheDocument();
+    expect(await within(card).findByRole("option", { name: "Me" })).toBeInTheDocument();
+    expect(within(card).queryByText(/\(me\)/)).toBeNull();
+  });
+
   it("each choice saves at once: Move shows its warning, owner, when, and Paused keeps the choices", async () => {
     show("watched_folders");
     const card = await screen.findByRole("article", { name: "Watched folder Old Bower Pictures" });
@@ -123,7 +137,7 @@ describe("Utilities › Watched folders (CC-077)", () => {
     show("watched_folders");
     const card = await screen.findByRole("article", { name: "Watched folder Old Bower Pictures" });
     fireEvent.click(within(card).getByRole("radio", { name: /Wait for my approval/ }));
-    expect(await screen.findByText(/Waiting for approval is switched off/)).toBeInTheDocument();
+    expect(await screen.findByText(/Wait for my approval is off/)).toBeInTheDocument();
     expect(engine.callsTo("imports/update_watched_folder")).toEqual([]);
   });
 

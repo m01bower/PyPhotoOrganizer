@@ -7,9 +7,8 @@ ticked, in this order, each resumable:
                titles that were never sent to the files (before CC-068 an accepted suggestion that
                did not change the date queued no write); and, where the disk is connected, what
                each file holds against the library (date, tags, title).
-- live_photos  Live Photos are paired: a module that pairs Live Photos plugs in by giving its
-               service a run_check_live_photo_pairs(ctx) -> list[LibraryFinding]; until one does,
-               the part says "not available yet".
+- live_photos  Live Photos are paired: short videos whose photo was never imported, and Live Photos
+               with one half in the delete vault or gone (images.run_check_live_photo_pairs, CC-084).
 - complete     Nothing missing, nothing extra: every photo has its file; no file in a vault folder
                that the library does not know.
 - counts       Counts agree: each count the sidebar shows against what opening it shows (the
@@ -25,7 +24,6 @@ and write job, the albums' refresh), never directly.
 """
 from __future__ import annotations
 
-import importlib
 import json
 import os
 from pathlib import Path
@@ -43,7 +41,6 @@ CHECKS = ("files", "in_files", "live_photos", "complete", "counts")
 NAMES = {"files": "Files are safe", "in_files": "Your changes are in the files",
          "live_photos": "Live Photos are paired", "complete": "Nothing missing, nothing extra",
          "counts": "Counts agree"}
-LIVE_HOOK = "run_check_live_photo_pairs"
 KEEP_IDS = 50_000                     # photo IDs kept per finding (for Fix it and Show the photos)
 EXAMPLES = 5
 READ_BATCH = 50
@@ -221,15 +218,26 @@ def _pending(db: Any, field: str) -> set[int]:
     return {r[0] for r in db.query("SELECT photo_id FROM PendingFileWrites WHERE field = ?", (field,))}
 
 
+def _made_old(db: Any) -> list[Any]:
+    """Photos whose newest date decision was the app's own at a start: 1900, given by a person, became Date unknown,
+    Old photo (CC-082). The date stayed as it was, so there is nothing the file was not asked to hold."""
+    import core.review.service as review
+    from core.contracts.context import RequestContext
+    return review.run_find_made_old(RequestContext.new("job"))
+
+
 def dates_not_sent(db: Any) -> list[int]:
     """Accepted dates the file was never asked to hold: decided after the photo's last date write, not waiting."""
     decided = _last_changed(db, ("date_decision",))
+    renamed = {p["photo_id"] for p in _made_old(db)}
     written, waiting = _last_written(db, "date"), _pending(db, "date")
     dated = {r[0] for r in db.query("SELECT photo_id FROM PhotoFields WHERE taken_local IS NOT NULL AND taken_local != ''")}
     out = []
     for pid in sorted(_settled_decided(db) & dated):
         when = decided.get(pid)
         if when is None or pid in waiting or written.get(pid, "") >= when:
+            continue
+        if pid in renamed:          # 1900 as before, now said to be "date unknown": the file holds that date already
             continue
         out.append(pid)
     return out
@@ -296,6 +304,16 @@ def _in_files(job: JobHandle, state: dict[str, Any], dk: dict[int, Any]) -> bool
                  f"{_plural(len(ids), 'file')} {'does' if len(ids) == 1 else 'do'} not hold the {words} the library has",
                  "Another program may have changed the file, or a write did not finish.", len(ids), ids, [],
                  fix and "Write the library's " + words + " into the files", what)
+    ids = part["differ"].get("title_from_notes", [])
+    if ids:
+        one = len(ids) == 1
+        _add(state, "in_files", "in_files:titles_from_notes", "titles_from_notes",
+             f"{_plural(len(ids), 'title')} {'is' if one else 'are'} in the library but not in the photo "
+             f"{'file' if one else 'files'}",
+             "These titles were not typed in this app. At import they came from a notes file beside the photo (such as "
+             ".xmp), or from another copy of it, and this app has not written them into the photo files. Nothing is "
+             "wrong with the files.", len(ids), ids, [], None,
+             "Nothing needs doing: the titles are kept in the library. Other programs may not show them.")
     looked = f"{_plural(part['read'], 'file')} looked inside"
     if away and not part["read"]:
         looked = "The library was checked, but not inside the files: " + _away_words(away)
@@ -379,41 +397,42 @@ def _differs(db: Any, pid: int, tags: dict[str, Any], settled: bool) -> list[str
                     "AND written_to_file = 1", (pid,))
     if rows:
         have = set(_as_list(tags.get("XMP-dc:Subject"))) | set(_as_list(tags.get("IPTC:Keywords")))
+        # a file of another program may hold a nested tag only as "Places|Italy", with no flat word beside it
+        have |= _words(_as_list(tags.get("XMP-lr:HierarchicalSubject")))
         if not _words([r[0] for r in rows]) <= have:
             out.append("tags")
     if f["title"] and "title_caption" not in pending:
         title = tags.get("XMP-dc:Title") or tags.get("IPTC:ObjectName")
         if str(title or "").strip() != str(f["title"]).strip():
-            out.append("title")
+            if _title_was_sent(db, pid):
+                out.append("title")
+            elif not any(str(v or "").strip() == str(f["title"]).strip() for k, v in tags.items()
+                         if k.rpartition(":")[2] in TITLE_TAGS):
+                out.append("title_from_notes")
     return out
+
+
+TITLE_TAGS = ("Title", "ObjectName", "Headline", "XPTitle", "XPSubject")
+"""The file's fields an import reads a title from (CC-073)."""
+
+
+def _title_was_sent(db: Any, pid: int) -> bool:
+    """The title was typed in the app, or written into the file before: only then the file should hold it. A title
+    an import found in a notes file beside the photo, or in another copy, was never asked of the file."""
+    return db.query_one("SELECT 1 FROM ChangeLog WHERE target_type = 'photo' AND target_id = ? AND (field = 'title' "
+                        "OR (field = 'written_to_file' AND new_value LIKE '%\"title_caption\"%'))",
+                        (str(pid),)) is not None
 
 
 # -- part 3: Live Photos are paired --------------------------------------------------------------
 
-def live_hook() -> Any:
-    """The check a Live Photos module offers through its service, or None while no module does."""
-    for name in runtime.MODULES:
-        try:
-            svc = importlib.import_module(f"core.{name}.service")
-        except ImportError:
-            continue
-        fn = getattr(svc, LIVE_HOOK, None)
-        if callable(fn):
-            return fn
-    return None
-
-
 def _live(job: JobHandle, state: dict[str, Any], dk: dict[int, Any]) -> bool:
-    fn = live_hook()
-    if fn is None:
-        _line(state, "live_photos", "Not available yet: this version of the app does not pair Live Photos.",
-              "not_available")
-        return True
-    for f in fn(job.ctx) or []:
-        _add(state, "live_photos", str(f.get("finding_id", f"live:{len(state['findings'])}")), str(f.get("kind", "live")),
-             str(f.get("title", "")), str(f.get("detail", "")), int(f.get("count", 0)), list(f.get("photo_ids", [])),
-             list(f.get("examples", [])), f.get("fix"), f.get("what_to_do"))
-    _line(state, "live_photos", "Checked")
+    import core.images.service as images
+    for f in images.run_check_live_photo_pairs(job.ctx):
+        _add(state, "live_photos", f["finding_id"], f["kind"], f["title"], f["detail"], f["count"], list(f["photo_ids"]),
+             list(f["examples"]), f["fix"], f["what_to_do"])
+    n = runtime.db().query_one("SELECT COUNT(*) FROM LivePhotos WHERE photo_id IS NOT NULL")[0]
+    _line(state, "live_photos", f"{_plural(n, 'Live Photo')} checked" if n else "No Live Photos in your library")
     return True
 
 

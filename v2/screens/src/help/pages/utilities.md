@@ -30,7 +30,7 @@ Folders you imported before are not watched until you add them here.
 
 - **Files are safe:** every photo file is in its place and has not been changed or damaged.
 - **Your changes are in the files:** dates you accepted, tags and titles are written inside each photo file, so other programs see them too.
-- **Live Photos are paired:** each Live Photo still has its short video (not available yet in this version).
+- **Live Photos are paired:** each Live Photo still has its short video, and each short video its photo. A short video whose photo was never imported is listed, so you can import the photo.
 - **Nothing missing, nothing extra:** every photo has its file, and no file sits in your vault folders that the library does not know.
 - **Counts agree:** the numbers beside albums, folders and review lists match what you see when you open them.
 
@@ -39,7 +39,7 @@ It only looks; it runs in the background and can be paused, stopped or scheduled
 ## The utilities
 
 - **Import:** Import (on a schedule), Watched folders, Import logs.
-- **Archive maintenance:** Check my library, Find similar photos, Rename archive files, Rebuild thumbnails, Purge audit history, Refresh filter albums.
+- **Archive maintenance:** Check my library, Find similar photos, Rename archive files, Rebuild thumbnails, Remove old change history (it saves the old record to a file first), Refresh smart albums.
 - **Dates and places:** Write changes to files (dates, tags, ratings, places and edits waiting in the database), Location suggestions.
 - **Export and backup:** Back up the database, Refresh all exports.
 - **Advanced:** Apply rotations. **WARNING:** it makes a new copy of each photo with the turn drawn in; most people never need it. It asks first. To send turned or straightened photos to a photo frame or a website, use **Export** instead: the export draws the turn and the straightening into the copy and leaves your photos as they are.

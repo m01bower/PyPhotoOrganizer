@@ -9,6 +9,7 @@
  * outcome would change only because of the rule is pinned to what it showed.
  */
 import type { FilledIn, MergeColumn, MergeView } from "../api/types";
+import { keepChoice, readChoice } from "../state/choices";
 import { type Decision, outcome } from "./words";
 
 export type Mark = "keep" | "delete" | "only" | "unmark";
@@ -80,20 +81,12 @@ export function chooseLayout(count: number, remembered: Layout | null): Layout {
 }
 
 export function rememberedLayout(): Layout | null {
-  try {
-    const v = window.localStorage.getItem(LAYOUT_KEY);
-    return v === "side" || v === "grid" ? v : null;
-  } catch {
-    return null;
-  }
+  const v = readChoice(LAYOUT_KEY);
+  return v === "side" || v === "grid" ? v : null;
 }
 
 export function rememberLayout(l: Layout): void {
-  try {
-    window.localStorage.setItem(LAYOUT_KEY, l);
-  } catch {
-    /* private window: chosen for now only */
-  }
+  keepChoice(LAYOUT_KEY, l);
 }
 
 export interface GridShape {

@@ -39,7 +39,7 @@ export function IPhoneIssue({ photoId, onChanged }: { photoId: number; onChanged
       if (r.failed.length) {
         notify("Nothing to choose any more: this photo's iPhone edits were already settled.", "info");
       } else {
-        notify(use === "iphone" ? "Using the iPhone's edits; your other edits stay." : "Kept your edits; the iPhone's will not be asked about again.", "done");
+        notify(use === "iphone" ? "Using the iPhone's edits; your other edits stay." : "Kept your edits; the iPhone's will not be asked about again.", "done", undefined, { final: "open the photo in Edit to change its edits." });
       }
       onChanged();
     } catch (e) {

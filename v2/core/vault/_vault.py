@@ -26,7 +26,7 @@ from core.db.connection import utc_now
 from core.shared import audit_route, live, runtime, storage
 
 if TYPE_CHECKING:
-    from core.vault.service import DeletedPhoto
+    from core.vault.service import DeletedPhoto, RestoreResult
 
 MAX_IDS = 10_000
 REASONS = ("deleted", "red_x", "rejected", "duplicate", "other")
@@ -156,7 +156,14 @@ def _summary(conn: Any, row: Any) -> PhotoSummary:
 
 def _deleted(conn: Any, row: Any) -> DeletedPhoto:
     reason = row["deletion_reason"] if row["deletion_reason"] in REASONS else "other"
-    return {"deleted_id": row["id"], "photo": _summary(conn, row), "deleted": row["deletion_timestamp"],
+    photo = _summary(conn, row)
+    rejected = conn.execute("SELECT original_filename FROM ImportStaging WHERE photo_id = ? AND file_hash = ? "
+                            "AND status = 'Rejected' AND is_kept = 1 ORDER BY id DESC LIMIT 1",
+                            (row["photo_id"], row["file_hash"])).fetchone()
+    if rejected is not None:          # rejected while it waited: say so, under the name the person knows (CC-089)
+        reason = "rejected"
+        photo["file_name"] = rejected[0] or photo["file_name"]
+    return {"deleted_id": row["id"], "photo": photo, "deleted": row["deletion_timestamp"],
             "reason": reason, "file_size": row["file_size"] or 0, "purged": row["purged_timestamp"]}
 
 
@@ -196,10 +203,11 @@ def _vault_change(conn: Any, pid: int, deleted_id: int) -> int | None:
     return row[0] if row else None
 
 
-def restore(ctx: RequestContext, photo_ids: list[int]) -> BatchResult:
+def restore(ctx: RequestContext, photo_ids: list[int], keep_red_x: bool = False) -> RestoreResult:
+    import core.archive.service as archive      # here: the archive imports ratings, which the vault imports too
     ids = check_ids(photo_ids)
     db = runtime.db()
-    changed, failed, red_x = 0, [], []
+    changed, failed, red_x, waiting = 0, [], [], []
     for pid in ids:
         rec = active_record(db.connection(), pid)
         if rec is None:
@@ -212,11 +220,15 @@ def restore(ctx: RequestContext, photo_ids: list[int]) -> BatchResult:
             src = storage.resolve(db, rec["vault_root_id"], rec["relative_vault_path"])
             dst = storage.resolve(db, rec["archive_root_id"], rec["relative_archive_path"])
 
+            back: Any = {"waiting": False, "red_x": False}
+
             def write(conn: Any, rec: Any = rec, pid: int = pid) -> None:
+                nonlocal back
                 conn.execute("UPDATE DeletedFiles SET is_restored = 1, restore_timestamp = ? WHERE id = ?",
                              (utc_now(), rec["id"]))
                 audit_route.record_change(ctx, conn, "photo", pid, "vault", {"deleted_id": rec["id"]}, None,
                                           undoes_change_id=_vault_change(conn, pid, rec["id"]))
+                back = archive.run_back_to_waiting(ctx, pid)    # rejected from an import: it waits there again
             _moved(src, dst, write)
         except ServiceError as exc:
             failed.append(failure(pid, ErrorCode.EXTERNAL_FAILED, exc.message))
@@ -225,12 +237,18 @@ def restore(ctx: RequestContext, photo_ids: list[int]) -> BatchResult:
             failed.append(failure(pid, ErrorCode.EXTERNAL_FAILED, _disk_error(exc).message))
             continue
         changed += 1
-        if db.query_one("SELECT 1 FROM TriageActions WHERE photo_id = ? AND action_type = 'delete' "
-                        "AND unmarked_timestamp IS NULL", (pid,)):
+        if back["waiting"]:
+            waiting.append(pid)
+            if back["red_x"]:                   # the operator had marked it before rejecting it: as it was
+                continue
+        if not keep_red_x and db.query_one(
+                "SELECT 1 FROM TriageActions WHERE photo_id = ? AND action_type = 'delete' "
+                "AND unmarked_timestamp IS NULL", (pid,)):
             red_x.append(pid)
-    if red_x:                                   # every one has it, so the toggle clears it (C10's rule)
-        ratings.toggle_red_x(ctx, red_x)
-    return {"changed": changed, "failed": failed}
+    if red_x:
+        ratings.run_set_red_x(ctx, red_x, False)
+    clips = {r[0] for r in db.query(live.PAIRED_CLIPS)} if waiting else set()      # a Live Photo is one photo
+    return {"changed": changed, "failed": failed, "waiting": sum(p not in clips for p in waiting)}
 
 
 def preview_purge(ctx: RequestContext) -> dict[str, Any]:

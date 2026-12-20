@@ -167,6 +167,12 @@ class DateReview(TypedDict):
     last_decision: DecisionInfo | None
 
 
+class MadeOld(TypedDict):
+    """A photo a person had dated 1900, which the app made Date unknown, old photo (before 1950) at a start."""
+    photo_id: PhotoId
+    when: str
+
+
 class ShiftRow(TypedDict):
     photo_id: PhotoId
     old: TakenDate
@@ -261,6 +267,8 @@ def set_taken_date(ctx: RequestContext, photo_ids: list[PhotoId], date: DateAnsw
     evidence_id with more than one photo, an empty list or more than 10,000 IDs), NOT_FOUND
     (evidence_id not one of the photo's dates); per photo NOT_FOUND, or CONFLICT (no suggestion,
     or the suggestion is only a "before" limit) in failed.
+    A photo waiting for approval can be given a date too (CC-088): its folder there changes, and the date is filed
+    and written into the file when it is approved. The same holds for set_no_date and set_date_unknown.
     """
     return _decide.set_taken_date(ctx, photo_ids, date, use_suggestion, evidence_id)
 
@@ -290,8 +298,8 @@ def set_date_unknown(ctx: RequestContext, photo_ids: list[PhotoId], about: DateU
     operator gave keeps its own precision); No idea at all keeps no date (review status NoDate). The date
     and the private marker are queued for writing into the file (No idea at all: only the marker; the
     file's own date fields are left alone). One Undo step (undo_last_decision).
-    Errors: INVALID_INPUT (an unknown answer, an empty list or more than 10,000 IDs); per photo NOT_FOUND,
-    or CONFLICT (waiting for approval in the import) in failed.
+    Errors: INVALID_INPUT (an unknown answer, an empty list or more than 10,000 IDs); per photo NOT_FOUND in
+    failed. A photo waiting for approval is settled the same way and keeps it when it is approved (CC-088).
     """
     return _decide.set_date_unknown(ctx, photo_ids, about)
 
@@ -389,11 +397,30 @@ def run_set_review_status(ctx: RequestContext, photo_ids: list[PhotoId],
 
 
 @contract
-def undo_last_decision(ctx: RequestContext) -> BatchResult:
+def list_made_old(ctx: RequestContext) -> list[MadeOld]:
+    """The photos dated 1900 by hand that the app made "Date unknown, old photo (before 1950)" when it started
+    (CC-082), and that still are, newest change first (CC-091).
+
+    Why: the app changed them by itself, so it says so once, with a way to see them.
+    """
+    return _decide.made_old()
+
+
+@contract
+def run_find_made_old(ctx: RequestContext) -> list[MadeOld]:
+    """list_made_old for other modules (Check my library, C3)."""
+    return _decide.made_old()
+
+
+@contract
+def undo_last_decision(ctx: RequestContext, photo_ids: list[PhotoId] | None = None) -> BatchResult:
     """Undo this user's newest review decision (a date, No date, a time shift or a spot-check dismissal).
 
     Outcome: every photo it touched gets back its date, score, level and status, recorded as a
-    change that undoes it; "changed" counts the photos.
-    Errors: CONFLICT (nothing to undo, or a later change has touched the same photos' dates).
+    change that undoes it; "changed" counts the photos. The file gets back the date fields it had at import,
+    never a guess nobody accepted (CC-088).
+    photo_ids: the photos the caller means; when the newest decision that can be undone touched none of them
+    (theirs was settled by an approval), nothing is changed (CC-089).
+    Errors: CONFLICT (nothing to undo, not these photos, or a later change has touched the same photos' dates).
     """
-    return _decide.undo_last_decision(ctx)
+    return _decide.undo_last_decision(ctx, photo_ids)

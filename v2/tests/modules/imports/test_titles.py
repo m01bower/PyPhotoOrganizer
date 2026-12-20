@@ -73,6 +73,7 @@ def test_grid_cells_carry_the_title_and_the_search_finds_it(lib, ctx):
     assert cells[ids["K.JPG"]]["caption"] == "Taken from the ferry"
     assert cells[ids["L.JPG"]]["title"] is None
     found = filters.find_photos(ctx, "lighthouse")
-    assert any(c["label"].startswith("Title, caption or tag") for c in found["chips"])
+    assert any(c["label"].startswith("Anywhere") for c in found["chips"])
     assert [p["photo_id"] for p in found["photos"]["items"]] == [ids["K.JPG"]]
+    assert [p["photo_id"] for p in filters.find_photos(ctx, "l.jpg")["photos"]["items"]] == [ids["L.JPG"]]  # the name it came with
     assert [p["photo_id"] for p in filters.find_photos(ctx, "ferry")["photos"]["items"]] == [ids["K.JPG"]]

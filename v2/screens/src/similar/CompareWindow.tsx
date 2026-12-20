@@ -30,6 +30,7 @@ import { Check, ChevronLeft, Columns3, Info, LayoutGrid, TriangleAlert, ZoomIn, 
 import { RedX } from "../components/PhotoCell";
 import { CheckedOutBadge, EditedBadge } from "../components/Thumb";
 import { useNotices } from "../state/notices";
+import { pageZoom } from "../state/pageZoom";
 import { selectionView } from "./selectionView";
 import {
   applyMark,
@@ -54,7 +55,7 @@ import {
 import { dateTimeWords, finishWords, labelList, letterOf, letters, otherDetailsWords, outcome, pathWords, rowLabel, showValue, sizeWords, titleWords, type Decision } from "./words";
 import "./similar.css";
 import { useFitOnScreen } from "../components/useFitOnScreen";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
@@ -90,8 +91,8 @@ export async function sendToDeleteVault(photos: PhotoSummary[]): Promise<() => P
   const moved = photos.map((p) => p.photo_id).filter((id) => !failed.has(id));
   if (r.failed.length) throw new Error(`${r.failed.length} of ${photos.length} could not be moved to the delete vault: ${r.failed[0].reason}`);
   return async () => {
-    if (moved.length) await call("vault/restore_deleted_photos", { photo_ids: moved });
-    if (marked.length) await call("ratings/toggle_red_x", { photo_ids: marked });
+    if (moved.length) await call("vault/restore_deleted_photos", { photo_ids: moved, keep_red_x: true });
+    if (marked.length) await call("ratings/undo_last_apply", {});
   };
 }
 
@@ -100,7 +101,7 @@ async function takeRedXOff(ids: number[]): Promise<() => Promise<void>> {
   if (!ids.length) return async () => undefined;
   await call("ratings/toggle_red_x", { photo_ids: ids });
   return async () => {
-    await call("ratings/toggle_red_x", { photo_ids: ids });
+    await call("ratings/undo_last_apply", {});
   };
 }
 
@@ -251,12 +252,11 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         notify(`All ${photos.length} moved to the delete vault; nothing kept.`, "done", {
           label: "Undo",
           run: () =>
-            void undo()
+            undo()
               .then(() => {
-                notify("Undone: the photos are back as they were.", "done");
                 onFinished(false);
-              })
-              .catch((e) => fail(e, "Undo")),
+                return "Undone: the photos are back as they were.";
+              }),
         });
       onFinished(true);
     } catch (e) {
@@ -286,12 +286,11 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       notify(`Kept ${few(keptLetters)}${moved}${xOffWords(off.length)}.`, "done", {
         label: "Undo",
         run: () =>
-          void undo()
+          undo()
             .then(() => {
-              notify("Undone: the photos are back as they were.", "done");
               onFinished(false);
-            })
-            .catch((e) => fail(e, "Undo")),
+              return "Undone: the photos are back as they were.";
+            }),
       });
       onFinished(false);
     } catch (e) {
@@ -318,12 +317,11 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         notify(`The Red X is off ${off.length} photo${off.length === 1 ? "" : "s"}.`, "done", {
           label: "Undo",
           run: () =>
-            void undo()
+            undo()
               .then(() => {
-                notify("Undone: the Red X is back.", "done");
                 onFinished(false);
-              })
-              .catch((e) => fail(e, "Undo")),
+                return "Undone: the Red X is back.";
+              }),
         });
         onFinished(false);
         onClose();
@@ -373,13 +371,12 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         {
           label: "Undo",
           run: () =>
-            void undoX()
+            undoX()
               .then(() => call("merge/undo_merge", { merge_id: r.merge_id }))
               .then(() => {
-                notify("Undone: the photos are back as they were.", "done");
                 onFinished(false);
-              })
-              .catch((e) => fail(e, "Undo")),
+                return "Undone: the photos are back as they were.";
+              }),
         },
       );
       onFinished(true);
@@ -435,8 +432,8 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
-      if (topWindowOpen() || document.querySelector(".large-view")) return; // the large view opened from here has the keys
       const st = keyState.current;
+      if (!st.menu && windowOver(".compare-view")) return; // the large view opened from here has the keys
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const last = st.columns.length - 1;
@@ -478,7 +475,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   };
   const onPointerMove = (e: PointerEvent) => {
     const d = drag.current;
-    if (d) setOffset({ x: d.ox + (e.clientX - d.x) / zoom, y: d.oy + (e.clientY - d.y) / zoom });
+    if (d) setOffset({ x: d.ox + (e.clientX - d.x) / (zoom * pageZoom()), y: d.oy + (e.clientY - d.y) / (zoom * pageZoom()) });
   };
   const onWheel = (e: WheelEvent) => {
     if (e.ctrlKey || e.metaKey) zoomStep(e.deltaY < 0 ? 1 : -1);
@@ -502,7 +499,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         <strong className="compare-title">
           {!base ? "Compare side by side" : selection ? `${columns.length} selected photos` : kind === "duplicate_group" ? `${columns.length} copies of the same photo` : settled ? `The ${columns.length} you kept` : titleWords(columns.length)}
         </strong>
-        <span className="muted">{subtitle ?? (selection ? "Side by side, as you selected them" : settled ? "Decided before; you can change your mind" : "Taken seconds apart")}</span>
+        <span className="muted compare-sub">{subtitle ?? (selection ? "Side by side, as you selected them" : settled ? "Decided before; you can change your mind" : "Taken seconds apart")}</span>
         <span className="spacer" />
         <div className="seg" role="group" aria-label="Layout">
           <button className={!grid ? "on" : ""} aria-pressed={!grid} title="Side by side (G)" onClick={() => pickLayout("side")}>
@@ -512,8 +509,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
             <LayoutGrid size={14} aria-hidden="true" /> Grid
           </button>
         </div>
-        <span className="muted">Zoom moves every photo together</span>
-        <div className="seg">
+        <div className="seg" role="group" aria-label="Zoom: every photo moves together" title="Zoom moves every photo together">
           <button className={zoom === 1 ? "on" : ""} onClick={() => zoomStep(0)}>
             Fit
           </button>

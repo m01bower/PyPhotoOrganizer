@@ -3,7 +3,7 @@
  * import has ended, by the notice that follows every import, and by Just imported when it is empty.
  * - "No photos found in Scans. Looked for .jpg, .heic, .png and 9 more."
  * - "37 photos found; all 37 are already in your archive. Nothing new to import."
- * - "12 new photos imported, 25 already in your archive, 3 skipped (too small to be photos)."
+ * - "12 new photos imported, 25 already in your archive, 3 left out (small pictures or icons, see What to skip)."
  */
 import { call } from "../api/client";
 import { makeFilter } from "../api/filters";
@@ -19,9 +19,15 @@ export interface ImportOutcome {
 
 const ZERO: ImportTotals = {
   found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
-  filtered: 0, skipped: 0, unpaired: 0, failed: 0, rejected: 0, favourites_found: 0, dates_to_check: 0,
+  filtered: 0, skipped: 0, unpaired: 0, failed: 0, live_clips: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, dates_to_check_waiting: 0,
   iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0,
 };
+
+/** The photos and videos an import found: a Live Photo is one, not two (CC-089). */
+export const mediaOf = (t: ImportTotals) => t.found - t.skipped - t.unpaired - t.live_clips;
+
+/** Every source of the import has its final counts. The job can be seen to end before they are read again. */
+export const allEnded = (sessions: ImportSession[]) => sessions.length > 0 && sessions.every((s) => ENDED.includes(s.state));
 
 function sum(sessions: ImportSession[]): ImportTotals {
   const t = { ...ZERO };
@@ -41,32 +47,96 @@ function names(sessions: ImportSession[]): string {
   return list.length ? list.join(" and ") : "the folder";
 }
 
-/** "25 already in your archive", "3 skipped (too small to be photos)" and so on: what did not come in. */
+/** "25 already in your archive", "3 left out (small pictures or icons, see What to skip)" and so on: what did not come in. */
 function otherParts(t: ImportTotals): string[] {
   const others: string[] = [];
   if (t.already_in_archive) others.push(`${t.already_in_archive.toLocaleString()} already in your archive`);
   if (t.copies_in_import) others.push(`${t.copies_in_import.toLocaleString()} found twice in this import`);
-  if (t.filtered) others.push(`${t.filtered.toLocaleString()} skipped (too small to be photos)`);
+  if (t.filtered) others.push(`${t.filtered.toLocaleString()} left out (small pictures or icons, see What to skip)`);
   if (t.skipped + t.unpaired) others.push(`${(t.skipped + t.unpaired).toLocaleString()} skipped (not photos or videos)`);
-  if (t.failed) others.push(`${t.failed.toLocaleString()} could not be read`);
+  if (t.failed) others.push(`${t.failed.toLocaleString()} had a problem`);
   return others;
 }
 
 /**
- * Which originals note an import shows (Running and Import history, Copy imports).
+ * Which note about the originals an import shows (Running and Import history; OriginalsNote.tsx).
  * - "safe": the green "Safe to delete the originals". The import found at least one photo or video, and the
- *   engine says every file has a checked copy (safe_to_delete_originals: the import finished, nothing failed,
- *   no file is still without a copy in the archive or in staging).
- * - "nothing": an import that ended having found no photo or video has no originals to delete, so neither note
+ *   engine says every photo is in the archive with a checked copy, and no file was left out (CC-088, CC-091).
+ * - "keep": every photo is copied, but a file of the folder has no copy: never green, and the files are named.
+ * - "nothing": an import that ended having found no photo or video has no originals to delete, so no note
  *   shows (the engine's "every file has a copy" is true of no files at all).
  * - "not_yet": anything else, the amber "Don't delete the originals yet".
+ * - "moved": a Move that ended and left nothing behind; "move": any other Move. Both say what was removed.
  */
-export function originalsNote(sessions: ImportSession[]): "safe" | "not_yet" | "nothing" {
-  const t = sum(sessions);
-  const media = t.found - t.skipped - t.unpaired;
+export function originalsNote(sessions: ImportSession[]): "safe" | "keep" | "not_yet" | "nothing" | "moved" | "move" {
+  const media = mediaOf(sum(sessions));
   const ended = sessions.length > 0 && sessions.every((s) => ENDED.includes(s.state));
-  if (media <= 0) return ended ? "nothing" : "not_yet";
-  return sessions.every((s) => s.safe_to_delete_originals) ? "safe" : "not_yet";
+  if (media <= 0 && ended) return "nothing";
+  if (sessions.some((s) => s.originals === "move")) {
+    return sessions.every((s) => s.state === "finished" && !s.originals_left && !s.left_out.count) ? "moved" : "move";
+  }
+  if (media <= 0) return "not_yet";
+  if (sessions.every((s) => s.safe_to_delete_originals)) return "safe";
+  return sessions.every((s) => s.photos_all_copied) ? "keep" : "not_yet";
+}
+
+export const SAFE_WORDS = "Every file in this import's folder is in the archive, and each copy was checked.";
+
+export const leftOutCount = (sessions: ImportSession[]): number => sessions.reduce((n, s) => n + s.left_out.count, 0);
+
+/** The files with no copy, the first few by name: "tiny.jpg, a.txt and 5 more." */
+export function keepList(sessions: ImportSession[]): string {
+  const n = leftOutCount(sessions);
+  const shown = sessions.flatMap((s) => s.left_out.names).slice(0, 5);
+  return `${shown.join(", ")}${n > shown.length ? ` and ${(n - shown.length).toLocaleString()} more` : ""}.`;
+}
+
+/** Move: how many originals were removed and how many are still there, also after it was interrupted (CC-091). */
+export function moveWords(sessions: ImportSession[]): string {
+  const moves = sessions.filter((s) => s.originals === "move");
+  const of = (k: "originals_deleted" | "originals_deleted_damaged" | "originals_left") => moves.reduce((n, s) => n + s[k], 0);
+  const gone = of("originals_deleted");
+  const damaged = of("originals_deleted_damaged");
+  const left = of("originals_left");
+  const ended = moves.every((s) => ENDED.includes(s.state));
+  if (!gone) {
+    return ended
+      ? "no original was removed. Every file is still where it was."
+      : "no original has been removed so far. Each is removed only after the whole import has finished and its copy in the archive was checked.";
+  }
+  const parts = [`${plural(gone, "original")} ${gone === 1 ? "was" : "were"} ${ended ? "" : "already "}removed, ${gone === 1 ? "" : "each "}after its copy in the archive was checked.`];
+  if (damaged) {
+    parts.push(
+      `${damaged === gone ? (damaged === 1 ? "It was" : "They were") : `${damaged.toLocaleString()} of them ${damaged === 1 ? "was" : "were"}`} damaged already; the archive has ${damaged === 1 ? "an exact copy of it" : "exact copies of them"}.`,
+    );
+  }
+  if (left) parts.push(`${plural(left, "file")} ${left === 1 ? "was" : "were"} not removed and ${left === 1 ? "is" : "are"} still where ${left === 1 ? "it was" : "they were"}.`);
+  return parts.join(" ");
+}
+
+/** Beside "Don't delete the originals yet": why not. */
+export function notYetWords(sessions: ImportSession[]): string {
+  const t = sum(sessions);
+  const why: string[] = [];
+  if (t.waiting) why.push(`${plural(t.waiting, "photo")} still ${t.waiting === 1 ? "waits" : "wait"} for your approval`);
+  if (t.rejected) why.push(`${plural(t.rejected, "photo")} ${t.rejected === 1 ? "was" : "were"} rejected, so ${t.rejected === 1 ? "it is" : "they are"} not in the archive`);
+  if (t.failed) why.push(`${plural(t.failed, "file")} had a problem`);
+  if (why.length) return `${why.join("; ")}.`;
+  return sessions.length > 0 && sessions.every((s) => ENDED.includes(s.state))
+    ? "Not every photo from this import is in the archive now."
+    : "Once every photo is in the archive and its copy is checked, this turns green and says so.";
+}
+
+/** The photos behind "Dates to check": this import's photos that Needs review lists, no others (F7, CC-088). */
+export function datesToCheckFilter(sessionIds: string[]): Filter {
+  return {
+    ...makeFilter([
+      { type: "rule", kind: "import_session", session_ids: sessionIds },
+      { type: "rule", kind: "review_status", statuses: ["Pending"] },
+      { type: "rule", kind: "date_level", levels: [2, 3, 4, 5] },
+    ]),
+    include_in_review: true,
+  };
 }
 
 const ENDED: ImportSession["state"][] = ["finished", "waiting_for_approval", "cancelled", "failed"];
@@ -97,7 +167,7 @@ export function importOutcome(sessions: ImportSession[], state: JobState, ending
 function outcomeOf(sessions: ImportSession[], state: JobState, endings: string[] | null): ImportOutcome {
   const t = sum(sessions);
   const from = names(sessions);
-  const media = t.found - t.skipped - t.unpaired;
+  const media = mediaOf(t);
   const brought = t.added + t.waiting;
   const others = otherParts(t);
 
@@ -152,7 +222,7 @@ export async function alreadyFilter(sessionIds: string[]): Promise<Filter | null
     } while (cursor && ids.size < 10000);
   }
   if (!ids.size) return null;
-  return makeFilter([{ type: "rule", kind: "photo_ids", photo_ids: [...ids] }]);
+  return { ...makeFilter([{ type: "rule", kind: "photo_ids", photo_ids: [...ids] }]), include_in_review: true }; // also those still in Needs review
 }
 
 /** The file endings the import looks for (null when they cannot be read). */
@@ -171,7 +241,7 @@ export function justImportedWords(sessions: ImportSession[], endings: string[] |
   const t = sum(last);
   const from = names(last);
   if (t.added + t.waiting > 0) return "The photos of your recent imports are no longer here: they were deleted, or are hidden by a filter.";
-  const media = t.found - t.skipped - t.unpaired;
+  const media = mediaOf(t);
   let why: string;
   if (last.some((s) => s.state === "cancelled")) {
     const parts = otherParts(t);

@@ -6,6 +6,7 @@
  * With photos in the archive but none in this view: that this view has none, and the way back
  * (clear the filter bar, or All photos). Every button acts; none is greyed out.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useState } from "react";
 import { CircleCheck, CircleHelp, Download, FilterX, HardDrive, Images } from "lucide-react";
 import { call } from "../api/client";
@@ -37,6 +38,7 @@ interface Library {
 export function GridEmpty({ filtered, narrowed, title, justImported = false, onDisks, onImport, onHelp, onClearFilter, onAllPhotos }: Props) {
   const [lib, setLib] = useState<Library | null>(null);
   const setup = useSetupScreen();
+  const version = useLibraryVersion("photos", "storage");
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -48,7 +50,7 @@ export function GridEmpty({ filtered, narrowed, title, justImported = false, onD
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
 
   if (!lib) return <div className="grid-empty muted">Loading photos…</div>;
 

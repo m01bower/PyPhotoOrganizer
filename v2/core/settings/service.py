@@ -27,8 +27,9 @@ Rules every function here follows:
   go through the audit route (target "person").
 - Settings owned by other modules stay with them: similar photos (L4), dive
   gap (C16), duplicate rules (C4), colour label names (C10), storage roots
-  (L7), sidecar formats (L5), thumbnail cache (C7). The theme is kept by each
-  screen, not here (D-22).
+  (L7), sidecar formats (L5), thumbnail cache (C7). The theme and the other
+  choices of a computer's screens are never in the library (D-22): they are in
+  that computer's settings folder (CC-087, get_screen_choices).
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
 signatures, shapes and error codes change only through CONTRACT_CHANGES.md.
@@ -41,7 +42,7 @@ from core.contracts.context import RequestContext
 from core.contracts.shapes import Feature, FeatureState, Person, PersonId
 from core.shared import runtime
 from core.shared.runtime import contract
-from core.settings import _keys, _people, _settings
+from core.settings import _keys, _people, _screens, _settings
 
 
 class FeatureInfo(FeatureState):
@@ -143,6 +144,31 @@ def set_key_bindings(ctx: RequestContext, bindings: dict[str, str]) -> dict[str,
     name or key, or one key given to two actions, ignoring case).
     """
     return _keys.set_key_bindings(ctx, bindings)
+
+
+# --- What this computer's screens keep (CC-087) ---------------------------------------------------
+
+@contract
+def get_screen_choices(ctx: RequestContext) -> dict[str, str]:
+    """The choices this computer's screens keep (theme, text size, tool bar, sidebar, folds...).
+
+    Why: the browser's own storage belongs to the engine's address, which changes at every start.
+    Outcome: the screens' own names ("pyphoto.theme") and values, as text; empty when none were kept.
+    Errors: NOT_AVAILABLE (server mode: each device keeps its own).
+    """
+    return _screens.get(ctx)
+
+
+@contract
+def update_screen_choices(ctx: RequestContext, changes: dict[str, str | None]) -> dict[str, str]:
+    """Keep some of this computer's screen choices; None forgets one, names left out stay as they are.
+
+    Outcome: every kept choice, in a file in this computer's settings folder: not in the library, not in
+    the change history (D-22).
+    Errors: INVALID_INPUT (a name that does not start with "pyphoto.", a value that is not text or is too
+    long, too many choices), NOT_AVAILABLE (server mode: each device keeps its own).
+    """
+    return _screens.update(ctx, changes)
 
 
 # --- People (CC-004, D-39) --------------------------------------------------------------------

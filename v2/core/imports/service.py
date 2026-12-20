@@ -101,7 +101,7 @@ class ImportSource(TypedDict):
     is_reachable: bool             # found on this machine now
     last_imported: str | None      # when the last import from it started
     new_photo_count: int | None    # files not seen before; None when not reachable
-    review_first: bool             # the Review first tick's starting value (the Features page)
+    review_first: bool             # the Wait for my approval tick's starting value (the Features page)
     owner_id: PersonId             # whose photos it holds (CC-004); 1, the operator, by default
     make_album: bool               # "Make an album from its folders", as chosen at its last import; off until the
                                    # operator ticks it (CC-064)
@@ -217,7 +217,10 @@ class ImportPreview(TypedDict):
 
 
 class ImportTotals(TypedDict):
-    """The totals of an import, as Running and Import history show them."""
+    """The totals of an import, as Running and Import history show them.
+
+    found, filtered, skipped, unpaired and failed count files; the others count photos as the grid shows
+    them: a Live Photo (a still and its clip) is one (CC-085)."""
     found: int
     added: int                     # filed in the archive
     waiting: int                   # Queued, waiting for approval
@@ -231,11 +234,35 @@ class ImportTotals(TypedDict):
     failed: int
     rejected: int
     favourites_found: int
-    dates_to_check: int            # kept photos with a doubtful date (level 3 or worse): shown in Needs review (CC-008)
+    dates_to_check: int            # this import's photos that Needs review lists now for their date: in the
+                                   # archive, not decided yet (CC-008, counted as Needs review does: CC-088)
+    dates_to_check_waiting: int    # its photos not in the archive yet (being imported, or waiting for approval)
+                                   # whose date needs a look, level 2 or worse (CC-088)
+    live_clips: int                # of found: the short videos of Live Photos, which are part of their photo (CC-089)
     iphone_edited_copies: int      # Apple's edited copies (IMG_E1234.*, FullSizeRender in a .myb): not photos of
                                    # their own, used for the edits (CC-058)
     iphone_edits_updated: int      # photos already in the archive whose iPhone edits this import updated
     iphone_edits_to_check: int     # photos whose iPhone edits wait for a question in Needs review
+
+
+class LeftOut(TypedDict):
+    """Files an import left out, and folders it passed over (CC-089): no copy of them is in the archive, so the
+    originals are never "safe to delete" while there are any (CC-091). list_left_out_files gives them all."""
+    count: int
+    names: list[str]               # the first few, as found; a folder ends with "/"
+
+
+LeftOutWhy = Literal["filtered", "not_photo", "video", "notes", "big_notes", "edited_copy", "folder"]
+"""filtered: too small or one of the kinds under What to skip; video: videos were skipped; notes: a notes file that
+belongs to no photo here; big_notes: a notes file too large to keep whole; edited_copy: Apple's edited copy
+(IMG_E1234), used for the edits; folder: a folder that was not looked into."""
+
+
+class LeftOutFile(TypedDict):
+    """One file of an import's folders that has no copy in the archive (CC-091)."""
+    file_name: str                  # a folder ends with "/"
+    original_folder: str            # where it was found; history only
+    why: LeftOutWhy
 
 
 class ImportSession(TypedDict):
@@ -251,8 +278,14 @@ class ImportSession(TypedDict):
     speed: ImportSpeed | Literal["overnight"]
     skip_videos: bool
     totals: ImportTotals
-    safe_to_delete_originals: bool  # Copy imports: every file has a checked copy in the archive
-    originals_deleted: int          # Move imports: originals deleted after their copy was checked
+    photos_all_copied: bool         # every photo is in the archive, its copy checked, and nothing is a problem
+                                    # (CC-088); with files in left_out the folder still holds files with no copy
+    safe_to_delete_originals: bool  # Copy imports: photos_all_copied, and nothing was left out (CC-091)
+    left_out: LeftOut
+    originals_deleted: int          # Move imports: originals deleted after their copy was checked, so far: also
+                                    # while it runs and after it was interrupted (CC-091)
+    originals_deleted_damaged: int  # of those: files with a problem that were copied exactly as they were (CC-091)
+    originals_left: int             # Move imports: files found whose original was not deleted (CC-091); 0 for Copy
     album_id: int | None            # the folder-tree album made by the import
     recent_photo_ids: list[PhotoId]  # the photos just copied, newest first (at most 12)
 
@@ -273,7 +306,9 @@ class ImportFile(TypedDict):
     own_date_score: int | None
     already_in_archive: bool
     filter_reason: str | None       # Filtered: which check it failed
-    problem: str | None             # set when the file failed (it can be tried again)
+    problem: str | None             # why it could not be read, opened or decoded to the end, in plain words; also set
+                                    # for a damaged file that was imported as it is (CC-089)
+    can_try_again: bool             # it was not imported; Try again reads it once more (CC-089)
     went_to: str | None             # the folder its photo is in now: "2026/11/28" in the archive, or the staging
                                     # folder while it waits; None when it was not copied (CC-008)
     exported: ExportedKind | None   # CC-080: a copy this library exported, filed with its photo
@@ -396,9 +431,13 @@ def start_retry_import_files(ctx: RequestContext, session_id: SessionId, file_id
 def get_import_session(ctx: RequestContext, session_id: SessionId) -> ImportSession:
     """One import: its choices, state, totals and the "Safe to delete the originals" line.
 
-    Outcome: for Copy imports safe_to_delete_originals is True once every
-    file has a checked copy; for Move imports originals_deleted counts the
-    originals removed after their check.
+    Outcome: for Copy imports safe_to_delete_originals is True only once the
+    import has finished and every photo it found is in the archive, its copy
+    read back and checked: never while a photo waits for approval, was
+    rejected, deleted since, or could not be read (CC-088), nor while any
+    file or folder was left out, which has no copy (CC-091: then
+    photos_all_copied says the photos are in and left_out what to keep); for
+    Move imports originals_deleted counts the originals removed after their check.
     Errors: NOT_FOUND.
     """
     from core.imports import _query
@@ -428,12 +467,27 @@ def list_import_files(ctx: RequestContext, session_id: SessionId, status: FileSt
     Why: skipped, filtered and unpaired files are listed, not silently dropped;
     copies, failures and the photos waiting can each be shown on their own.
     Outcome: files in the order found, optionally one status, those whose
-    name or folder contains text, or only failed ones.
+    name or folder contains text, or only failed ones. With a status, a Live
+    Photo is one line (its still), as the totals count it; without one every
+    file is listed, its clip too (CC-085).
     Errors: NOT_FOUND (no such session), INVALID_INPUT (unknown status, bad
     cursor or page size).
     """
     from core.imports import _query
     return _query.list_files(ctx, session_id, status, text, failed_only, cursor, page_size)
+
+
+@contract
+def list_left_out_files(ctx: RequestContext, session_id: SessionId, cursor: str | None = None,
+                        page_size: int | None = None) -> Page[LeftOutFile]:
+    """Every file of an import's folders that has no copy in the archive because it was left out, and why (CC-091).
+
+    Why: before a folder is deleted its owner must be able to see all of them, not only the first few of left_out.
+    Outcome: as many lines as left_out.count, in the same order.
+    Errors: NOT_FOUND (no such session), INVALID_INPUT (bad cursor or page size).
+    """
+    from core.imports import _query
+    return _query.list_left_out(ctx, session_id, cursor, page_size)
 
 
 # -- import sources (D-30) ---------------------------------------------------

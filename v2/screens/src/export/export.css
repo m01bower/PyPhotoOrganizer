@@ -1,16 +1,18 @@
 /* Export dialog and checked-out list: choices or the list on the left, what is chosen on the right. */
-.modal.export-dialog, .modal.checkouts-window { width: min(1000px, 94vw); max-height: 88vh; }
+.modal.export-dialog, .modal.checkouts-window { width: min(1000px, calc(var(--vw) * 94)); max-height: calc(var(--vh) * 88); }
 .ex-columns { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; min-height: 360px; }
 .ex-choices { gap: 14px; }
+/* a box to type in: on the page's own colour with a clear edge (grey looked locked) */
+.input.ex-folder { background: var(--surface); border: 1.5px solid var(--text-2); min-height: 36px; font-size: 15px; }
 .ex-formats { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; gap: 4px; }
 .ex-formats legend { padding: 0 4px; }
 .ex-upright { font-weight: 600; }
 .ex-upright input { width: 20px; height: 20px; }
-.ex-preview { border-left: 1px solid var(--line); padding-left: 14px; overflow: auto; max-height: 64vh; }
+.ex-preview { border-left: 1px solid var(--line); padding-left: 14px; overflow: auto; max-height: calc(var(--vh) * 64); }
 .ex-warning { color: var(--amber, var(--text)); background: var(--surface-2); border-radius: var(--radius); padding: 4px 8px; margin: 4px 0; }
 .ex-items { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
 .ex-skipped { text-decoration: line-through; }
-.co-list { gap: 10px; overflow: auto; max-height: 64vh; }
+.co-list { gap: 10px; overflow: auto; max-height: calc(var(--vh) * 64); }
 .co-table { width: 100%; border-collapse: collapse; }
 .co-table th { text-align: left; font-weight: 600; color: var(--text-2); padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .co-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }

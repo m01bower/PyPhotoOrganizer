@@ -4,17 +4,14 @@
  */
 import { HelpCircle, Info } from "lucide-react";
 import { useCallback, useState } from "react";
+import { keepChoice, readChoice } from "../state/choices";
 
 export const STRAIGHTEN_NOTE =
   "Straightening is kept in this app only. Your photo file is not changed, so you can undo it at any time. Other programs (Google Photos, Windows, a phone) will still show the photo as it was. When you export the photo, or use Apply rotations, the straightened picture is drawn in. The corners are cut a little to keep it rectangular, and a new copy is saved. Your original is kept.";
 const SEEN_KEY = "pyphoto.straightenNoteSeen";
 
 function seen(): boolean {
-  try {
-    return localStorage.getItem(SEEN_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readChoice(SEEN_KEY) === "1";
 }
 
 /** Whether the note shows; firstTime() opens it only once (ever, on this computer); ask() opens it again. */
@@ -22,11 +19,7 @@ export function useStraightenNote() {
   const [open, setOpen] = useState(false);
   const firstTime = useCallback(() => {
     if (seen()) return;
-    try {
-      localStorage.setItem(SEEN_KEY, "1");
-    } catch {
-      /* a browser that keeps nothing: the note shows each time */
-    }
+    keepChoice(SEEN_KEY, "1");
     setOpen(true);
   }, []);
   return { open, firstTime, ask: () => setOpen(true), close: () => setOpen(false) };

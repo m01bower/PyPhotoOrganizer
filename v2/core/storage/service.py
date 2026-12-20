@@ -145,6 +145,12 @@ class DatabasePlace(TypedDict):
     why_not: str | None            # why it cannot be moved, in plain words
 
 
+class VersionCopy(TypedDict):
+    """The safety copy of the database made when a new version of the app first opens it (CC-091)."""
+    problem: str | None            # why it could not be made at this start, in plain words; None: nothing to say
+    folder: str                    # where the copies are: beside the database
+
+
 class DatabaseCheck(TypedDict):
     """A folder chosen for the database, looked at without changing anything (CC-059)."""
     folder: str
@@ -348,6 +354,18 @@ def set_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
     moved was put back).
     """
     return _defaults.tidy(ctx, root_id)
+
+
+@contract
+def get_version_copy(ctx: RequestContext) -> VersionCopy:
+    """Whether the safety copy of the database, made the first time a new version of the app opens it, went wrong.
+
+    Why: the app opens all the same (a full disk must not shut anyone out of their photos), so it says so. The
+    next start tries again.
+    """
+    from core.shared import runtime
+    db = runtime.db()
+    return {"problem": db.version_copy_problem, "folder": str(db.path.parent)}
 
 
 @contract

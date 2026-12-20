@@ -4,7 +4,8 @@ MapAreas holds one row per area (detail 'auto' when it was downloaded because th
 photos are there, 'manual' when added by hand); its file is areas/<slug of the name>.pmtiles
 in this machine's maps folder, with a .json beside it saying what it is. An area file put
 there by hand or by another library (with its .json) is taken into the list the next time the
-list is read. The world map (world.pmtiles) has no row: it is always there and always kept.
+list is read. The world map (world.pmtiles) has no row: it comes with the app and is always kept; when
+its file is not on this computer it is listed as missing (CC-087).
 
 The map_download job cuts the area from the map source (see _files) with `pmtiles extract`,
 down to street level (zoom 15), into a .part file that is moved into place only when complete.
@@ -23,7 +24,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import Page
 from core.db.connection import utc_now
 from core.places import _common, _files
-from core.places.service import MapArea
+from core.places.service import MapArea, MapData
 from core.shared import runtime
 from core.shared.audit_route import record_change
 from core.shared.jobs import JobHandle
@@ -84,9 +85,9 @@ def _shape(r: sqlite3.Row) -> MapArea:
 
 def listed(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[MapArea]:
     _adopt(ctx)
-    world: MapArea = {"area_id": WORLD_ID, "name": WORLD_NAME, "status": "built_in",
-                      "size_bytes": _size(_files.maps_folder() / _files.WORLD) or 0, "automatic": False,
-                      "job_id": None}
+    size = _size(_files.maps_folder() / _files.WORLD)
+    world: MapArea = {"area_id": WORLD_ID, "name": WORLD_NAME, "status": "built_in" if size else "missing",
+                      "size_bytes": size or 0, "automatic": False, "job_id": None}
     rows = sorted(runtime.db().query("SELECT * FROM MapAreas"), key=lambda r: [r["name"].lower(), r["id"]])
     items = [world, *(_shape(r) for r in rows)]
     return _common.page(items, lambda a: [a["area_id"] != WORLD_ID, a["name"].lower(), a["area_id"]],
@@ -183,3 +184,17 @@ def delete(ctx: RequestContext, area_id: Any) -> None:
     runtime.db().write(write)
     for path in (_files.area_file(row["name"]), _manifest(row["name"])):
         path.unlink(missing_ok=True)
+
+
+def map_data() -> MapData:
+    """Which of the files the map needs are on this computer (CC-087)."""
+    try:
+        _files.pmtiles_command()
+        can_add = True
+    except ServiceError:
+        can_add = False
+    fonts = _files.maps_folder() / "fonts"
+    return {"world_map": bool(_size(_files.maps_folder() / _files.WORLD)),
+            "place_names": bool(_size(_files.geonames_folder() / "cities1000.txt")),
+            "map_labels": fonts.is_dir() and any(fonts.glob("*/*.pbf")),
+            "can_add_areas": can_add}

@@ -6,6 +6,7 @@
  * backup.get_backup_status at start and every ten minutes; Open Backup settings opens Settings
  * at the Backup page (the settings.backup command); the cross hides it until the app starts again.
  */
+import { useLibraryVersion } from "../state/changes";
 import { CloudOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BackupWhereWindow } from "./BackupWhere";
@@ -27,6 +28,7 @@ export function BackupReminder() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [hidden, setHidden] = useState(false);
   const [asking, setAsking] = useState(false);
+  const version = useLibraryVersion("copies", "storage");
   useEffect(() => {
     let alive = true;
     const read = () =>
@@ -35,13 +37,11 @@ export function BackupReminder() {
         .catch(() => undefined); // no backup to speak of: no reminder
     void read();
     const t = setInterval(read, REMINDER_POLL_MS);
-    window.addEventListener("pyphoto:backup-chosen", read);
     return () => {
       alive = false;
       clearInterval(t);
-      window.removeEventListener("pyphoto:backup-chosen", read);
     };
-  }, []);
+  }, [version]);
   if (hidden || !status || !status.remind) return null;
   const notSetUp = status.state === "not_set_up";
   return (

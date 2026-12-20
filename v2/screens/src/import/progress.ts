@@ -18,11 +18,11 @@ export const IMPORT_STEPS: ImportStep[] = [
   { label: "Reading metadata", title: "Read every detail", detail: "Dates, camera, place, tags and captions" },
   { label: "Filtering", title: "Skip what isn't a photo", detail: "Icons, thumbnails and web graphics" },
   { label: "Finding copies", title: "Find copies", detail: "Already in the archive, or twice in this import" },
-  { label: "Grouping copies", title: "Group copies and similar shots", detail: "Similar shots only for sources with Review first" },
+  { label: "Grouping copies", title: "Group copies and similar shots", detail: "Similar shots only for sources that wait for your approval" },
   { label: "Judging dates", title: "Work out each date", detail: "Doubtful ones go to Needs review" },
   { label: "Choosing copies", title: "Choose the best copy", detail: "The best copy of each photo is kept" },
   { label: "Merging metadata", title: "Bring the details together", detail: "Blanks are filled from the other copies" },
-  { label: "Filing", title: "Copy into the archive and staging", detail: "Each copy is read back and checked" },
+  { label: "Filing", title: "Copy the photos", detail: "Into the archive, or kept aside for your approval; each copy is checked" },
   { label: "Finishing", title: "Finish", detail: "The new album, and with Move the originals" },
 ];
 

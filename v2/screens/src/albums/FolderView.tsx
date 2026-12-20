@@ -7,6 +7,7 @@
  * The album remembers its view. Moving, New folder here, Rename folder and Remove empty folder change the
  * album only (albums.set_album_folder and the others); where a photo was found at import never changes.
  */
+import { undoTreeChange } from "./albumUndo";
 import { ChevronRight, Folder, FolderInput, FolderPlus, FolderTree as TreeIcon, List, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "../api/client";
@@ -14,7 +15,9 @@ import { Thumb } from "../components/Thumb";
 import { makeFilter } from "../api/filters";
 import type { AlbumDetail, AlbumFolder, PhotoSummary } from "../api/types";
 import { Modal } from "../components/Dialogs";
+import { keepChoice, readChoice } from "../state/choices";
 import { useNotices } from "../state/notices";
+import { useFitOnScreen } from "../components/useFitOnScreen";
 import { carriesPhotos, draggedPhotos, folderWords, subFolders, useAlbumFolders } from "./FolderTree";
 import { photoWords } from "./tree";
 import { PickTree, useOpenLines, type PickNode } from "./PickTree";
@@ -26,7 +29,7 @@ export type FolderViewKind = "folders" | "list";
 const VIEW_KEY = (albumId: number) => `pyphoto.albumFolderView.${albumId}`;
 
 export function readFolderView(albumId: number): FolderViewKind {
-  return localStorage.getItem(VIEW_KEY(albumId)) === "list" ? "list" : "folders";
+  return readChoice(VIEW_KEY(albumId)) === "list" ? "list" : "folders";
 }
 
 /** Everything a folder-tree album's view needs: its folders, where you are, the view, and the changes. */
@@ -55,7 +58,7 @@ export function useFolderAlbum({ detail, active, refreshToken, onMoved }: {
   const setView = useCallback(
     (v: FolderViewKind) => {
       setViewState(v);
-      if (albumId !== null) localStorage.setItem(VIEW_KEY(albumId), v);
+      if (albumId !== null) keepChoice(VIEW_KEY(albumId), v);
     },
     [albumId],
   );
@@ -68,7 +71,7 @@ export function useFolderAlbum({ detail, active, refreshToken, onMoved }: {
     setVersion((v) => v + 1);
     onMoved();
   }, [onMoved]);
-  const undo = useCallback(() => void call("albums/undo_album_change", {}).then(changed, (e) => fail(e, "Undo")), [changed, fail]);
+  const undo = useCallback(() => undoTreeChange(albumId ?? 0)().then(changed), [changed, albumId]);
 
   const move = useCallback(
     async (ids: number[], to: string) => {
@@ -352,6 +355,7 @@ export function FolderTiles({ albumName, folders, folder, onGo, onDropPhotos, on
 }
 
 function FolderMenu({ x, y, top, onClose, onOpen, onNew, onRename, onRemove }: { x: number; y: number; top: boolean; onClose: () => void; onOpen: () => void; onNew: () => void; onRename: () => void; onRemove: () => void }) {
+  const fit = useFitOnScreen<HTMLDivElement>(x, y);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -364,7 +368,7 @@ function FolderMenu({ x, y, top, onClose, onOpen, onNew, onRename, onRemove }: {
   }, [onClose]);
   return (
     <div className="al-pop-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onContextMenu={(e) => e.preventDefault()}>
-      <div className="popover al-folder-menu" role="menu" aria-label="Folder" style={{ left: x, top: y }}>
+      <div className="popover al-folder-menu" role="menu" aria-label="Folder" ref={fit.ref} style={fit.style}>
         <button className="menu-item" role="menuitem" onClick={onOpen}>
           <Folder size={15} aria-hidden="true" /> Open
         </button>

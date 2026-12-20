@@ -6,6 +6,7 @@
  */
 import { personName } from "../people/people";
 import type {
+  Feature,
   ColourLabel,
   DateUnknown,
   Filter,
@@ -138,7 +139,7 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   in_album: "Album",
   tag: "Tags",
   camera: "Camera",
-  import_session: "Import session",
+  import_session: "One import",
   text: "Words",
   owner: "Whose photos",
   photo_ids: "Chosen photos",
@@ -259,7 +260,7 @@ export function ruleValue(r: FilterRule): string {
     case "review_status":
       return (r.statuses ?? []).join(" or ");
     case "import_session":
-      return `${r.session_ids?.length ?? 0} session(s)`;
+      return r.session_ids?.length === 1 ? "1 source" : `${(r.session_ids?.length ?? 0).toLocaleString()} sources`;
     case "owner":
       return (r.person_ids ?? []).map(personName).join(" or ");
     case "photo_ids":
@@ -293,7 +294,7 @@ export const GROUP_LEVEL_WORDS: Partial<Record<GroupLevel, string>> = {
   original_folder: "Original folder",
   folder: "Folders, as a tree",
   camera: "Camera",
-  import_session: "Import session",
+  import_session: "One import",
   album: "Album",
   tag: "Tag",
   rating: "Rating",
@@ -306,6 +307,21 @@ export const GROUP_LEVEL_WORDS: Partial<Record<GroupLevel, string>> = {
 };
 
 /** The Group by menu, in the filter sections' order (Spec 7, Grid). */
+/** The sections with only what Settings › Features has on (a filter of a feature that is off is refused by the engine). */
+const FEATURE_OF: Partial<Record<RuleKind | GroupLevel, Feature>> = {
+  tag: "tags", holidays: "holidays", holiday: "holidays", rating: "ratings_labels", colour_label: "ratings_labels",
+};
+export function sectionsFor(on: (f: Feature) => boolean): typeof SECTIONS {
+  return SECTIONS.map((s) => ({ ...s, kinds: s.kinds.filter((k) => kindOn(on, k)) })).filter((s) => s.kinds.length);
+}
+export function groupSectionsFor(on: (f: Feature) => boolean): typeof GROUP_SECTIONS {
+  return GROUP_SECTIONS.map((s) => ({ ...s, levels: s.levels.filter((l) => kindOn(on, l)) })).filter((s) => s.levels.length);
+}
+export function kindOn(on: (f: Feature) => boolean, kind: RuleKind | GroupLevel): boolean {
+  const f = FEATURE_OF[kind];
+  return !f || on(f);
+}
+
 export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
   { title: "When", levels: ["day", "month", "year", "holiday"] },
   { title: "Where", levels: ["city", "original_folder", "camera", "import_session"] },

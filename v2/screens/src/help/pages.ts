@@ -41,7 +41,7 @@ export interface HelpPage {
 }
 
 const keysText = [
-  "Every key of Photo Review, by task. Press `?` in Photo Review to see this list at any time.",
+  "Every key, by task. Press `?` in Photos to see this list at any time.",
   "",
   ...KEYS.map(([k, what]) => `- \`${k}\`: ${what}`),
   "",
@@ -59,7 +59,7 @@ export const PAGES: HelpPage[] = [
   { id: "import-running", title: "While an import runs", topic: "Importing", text: importRunning, related: ["importing", "import-history"] },
   { id: "import-waiting", title: "Waiting for approval", topic: "Importing", text: importWaiting, related: ["copies", "needs-review", "deleting"], opens: { label: "Open Waiting for approval", command: "file.waiting-for-approval" } },
   { id: "import-history", title: "Import history", topic: "Importing", text: importHistory, related: ["copy-or-move", "importing"], opens: { label: "Open Import history", command: "file.import-history" } },
-  { id: "photo-review", title: "Photo Review", topic: "Finding photos", text: photoReview, related: ["finding", "large-view", "keys"] },
+  { id: "photo-review", title: "Photos: the main window", topic: "Finding photos", text: photoReview, related: ["finding", "large-view", "keys"] },
   { id: "large-view", title: "The large view", topic: "Finding photos", text: largeView, related: ["photo-review", "keys"] },
   { id: "finding", title: "Finding and filtering", topic: "Finding photos", text: finding, related: ["photo-review", "albums"], opens: { label: "Open the filter window", command: "filter.window" } },
   { id: "people", title: "People and whose photos", topic: "Finding photos", text: people, related: ["importing", "finding"], opens: { label: "Open People", command: "settings.people" } },

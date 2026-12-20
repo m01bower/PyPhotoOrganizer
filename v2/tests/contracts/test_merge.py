@@ -201,3 +201,8 @@ def test_sidecar_conflict_says_what_differs_and_settles_detail_by_detail(impl, c
     assert done["left"] == []
     assert _err(merge.get_sidecar_conflict, ctx, 26) is ErrorCode.CONFLICT
     assert _err(merge.get_sidecar_conflict, ctx, 999_999) is ErrorCode.NOT_FOUND
+
+
+def test_lost_marks_is_a_list_that_changes_nothing(impl, ctx):
+    """CC-089: the sample library never lost a star to an earlier version's write."""
+    assert merge.list_lost_marks(ctx) == []

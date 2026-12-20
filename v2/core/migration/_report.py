@@ -221,7 +221,7 @@ def _text(r: "Run", tables: list[dict[str, Any]], totals: dict[str, int], sample
         out.append(f"  {t['table']:<36} {t['old_rows']:>8} -> {t['new_rows']:>8}  {t['action']:<20} {detail:<12} "
                    f"{mark}{why}")
     out += ["", "Columns not copied:"] + [f"  {line}" for line in _dropped(r)]
-    out += ["", "Settings after migration: every feature except Review before archive is on; new albums get "
+    out += ["", "Settings after migration: every feature except Wait for my approval is on; new albums get "
             "export settings; album copies are snapshots; imports go straight into the archive "
             "(auto_approve_level 5); file names are kept, nothing was renamed."]
     out += ["", f"Archive files (photos in the delete vault are looked up there): {checked} file versions looked up, "

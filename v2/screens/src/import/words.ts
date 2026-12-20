@@ -100,3 +100,6 @@ export function isTyping(target: EventTarget | null): boolean {
   if (!el || !el.tagName) return false;
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
 }
+
+/** Why Undo cannot take an import back: said instead of taking back an older change (CC-091). */
+export const IMPORT_FINAL = "photos already imported stay in the archive. To take one out, press X on it and then Delete.";

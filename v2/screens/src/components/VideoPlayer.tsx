@@ -30,7 +30,7 @@ export async function videoFileProblem(photoId: number): Promise<string | null> 
     const r = await fetch(videoPath(photoId), { headers: { Range: "bytes=0-0" }, credentials: "same-origin" });
     if (r.ok) return null;
     const body = (await r.json().catch(() => null)) as { code?: string } | null;
-    if (body?.code === "PRECONDITION_FAILED") return "This computer doesn't know where this video's disk is yet. Connect it, then find it in Settings › Disks.";
+    if (body?.code === "PRECONDITION_FAILED") return "This computer doesn't know where this video's disk is yet. Connect it, then find it in Settings › Archive and disks.";
     if (body?.code === "EXTERNAL_FAILED") return "This video's file isn't there right now. Is its disk connected?";
     if (body?.code === "NOT_FOUND") return "This video's file is no longer kept.";
     return "The video could not be loaded. Try again.";
@@ -98,7 +98,7 @@ export function VideoPlayer({ photo, autoPlay = false, onSize }: Props) {
         ) : (
           <>
             <strong>This video can't be played inside the app.</strong>
-            <p>Its format (often HEVC, from newer iPhones) isn't supported here. Your computer's own video player can play it.</p>
+            <p>This kind of video, often from a newer iPhone, can't be shown here. Your computer's own video player can play it.</p>
             {opener ? (
               <button className="btn primary big" onClick={() => void openPhotoFile(id, "archive", "open", notify)}>
                 <Play size={16} aria-hidden="true" /> Open in my video player

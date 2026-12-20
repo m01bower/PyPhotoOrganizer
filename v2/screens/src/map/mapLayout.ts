@@ -6,6 +6,8 @@
  * boards' layout: a 340 px panel beside a large map.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { keepChoice, readChoice } from "../state/choices";
+import { pageZoom } from "../state/pageZoom";
 
 export const PANEL_DEFAULT = 340;
 /** Below this the panel cannot show two thumbnails side by side. */
@@ -24,20 +26,12 @@ export const PRESETS: { key: MapPreset; label: string }[] = [
 ];
 
 export function readPanelWidth(): number {
-  try {
-    const v = Number(localStorage.getItem(PANEL_KEY));
-    return Number.isFinite(v) && v >= PANEL_MIN ? Math.round(v) : PANEL_DEFAULT;
-  } catch {
-    return PANEL_DEFAULT;
-  }
+  const v = Number(readChoice(PANEL_KEY));
+  return Number.isFinite(v) && v >= PANEL_MIN ? Math.round(v) : PANEL_DEFAULT;
 }
 
 function savePanelWidth(w: number): void {
-  try {
-    localStorage.setItem(PANEL_KEY, String(Math.round(w)));
-  } catch {
-    /* private mode: the width lasts this visit */
-  }
+  keepChoice(PANEL_KEY, String(Math.round(w)));
 }
 
 /** The panel width that fits a body this wide (0: not measured yet, taken as it is). */
@@ -108,7 +102,7 @@ export function useMapLayout(bodyRef: RefObject<HTMLElement | null>): MapLayout 
     const move = (e: MouseEvent) => {
       const d = drag.current;
       if (!d) return;
-      setChosen(clampPanel(d.w + (d.x - e.clientX), latest.current.body));
+      setChosen(clampPanel(d.w + (d.x - e.clientX) / pageZoom(), latest.current.body));
     };
     const up = () => {
       if (!drag.current) return;

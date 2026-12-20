@@ -249,6 +249,45 @@ def pair_library() -> Outcome:
     return db.write(pair)
 
 
+_HERE = ("(EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = {id} AND u.relative_path IS NOT NULL AND NOT EXISTS "
+         "(SELECT 1 FROM UniquePhotos n WHERE n.revised_photo = u.file_hash)) OR EXISTS (SELECT 1 FROM ImportStaging s "
+         "WHERE s.photo_id = {id} AND s.is_kept = 1 AND s.status IN ('Staged', 'Queued', 'Approved'))) "
+         "AND NOT EXISTS (SELECT 1 FROM DeletedFiles d WHERE d.photo_id = {id} AND COALESCE(d.is_restored, 0) = 0)")
+"""SQL: the photo is in the library (filed, or waiting for approval) and not in the delete vault."""
+
+
+def check_pairs(db: Any) -> list[dict[str, Any]]:
+    """Check my library, Live Photos are paired (CC-084): read only. See images.run_check_live_photo_pairs."""
+    still, clip = _HERE.format(id="l.photo_id"), _HERE.format(id="l.motion_id")
+
+    def rows(shown: str, where: str) -> list[Any]:
+        return db.query(f"SELECT l.{shown} AS pid, (SELECT s.original_filename FROM ImportStaging s WHERE s.photo_id = "
+                        f"l.{shown} ORDER BY s.is_kept DESC, s.id LIMIT 1) AS name FROM LivePhotos l WHERE {where} "
+                        "ORDER BY pid")
+    out = []
+
+    def found(kind: str, got: list[Any], one: str, many: str, detail: str, todo: str) -> None:
+        if got:
+            n = len(got)
+            out.append({"finding_id": f"live_photos:{kind}", "kind": kind, "title": one if n == 1 else f"{n:,} {many}",
+                        "detail": detail, "count": n, "photo_ids": [r["pid"] for r in got],
+                        "examples": [r["name"] for r in got[:5] if r["name"]], "fix": None, "what_to_do": todo})
+    found("live_motion_alone", rows("motion_id", f"l.photo_id IS NULL AND {clip}"),
+          "1 Live Photo video has no photo", "Live Photo videos have no photo",
+          "The phone made each of these short videos together with a photo, and that photo was never imported.",
+          "Import the photo from the phone or the folder it is in: the two are joined by themselves. "
+          "If the photo is gone, keep the video or delete it.")
+    found("live_video_missing", rows("photo_id", f"l.photo_id IS NOT NULL AND {still} AND NOT ({clip})"),
+          "1 Live Photo has lost its short video", "Live Photos have lost their short video",
+          "The photo is in the library; its short video is in the delete vault or gone.",
+          "Look in the delete vault and bring the video back, or import it again.")
+    found("live_photo_missing", rows("motion_id", f"l.photo_id IS NOT NULL AND {clip} AND NOT ({still})"),
+          "1 Live Photo video has lost its photo", "Live Photo videos have lost their photo",
+          "The short video is in the library; its photo is in the delete vault or gone.",
+          "Look in the delete vault and bring the photo back, or import it again.")
+    return out
+
+
 def pair_at_start() -> None:
     """At engine start: pair what is not paired yet (a library imported before Live Photos were paired,
     once; afterwards nothing new is found and it takes milliseconds). Logged; never stops the engine."""

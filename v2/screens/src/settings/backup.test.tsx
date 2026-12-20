@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackupEstimate, BackupProblem, BackupSettings, BackupSnapshot, BackupStatus, JobStatus } from "../api/types";
@@ -107,6 +108,12 @@ function openBackup() {
 const statusBox = () => screen.getByRole("region", { name: "How the backup stands" });
 
 describe("Settings › Backup: how it stands", () => {
+  it("says where the backup really goes: straight into the folder chosen (CC-078)", () => {
+    const page = readFileSync("src/settings/BackupPage.tsx", "utf8");
+    expect(page).toContain("The backup goes straight into the folder you choose.");
+    expect(page).not.toContain("keeps its own folder");
+  });
+
   it("all good: the engine's words, the ok look, the newest backup's size", async () => {
     openBackup();
     expect(await screen.findByText("Last backup: 17 December 2026, 09:12 · everything checked")).toBeInTheDocument();

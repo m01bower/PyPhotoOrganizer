@@ -157,6 +157,7 @@ Boxed, folding sections that follow the selected photo. **Changed on 19 December
 
 **Added 19 December 2026 (CC-081).** An optional bar under the Photos grid and under an album's photos that looks like the old Quick edits: big icon buttons with their names under them, acting on the selected photo(s) with the same handlers as the right-click menu and keys: Quick Fix, Red-eye, Straighten, Rotate (R), Edit (E), Underwater fix (U), Title (Enter), Tags (T), Dates (D), Add to album (A), Delete mark (X). The number of chosen photos shows at its left. Buttons are never greyed out: with nothing chosen (or several where one photo is needed: Red-eye, Straighten, Edit) a click says so in plain words.
 
+- One row, about 36 px high, at any width (the operator asked for half its first height), words at 13 px. The tools the middle pane has no room for are behind **More** at the right end, the least used ones first; it follows the side panels as they are dragged.
 - On by default, for new and existing users. Kept on this device (Settings › Appearance › Photo grid: "Show the tool bar under the photos").
 - Its × hides it and says "Tool bar hidden. Turn it back on in Settings, or press Ctrl+E." with Undo.
 - View (above the grid): "Tool bar: Show tools / Hidden". Ctrl+E shows and hides it (Ctrl+B is the sidebar's); Settings › Keys can change it.
@@ -186,7 +187,7 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 - After a fix: a green confirmation with Undo, then a button to the next photo with an issue (N). Enter accepts.
 - "Keep only this one" says how many other photos go to Trash.
 - With several photos selected, the box counts each kind of issue and can apply all the suggested dates at once.
-- **Date unknown (CC-082, 19 December 2026).** The date choice has a **Date unknown** button next to Day, Month and Year. It asks "About when?": **Before 1900**, **Old photo (before 1950)** or **No idea at all**. The photo is settled at once and never asked about again; the Date section says, for example, "Date unknown — old photo (before 1950), decided". Grouped by year, oldest first: "Before 1900 · date unknown", then "Old photos · date unknown (before 1950)", then the real years, then "Date unknown" last (newest first turns this round). Sort by date puts them in the same places, after any real date before 1900. The sidebar's Before 1900 line counts the Before 1900 ones. In the file the two eras keep the year 1900 and No idea at all keeps no date, each with the app's private marker, so a new import brings the decision back. A 1900 date given by hand earlier becomes Old photo (before 1950).
+- **Date unknown (CC-082, 19 December 2026).** The date choice has a **Date unknown** button next to Day, Month and Year. It is offered wherever a photo in the library is given a date: the Issues box, Correct date, the details panel and every Needs review list, for all ticked photos at once. It asks "About when?": **Before 1900**, **Old photo (before 1950)** or **No idea at all**. The photo is settled at once and never asked about again; the Date section says, for example, "Date unknown — old photo (before 1950), decided". Grouped by year, oldest first: "Before 1900 · date unknown", then "Old photos · date unknown (before 1950)", then the real years, then "Date unknown" last (newest first turns this round). Sort by date puts them in the same places, after any real date before 1900. The sidebar's Before 1900 line counts the Before 1900 ones. In the file the two eras keep the year 1900 and No idea at all keeps no date, each with the app's private marker, so a new import brings the decision back. A 1900 date given by hand earlier becomes Old photo (before 1950).
 - **Doubts lower the date's score (CC-081).** A notes file that disagrees with the photo about the date never leaves it in Quick review (years apart: Problems). Dates inside the file that disagree lower the score, more for more and stronger disagreement (decades apart: Problems); a modern scan or program date beside older typed dates is the copy date, not the taken date. Title, caption and tag differences stay in the notes-file issue only. A file date (created or modified) later than the others is never a disagreement.
 - Photos dated only to a month or year get their own heading, such as "July 1988, day not known". A photo dated only "June 2019" does not match a "14 to 21 June 2019" filter, because its day is not known.
 
@@ -353,7 +354,7 @@ Replaces today's seven tabs with four views down the left: Start an import, Runn
 
 ### Start an import
 
-- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Review first** tick box.
+- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Wait for my approval** tick box.
 - **What to skip,** in one box that folds away: folder names, the smallest file size, sub-folders, and **Skip videos** (unticked by default). A fixed line says files that are not photos or videos are always skipped and listed in Import history. RAW files are in that line until RAW support arrives.
 - **Originals: Copy or Move.** Copy is the default.
   - Copy: originals stay where they are; the operator deletes them when ready.
@@ -367,12 +368,12 @@ Replaces today's seven tabs with four views down the left: Start an import, Runn
 
 ![Import running](screens/ImportRunning.jpg)
 
-- A progress bar, the steps in plain words (including Find similar shots for sources with Review first), eight totals (added, waiting, already in the archive, copies in this import, similar shots, looks like one in the archive and so on) and the photos just copied.
+- A progress bar, the steps in plain words (including Find similar shots for sources with Wait for my approval), eight totals (added, waiting, already in the archive, copies in this import, similar shots, looks like one in the archive and so on) and the photos just copied.
 - Pause, and Stop, which asks first. A note says not to delete the originals until every file has a copy (with Copy).
 
 ### Waiting for approval
 
-Shown when Review first is on. Tabs at the top switch between imports waiting.
+Shown when Wait for my approval is on. Tabs at the top switch between imports waiting.
 
 ![Waiting for approval, by date](screens/ImportApprove.jpg)
 
@@ -512,7 +513,7 @@ The mock-up shows three fixed pictures (Europe, Italy, Tuscany) made from Natura
 One Settings window (File › Settings…, Ctrl+,) with its pages down the left: General, Appearance, Archive and disks, Import, Map storage, Features, Keys, Accounts, Backup, Advanced. Changes are saved as they are made; there is no OK button.
 
 - **Appearance:** Theme (Match the system, Dark, Light) with a small picture of each; the window repaints the moment one is chosen. Match the system says what the computer is set to now. Accent colour (four, each tuned for dark and for light). **Behind photos:** always dark grey (recommended) or follow the theme. Marks on photos on or off. Text size Normal or Large.
-- **Features:** one switch per optional feature: Review before archive, Date-based file names, Similar photos, Map and places, Underwater fix (with a note that it downloads a 100 MB depth model the first time), Write changes into files, Google Photos export (needs a Google account under Accounts). People shows "Coming later". Turning a feature off hides it everywhere and stops its background work; nothing is deleted, and turning it on brings it all back.
+- **Features:** one switch per optional feature: Wait for my approval, Date-based file names, Similar photos, Map and places, Underwater fix (with a note that it downloads a 100 MB depth model the first time), Write changes into files, Google Photos export (needs a Google account under Accounts). People shows "Coming later". Turning a feature off hides it everywhere and stops its background work; nothing is deleted, and turning it on brings it all back.
 - **Map storage:** what the map uses on disk and where; Download detail for places in my photos (on); Load detail online for other places (on); a list of areas with status, size and Remove (the built-in world map is always kept); a region downloading shows its progress; **Add an area…** for a place to be visited or imported later.
 - The other pages (General, Archive and disks, Import, Keys, Accounts, Backup, Advanced) hold the settings already described in Spec 3; they are not drawn.
 
@@ -564,7 +565,7 @@ A phone is for looking, searching, marking and sending photos in, not for editin
 - **Photos:** by day and place, three across, with a search field at the top.
 - **Search:** suggestions as you type (places, albums, tags, saved filters, each with its count), then the matching photos.
 - **One photo:** swipe through; Favourite, stars, Tag, Album, Map; swipe up for details. Editing and deleting stay on the computer.
-- **Send in:** new photos since the last send, sent as originals to the archive at home, with progress and Pause. Send automatically when charging and on Wi-Fi; Only on Wi-Fi; **Free up space on the phone** (off by default) deletes a photo from the phone only after the archive has checked its copy, the same rule as Move. Review first and duplicate checks happen at home, as for any import.
+- **Send in:** new photos since the last send, sent as originals to the archive at home, with progress and Pause. Send automatically when charging and on Wi-Fi; Only on Wi-Fi; **Free up space on the phone** (off by default) deletes a photo from the phone only after the archive has checked its copy, the same rule as Move. Wait for my approval and duplicate checks happen at home, as for any import.
 
 ![Phone](screens/PhonePhotos.jpg){width=2.6in} ![Phone search](screens/PhoneSearch.jpg){width=2.6in}
 
@@ -679,7 +680,7 @@ These were open in the specs and were decided during design. The operator approv
 | Edit view | 7: Depth map, to see why a photo came out wrong | [UnderwaterDepth](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-UnderwaterDepth) |
 | Import window | 1: Start an import | [ImportStart](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportStart) |
 | Import window | 2: Import running | [ImportRunning](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportRunning) |
-| Import window | 3: Waiting for approval, review before archive on | [ImportApprove](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportApprove) |
+| Import window | 3: Waiting for approval, Wait for my approval on | [ImportApprove](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportApprove) |
 | Import window | 4: Import history | [ImportHistory](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportHistory) |
 | Import window | 5: Waiting for approval, similar shots | [ImportSimilar](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportSimilar) |
 | Import window | 6: Waiting for approval, copies | [ImportCopies](https://claude.ai/artifact/GVCbd3iDQXo8SC4wmHYi3P#play-ImportCopies) |

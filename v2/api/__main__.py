@@ -71,7 +71,7 @@ def _open_database(path: Path):  # type: ignore[no-untyped-def]
     # before the engine exists, with core.db's own checks (WAL, schema version, network share).
     # Imported by name so request handling can never use it; see the request to the architect
     # for a runtime.open_engine(path) that would make this unnecessary.
-    return importlib.import_module("core.db").open_database(path)
+    return importlib.import_module("core.db").open_database(path, copy_for_new_version=True)
 
 
 def _db_place():  # type: ignore[no-untyped-def]
@@ -132,6 +132,17 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://127.0.0.1:{port}" if not server_mode else f"https://{args.allow_host[0]}"
     runtime.start_engine(db, standins=_standins(args.standins), job_workers=args.job_workers)
     runtime.engine().address = url                    # Google's sign-in comes back here (CC-005 item 7)
+    # SIGTERM only asks: before the scheduler and "ready", so a stop during start-up is a clean one too
+    # (the scheduler's heartbeat cleared, jobs ended), and never an exception in the middle of a step.
+    # uvicorn handles the signal itself while it serves, then raises it again here.
+    stop_asked = threading.Event()
+    server: uvicorn.Server | None = None
+
+    def stop_when_asked(*_: object) -> None:
+        stop_asked.set()
+        if server is not None:
+            server.should_exit = True
+    signal.signal(signal.SIGTERM, stop_when_asked)
     try:
         runtime.start_scheduler()                     # scheduled utilities; stop_engine stops it
         app = build_app(guard, source="web" if server_mode else "screen", screens_dir=args.screens)
@@ -142,9 +153,8 @@ def main(argv: list[str] | None = None) -> int:
             webbrowser.open(launch_url)
         runtime.start_catch_ups()                     # e.g. camera GPS of photos already archived
         server = uvicorn.Server(uvicorn.Config(app, log_level="info", server_header=False))
-        # uvicorn shuts down on SIGTERM, then raises the signal again; exit through finally, so
-        # the scheduler and the job runner stop cleanly.
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        if stop_asked.is_set():
+            return 0
         place.restart_requested.clear()
 
         def restart_when_asked() -> None:           # a database move: stop once the answer has gone out

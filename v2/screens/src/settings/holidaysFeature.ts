@@ -1,30 +1,33 @@
 /**
- * Whether the Holidays feature is on, for showing the Holidays page in Settings and its Settings menu item
- * only when it is. Read once and again each time Settings › Features changes a switch.
+ * Whether an optional feature is on (Settings › Features), kept up to date while a screen is open.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { call } from "../api/client";
+import type { Feature } from "../api/types";
+import { useLibraryVersion } from "../state/changes";
 
-/** Sent by Settings › Features after a feature is turned on or off. */
-export const FEATURES_CHANGED = "pyphoto:features-changed";
-
-/** Sent by Settings › Holidays whenever the calendar changes, so the Filter window's Holidays rule follows. */
-export const HOLIDAYS_CHANGED = "pyphoto:holidays-changed";
-
-export function useHolidaysOn(): boolean {
-  const [on, setOn] = useState(true);
+/** Asks about each optional feature; unknown ones count as on. */
+export function useFeatures(): (f: Feature) => boolean {
+  const [off, setOff] = useState<Set<Feature>>(new Set());
+  const version = useLibraryVersion("settings");
   useEffect(() => {
     let live = true;
-    const load = () =>
-      call("settings/get_features", {})
-        .then((fs) => live && setOn(fs.find((f) => f.feature === "holidays")?.on ?? true))
-        .catch(() => undefined); // unknown: keep the page; it says itself when Holidays is off
-    void load();
-    window.addEventListener(FEATURES_CHANGED, load);
+    call("settings/get_features", {})
+      .then((fs) => live && setOff(new Set(fs.filter((f) => !f.on).map((f) => f.feature))))
+      .catch(() => undefined); // unknown: show everything
     return () => {
       live = false;
-      window.removeEventListener(FEATURES_CHANGED, load);
     };
-  }, []);
-  return on;
+  }, [version]);
+  return useCallback((f: Feature) => !off.has(f), [off]);
+}
+
+/** Whether tags are used: off hides the tag tree, tag filters and tag editing everywhere (Spec 3, Features page). */
+export function useTagsOn(): boolean {
+  return useFeatures()("tags");
+}
+
+/** Whether the Holidays page and its Settings menu item show; the page itself says when Holidays is off. */
+export function useHolidaysOn(): boolean {
+  return useFeatures()("holidays");
 }

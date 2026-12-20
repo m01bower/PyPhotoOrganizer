@@ -11,6 +11,7 @@
  * map, half and half, or mostly photos (mapLayout.ts); the photos flow into as many columns as fit
  * and are browsed in place like the grid (MapPhotos.tsx).
  */
+import { useLibraryChanges } from "../state/changes";
 import { Columns2, Download, Filter, Map as MapIcon, MapPin, LayoutGrid, Search } from "lucide-react";
 import { Marker, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -22,13 +23,16 @@ import { useMarks, type Marks } from "../state/useMarks";
 import type { GridSize } from "../components/PhotoGrid";
 import { DIVIDER, PRESETS, useMapLayout, type MapPreset } from "./mapLayout";
 import { MapPhotos } from "./MapPhotos";
-import { MapCanvas, frameOnPhotos, viewBounds, viewZoom } from "./MapCanvas";
+import { MapCanvas, frameOnPhotos, viewBounds, viewZoom, type MapProblem } from "./MapCanvas";
+import { MapPictureNote } from "./MapData";
+import { MapPlaces, PLACE_LEVELS, type PlaceRow } from "./MapPlaces";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { CloseButton } from "../components/CloseButton";
 
 const SETTLE_MS = 200;
 const MAX_BUBBLES = 2000;
+const WORLD: MapBounds = { south: -90, west: -180, north: 90, east: 180 };
 
 interface Props {
   /** The current filter (C8 JSON), so the map shows the same photos as the grid; null for all. */
@@ -150,6 +154,9 @@ export function MapView({
   const [all, setAll] = useState(false);
   const query = all ? null : givenQuery;
   /** Photos with a position in the whole library, asked only when the photos shown have none. */
+  /** Why the map isn't shown (null: it is, or is still opening): the places are listed in its stead. */
+  const [problem, setProblem] = useState<MapProblem | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [libraryPlaced, setLibraryPlaced] = useState<number | null | undefined>(undefined);
 
   const load = useCallback(async () => {
@@ -180,6 +187,10 @@ export function MapView({
       fail(e, "The map could not load its photos");
     }
   }, [fail, query, onView]);
+  useLibraryChanges(["photos"], () => {
+    cache.current.clear(); // photos came, went or moved: the same view is asked for again
+    void load();
+  });
 
   const settle = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -250,6 +261,8 @@ export function MapView({
   const ready = useCallback(
     (map: MlMap) => {
       mapRef.current = map;
+      setProblem(null); // a slow map that came after all
+      setPicked(null);
       map.on("moveend", settle);
       void frameOnPhotos(map, query)
         .catch(() => false)
@@ -257,6 +270,47 @@ export function MapView({
     },
     [settle, load, query],
   );
+
+  // Without the map the counts and the year bar are the whole world's.
+  useEffect(() => {
+    if (!problem) return;
+    let live = true;
+    setBubbles([]);
+    call("places/get_map_summary", { bounds: WORLD, query })
+      .then((s) => live && setSummary(s))
+      .catch((e) => live && fail(e, "The map could not load its photos"));
+    return () => {
+      live = false;
+    };
+  }, [problem, query, fail]);
+  useEffect(() => {
+    if (problem) setPicked(null); // the list starts again for another year or other photos
+  }, [problem, year, query]);
+  const onProblem = useCallback((why: MapProblem) => {
+    mapRef.current = null;
+    setProblem(why);
+  }, []);
+  const retry = () => {
+    cache.current.clear();
+    mapRef.current = null;
+    setProblem(null);
+    setPicked(null);
+    setSummary(null);
+    setAttempt((n) => n + 1);
+  };
+  const openPlace = async (row: PlaceRow) => {
+    try {
+      const photos = await callAll<"filters/list_photos", PhotoSummary>(
+        "filters/list_photos",
+        { filter: row.filter, group_by: PLACE_LEVELS, group_keys: row.keys, page_size: 1000 },
+        1000,
+      );
+      photoStore.put(photos);
+      setPicked({ key: row.key, photos });
+    } catch (e) {
+      fail(e, "The photos of this place could not be listed");
+    }
+  };
 
   // The map re-fits whenever its share of the window changes.
   useEffect(() => {
@@ -312,7 +366,7 @@ export function MapView({
         <strong className="map-title">
           <MapPin size={15} aria-hidden /> Map
         </strong>
-        <span className="muted">{summary ? `${photoCount(summary.photos_in_view)} in view` : "Loading…"}</span>
+        <span className="muted">{summary ? `${photoCount(summary.photos_in_view)} ${problem ? "with a place" : "in view"}` : "Loading…"}</span>
         {givenQuery !== null && (
           <span className="map-scope" role="status">
             {all ? (
@@ -356,7 +410,11 @@ export function MapView({
         <CloseButton onClose={onClose} label="Close the map" />
       </header>
       <div className="map-body" ref={bodyRef}>
-        <MapCanvas onReady={ready} />
+        <div className="map-stage">
+          <MapCanvas key={attempt} onReady={ready} onProblem={onProblem} />
+          {!problem && <MapPictureNote />}
+          {problem && <MapPlaces problem={problem} query={query} year={year} picked={picked?.key ?? null} onPick={(r) => void openPlace(r)} onRetry={retry} />}
+        </div>
         <div
           className="map-divider"
           role="separator"
@@ -397,7 +455,7 @@ export function MapView({
             </>
           ) : (
             <div className="map-panel-info">
-              {summary && !noPositions(summary) && <strong>{photoCount(summary.photos_in_view)} in view</strong>}
+              {summary && !noPositions(summary) && <strong>{photoCount(summary.photos_in_view)} {problem ? "with a place" : "in view"}</strong>}
               {summary && noPositions(summary) && summary.no_position_count === 0 ? (
                 <div className="map-empty" role="note">
                   <strong>No photos yet</strong>
@@ -431,7 +489,7 @@ export function MapView({
                   </button>
                 </div>
               ) : (
-                <p>Click a bubble to see its photos. Bubbles split as you zoom in.</p>
+                <p>{problem ? "Click a place in the list to see its photos." : "Click a bubble to see its photos. Bubbles split as you zoom in."}</p>
               )}
               {summary && summary.no_position_count > 0 && (
                 <p>
@@ -444,7 +502,7 @@ export function MapView({
               )}
             </div>
           )}
-          <p className="map-hint muted">Space opens the large view. Double-click a bubble to zoom in.</p>
+          <p className="map-hint muted">Space opens the large view.{problem ? "" : " Double-click a bubble to zoom in."}</p>
         </aside>
       </div>
       <footer className="map-years" aria-label="Years">
@@ -473,7 +531,9 @@ export function MapView({
         <button
           className="btn map-icon-btn"
           onClick={() =>
-            bounds && onUseArea
+            problem
+              ? notify("The map isn't shown, so there is no visible area to use. Click a place in the list to see its photos.")
+              : bounds && onUseArea
               ? onUseArea(bounds)
               : notify("Use visible area as filter is not joined to the filter bar yet.")
           }

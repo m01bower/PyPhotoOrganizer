@@ -228,7 +228,9 @@ def summaries(pids: list[int]) -> dict[int, dict[str, Any]]:
                         offset=r["taken_utc_offset"])
             name = (r["relative_path"] or r["file_name"] or "").rsplit("/", 1)[-1]
         else:
-            t = c.taken(r["suggested_date"], r["s_precision"], "camera", bool(r["date_is_limit"]))
+            given = date_unknown.given(runtime.db().connection(), r["photo_id"])     # decided while waiting
+            t = c.taken(r["suggested_date"], r["s_precision"], "operator" if given else "camera",
+                        bool(r["date_is_limit"]))
             name = r["original_filename"] or ""
         out[r["photo_id"]] = {
             "photo_id": r["photo_id"], "file_name": name,

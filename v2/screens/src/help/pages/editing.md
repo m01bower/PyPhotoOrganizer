@@ -34,7 +34,7 @@ When it finds nothing, it says so plainly, for example "No print with clear edge
 
 Underwater photos lose their reds with depth. Select the photos of a dive and press `U` (or right-click one and choose **Underwater fix**, or use **Underwater fix** on the bar below the grid). Each photo is measured on its own and fixed; it is one step, with one Undo.
 
-- The first time, a depth model of about 100 MB is downloaded, with a progress bar.
+- The first time, a helper file of about 100 MB, which works out how far away things are, is downloaded, with a progress bar.
 - **Whole dive** works on every photo of the dive; its sliders change all of them except the ones you touched up by hand.
 - **This photo** gives every slider for one photo, with a live picture.
 

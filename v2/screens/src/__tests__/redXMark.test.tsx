@@ -18,7 +18,6 @@ const marks: Marks = {
   toggleRedX: async () => undefined,
   setRating: async () => undefined,
   setColour: async () => undefined,
-  undo: async () => undefined,
 };
 
 function line(svg: Element) {

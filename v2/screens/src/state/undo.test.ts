@@ -59,3 +59,20 @@ describe("the undo history", () => {
     expect(heard).toHaveBeenCalledTimes(4);
   });
 });
+
+describe("one undo at a time", () => {
+  it("a second undo waits for the first", async () => {
+    const h = new UndoHistory();
+    const order: string[] = [];
+    h.push("older", () => order.push("older"));
+    h.push("newer", () => new Promise<void>((r) => setTimeout(() => (order.push("newer"), r()), 10)));
+    await Promise.all([h.undo(), h.undo()]);
+    expect(order).toEqual(["newer", "older"]);
+  });
+
+  it("hands on the words an undo has of its own", async () => {
+    const h = new UndoHistory();
+    h.push("Tool bar hidden.", async () => "The tool bar is back.");
+    expect(await h.undo()).toMatchObject({ kind: "done", said: "The tool bar is back." });
+  });
+});

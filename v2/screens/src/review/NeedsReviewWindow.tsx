@@ -15,12 +15,13 @@
  * photos stay waiting), N goes to the next group, Space opens the large view, Esc goes back.
  * Every decision is one Undo step. Controls are never greyed out: one that cannot act says why.
  */
+import { dateSourceWords, sureWords } from "../api/dateWords";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Images, Maximize2 } from "lucide-react";
 import { call, photoImage } from "../api/client";
 import { Thumb } from "../components/Thumb";
-import { plainDate } from "../api/filters";
-import type { DateAnswer, DateReview, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
+import { UNKNOWN_CHOICES, plainDate } from "../api/filters";
+import type { DateAnswer, DateReview, DateUnknown, GroupBy, PhotoSummary, ReviewCounts, ReviewGroup, ReviewPhoto, ReviewQueue, ShiftRow, TreeNode } from "../api/types";
 import { suggestedWords, takenWords } from "../components/IssuesBox";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
@@ -29,7 +30,7 @@ import { KeyHint, ReviewPane } from "./ReviewPane";
 import { FLAG_WORDS, GROUP_BY, GROUP_BY_WORDS, QUEUES, foundVerdict, plural, shiftShort, shiftWords, shortDate, sourceWords, tabWords } from "./words";
 import "./review.css";
 import { reasonsWords } from "../state/failureWords";
-import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
+import { keepsOwnKeys, windowOver } from "../state/keyScope";
 import { DatePicker } from "../components/DatePicker";
 
 /** The other Needs review lists, by the name the engine gives them (Spec 3, System filters). */
@@ -102,6 +103,8 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   const [choice, setChoice] = useState<Choice>("other");
   const [exact, setExact] = useState<Exactness>("day");
   const [typed, setTyped] = useState("");
+  // "Date unknown" chosen in the date picker (CC-082): Before 1900, Old photo or No idea at all.
+  const [unknown, setUnknown] = useState<DateUnknown | null>(null);
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState(0);
 
@@ -137,10 +140,14 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   }, [queue]);
 
   // The groups of the chosen list.
+  const listed = useRef("");
   useEffect(() => {
     if (!queue || sidecars) return;
     let live = true;
-    setGroups(null);
+    // Another list, or an answer given here, starts anew; a change elsewhere leaves the open group as it is.
+    const key = JSON.stringify([queue, groupBy, token]);
+    if (listed.current !== key) setGroups(null);
+    listed.current = key;
     call("review/list_review_groups", { filter: { queue }, group_by: groupBy, page_size: 200 })
       .then((p) => {
         if (!live) return;
@@ -173,6 +180,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
     setMoved(new Map());
     setUnticked(new Set());
     setTyped("");
+    setUnknown(null);
     if (!currentId) return;
     let live = true;
     const shift = current?.shift ?? null;
@@ -217,7 +225,8 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   }, [stripKey, currentId]);
   useEffect(() => setStrips({}), [token, refreshToken, queue, groupBy]);
 
-  useEffect(() => setChoice(defaultChoice(current)), [current]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the same group read again keeps the answer being chosen
+  useEffect(() => setChoice(defaultChoice(current)), [currentId, token]);
 
   // What the app found for the focused photo: its dates and their sources.
   useEffect(() => {
@@ -250,7 +259,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   if (choice === "suggested")
     buttonWords = current?.suggested ? `${current.shift ? "Keep the camera dates" : ownDates ? "Use each photo's own date" : `Use ${shortDate(current.suggested)}`} ${forN}` : "Use the suggested date";
   else if (choice === "shift") buttonWords = `Move ${plural(n, "photo")}`;
-  else if (choice === "other") buttonWords = typedDate ? `Use ${plainDate(typedDate.value)} ${forN}` : "Use this date";
+  else if (choice === "other") buttonWords = unknown ? `Date unknown ${forN}` : typedDate ? `Use ${plainDate(typedDate.value)} ${forN}` : "Use this date";
   else {
     const a = answers[Number(choice.slice(1))];
     buttonWords = a ? `Use ${shortDate(a.date)} ${forN}` : "Use this date";
@@ -267,24 +276,19 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
     notify(`${current.heading} is left for later; its photos stay in the list.`, "info");
   }, [current, notify]);
 
-  const undo = useCallback(async () => {
-    try {
-      await call("review/undo_last_decision", {});
-      notify("Undone", "info");
-      onChanged();
-      setToken((t) => t + 1);
-    } catch (e) {
-      fail(e, "Undo");
-    }
-  }, [notify, fail, onChanged]);
+  const undo = useCallback(async (ids: number[]) => {
+    await call("review/undo_last_decision", { photo_ids: ids });
+    onChanged();
+    setToken((t) => t + 1);
+  }, [onChanged]);
 
   const settle = useCallback(
-    async (run: () => Promise<{ changed: number; failed: { reason: string }[] }>, done: string) => {
+    async (run: () => Promise<{ changed: number; failed: { reason: string }[] }>, done: string, ids: number[]) => {
       setBusy(true);
       try {
         const r = await run();
         const failedWords = r.failed.length ? `; ${plural(r.failed.length, "photo")} could not: ${reasonsWords(r.failed)}` : "";
-        notify(`${done} for ${plural(r.changed, "photo")}${failedWords}`, r.failed.length ? "warn" : "done", { label: "Undo", run: () => void undo() });
+        notify(`${done} for ${plural(r.changed, "photo")}${failedWords}`, r.failed.length ? "warn" : "done", r.changed ? { label: "Undo", run: () => undo(ids) } : undefined);
         onChanged();
         setToken((t) => t + 1);
       } catch (e) {
@@ -319,7 +323,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
         changed += r.changed;
         failed.push(...r.failed);
       }
-      notify(suggestedWords(changed, failed), changed ? "done" : "info", changed ? { label: "Undo", run: () => void undo() } : undefined);
+      notify(suggestedWords(changed, failed), changed ? "done" : "info", changed ? { label: "Undo", run: () => undo(ids) } : undefined);
       onChanged();
       setToken((t) => t + 1);
     } catch (e) {
@@ -335,7 +339,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
       notify(current ? "Every photo is unticked. Tick the photos that have no date." : "Nothing waits in this list.", "info");
       return;
     }
-    void settle(() => call("review/set_no_date", { photo_ids: ticked }), "Marked as No date");
+    void settle(() => call("review/set_no_date", { photo_ids: ticked }), "Marked as No date", ticked);
   }, [busy, current, n, ticked, settle, notify]);
 
   const accept = useCallback(async () => {
@@ -353,8 +357,8 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
         notify("This group has no suggested date. Choose another answer or enter a date.", "info");
         return;
       }
-      if (queue === "spot_check") return settle(() => call("review/remove_from_spot_check", { photo_ids: ticked }), "Checked");
-      return settle(() => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true }), ownDates ? "Each photo's own date used" : `${takenWords(current.suggested)} used`);
+      if (queue === "spot_check") return settle(() => call("review/remove_from_spot_check", { photo_ids: ticked }), "Checked", ticked);
+      return settle(() => call("review/set_taken_date", { photo_ids: ticked, use_suggestion: true }), ownDates ? "Each photo's own date used" : `${takenWords(current.suggested)} used`, ticked);
     }
     if (choice === "shift") {
       if (!current.shift) {
@@ -367,20 +371,24 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
         if (end.state !== "succeeded") throw new Error(jobFailures(end)[0] ?? `The move ended: ${end.state}`);
         const r = end.result as { changed?: number } | null;
         return { changed: r?.changed ?? 0, failed: jobFailures(end).map((reason) => ({ reason })) };
-      }, shiftWords(shift).replace(/^Move/, "Moved"));
+      }, shiftWords(shift).replace(/^Move/, "Moved"), ticked);
     }
     if (choice === "other") {
+      if (unknown) {
+        const words = UNKNOWN_CHOICES.find((c) => c.about === unknown)?.words ?? "";
+        return settle(() => call("review/set_date_unknown", { photo_ids: ticked, about: unknown }), `Date unknown (${words.toLowerCase()})`, ticked);
+      }
       if (!typedDate) {
         notify(exact === "year" ? "Enter a year, such as 1988." : exact === "month" ? "Choose a month and year." : "Choose a day, or switch to Month or Year.", "info");
         return;
       }
-      return settle(() => call("review/set_taken_date", { photo_ids: ticked, date: typedDate }), `${plainDate(typedDate.value)} used`);
+      return settle(() => call("review/set_taken_date", { photo_ids: ticked, date: typedDate }), `${plainDate(typedDate.value)} used`, ticked);
     }
     const a = answers[Number(choice.slice(1))];
     if (!a) return;
-    if (n === 1 && a.evidence_id !== null) return settle(() => call("review/set_taken_date", { photo_ids: ticked, evidence_id: a.evidence_id }), `${takenWords(a.date)} used`);
-    return settle(() => call("review/set_taken_date", { photo_ids: ticked, date: answerOf(a.date.value, a.date.precision) }), `${takenWords(a.date)} used`);
-  }, [busy, current, n, choice, queue, ticked, typedDate, exact, answers, notify, settle]);
+    if (n === 1 && a.evidence_id !== null) return settle(() => call("review/set_taken_date", { photo_ids: ticked, evidence_id: a.evidence_id }), `${takenWords(a.date)} used`, ticked);
+    return settle(() => call("review/set_taken_date", { photo_ids: ticked, date: answerOf(a.date.value, a.date.precision) }), `${takenWords(a.date)} used`, ticked);
+  }, [busy, current, n, choice, queue, ticked, typedDate, exact, unknown, answers, notify, settle]);
 
   const openLarge = useCallback(() => {
     const ids = (photos ?? []).map((p) => p.photo.photo_id);
@@ -395,7 +403,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
   keyState.current = { goTo, index: at, accept, leaveForLater, openLarge, onClose };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (topWindowOpen() || keepsOwnKeys(e) || document.querySelector(".large-view, .compare-view, .similar-back, .modal-back")) return;
+      if (keepsOwnKeys(e) || windowOver('.rv-pane[aria-label="Needs review"]')) return;
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
       const st = keyState.current;
@@ -524,7 +532,7 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
               </div>
               <span className="rv-why-text">{ownDates ? "Each photo has its own clue: the date under each one comes from its own file name or file date." : whyWords(current, review, noIdea)}</span>
               {noIdea ? (
-                <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} near={current.suggested?.value} onSubmit={() => void accept()} onCancel={onClose} />
+                <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} unknown={unknown} setUnknown={setUnknown} near={current.suggested?.value} onSubmit={() => void accept()} onCancel={onClose} />
               ) : (
                 <div className="answers" role="radiogroup" aria-label={current.question}>
                   {current.shift && <Answer id="shift" choice={choice} setChoice={setChoice} title={shiftShort(current.shift)} note="Each photo keeps its own time" tag="Suggested" />}
@@ -541,19 +549,19 @@ export function NeedsReviewWindow({ queue: wanted = null, sidecars = false, onQu
                   )}
                   {answers.map((a, i) => {
                     const clash = review?.evidence?.dates_found?.some((d) => d.value === a.date.value && d.is_conflict);
-                    return <Answer key={i} id={`a${i}`} choice={choice} setChoice={setChoice} title={takenWords(a.date)} note={a.label} tag={clash ? "Clash" : undefined} bad={clash} />;
+                    return <Answer key={i} id={`a${i}`} choice={choice} setChoice={setChoice} title={takenWords(a.date)} note={dateSourceWords(a.label)} tag={clash ? "Clash" : undefined} bad={clash} />;
                   })}
                   <label className={`answer${choice === "other" ? " picked" : ""}`}>
                     <input type="radio" name="rv-answer" checked={choice === "other"} onChange={() => setChoice("other")} />
                     <span className="answer-text">
                       <strong>Another date</strong>
                     </span>
-                    {choice !== "other" && <span className="muted rv-tag-plain">Day, month or year</span>}
+                    {choice !== "other" && <span className="muted rv-tag-plain">Day, month, year or unknown</span>}
                   </label>
-                  {choice === "other" && <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} near={current.suggested?.value} onSubmit={() => void accept()} onCancel={onClose} />}
+                  {choice === "other" && <DateEntry exact={exact} setExact={setExact} value={typed} setValue={setTyped} unknown={unknown} setUnknown={setUnknown} near={current.suggested?.value} onSubmit={() => void accept()} onCancel={onClose} />}
                 </div>
               )}
-              {(!noIdea || typedDate) && (
+              {(!noIdea || typedDate || unknown) && (
                 <button className="btn primary wide" onClick={() => void accept()}>
                   {busy ? "Working…" : buttonWords}
                 </button>
@@ -680,21 +688,21 @@ function whyWords(g: ReviewGroup, review: DateReview | null, noIdea: boolean): s
   return review?.why ?? "";
 }
 
-/** What the app found: each date with where it came from and its points (or Clash, or Limit). */
+/** What the app found: each date with where it came from and its points (or Clash, or Taken before this). */
 function Found({ review }: { review: DateReview }) {
   const rows = review.evidence?.dates_found ?? [];
   return (
     <div className="rv-box rv-found">
       <div className="rv-found-head">
         <strong>What the app found</strong>
-        <span className="muted">{review.date_score !== null ? `Date Score ${review.date_score}` : ""}</span>
+        <span className="muted">{review.date_score !== null ? sureWords(review.date_score) : ""}</span>
       </div>
       <div className="rv-found-rows">
         {rows.map((r, i) => {
           const v = foundVerdict(r);
           return (
             <div key={i} className="rv-found-row">
-              <span className="muted">{r.label}</span>
+              <span className="muted">{dateSourceWords(r.label)}</span>
               <span className={r.is_conflict ? "bad" : ""}>{takenWords({ value: r.value, precision: r.precision, source: r.family })}</span>
               <span className={v.bad ? "bad" : "muted"}>{v.text}</span>
             </div>
@@ -703,7 +711,7 @@ function Found({ review }: { review: DateReview }) {
         {!rows.length &&
           review.answers.map((a, i) => (
             <div key={`a${i}`} className="rv-found-row">
-              <span className="muted">{a.label}</span>
+              <span className="muted">{dateSourceWords(a.label)}</span>
               <span>{takenWords(a.date)}</span>
               <span />
             </div>
@@ -720,8 +728,9 @@ function Found({ review }: { review: DateReview }) {
   );
 }
 
-/** Enter the date: Day, Month or Year, then the date at that exactness (the shared date picker). */
-function DateEntry({ exact, setExact, value, setValue, near, onSubmit, onCancel }: { exact: Exactness; setExact: (e: Exactness) => void; value: string; setValue: (v: string) => void; near?: string | null; onSubmit: () => void; onCancel: () => void }) {
+/** Enter the date: Day, Month or Year, then the date at that exactness, or Date unknown with "About when?"
+ * (the shared date picker). */
+function DateEntry({ exact, setExact, value, setValue, unknown, setUnknown, near, onSubmit, onCancel }: { exact: Exactness; setExact: (e: Exactness) => void; value: string; setValue: (v: string) => void; unknown: DateUnknown | null; setUnknown: (about: DateUnknown | null) => void; near?: string | null; onSubmit: () => void; onCancel: () => void }) {
   return (
     <div className="rv-date-entry">
       <strong>Enter the date</strong>
@@ -735,6 +744,8 @@ function DateEntry({ exact, setExact, value, setValue, near, onSubmit, onCancel 
         }}
         onSubmit={onSubmit}
         onCancel={onCancel}
+        unknown={unknown}
+        onUnknown={setUnknown}
       />
     </div>
   );
@@ -763,7 +774,9 @@ function ReviewThumb({ item, move, ticked, focused, onTick, onFocus, onOpen }: {
   onOpen: () => void;
 }) {
   const from = move?.old ?? item.current;
-  const to = move?.new ?? item.will_get;
+  // Only a limit (the day the file was saved): the photo gets no date from it, so it is never shown as one.
+  const limit = !move && item.will_get?.is_limit ? item.will_get : null;
+  const to = move?.new ?? (limit ? null : item.will_get);
   const changes = !!(to && from && to.value !== from.value);
   return (
     <div className={`rv-thumb${ticked ? "" : " off"}${focused ? " focused" : ""}`}>
@@ -776,6 +789,8 @@ function ReviewThumb({ item, move, ticked, focused, onTick, onFocus, onOpen }: {
           <span className="old">{shortDate(from)}</span>
           <span className="new">{shortDate(to)}</span>
         </>
+      ) : limit && !from ? (
+        <span className="muted">before {shortDate(limit)}</span>
       ) : (
         <span className={to ? "new" : "muted"}>{shortDate(to ?? from)}</span>
       )}

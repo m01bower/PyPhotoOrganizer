@@ -99,6 +99,9 @@
 :root[data-theme="light"][data-accent="amber"] { --accent: #7f5a00; --accent-soft: rgba(127, 90, 0, 0.12); --focus: #7f5a00; --switch-on: #7f5a00; }
 /* Large text: the whole page a size up. */
 :root[data-text-size="large"] body { zoom: 1.125; }
+/* ...so the window is that much smaller in the page's own pixels (state/pageZoom.ts has the same number). */
+:root[data-text-size="large"] { --vh: calc(1vh / 1.125); --vw: calc(1vw / 1.125); }
+@media print { :root[data-text-size="large"] body { zoom: 1; } }
 .st-section-body > .switch-row.st-switch .switch-label { font-weight: 400; }
 
 /* Holidays: the calendar as rows like the Features page's (words left, controls and the switch right). */
@@ -119,3 +122,6 @@
 .st-section-body > .check-line { display: flex; gap: 6px; align-items: center; }
 /* Opened from the Filter window's Holidays rule: Settings is on the top layer anyway (styles.css, Layers). */
 .st-window.st-over { z-index: var(--z-top); }
+
+/* General: what a folder or file name choice makes, shown as an example */
+.st-example { font-weight: 600; white-space: nowrap; }

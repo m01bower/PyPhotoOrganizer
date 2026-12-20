@@ -21,7 +21,7 @@ from core.contracts.shapes import Failure, JobId, Page, PersonId, PhotoId, RootI
 from core.db.connection import utc_now
 from core.imports.service import (DEFAULT_SKIPPED_FOLDERS, ClueType, EventClue, EvidenceLine, EvidenceOrigin, FileId, FileStatus,
                                   ImportFile, ImportPreview, ImportRequest, ImportSession, ImportSettings,
-                                  ImportSource, ImportSpeed, SessionState, SidecarInfo, SourceKind)
+                                  ImportSource, ImportSpeed, LeftOutFile, SessionState, SidecarInfo, SourceKind)
 from core.shared import fakes, features, runtime
 from core.shared.jobs import JobHandle
 
@@ -46,7 +46,8 @@ def _file(fid: int, session_id: str, name: str, folder: str, status: str, *, pho
     return {"file_id": fid, "session_id": session_id, "file_name": name, "original_folder": folder,
             "media_kind": media_kind, "file_size": size, "status": status, "status_time": when,
             "photo_id": photo_id, "is_kept": kept, "keep_reason": reason, "own_date_score": score,
-            "already_in_archive": in_archive, "filter_reason": filter_reason, "problem": problem}
+            "already_in_archive": in_archive, "filter_reason": filter_reason, "problem": problem,
+            "can_try_again": problem is not None}
 
 
 def _reset() -> None:
@@ -164,9 +165,19 @@ def _totals(files: list[dict[str, Any]], sid: str) -> dict[str, int]:
             "similar_shots": 5 if sid == LAPTOP else 0, "looks_like_archived": 1 if sid == LAPTOP else 0,
             "filtered": n("Filtered"), "skipped": n("Skipped"), "unpaired": n("Unpaired"),
             "failed": sum(1 for f in files if f["problem"]), "rejected": n("Rejected"), "favourites_found": fav,
-            "dates_to_check": sum(1 for f in files if f["is_kept"] and f["photo_id"] in lib.photos
-                                  and (lib.photos[f["photo_id"]].date_level or 0) >= 3),
-            "iphone_edited_copies": 0, "iphone_edits_updated": 0, "iphone_edits_to_check": 0}
+            "dates_to_check": sum(1 for f in files if f["is_kept"] and f["status"] in ("Approved", "Archived")
+                                  and f["photo_id"] in lib.photos
+                                  and lib.photos[f["photo_id"]].review_status == "Pending"),
+            "dates_to_check_waiting": sum(1 for f in files if f["is_kept"] and f["status"] in ("Staged", "Queued")
+                                          and f["photo_id"] in lib.photos
+                                          and lib.photos[f["photo_id"]].review_status == "Pending"),
+            "live_clips": 0, "iphone_edited_copies": 0, "iphone_edits_updated": 0, "iphone_edits_to_check": 0}
+
+
+def _left_out(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The files with no copy in the archive because they were left out (CC-091)."""
+    return [f for f in sorted(files, key=lambda f: f["file_id"])
+            if f["status"] in ("Filtered", "Skipped", "Unpaired") and not f["problem"]]
 
 
 def _session_shape(s: dict[str, Any]) -> ImportSession:
@@ -176,12 +187,17 @@ def _session_shape(s: dict[str, Any]) -> ImportSession:
     if state == "finished" and totals["waiting"]:
         state = "waiting_for_approval"
     recent = [f["photo_id"] for f in reversed(files) if f["is_kept"] and f["photo_id"]][:12]
-    # A waiting photo's copy in staging counts as a checked copy (CC-004 item 20).
-    safe = (s["originals"] == "copy" and state in ("finished", "waiting_for_approval") and totals["failed"] == 0)
+    # Only once every photo is in the archive (CC-088): not while one waits, nor when one was rejected.
+    copied = state == "finished" and totals["failed"] == 0 and totals["rejected"] == 0
+    out = _left_out(files)
     return {**{k: s[k] for k in ("session_id", "job_id", "source_root_id", "source_name", "started", "finished",
                                  "originals", "review_before_archive", "speed", "skip_videos",
                                  "originals_deleted", "album_id")},
-            "state": state, "totals": totals, "safe_to_delete_originals": safe,  # type: ignore[typeddict-item]
+            "state": state, "totals": totals, "photos_all_copied": copied,  # type: ignore[typeddict-item]
+            "safe_to_delete_originals": copied and s["originals"] == "copy" and not out,
+            "left_out": {"count": len(out), "names": [f["file_name"] for f in out[:5]]},
+            "originals_deleted_damaged": 0,
+            "originals_left": max(0, totals["found"] - s["originals_deleted"]) if s["originals"] == "move" else 0,
             "recent_photo_ids": recent}
 
 
@@ -443,6 +459,15 @@ def list_import_files(ctx: RequestContext, session_id: SessionId, status: FileSt
             if (status is None or f["status"] == status) and (not failed_only or f["problem"])
             and (not t or t in f["file_name"].lower() or t in f["original_folder"].lower())]
     return _page(rows, cursor, page_size)
+
+
+def list_left_out_files(ctx: RequestContext, session_id: SessionId, cursor: str | None = None,
+                        page_size: int | None = None) -> Page[LeftOutFile]:
+    _get_session(session_id)
+    why = {"Filtered": "filtered", "Unpaired": "notes"}
+    return _page([{"file_name": f["file_name"], "original_folder": f["original_folder"],
+                   "why": why.get(f["status"], "video" if f["media_kind"] == "video" else "not_photo")}
+                  for f in _left_out(_session_files(session_id))], cursor, page_size)
 
 
 def _went_to(f: dict[str, Any]) -> str | None:

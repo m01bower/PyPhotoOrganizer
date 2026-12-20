@@ -8,6 +8,8 @@
  * title and caption (the strip has no right panel, so the Title and caption window), I all file
  * information, Ctrl+P print, as in the grid (CC-071, CC-073).
  */
+import { useTagsOn } from "../settings/holidaysFeature";
+import { useQuickEdits } from "../components/DetailsPanel";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ColourLabel, PhotoSummary } from "../api/types";
 import { AddToAlbum } from "../albums/AddToAlbum";
@@ -24,7 +26,7 @@ import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "../state/selection";
 import type { Marks } from "../state/useMarks";
-import { tookPrintKey, topWindowOpen } from "../state/keyScope";
+import { tookPrintKey, windowOver } from "../state/keyScope";
 
 const GAP = 6;
 const PAD = 10;
@@ -53,7 +55,8 @@ interface Props {
 }
 
 export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpenPhotos, onDeleteMarked }: Props) {
-  const { notify, fail } = useNotices();
+  const { notify } = useNotices();
+  const tagsOn = useTagsOn();
   /** Tag… is open for these photos. */
   const [tagging, setTagging] = useState<number[] | null>(null);
   const [titling, setTitling] = useState<number[] | null>(null);
@@ -64,6 +67,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
     const details = await Promise.all(ids.slice(0, 60).map((photo_id) => call("filters/get_photo", { photo_id }).catch(() => null)));
     photoStore.put(details.filter((d): d is NonNullable<typeof d> => !!d).map((d) => d.summary));
   };
+  const quickEdit = useQuickEdits((ids) => void refreshPhotos(ids));
   usePhotoStoreVersion();
   const [sel, setSel] = useState<Selection>(EMPTY_SELECTION);
   /** Dates changed (Correct date…): the photos' cells show their new dates. */
@@ -107,7 +111,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.defaultPrevented || isTyping(t) || topWindowOpen() || document.querySelector(".modal-back, .popover, .large-view, .al-pop-back")) return;
+      if (e.defaultPrevented || isTyping(t) || windowOver(".map-window")) return;
       if (t?.closest?.(".map-canvas, .map-divider")) return;
       const { sel: s, order: all, cols: c } = st.current;
       const ctrl = e.ctrlKey || e.metaKey;
@@ -128,7 +132,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
       else if ((e.key === "f" || e.key === "F") && ids.length) void marks.toggleFavourite(ids);
       else if ((e.key === "x" || e.key === "X") && ids.length) void marks.toggleRedX(ids);
       else if ((e.key === "d" || e.key === "D") && ids.length) setDating(ids);
-      else if ((e.key === "t" || e.key === "T") && ids.length) setTagging(ids);
+      else if ((e.key === "t" || e.key === "T") && ids.length && tagsOn) setTagging(ids);
       else if ((e.key === "i" || e.key === "I") && ids.length) setInfo(ids);
       else if (e.key === "Enter" && !e.shiftKey && ids.length && !t?.closest?.("button, a")) setTitling(ids);
       else handled = false;
@@ -136,7 +140,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openLarge, marks]);
+  }, [openLarge, marks, tagsOn]);
 
   // Keep the focused photo in view (arrow keys).
   useEffect(() => {
@@ -198,11 +202,7 @@ export function MapPhotos({ photos, width, size, showMarks = true, marks, onOpen
               onDeleteMarked ? onDeleteMarked(ctxIds) : notify("Trash opens from the photo grid: right-click a photo › Delete marked photos…"),
             notBuilt: (what) => notify(`${what} is not built in the screens yet.`),
             correctDate: () => setDating(ctxIds),
-            rotate: () =>
-              void call("edits/update_orientation", { photo_ids: ctxIds, quarter_turns: 1 }).then(
-                () => void refreshPhotos(ctxIds),
-                (e) => fail(e, "Rotate"),
-              ),
+            rotate: () => void quickEdit("Rotate", ctxIds),
             tag: () => setTagging(ctxIds),
             titleCaption: () => setTitling(ctxIds),
             fileInfo: () => setInfo(ctxIds),

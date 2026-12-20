@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { call, photoImage } from "../api/client";
 import type { PhotoSummary } from "../api/types";
+import { keepChoice, readChoice } from "../state/choices";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
 import { Modal } from "./Dialogs";
@@ -29,11 +30,7 @@ const PICTURE_WAIT_MS = 20_000;
 type Turn = "landscape" | "portrait";
 
 function readTitles(): boolean {
-  try {
-    return localStorage.getItem(TITLES_KEY) !== "off";
-  } catch {
-    return true;
-  }
+  return readChoice(TITLES_KEY) !== "off";
 }
 
 /** The paper turn for a photo of this shape: wider than tall prints on a landscape page. */
@@ -75,11 +72,7 @@ export function PrintWindow({ ids, onClose }: { ids: number[]; onClose: () => vo
 
   const setTitles = (on: boolean) => {
     setWithTitles(on);
-    try {
-      localStorage.setItem(TITLES_KEY, on ? "on" : "off");
-    } catch {
-      /* not kept */
-    }
+    keepChoice(TITLES_KEY, on ? "on" : "off");
   };
 
   const ready = photos.filter((p): p is PhotoSummary => !!p);

@@ -52,7 +52,7 @@ from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, Ph
 from core.shared import runtime
 from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
-from core.merge import _copies, _impl, _merge, _rules, _sidecar, _steps, _upgrade
+from core.merge import _copies, _imported, _impl, _merge, _rules, _sidecar, _steps, _upgrade
 
 MergeKind = Literal["duplicate_group", "similar_group", "sidecar_conflict"]
 """What a merge view is opened on. Its target_id is the group ID for the two group kinds and the
@@ -183,6 +183,15 @@ class SidecarSettled(TypedDict):
     merge_id: int
     settled: list[str]
     left: list[str]
+
+
+class LostMark(TypedDict):
+    """CC-089: stars or a label the file had at import and an earlier version's write removed."""
+    photo_id: PhotoId
+    file_name: str
+    rating: str | None             # as the file had it; None: not lost
+    colour_label: str | None       # as the file had it (also another program's own word); None: not lost
+    written: str                   # when a write last set the file's stars and label (UTC)
 
 
 class DuplicateGroupSummary(TypedDict):
@@ -345,6 +354,18 @@ def set_sidecar_choice(ctx: RequestContext, photo_id: PhotoId,
     disagree, a value other than photo or notes_file, nothing chosen while details still disagree).
     """
     return _sidecar.settle(ctx, photo_id, keep)  # type: ignore[return-value]
+
+
+@contract
+def list_lost_marks(ctx: RequestContext) -> list[LostMark]:
+    """Photos whose stars or colour label an earlier version took out of their file (CC-089): the file had them at
+    import, nobody took them off, and a later write for another change removed them. Only reads: the import's
+    record of each file, the change history and the files as they are now; a file that cannot be read is left out.
+
+    Outcome: what each file had, so it can be given back with set_rating and set_colour_label (one Undo), as the
+    person decides. Nothing is repaired on its own.
+    """
+    return _imported.lost_marks()  # type: ignore[return-value]
 
 
 @contract

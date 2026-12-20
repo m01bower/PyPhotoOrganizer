@@ -3,20 +3,20 @@ import type { CheckInOutcome, CheckOutStatus, ExportItemPreview, SidecarAction }
 
 export const IMAGE_WORDS: Record<ExportItemPreview["image_action"], string> = {
   copy: "Copied as it is",
-  copy_with_metadata: "Copied, with the archive's knowledge written in",
+  copy_with_metadata: "Copied, with the app's dates, tags and ratings written in",
   copy_edited: "Copied with its edits, as shown in the app",
   copy_raw_untouched: "RAW copied untouched",
 };
 
 export const SIDECAR_WORDS: Record<SidecarAction["action"], string> = {
-  updated: "updated with the archive's knowledge",
+  updated: "updated with the app's dates, tags and ratings",
   copied_unchanged: "copied unchanged",
   companion_xmp: "new .xmp beside it",
   not_exported: "not exported",
 };
 
 export const FORMAT_WORDS: Record<string, string> = {
-  xmp: "Standard XMP (Lightroom, Bridge, darktable, digiKam, Mylio)",
+  xmp: "Standard notes file, .xmp (Lightroom, Bridge, darktable, digiKam, Mylio)",
   aae: "Apple .AAE",
   dop: "DxO .dop",
   cos: "Capture One .cos",
@@ -24,6 +24,9 @@ export const FORMAT_WORDS: Record<string, string> = {
   pp3: "RawTherapee .pp3",
 };
 export const FORMATS = Object.keys(FORMAT_WORDS);
+
+/** What goes out with the pictures: the engine's "enriched" and "original". */
+export const MODE_WORDS: Record<"enriched" | "original", string> = { enriched: "With the app's details", original: "As imported" };
 
 export const STATUSES: CheckOutStatus[] = ["Out", "In review", "Returned changed", "Returned unchanged", "Accepted"];
 

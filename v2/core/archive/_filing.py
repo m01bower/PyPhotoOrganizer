@@ -35,7 +35,7 @@ from core.contracts.shapes import Failure, StepProgress
 from core.db.connection import utc_now
 import core.filewriter.service as filewriter
 import core.images.service as images
-from core.shared import audit_route, features, runtime, storage, workers
+from core.shared import audit_route, damage, features, runtime, storage, workers
 
 SIMILAR_BATCH = 10_000          # start_find_similar takes at most this many photos
 
@@ -105,8 +105,8 @@ def _plan(row: Any, review: bool, s: dict[str, Any], roots: dict[tuple[str, str]
         return _Filing(row)
     source = _source(db, row)
     if not source.is_file():
-        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the original file could not be found")
-    value = row["suggested_date"]
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, damage.GONE)
+    value = _records.filed_date(row)
     folder = _naming.date_folder(value, s["layout"])
     kind = _store.root_kind(row["media_kind"], s)
     year = folder[:4]
@@ -277,7 +277,7 @@ def _delete_originals(session_id: str) -> tuple[int, list[Failure]]:
     rows = db.query("SELECT s.id, s.source_path, s.source_root_id, s.source_relative_path, s.file_size, u.root_id, "
                     "u.relative_path FROM ImportStaging s "
                     "JOIN UniquePhotos u ON u.file_hash = s.file_hash WHERE s.session_id = ? AND s.status = 'Archived' "
-                    "AND s.move_verified = 1 AND s.original_deleted = 0", (session_id,))
+                    "AND s.move_verified = 1 AND s.original_deleted = 0 ORDER BY s.id", (session_id,))      # in order: imports/_query.py _just_removed
     for r in rows:
         try:
             if not storage.resolve(db, r["root_id"], r["relative_path"]).is_file():

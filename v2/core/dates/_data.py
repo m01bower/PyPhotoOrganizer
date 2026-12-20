@@ -209,6 +209,14 @@ class Loader:
         return info
 
     # -- scoring -----------------------------------------------------------
+    def _given(self, photo_id: int, rows: list[sqlite3.Row]) -> ev.Cand | None:
+        """The date a person gave while the photo waits for approval (CC-088): scoring it again (new weights, another
+        copy found by a later import) never loses it."""
+        if not any(r["status"] == "Queued" and r["is_kept"] for r in rows):
+            return None
+        g = date_unknown.given(self.db.connection(), photo_id)
+        return None if g is None else ev.given_date(*g)
+
     def score(self, photo_id: int, rows: list[sqlite3.Row]) -> Scored:
         """Score one photo from all its copies (Spec 3: the same value in several copies counts once)."""
         if not rows:
@@ -230,6 +238,9 @@ class Loader:
         rep = max(copies, key=lambda cp: (own_scores[cp.staging_id], -cp.staging_id)).staging_id
         rep_ids = {c.ident for c in own[rep]}
         pool: dict[tuple[str, str, str, str], ev.Cand] = {}
+        given = self._given(photo_id, rows)
+        if given is not None:                            # first: it stands whatever the files say
+            pool[given.ident] = given
         for sid in [rep] + [cp.staging_id for cp in copies if cp.staging_id != rep]:
             for c in own[sid]:
                 if c.ident not in pool:
@@ -237,7 +248,7 @@ class Loader:
                     pool[c.ident] = c
         result = score(list(pool.values()), self.w, ratio(rep))
         base = result.base
-        from_copy = {sid: base is not None and base.ident not in {c.ident for c in cands}
+        from_copy = {sid: base is not None and base.staging_id is not None and base.ident not in {c.ident for c in cands}
                      for sid, cands in own.items()}
         return Scored(photo_id, result, own_scores, from_copy, infos[rep].folder,
                       {r["id"]: r["group_key"] for r in rows})

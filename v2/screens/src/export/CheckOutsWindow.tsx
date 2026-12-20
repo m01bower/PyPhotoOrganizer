@@ -6,13 +6,15 @@
  * panel on the right shows the chosen check-out and what came back changed, field by field
  * ("Date: 2013-07-20 → 2014-07-20"), with conflicts flagged.
  */
+import { useLibraryVersion } from "../state/changes";
 import { useCallback, useEffect, useState } from "react";
 import { call, photoImage } from "../api/client";
 import type { BatchResult, CheckInChange, CheckOut, CheckOutStatus } from "../api/types";
 import { Modal } from "../components/Dialogs";
 import { jobFailures, waitForJob } from "../import/engine";
 import { useNotices } from "../state/notices";
-import { OUTCOME_WORDS, STATUSES, plural, when } from "./words";
+import { whileChanging } from "../state/pending";
+import { OUTCOME_WORDS, STATUSES, plural, when, MODE_WORDS } from "./words";
 import "./export.css";
 
 const PAGE = 100;
@@ -43,9 +45,10 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
     [status, fail],
   );
 
+  const version = useLibraryVersion("copies");
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   useEffect(() => {
     if (!chosen || chosen.status === "Out") {
@@ -83,7 +86,8 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
     }
   };
 
-  const checkIn = async () => {
+  const checkIn = () => whileChanging(bringBack);
+  const bringBack = async () => {
     if (busy) return notify(`${busy} Wait for it to finish.`);
     const out = targets().filter((c) => c.status === "Out");
     if (!out.length) {
@@ -97,6 +101,8 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
         `Brought back ${plural(Number(end.result?.changed ?? 0), "photo")}. Look at what changed, then keep or turn it down.` +
           (problems.length ? ` Not brought back: ${problems.slice(0, 3).join("; ")}.` : ""),
         problems.length ? "warn" : "done",
+        undefined,
+        end.result?.changed ? { final: "keep the changes or turn them down here. Your archive is not changed until you keep them." } : undefined,
       );
       await refresh();
     } catch (e) {
@@ -119,6 +125,8 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
       notify(
         `${approve ? "Kept the changes of" : "Turned down the changes of"} ${plural(r.changed, "photo")}.` + (why ? ` Not done: ${why}.` : ""),
         r.failed.length ? "warn" : "done",
+        undefined,
+        r.changed ? { final: approve ? "the pictures before are kept with each photo's earlier versions." : "check the photos out again to bring changes back." } : undefined,
       );
       await refresh();
     } catch (e) {
@@ -128,7 +136,7 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
 
   return (
     <Modal
-      title={folder ? `Bring back changes from ${folder}` : "Bring back changes"}
+      title={folder ? `Checked-out photos in ${folder}` : "Checked-out photos"}
       className="checkouts-window"
       onClose={onClose}
       back
@@ -220,7 +228,7 @@ export function CheckOutsWindow({ onClose, folder }: { onClose: () => void; /** 
                 <strong>{chosen.photo.file_name}</strong>
                 <br />
                 <span className="muted small">
-                  {chosen.mode === "enriched" ? "Enriched" : "Original"} to {chosen.destination_name}, {when(chosen.checked_out)}
+                  {MODE_WORDS[chosen.mode]}, to {chosen.destination_name}, {when(chosen.checked_out)}
                 </span>
               </p>
               <p>

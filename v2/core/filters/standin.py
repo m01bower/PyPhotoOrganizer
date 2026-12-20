@@ -23,7 +23,7 @@ from core.filters.service import (DATE_FLAGS, DEFAULT_SHORTCUTS, FILTER_VERSION,
                                   FilterUsage, FoundPhotos, GroupLevel, Holiday, HolidayCalendar, HolidayChange,
                                   HolidayDate, IssueKind, LibraryHoliday,
                                   NewHoliday, NewViewerTab, PhotoGroups, RuleKind, SavedFilter, SavedFilterInfo,
-                                  SavedFilterSaved, SearchChip, SearchSuggestion, SortField, SortKey, TreeName,
+                                  LeftOutForReview, SavedFilterSaved, SearchChip, SearchSuggestion, SortField, SortKey, TreeName,
                                   TreeNode, ViewerTab, ViewerTabChange, AlbumEffect)
 from core.shared import fakes
 
@@ -621,6 +621,13 @@ class _Eval:
             return _session(p) in r["session_ids"]
         if k == "text":
             hay = " ".join([*p.tags, *(t.split("|")[-1] for t in p.tags), p.title or "", p.caption or ""]).lower()
+            if r.get("everywhere"):
+                from core.filters import _plainwords
+                folders = sorted({x.folder for x in fakes.library().photos.values()})
+                own = dict(zip(folders, _plainwords.below_common([f.split("/") for f in folders])))
+                albums = [a["name"] for a in fakes.library().albums.values()
+                          if p.photo_id in self.album_ids(a["album_id"], True)]
+                hay = " ".join([hay, p.file_name, p.camera or "", *(p.place or ()), *albums, *own[p.folder]]).lower()
             return all(w in hay for w in r["text"].lower().split())
         if k == "owner":
             return p.owner_id in r["person_ids"]
@@ -982,6 +989,15 @@ def preview_filter(ctx: RequestContext, filter: Filter) -> FilterPreview:
     return {"count": len(_matching(ctx, f)), "description": _describe_group(f["root"], True)}  # type: ignore[arg-type]
 
 
+def get_review_counts(ctx: RequestContext, filter: Filter | None = None) -> LeftOutForReview:
+    f = _check_filter(filter)
+    if f.get("include_in_review"):
+        return {"in_review": 0, "waiting": 0}
+    left = [p for p in _matching(ctx, {**f, "include_in_review": True}) if _in_review(p)]
+    waiting = sum(p.stage == "queued" for p in left)
+    return {"in_review": len(left) - waiting, "waiting": waiting}
+
+
 # --- Plain-words search ----------------------------------------------------------------------
 
 def _vocabulary() -> list[tuple[str, str, SearchChip]]:
@@ -1008,39 +1024,18 @@ def _vocabulary() -> list[tuple[str, str, SearchChip]]:
         last = p.folder.rstrip("/").split("/")[-1]
         add(last, "original_folder", f"Original folder: {last}", _rule("original_folder", words=[last]))
     from core.filters import _tagwords                 # each tag path its own word (CC-064)
-    for phrase, _path, chip in _tagwords.entries([t for p in lib.photos.values() for t in p.tags], _rule):
+    paths = [t for p in lib.photos.values() for t in p.tags] if _feature_on("tags") else []
+    for phrase, _path, chip in _tagwords.entries(paths, _rule):
         vocab.append((phrase, "tag", chip))  # type: ignore[arg-type]
     return vocab
 
 
 def _read_words(text: str) -> list[SearchChip]:
+    from core.filters import _plainwords, _tagwords
     vocab = _vocabulary()
-    from core.filters import _tagwords
     tags = _tagwords.merged([(ph, c["rule"]["tag_paths"][0], c) for ph, kind, c in vocab if kind == "tag"], _rule)  # type: ignore[typeddict-item]
-    vocab = [(ph, kind, tags[ph] if kind == "tag" else c) for ph, kind, c in vocab]  # type: ignore[misc]
-    words = text.split()
-    chips: list[SearchChip] = []
-    leftover: list[str] = []
-    i = 0
-    while i < len(words):
-        for n in range(min(4, len(words) - i), 0, -1):
-            phrase = " ".join(words[i:i + n]).lower()
-            hit = next((v for v in vocab if v[0] == phrase), None)
-            if hit:
-                if hit[2] not in chips:
-                    chips.append(hit[2])
-                i += n
-                break
-        else:
-            w = words[i]
-            if re.fullmatch(r"(18|19|20|21)\d\d", w):
-                chips.append({"label": f"Taken in {w}", "rule": _rule("years", years=[int(w)])})
-            else:
-                leftover.append(w)
-            i += 1
-    if leftover:
-        chips.append({"label": f"Title, caption or tag: {' '.join(leftover)}", "rule": _rule("text", text=" ".join(leftover))})
-    return chips
+    return _plainwords.read(text, [(ph, kind, tags[ph] if kind == "tag" else c) for ph, kind, c in vocab],
+                            _rule)  # type: ignore[return-value]
 
 
 def find_photos(ctx: RequestContext, text: str, cursor: str | None = None,
@@ -1076,6 +1071,17 @@ def find_search_suggestions(ctx: RequestContext, text: str, cursor: str | None =
         if sf["is_system"] and t in sf["name"].lower():     # CC-020: only system filters
             rows.append({"kind": "saved_filter", "label": sf["name"], "count": len(ev.photos(_query(sf))),
                          "rule": None, "filter_id": sf["filter_id"]})
+    chips = _read_words(text.strip())
+    if len(chips) == 1:         # what Enter opens comes first (CC-090)
+        from core.filters._search import KIND_OF_RULE
+        rule = chips[0]["rule"]
+        first = next((r for r in rows if r["rule"] == rule), None)
+        if first is None and rule["kind"] == "tag":
+            return _page(rows, cursor, page_size)   # each place in the tag tree is its own line (CC-064)
+        first = first or {
+            "kind": KIND_OF_RULE[rule["kind"]], "label": chips[0]["label"],  # type: ignore[typeddict-item]
+            "count": len(ev.photos(_filter(rule))), "rule": rule, "filter_id": None}
+        rows = [first, *[r for r in rows if r is not first]]
     return _page(rows, cursor, page_size)
 
 

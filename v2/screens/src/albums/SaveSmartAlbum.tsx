@@ -9,6 +9,8 @@ import { Check, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { call } from "../api/client";
 import type { AlbumDetail, AlbumNode, Filter } from "../api/types";
+import { makeFilter } from "../api/filters";
+import { undoTreeChange } from "./albumUndo";
 import { useNotices } from "../state/notices";
 import { InsideChoice } from "./InsideChoice";
 import { nameProblem } from "./NewAlbumDialog";
@@ -51,7 +53,7 @@ export function SaveSmartAlbum({ filter, fromAlbum, onMade, onClose }: {
     if (problem) return notify(problem, "warn");
     try {
       const a = await call("albums/create_album_from_filter", { name: name.trim(), filter, parent_id: parent });
-      notify(`Made the smart album ${a.path.join(" › ")} with ${photoWords(a.photo_count)}. New ones that match join by themselves.`, "done");
+      notify(`Made the smart album ${a.path.join(" › ")} with ${photoWords(a.photo_count)}. New ones that match join by themselves.`, "done", { label: "Undo", run: undoTreeChange(a.album_id) });
       onMade(a);
       onClose();
     } catch (e) {
@@ -62,8 +64,12 @@ export function SaveSmartAlbum({ filter, fromAlbum, onMade, onClose }: {
     if (!fromAlbum) return;
     if (!filter || !parts.length) return notify(`A smart album needs at least one rule. Set one on the bar, or open ${fromAlbum.name} on the Albums tab.`);
     try {
+      const before = await call("albums/get_album", { album_id: fromAlbum.id });
       const a = await call("albums/update_album", { album_id: fromAlbum.id, changes: { rules: filter } });
-      notify(`Saved the rules of ${a.name}: it holds ${photoWords(a.photo_count)} now.`, "done");
+      notify(`Saved the rules of ${a.name}: it holds ${photoWords(a.photo_count)} now.`, "done", {
+        label: "Undo",
+        run: () => call("albums/update_album", { album_id: a.album_id, changes: { rules: before.rules ?? makeFilter() } }),
+      });
       onMade(a);
       onClose();
     } catch (e) {

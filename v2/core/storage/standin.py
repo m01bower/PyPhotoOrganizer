@@ -21,7 +21,7 @@ from core.jobs.service import get_job
 from core.shared import fakes, runtime
 from core.storage.service import (DatabaseCheck, DatabaseMove, EnsuredRoot, FolderSearch, MissingFolder, LayoutPreview, RootKind, SetupFolder, SetupFolderCheck, SetupKind,
                                   SetupState, SpecialKind, StorageRoot, StorageRootChanges, StorageRootSpec,
-                                  TidyPreview)
+                                  TidyPreview, VersionCopy)
 
 CREATABLE = ("archive", "video", "prior_revision", "delete_vault", "backup")
 FILLED = ("archive", "video")
@@ -300,6 +300,10 @@ def set_vault_own_folder(ctx: RequestContext, root_id: RootId) -> TidyPreview:
 
 # -- the first-start setup (CC-059): the sample library is set up; checks look at the real folders ---
 SETUP_KINDS = ("archive", "video", "prior_revision", "delete_vault")
+
+
+def get_version_copy(ctx: RequestContext) -> VersionCopy:
+    return {"problem": None, "folder": os.path.dirname(STANDIN_DB)}
 
 
 def get_setup(ctx: RequestContext, base: str | None = None) -> SetupState:

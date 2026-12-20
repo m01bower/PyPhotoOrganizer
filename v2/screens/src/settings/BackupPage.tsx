@@ -8,6 +8,7 @@
  * from the backup" (one damaged file, checked against its record) and Restore… (into a new,
  * empty folder) do, and only when clicked.
  */
+import { useLibraryVersion } from "../state/changes";
 import {
   Ban,
   CircleCheck,
@@ -141,9 +142,10 @@ export function BackupPage() {
     }
   }, []);
 
+  const version = useLibraryVersion("copies", "storage");
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   // The first backup's estimate: once a folder is chosen and nothing has been backed up yet.
   const wantsEstimate = !!status?.folder && !status.first_backup_done && status.state !== "running" && status.state !== "refused";
@@ -291,7 +293,7 @@ export function BackupPage() {
 
         <Section
           title="Backup folder"
-          note="One folder on your home server (a shared folder this computer has connected to) or on a disk. The app keeps its own folder, PyPhotoOrganizer Backup, inside it."
+          note="One folder on your home server (a shared folder this computer has connected to) or on a disk. The backup goes straight into the folder you choose. If you choose a whole disk, the app makes one folder for it there, PyPhotoOrganizer-Backup."
         >
           <FolderChooser status={status} onChosen={(s) => setStatus(s)} />
         </Section>
@@ -387,7 +389,7 @@ export function BackupPage() {
 
         <Section
           title="Whole-backup check"
-          note="Every file in the backup is read and compared with its checksum, so a disk going bad is found early. A bad file is copied again from this computer."
+          note="Every file in the backup is read and checked against what was saved, so a disk going bad is found early. A bad file is copied again from this computer."
         >
           <Row
             label="Last check"
@@ -555,6 +557,8 @@ function Problems({ status, onChanged }: { status: BackupStatus; onChanged: () =
       notify(
         `${fileName(p)} was brought back from the backup and checked.${r.damaged_copy ? ` The damaged file is kept beside it as ${r.damaged_copy.split("/").pop()}.` : ""}`,
         "done",
+        undefined,
+        { final: "the good copy from the backup is in its place." },
       );
       onChanged();
     } catch (e) {

@@ -2,44 +2,42 @@
  * Waiting for approval (Spec 7, Import window): tabs at the top switch between imports waiting;
  * By date, Similar shots and Copies views; what is selected, with Approve, Correct date and Reject,
  * on the right. Keys: A approves, D rejects, C corrects the date, Space opens the large view,
- * Ctrl+Z undoes. Approve all Good leaves out photos with similar shots until one is picked.
+ * Ctrl+Z and the Undo button take back the newest change, here or elsewhere (the app's undo history); an approval
+ * has no undo, and says so instead of taking back something older (CC-089). Approve all Good leaves out photos with similar shots until one is picked.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Calendar, Check, Trash } from "lucide-react";
 import { ApiCallError, call, callAll, photoImage } from "../api/client";
-import type { CopyGroup, PhotoSummary, SimilarShotGroup, WaitingImport, WaitingPhoto } from "../api/types";
+import type { CopyGroup, DateUnknown, PhotoSummary, SimilarShotGroup, WaitingImport, WaitingPhoto } from "../api/types";
 import { DatePicker, type DatePrecision } from "../components/DatePicker";
 import { LargeView } from "../components/LargeView";
 import { CompareWindow, sendToDeleteVault } from "../similar/CompareWindow";
 import { RedX } from "../components/PhotoCell";
-import { parseAnswer, takenWords } from "../components/IssuesBox";
+import { parseAnswer, photoDateWords, takenWords } from "../components/IssuesBox";
+import { UNKNOWN_CHOICES } from "../api/filters";
+import { backFromVaultWords } from "../delete/words";
 import { photoStore } from "../state/photoStore";
+import { useLibraryChanges } from "../state/changes";
 import { useNotices } from "../state/notices";
+import { whileChanging } from "../state/pending";
 import { useMarks } from "../state/useMarks";
 import { jobFailures, usePhotoSummaries, waitForJob } from "./engine";
 import { shortFolder } from "./History";
 import { dayWords, folderWords, isTyping, levelWords, plural, sizeWords } from "./words";
 import { reasonsWords } from "../state/failureWords";
-import { keepsOwnKeys, topWindowOpen } from "../state/keyScope";
-import { EXPORTED_RESULT, EXPORTED_WHY, KEEP_VERSION, keepAsNewVersion } from "./exported";
+import { keepsOwnKeys, windowOver } from "../state/keyScope";
+import { EXPORTED_RESULT, EXPORTED_WHY, KEEP_VERSION, VERSION_FINAL, keepAsNewVersion } from "./exported";
 
 type SubView = "date" | "similar" | "copies";
 
 interface Props {
-  onCountChanged: () => void;
   onNewImport: () => void;
 }
 
-interface Undo {
-  words: string;
-  run: () => Promise<void>;
-}
+const APPROVED_FINAL = "approved photos are in the archive. Change or delete one there, from Photos.";
 
-/** Waiting's undo takes back only its last decision, so it keeps one entry on the app's undo history. */
-const WAITING_UNDO = "import.waiting";
-
-export function Waiting({ onCountChanged, onNewImport }: Props) {
-  const { notify, fail, forgetUndo } = useNotices();
+export function Waiting({ onNewImport }: Props) {
+  const { notify, fail } = useNotices();
   const marks = useMarks();
   const [imports, setImports] = useState<WaitingImport[] | null>(null);
   const [tab, setTab] = useState<string | null>(null);
@@ -55,7 +53,6 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   const [correcting, setCorrecting] = useState(false);
   const [large, setLarge] = useState<{ ids: number[]; start: number } | null>(null);
   const [compare, setCompare] = useState<number | null>(null);
-  const lastUndo = useRef<Undo | null>(null);
 
   const loadImports = useCallback(async () => {
     try {
@@ -108,11 +105,13 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
     if (tab) void loadTab(tab);
   }, [tab, loadTab]);
 
+  const handled = useRef<() => void>(() => undefined);
   const reload = useCallback(async () => {
+    handled.current(); // what this screen just did is read here; only later changes call for another read
     await loadImports();
     if (tab) await loadTab(tab);
-    onCountChanged();
-  }, [loadImports, loadTab, tab, onCountChanged]);
+  }, [loadImports, loadTab, tab]);
+  handled.current = useLibraryChanges(["photos"], () => void reload());
 
   const byId = useMemo(() => new Map(photos.map((w) => [w.photo.photo_id, w])), [photos]);
   const order = useMemo(() => photos.map((w) => w.photo.photo_id), [photos]);
@@ -141,7 +140,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
 
   // --- acting -------------------------------------------------------------------------------
   const runBatch = useCallback(
-    async (kind: "approve" | "reject", ids: number[]): Promise<number[]> => {
+    (kind: "approve" | "reject", ids: number[]): Promise<number[]> => whileChanging(async () => {
       if (!ids.length) {
         notify(kind === "approve" ? "Select the photos to approve first: click one, or a group's Select all." : "Select the photos to reject first.");
         return [];
@@ -159,25 +158,23 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
         const failedIds = new Set(((end.result?.failed as { id: number }[] | undefined) ?? []).map((f) => f.id));
         const okIds = ids.filter((id) => !failedIds.has(id));
         setDone((d) => (kind === "approve" ? { ...d, approved: d.approved + changed } : { ...d, rejected: d.rejected + changed }));
-        if (kind === "reject" && okIds.length) {
-          lastUndo.current = {
-            words: `Bring back ${plural(okIds.length, "rejected photo")}`,
-            run: async () => {
-              const r = await call("vault/restore_deleted_photos", { photo_ids: okIds });
-              notify(`${plural(r.changed, "photo")} brought back from the delete vault into the archive.`, "done");
-            },
-          };
-        } else if (kind === "approve") {
-          lastUndo.current = null;
-          forgetUndo(WAITING_UNDO);
-        }
         const words =
           kind === "approve"
             ? `${plural(changed, "photo")} approved and filed in the archive.`
-            : `${plural(changed, "photo")} rejected: red X, in the delete vault.`;
-        if (failures.length) notify(`${words} ${plural(failures.length, "photo")} did not: ${failures[0]}`, "warn");
-        else if (kind === "reject") notify(words, "done", { label: "Undo", run: () => void undo() }, { key: WAITING_UNDO });
-        else notify(words, "done");
+            : `${plural(changed, "photo")} rejected: red X, in the delete vault. Undo puts ${changed === 1 ? "it" : "them"} back here.`;
+        const bringBack = async () => {
+          const r = await call("vault/restore_deleted_photos", { photo_ids: okIds });
+          if (!r.changed) throw new Error(r.failed.length ? reasonsWords(r.failed) : "they are no longer in Trash.");
+          // never approved, so they wait here again, not in the archive (F1, CC-088)
+          setDone((d) => ({ ...d, rejected: Math.max(0, d.rejected - r.waiting) }));
+          return backFromVaultWords(r.changed, r.waiting) + (r.failed.length ? ` ${plural(r.failed.length, "photo")} could not be: ${reasonsWords(r.failed)}` : "");
+        };
+        notify(
+          failures.length ? `${words} ${plural(failures.length, "photo")} could not be: ${failures[0]}` : words,
+          failures.length ? "warn" : "done",
+          changed && kind === "reject" ? { label: "Undo", run: bringBack } : undefined,
+          changed && kind === "approve" ? { final: APPROVED_FINAL } : undefined,
+        );
         setSelected(new Set());
         await reload();
         return okIds;
@@ -187,54 +184,42 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
       } finally {
         setBusy(null);
       }
-    },
+    }),
     [busy, notify, fail, reload], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const undo = useCallback(async () => {
-    const u = lastUndo.current;
-    if (!u) {
-      notify("Nothing to undo here. Approved photos are in the archive; fix one there from Photo Review.");
-      return;
-    }
-    lastUndo.current = null;
-    forgetUndo(WAITING_UNDO); // taken back here: off the app's undo history too, so it is never undone twice
-    try {
-      await u.run();
-      await reload();
-    } catch (e) {
-      fail(e, "Undo");
-    }
-  }, [notify, fail, reload, forgetUndo]);
-
   const correctDate = useCallback(
-    async (ids: number[], text: string) => {
+    async (ids: number[], text: string, about: DateUnknown | null = null) => {
       const answer = parseAnswer(text);
-      if (!answer) {
-        notify("Choose the right date first: a day, a month or only a year.", "warn");
+      if (!answer && !about) {
+        notify("Choose the right date first: a day, a month or only a year, or Date unknown.", "warn");
         return;
       }
       try {
-        const r = await call("review/set_taken_date", { photo_ids: ids, date: answer });
+        const r = about ? await call("review/set_date_unknown", { photo_ids: ids, about }) : await call("review/set_taken_date", { photo_ids: ids, date: answer! });
         if (!r.changed && r.failed.length) notify(`The date was not changed: ${r.failed[0].reason}`, "warn");
         else if (r.failed.length) notify(`${plural(r.changed, "photo")} moved to the new date; ${plural(r.failed.length, "photo")} not: ${reasonsWords(r.failed)}`, "warn");
-        else notify(`${plural(r.changed, "photo")} moved to ${takenWords({ value: answer.value, precision: answer.precision, source: "operator" })}.`, "done", { label: "Undo", run: () => void undo() }, { key: WAITING_UNDO });
-        if (r.changed) {
-          lastUndo.current = {
-            words: "Undo the date",
-            run: async () => {
-              const u = await call("review/undo_last_decision", {});
-              notify(`The date of ${plural(u.changed, "photo")} is back as it was.`, "done");
-            },
-          };
-        }
+        else if (!r.changed) notify("Nothing to change: the date was already that.", "info");
+        else
+          notify(
+            about
+              ? `Date unknown, ${UNKNOWN_CHOICES.find((c) => c.about === about)?.words.toLowerCase()}, for ${plural(r.changed, "photo")}. Still waiting for your approval.`
+              : `${plural(r.changed, "photo")} moved to ${takenWords({ value: answer!.value, precision: answer!.precision, source: "operator" })}.`,
+            "done",
+            {
+              label: "Undo",
+              run: async () => {
+                const u = await call("review/undo_last_decision", { photo_ids: ids });
+                return `The date of ${plural(u.changed, "photo")} is back as it was.`;
+              },
+            });
         setCorrecting(false);
         await reload();
       } catch (e) {
         fail(e, "Correct date");
       }
     },
-    [notify, fail, reload, undo],
+    [notify, fail, reload],
   );
 
   const approveAllGood = () => {
@@ -248,7 +233,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
 
   const keepVersion = async (fileId: number, name: string) => {
     try {
-      notify(`${name}: ${await keepAsNewVersion(fileId)}`, "done");
+      notify(`${name}: ${await keepAsNewVersion(fileId)}`, "done", undefined, { final: VERSION_FINAL });
       if (tab) await loadTab(tab);
     } catch (e) {
       fail(e, name);
@@ -259,7 +244,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
     const own = g.members.filter((m) => byId.has(m.photo_id)).map((m) => m.photo_id);
     if (keep === "sharpest") {
       if (!g.suggested_photo_id) {
-        notify("No sharpest shot was found in this group. Pick the one to keep: select it and press A, and reject the others with D.");
+        notify("No sharpest shot was found in this group. Pick the one to keep: select it and press A, and reject the others with X.");
         return;
       }
       const sharpest = g.suggested_photo_id;
@@ -272,8 +257,11 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
       return;
     }
     try {
-      await call("merge/approve_merge", { kind: "similar_group", target_id: g.group_id, kept_photo_ids: g.members.map((m) => m.photo_id), choices: {} });
-      notify(g.looks_like_archived ? "It will be imported as well, beside the one in the archive." : `All ${g.members.length} shots are kept. Approve them when ready.`, "done");
+      const r = await call("merge/approve_merge", { kind: "similar_group", target_id: g.group_id, kept_photo_ids: g.members.map((m) => m.photo_id), choices: {} });
+      notify(g.looks_like_archived ? "It will be imported as well, beside the one in the archive." : `All ${g.members.length} shots are kept. Approve them when ready.`, "done", {
+        label: "Undo",
+        run: () => call("merge/undo_merge", { merge_id: r.merge_id }).then(() => "Undone: the shots are a group again."),
+      });
       await reload();
     } catch (e) {
       fail(e, "Keep all");
@@ -283,7 +271,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   const keepCopy = async (g: CopyGroup, fileId: number) => {
     try {
       await call("merge/set_kept_copy", { photo_id: g.photo_id, copy_id: fileId });
-      notify("That copy is kept now; the others' details are added to it.", "done");
+      notify("That copy is kept now; the others' details are added to it.", "done", undefined, { final: "use Keep this one instead on the other copy." });
       if (tab) await loadTab(tab);
     } catch (e) {
       fail(e, "Keep this one instead");
@@ -335,11 +323,10 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = keys.current;
-      if (st.large || isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || document.querySelector(".modal-back, .popover, .compare-view")) return;
+      if (st.large || isTyping(e.target) || keepsOwnKeys(e) || windowOver(null)) return;
       const k = e.key.toLowerCase();
       let handled = true;
-      if ((e.ctrlKey || e.metaKey) && k === "z") void undo();
-      else if (e.ctrlKey || e.metaKey || e.altKey) handled = false;
+      if (e.ctrlKey || e.metaKey || e.altKey) handled = false;
       else if (k === "a") void runBatch("approve", st.waitingSelected);
       // the keys of the photo grid (CC-071): X rejects (as X marks to delete), D corrects the date
       else if (k === "x") void runBatch("reject", st.waitingSelected);
@@ -362,7 +349,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [runBatch, undo, openLarge, notify]);
+  }, [runBatch, openLarge, notify]);
 
   // --- drawing --------------------------------------------------------------------------------
   if (imports === null) return <div className="iw-main muted">Looking for imports waiting…</div>;
@@ -370,7 +357,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
     return (
       <div className="iw-main iw-empty">
         <h2 className="iw-title">Nothing is waiting for approval</h2>
-        <p className="muted">Photos wait here when their source has Review first ticked. Approved ones go into the archive; rejected ones to the delete vault.</p>
+        <p className="muted">Photos wait here when <strong>Wait for my approval</strong> is ticked for their source. Approved ones go into the archive; rejected ones to the delete vault.</p>
         <button className="btn" onClick={onNewImport}>
           New import
         </button>
@@ -400,7 +387,7 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
           Imported {dayWords(current.started)}
           {current.source_name ? ` from ${current.source_name}` : ""}.{" "}
           {sub === "date"
-            ? "Every photo is already copied into staging, so the originals are safe. Nothing reaches the archive until you approve it."
+            ? "These photos are copied and kept aside. Nothing reaches the archive until you approve it, so keep the originals until then."
             : "Copies and similar shots are grouped so you can pick the best before anything reaches the archive."}
         </p>
         <div className="row-split">
@@ -416,9 +403,13 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
             </button>
           </div>
           {sub === "date" ? (
-            <button className="btn" onClick={approveAllGood}>
-              <span className="iw-level l1">1</span> Approve all {good} Good photos
-            </button>
+            good > 0 ? (
+              <button className="btn" onClick={approveAllGood}>
+                <span className="iw-level l1">1</span> {good === 1 ? "Approve the 1 Good photo" : `Approve all ${good.toLocaleString()} Good photos`}
+              </button>
+            ) : (
+              <span className="muted">No Good photos to approve at once: each one here needs a look first.</span>
+            )
           ) : sub === "similar" ? (
             <span className="muted">Pick in each group. Nothing is chosen for you.</span>
           ) : null}
@@ -591,8 +582,8 @@ export function Waiting({ onCountChanged, onNewImport }: Props) {
           groups={openGroups}
           onShowSimilar={() => setSub("similar")}
           correcting={correcting}
-          onCorrect={() => (waitingSelected.length ? setCorrecting(true) : notify("Photos in the archive are corrected from Photo Review."))}
-          onCorrected={(text) => void correctDate(waitingSelected, text)}
+          onCorrect={() => (waitingSelected.length ? setCorrecting(true) : notify("Photos in the archive are corrected from the Photos tab."))}
+          onCorrected={(text, about) => void correctDate(waitingSelected, text, about)}
           onCancelCorrect={() => setCorrecting(false)}
           onApprove={() => void runBatch("approve", waitingSelected)}
           onReject={() => void runBatch("reject", waitingSelected)}
@@ -734,7 +725,8 @@ function Chosen({
   onShowSimilar: () => void;
   correcting: boolean;
   onCorrect: () => void;
-  onCorrected: (text: string) => void;
+  /** The right date, or (about) that nobody knows it. */
+  onCorrected: (text: string, about: DateUnknown | null) => void;
   onCancelCorrect: () => void;
   onApprove: () => void;
   onReject: () => void;
@@ -743,13 +735,17 @@ function Chosen({
   // The right date, from the shared date picker: "YYYY-MM-DD", "YYYY-MM" or "YYYY", or "" until one is chosen.
   const [text, setText] = useState("");
   const [unit, setUnit] = useState<DatePrecision>("day");
-  useEffect(() => setText(""), [ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [unknown, setUnknown] = useState<DateUnknown | null>(null);
+  useEffect(() => {
+    setText("");
+    setUnknown(null);
+  }, [ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ids.length) {
     return (
       <div className="col iw-chosen">
         <strong>Nothing selected</strong>
-        <p className="muted small">Click a photo, or a group's Select all. Approved photos go into the archive. Rejected ones go to the delete vault, where you can bring them back.</p>
+        <p className="muted small">Click a photo, or a group's Select all. Approved photos go into the archive. Rejected ones go to the delete vault; brought back from there, they wait here again.</p>
         <dl className="iw-keys">
           {[
             ["A", "Approve"],
@@ -772,6 +768,7 @@ function Chosen({
   const archivedOnly = ids.every((id) => !waiting.has(id));
   const p = one?.photo ?? (ids.length === 1 ? photoStore.get(ids[0]) : undefined);
   const n = ids.filter((id) => waiting.has(id)).length;
+  const limit = p?.taken?.is_limit && !p.date_unknown ? { ...p.taken, precision: p.taken.precision === "time" ? ("day" as const) : p.taken.precision } : null;
 
   return (
     <div className="col iw-chosen">
@@ -786,10 +783,12 @@ function Chosen({
           {one && one.new_file_name !== p.file_name && <span className="muted small">Goes in as {one.new_file_name}</span>}
           <div className="row-gap">
             {p.date_level ? <span className={`iw-level l${p.date_level}`}>{p.date_level}</span> : null}
-            <strong>{takenWords(p.taken)}</strong>
-            <span className="muted">{levelWords(p.date_level)}</span>
+            {/* a date that is only a limit is not the photo's date: it is never shown as one (CC-084) */}
+            <strong>{limit ? "No date yet" : photoDateWords(p)}</strong>
+            {!limit && <span className="muted">{levelWords(p.date_level)}</span>}
           </div>
-          {one?.reason && <p className="small">{one.reason}</p>}
+          {limit && <p className="small">Nothing says when it was taken. The file is from {takenWords(limit)}, so it was taken then or before.</p>}
+          {one?.reason && !limit && <p className="small">{one.reason}</p>}
           {one && shotWords(p.photo_id, groups, waiting) && (
             <button className="link small left" onClick={onShowSimilar}>
               {shotWords(p.photo_id, groups, waiting)}
@@ -798,8 +797,8 @@ function Chosen({
           <dl className="facts">
             {one && (
               <>
-                <dt>Now in</dt>
-                <dd>{one.staged_in}</dd>
+                <dt>Now</dt>
+                <dd>Copied, and kept aside until you approve it</dd>
               </>
             )}
             <dt>Goes to</dt>
@@ -816,7 +815,7 @@ function Chosen({
         <strong>{plural(ids.length, "photo")} selected</strong>
       )}
       {archivedOnly ? (
-        <p className="muted small">This photo is already in the archive. Change it from Photo Review.</p>
+        <p className="muted small">This photo is already in the archive. Change it from the Photos tab.</p>
       ) : (
         <>
           <button className="btn primary wide" onClick={onApprove}>
@@ -832,7 +831,7 @@ function Chosen({
           </div>
           {correcting && (
             <div className="col iw-correct" role="group" aria-label="Correct date">
-              <span className="small">The right date: a day, a month or only a year</span>
+              <span className="small">The right date: a day, a month or only a year. Nobody knows? Choose Date unknown.</span>
               <DatePicker
                 label="The right date"
                 precision={unit}
@@ -843,12 +842,14 @@ function Chosen({
                   setText(v);
                   setUnit(u);
                 }}
-                onSubmit={() => onCorrected(text)}
+                onSubmit={() => onCorrected(text, unknown)}
                 onCancel={onCancelCorrect}
+                unknown={unknown}
+                onUnknown={setUnknown}
               />
               <div className="row-gap">
-                <button className="btn primary" type="button" onClick={() => onCorrected(text)}>
-                  Use this date{n > 1 ? ` for ${plural(n, "photo")}` : ""}
+                <button className="btn primary" type="button" onClick={() => onCorrected(text, unknown)}>
+                  {unknown ? "Date unknown" : "Use this date"}{n > 1 ? ` for ${plural(n, "photo")}` : ""}
                 </button>
                 <button className="btn ghost" type="button" onClick={onCancelCorrect}>
                   Cancel

@@ -39,7 +39,8 @@ Which engine runs: `--engine-exe` first; then `--engine-dir`/`--python` (or thei
 which make even the installed app run a source checkout; then, packaged, the frozen engine in
 the app; else this repository's `v2/` with its `.venv`.
 
-The window title always ends with the open database's path. When the database did not exist
+The window title is the app's name; the open database is in Settings › Archive and disks and in
+the log. When the database did not exist
 yet (first run), it is created in the user-data folder and a notice says where; a screen for
 choosing the database is later work.
 | `--standins LIST` | `PYPHOTO_DESKTOP_STANDINS` | none (`all` serves every module from its stand-in) |

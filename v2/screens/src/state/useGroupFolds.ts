@@ -8,6 +8,7 @@
  * a reload) follow the state the operator asked for.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepChoice, readChoice } from "./choices";
 import type { GridGroup } from "./useGridData";
 
 export type GroupsOpen = "expanded" | "collapsed";
@@ -16,19 +17,11 @@ const PREFIX = "pyphoto.groupsOpen.";
 
 /** Where a view's choice is kept: "photos", or "album.<id>". */
 export function readGroupsOpen(view: string): GroupsOpen {
-  try {
-    return localStorage.getItem(PREFIX + view) === "collapsed" ? "collapsed" : "expanded";
-  } catch {
-    return "expanded";
-  }
+  return readChoice(PREFIX + view) === "collapsed" ? "collapsed" : "expanded";
 }
 
 export function saveGroupsOpen(view: string, value: GroupsOpen): void {
-  try {
-    localStorage.setItem(PREFIX + view, value);
-  } catch {
-    /* this visit only */
-  }
+  keepChoice(PREFIX + view, value);
 }
 
 interface Folds {

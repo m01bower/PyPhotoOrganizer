@@ -96,7 +96,7 @@ export function useSimilar({ focusId, selectedIds = [], gridVersion = 0, onChang
         const words =
           left === 1
             ? "Only this photo of its stack is left, so there is nothing to compare it with."
-            : "This photo is not in a stack to look at. Actions › Similar photos › Look-alikes finds photos that look like it.";
+            : "This photo is not in a stack to look at. Similar photos (on the left, under Review) has Look-alikes: it finds photos that look like it.";
         notify(
           words,
           "info",

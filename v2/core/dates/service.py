@@ -281,7 +281,7 @@ class LibraryFinding(TypedDict):
     check: LibraryCheck
     kind: str                       # disk_not_connected, disk_unknown, missing_files, changed_files, unreadable_files,
                                     # changes_waiting, dates_not_sent, titles_not_sent, file_date_differs,
-                                    # file_tags_differs, file_title_differs, extra_files, counts_disagree, or a
+                                    # file_tags_differs, file_title_differs, titles_from_notes (CC-088), extra_files, counts_disagree, or a
                                     # Live Photos module's own
     title: str                      # "289 photos have changes waiting to be written into the files"
     detail: str

@@ -92,7 +92,9 @@ def test_no_date_and_undo(impl, ctx):
     assert review.get_date_review(ctx, 44)["review_status"] == "NoDate"
     assert review.get_review_counts(ctx)["no_idea"] == before - 1
     assert review.set_no_date(ctx, [44]) == {"changed": 0, "failed": []}
-    assert review.undo_last_decision(ctx)["changed"] == 1
+    assert _err(review.undo_last_decision, ctx, [45]) is ErrorCode.CONFLICT       # another photo's: nothing changed
+    assert review.get_date_review(ctx, 44)["review_status"] == "NoDate"
+    assert review.undo_last_decision(ctx, [44])["changed"] == 1
     assert review.get_review_counts(ctx)["no_idea"] == before
 
 
@@ -169,3 +171,36 @@ def test_one_definition_of_a_date_to_check(impl, ctx):
     assert not set(settled["issues"]) & {"no_date", "partial_date", "dates_disagree", "midnight", "lone_date",
                                          "batch_stamped_time", "impossible_date", "outlier"}
     assert review.get_date_review(ctx, 19)["issue"] == "none"
+
+
+def _waiting_photo(ctx, photo_id):  # type: ignore[no-untyped-def]
+    from core.archive import service as archive
+    rows = archive.list_waiting_photos(ctx, "2024-07-01_090000")["items"]
+    return next((r for r in rows if r["photo"]["photo_id"] == photo_id), None)
+
+
+def test_decisions_about_a_waiting_photo(impl, ctx):    # CC-088
+    from core.archive import service as archive
+    before = _waiting_photo(ctx, 9106)
+    assert review.set_taken_date(ctx, [9106], date={"value": "1968-07", "precision": "month"}) == {"changed": 1, "failed": []}
+    row = _waiting_photo(ctx, 9106)
+    assert row["photo"]["taken"]["value"] == "1968-07" and row["date_folder"] == "1968/07/00" and row["reason"] is None
+    assert review.undo_last_decision(ctx)["changed"] == 1
+    assert _waiting_photo(ctx, 9106) == before
+    assert review.set_date_unknown(ctx, [9106], "before_1950")["changed"] == 1
+    row = _waiting_photo(ctx, 9106)
+    assert row["photo"]["date_unknown"] == "before_1950" and row["reason"] is None
+    r = review.set_no_date(ctx, [9106])
+    assert r["changed"] == 0 and [f["code"] for f in r["failed"]] == ["CONFLICT"]
+    assert review.undo_last_decision(ctx)["changed"] == 1
+    assert _waiting_photo(ctx, 9106) == before
+    # Once it is approved, Undo no longer reaches what was decided while it waited.
+    review.set_taken_date(ctx, [9106], date={"value": "1968-07-02", "precision": "day"})
+    assert runtime.jobs().wait(archive.approve_waiting_photos(ctx, [9106])) == "succeeded"
+    assert _err(review.undo_last_decision, ctx) is ErrorCode.CONFLICT
+
+
+def test_photos_made_old_by_the_app_are_listed(impl, ctx):    # CC-091
+    for p in review.list_made_old(ctx):
+        assert p["photo_id"] and p["when"]
+    assert review.run_find_made_old(ctx) == review.list_made_old(ctx)

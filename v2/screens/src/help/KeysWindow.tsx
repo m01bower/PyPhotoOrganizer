@@ -7,11 +7,13 @@ import { CircleHelp, Keyboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call } from "../api/client";
 import { BackToPhotos } from "../components/BackToPhotos";
-import { KEY_GROUPS } from "./keys";
+import { keyGroupsFor } from "./keys";
+import { useFeatures } from "../settings/holidaysFeature";
 import "./help.css";
 import { CloseButton } from "../components/CloseButton";
 
 export function KeysWindow({ onClose }: { onClose: () => void }) {
+  const on = useFeatures();
   const [custom, setCustom] = useState<Record<string, string>>({});
   useEffect(() => {
     call("settings/get_key_bindings", {})
@@ -46,7 +48,7 @@ export function KeysWindow({ onClose }: { onClose: () => void }) {
         <CloseButton onClose={onClose} />
       </header>
       <div className="kw-body">
-        {KEY_GROUPS.map((g) => (
+        {keyGroupsFor(on).map((g) => (
           <section key={g.group} className="kw-group" aria-label={g.group}>
             <h3>{g.group}</h3>
             <table className="kw-table">

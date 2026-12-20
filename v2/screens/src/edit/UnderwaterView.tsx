@@ -7,6 +7,7 @@
  *   touched up by hand. This photo gives every slider for one photo, with a live picture.
  * Every change goes through core.underwater; Undo goes through the edits contract.
  */
+import type { EditSession } from "./editUndo";
 import { ChevronLeft, ChevronRight, Layers, TriangleAlert, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiCallError, call, photoImage } from "../api/client";
@@ -22,7 +23,7 @@ import { Slider } from "./Slider";
 import { REST_MS, usePreview } from "./usePreview";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { reasonsWords } from "../state/failureWords";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
 type Phase =
@@ -64,9 +65,11 @@ interface Props {
   /** The photos changed, and the photo last shown (the grid goes back to it). */
   onClose: (changed: number[], last: number) => void;
   onEditTools: (photoId: number, changed: number[]) => void;
+  /** What this visit changes, for its one step in the app's Undo after it closes. */
+  session?: EditSession;
 }
 
-export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
+export function UnderwaterView({ ids, startId, onClose, onEditTools, session }: Props) {
   const { notify } = useNotices();
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [dive, setDive] = useState<number[]>(ids.length > 1 ? ids : [startId]);
@@ -84,7 +87,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [gap, setGap] = useState<number | null>(null);
   const [gapText, setGapText] = useState<string | null>(null);
-  const changed = useRef(new Set<number>());
+  const changed = useRef(session?.changed ?? new Set<number>());
   const lastChanged = useRef<number | null>(null);
   const alive = useRef(true);
   usePhotoSummaries(dive);
@@ -126,6 +129,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   const addFix = useCallback(
     async (which: number[]) => {
       setPhase({ kind: "progress", words: `Measuring ${plural(which.length, "photo")}…`, done: 0, total: null });
+      await session?.remember(which); // how they were before
       const r = await call("underwater/add_underwater_fix", { photo_ids: which });
       const bad = failedWords(r);
       if (bad) notify(bad, "warn");
@@ -143,7 +147,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
       await Promise.all([loadFixes(which), refreshSummaries(which)]);
       if (alive.current) setPhase({ kind: "ready" });
     },
-    [notify, followJob, loadFixes, refreshSummaries],
+    [notify, followJob, loadFixes, refreshSummaries, session],
   );
 
   const start = useCallback(async () => {
@@ -182,7 +186,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   const download = async () => {
     try {
       const job = await call("underwater/start_underwater_model_download", {});
-      const end = await followJob(job, "Downloading the depth model");
+      const end = await followJob(job, "Downloading the helper file for the underwater fix");
       if (end.state !== "succeeded") {
         const why = jobFailures(end)[0];
         setPhase({ kind: "error", words: `The download did not finish${why ? `: ${why}` : "."} Check the internet connection and try again.` });
@@ -254,7 +258,9 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
       }
       setBusy(doing);
       try {
+        await session?.remember(which);
         const r = await fn();
+        if (doing === "Undo") await session?.remember(which, true);
         const bad = failedWords(r);
         if (bad) notify(`${doing}: ${bad}`, "warn");
         if (r.changed) {
@@ -274,7 +280,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
         }
       }
     },
-    [busy, notify, loadFixes, refreshSummaries, mode, loadList],
+    [busy, notify, loadFixes, refreshSummaries, mode, loadList, session],
   );
 
   const fixedInDive = dive.filter((id) => fixes[id]?.on);
@@ -283,7 +289,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
 
   const needFixOn = (): boolean => {
     if (phase.kind === "model") {
-      notify("Download the depth model first, with the button over the photo; it is needed once on this computer.", "info");
+      notify("Download the helper file first, with the button over the photo; it is needed once on this computer.", "info");
       return false;
     }
     if (phase.kind !== "ready") {
@@ -434,7 +440,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
   keys.current = { close, go, undo, toggleDepthMap, mode, onZoom };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (topWindowOpen()) return;
+      if (windowOver(".uw-view")) return;
       e.stopImmediatePropagation();
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
@@ -482,7 +488,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
           <div className="uw-first-card" role="region" aria-label="One download first">
             <strong>One download first</strong>
             <p>
-              The underwater fix needs its depth model on this computer, once: {phase.model.name}, about {Math.round(phase.model.size_bytes / 1_000_000)} MB, free to use (
+              The underwater fix needs a helper file on this computer, once: {phase.model.name}, about {Math.round(phase.model.size_bytes / 1_000_000)} MB, free to use (
               {phase.model.licence} licence). It works out how far away things are in each photo, so far things get their colour back too.
             </p>
             <div className="uw-first-buttons">
@@ -490,7 +496,7 @@ export function UnderwaterView({ ids, startId, onClose, onEditTools }: Props) {
                 Not now
               </button>
               <button className="btn primary" onClick={() => void download()}>
-                Download the depth model
+                Download the helper file
               </button>
             </div>
           </div>

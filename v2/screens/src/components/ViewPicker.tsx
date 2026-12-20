@@ -5,9 +5,10 @@
  * quality), Order, Sub-albums, When opened (groups expanded or collapsed, CC-071), Marks on photos and
  * Titles under photos (CC-071), and the tool bar under the photos (Show tools, CC-081).
  */
+import { useFeatures } from "../settings/holidaysFeature";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { GROUP_LEVEL_WORDS, GROUP_SECTIONS } from "../api/filters";
+import { GROUP_LEVEL_WORDS, groupSectionsFor } from "../api/filters";
 import type { Filter, FilterRule, GroupLevel } from "../api/types";
 import { Popover } from "./Popover";
 import { useShowTitles } from "./PhotoCell";
@@ -61,6 +62,7 @@ function Seg<T extends string | boolean>({ label, value, options, onPick }: { la
 }
 
 export function ViewPicker(p: Props) {
+  const on = useFeatures();
   const [level, setLevel] = useState<0 | 1>(0);
   const showTitles = useShowTitles();
   const showTools = useShowToolBar();
@@ -107,7 +109,7 @@ export function ViewPicker(p: Props) {
             </button>
           </div>
           <div className="group-cols">
-            {GROUP_SECTIONS.map((sec) => (
+            {groupSectionsFor(on).map((sec) => (
               <ul key={sec.title} className="group-col" aria-label={sec.title}>
                 <li className="menu-heading">{sec.title}</li>
                 {sec.levels.map((lv) => (

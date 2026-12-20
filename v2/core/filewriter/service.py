@@ -41,7 +41,6 @@ from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
 from core.contracts.shapes import BatchResult, FilterId, JobId, JobState, MediaKind, Page, PhotoId
-from core.contracts.errors import ErrorCode, ServiceError
 from core.filewriter import _job, _pending
 from core.shared import runtime
 from core.shared.features import is_on
@@ -177,17 +176,14 @@ def list_write_errors(ctx: RequestContext, job_id: JobId, cursor: str | None = N
 
 @contract
 def run_queue_writes(ctx: RequestContext, photo_ids: list[PhotoId], fields: list[str]) -> BatchResult:
-    """Queue fields to be written into the photos' files (PendingFileWrites); when the change is small (up to the immediate-write limit, videos excluded) the write job starts at once. Fields: date, tags, rating, colour_label, favourite, original_folder, photo_id, edits, place, title, caption, orientation; tags_again writes every tag of the photo again, also those already written (CC-079).
+    """Queue fields to be written into the photos' files (PendingFileWrites); when the change is small (up to the immediate-write limit, videos excluded) the write job starts at once, or straight after the one that is running; what a background job changes (a whole import, an approval) counts together and is decided when that job ends. Fields: date, tags, rating, colour_label, favourite, original_folder, photo_id, edits, place, title, caption, orientation; tags_again writes every tag of the photo again, also those already written (CC-079).
 
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
     db = runtime.db()
     queued, failed, photos = _pending.queue(db, photo_ids, fields)
-    if photos and len(photos) <= _pending.immediate_limit(db) and is_on(db, "write_into_files"):
-        try:
-            waiting = [r["photo_id"] for r in _pending.pending_rows(db, photos)]
-            _job.start(ctx, db, {"kind": "photo_ids", "photo_ids": photos}, waiting)
-        except ServiceError as e:      # a write job is running or ExifTool is missing: they wait for the next run
-            if e.code not in (ErrorCode.CONFLICT, ErrorCode.PRECONDITION_FAILED):
-                raise
+    if photos and ctx.job_id is not None:
+        _job.note_for_job(ctx.job_id, photos)  # a job's changes count together: decided when it ends (CC-089)
+    elif photos and len(photos) <= _pending.immediate_limit(db) and is_on(db, "write_into_files"):
+        _job.start_small(ctx, db, photos)      # now, or straight after the write job that is running
     return {"changed": len(queued), "failed": failed}

@@ -60,6 +60,10 @@ def test_first_page_of_50000_is_fast(engine_db, ctx):
     start = time.perf_counter()
     filters.list_photos(ctx, four_up, page_size=200)
     filtered = time.perf_counter() - start
+    start = time.perf_counter()
+    hit = filters.find_search_suggestions(ctx, "f4999")["items"][0]         # runs at every pause in the typing (CC-090)
+    typed = time.perf_counter() - start
+    assert hit["count"] > 0 and typed < 1.0, f"a suggestion took {typed:.2f} s"
     assert first < 1.0, f"first page took {first:.2f} s"
     assert second < 1.0, f"second page took {second:.2f} s"
     assert filtered < 1.0, f"a filtered first page took {filtered:.2f} s"

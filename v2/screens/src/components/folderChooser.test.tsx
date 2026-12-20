@@ -34,6 +34,14 @@ describe("the one folder chooser (CC-078)", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("asks its question in the biggest text of the window", () => {
+    const css = readFileSync(join(SRC, "components", "folderChooser.css"), "utf8");
+    const size = (rule: RegExp) => Number(/font-size:\s*(\d+)px/.exec(rule.exec(css)?.[0] ?? "")?.[1]);
+    const title = size(/\.fc-window \.modal-head strong[^}]*\}/);
+    const others = [...css.matchAll(/font-size:\s*(\d+)px/g)].map((m) => Number(m[1])).filter((n) => n !== title);
+    expect(title).toBeGreaterThan(Math.max(...others));
+  });
+
   it("a GTK-style picker handing back the highlighted $Windows.~WS: refused in plain words, Up one level offers the disk", async () => {
     const pick = vi.fn().mockResolvedValueOnce("/media/me/Windows-SSD/$Windows.~WS");
     desktop(pick);

@@ -18,7 +18,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId
-from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapBubble, MapSummary,
+from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapData, MapBubble, MapSummary,
                                  Method, NewPlace, PlaceName, Precision, Reliability, SavedPlace, SavedPlaceSpec,
                                  SuggestionApproval, Track, TrackPoint)
 from core.shared import fakes, runtime
@@ -585,6 +585,11 @@ def _download(handle) -> dict[str, Any]:  # type: ignore[no-untyped-def]
 def list_map_areas(ctx: RequestContext, cursor: str | None = None, page_size: int | None = None) -> Page[MapArea]:
     _on()
     return _page([copy.deepcopy(a) for a in _state["areas"].values()], cursor, page_size)
+
+
+def get_map_data(ctx: RequestContext) -> MapData:
+    _on()
+    return {"world_map": True, "place_names": True, "map_labels": True, "can_add_areas": True}
 
 
 def start_map_area_download(ctx: RequestContext, name: str, bounds: MapBounds) -> JobId:

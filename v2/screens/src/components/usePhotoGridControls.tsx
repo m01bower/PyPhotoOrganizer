@@ -13,16 +13,20 @@
  * to Photo Review; they act on the selection of the grid in front (PhotoActions).
  * A grid can add its own actions (an album's Remove from album) and its own meaning for Delete and Esc.
  */
+import { useTagsOn } from "../settings/holidaysFeature";
 import { spaceDown } from "./livePhoto";
 import { useCallback, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
+import { keepChoice, readChoice, useChoiceElsewhere } from "../state/choices";
+import type { EditTool } from "../edit/EditView";
 import { tookPrintKey } from "../state/keyScope";
 import { call } from "../api/client";
 import { combineFilters, makeFilter } from "../api/filters";
 import type { ColourLabel, Filter, SortKey } from "../api/types";
 import { useNotices } from "../state/notices";
 import { photoStore } from "../state/photoStore";
-import { EMPTY_SELECTION, clickSelect, moveFocus, selectMany, targetIds, type Selection } from "../state/selection";
+import { EMPTY_SELECTION, clickSelect, moveFocus, selectEvery, targetIds, type Selection } from "../state/selection";
 import type { Marks } from "../state/useMarks";
+import { viewPhotoIds } from "../state/viewPhotos";
 import { PhotoMenu, type MenuExtra } from "./Dialogs";
 import { CorrectDatesDialog } from "./CorrectDates";
 import { GRID_SIZES, type GridSize } from "./PhotoGrid";
@@ -47,7 +51,7 @@ export interface PhotoActions {
   showMarks: boolean;
   addToAlbum: () => void;
   /** `back`: the grid's way back to the photo last shown when the screen closes (an album's grid). */
-  openEdit: (back?: (last: number) => void) => void;
+  openEdit: (back?: (last: number) => void, tool?: EditTool) => void;
   openUnderwater: (back?: (last: number) => void) => void;
   compare: () => void;
   /** Delete marked photos…: the red-X photos, offering to mark these. */
@@ -92,7 +96,7 @@ interface Options {
 }
 
 function readSize(key: string, fallback: GridSize): GridSize {
-  const v = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+  const v = readChoice(key);
   return v === "small" || v === "medium" || v === "large" ? v : fallback;
 }
 
@@ -112,16 +116,14 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
   const [printIds, setPrintIds] = useState<number[] | null>(null);
   const cols = useRef(4);
 
+  useChoiceElsewhere(sizeKey, () => setSize(readSize(sizeKey, defaultSize)));
+
   /** Ctrl +, Ctrl − and Ctrl 0 step the size; the size buttons pick one. Kept on this device. */
   const changeSize = useCallback(
     (dir: 1 | -1 | 0 | GridSize) => {
       setSize((s) => {
         const next = typeof dir === "string" ? dir : dir === 0 ? defaultSize : GRID_SIZES[Math.max(0, Math.min(2, GRID_SIZES.indexOf(s) + dir))];
-        try {
-          localStorage.setItem(sizeKey, next);
-        } catch {
-          /* not kept */
-        }
+        keepChoice(sizeKey, next);
         return next;
       });
     },
@@ -143,11 +145,31 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         return;
       }
       const all = order();
-      const ids = selection.ids.size > 1 && selection.ids.has(start) ? all.filter((x) => selection.ids.has(x)) : all;
+      const several = selection.ids.size > 1 && selection.ids.has(start);
+      const shown = several ? all.filter((x) => selection.ids.has(x)) : all;
+      // chosen photos the grid has not loaded (Ctrl+A) are stepped through too
+      const ids = several && shown.length < selection.ids.size && [...selection.ids].every((id) => photoStore.get(id)) ? [...selection.ids] : shown;
       openLargeIds(ids.length ? ids : [start], start);
     },
     [selection, order, notify, openLargeIds],
   );
+
+  /** Ctrl+A: every photo of the view, loaded or not. Anything chosen, or another view opened, while the engine
+   * answers wins over it. */
+  const now = useRef({ selection, filter, sort });
+  now.current = { selection, filter, sort };
+  const selectAll = useCallback(async () => {
+    const asked = now.current;
+    const view = JSON.stringify([asked.filter, asked.sort]);
+    try {
+      const ids = await viewPhotoIds(asked.filter, asked.sort);
+      if (now.current.selection !== asked.selection || JSON.stringify([now.current.filter, now.current.sort]) !== view) return;
+      if (!ids.length) return notify("There are no photos here to choose.", "info");
+      setSelection((s) => selectEvery(ids, s));
+    } catch (e) {
+      fail(e, "Choosing every photo");
+    }
+  }, [setSelection, notify, fail]);
 
   const nextIssue = useCallback(async () => {
     try {
@@ -209,9 +231,10 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     notify(`Thumbnails: ${size === "large" ? "medium" : size === "small" ? "medium" : "large"} (Ctrl + and Ctrl − change the size)`);
   };
 
+  const tagsOn = useTagsOn();
   /** The grid's keys; true when the key was one of them (its default is then prevented). */
-  const latest = useRef({ selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne, title });
-  latest.current = { selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne, title };
+  const latest = useRef({ selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne, title, selectAll, tagsOn });
+  latest.current = { selection, actions, openLarge, nextIssue, changeSize, order, extras, onDelete, onEscape, setSelection, dates, needOne, title, selectAll, tagsOn };
   const handleKey = useCallback((e: KeyboardEvent): boolean => {
     const st = latest.current;
     const a = st.actions;
@@ -235,7 +258,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         st.needOne("Print…", setPrintIds)(ids);
       }
       // Ctrl+Z: the app's undo history takes back the newest change (state/notices.tsx), marks included.
-      else if (e.key === "a" || e.key === "A") select(selectMany(st.order()));
+      else if (e.key === "a" || e.key === "A") void st.selectAll();
       else handled = false;
     } else if (e.key === "ArrowRight") select((s) => moveFocus(s, st.order(), 1, e.shiftKey));
     else if (e.key === "ArrowLeft") select((s) => moveFocus(s, st.order(), -1, e.shiftKey));
@@ -257,7 +280,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
     else if (e.key === "f" || e.key === "F") void a.marks.toggleFavourite(ids);
     else if (e.key === "x" || e.key === "X") void a.marks.toggleRedX(ids);
     else if (e.key === "d" || e.key === "D") st.dates(ids);
-    else if (e.key === "t" || e.key === "T") st.needOne("Tag…", setTagging)(ids);
+    else if ((e.key === "t" || e.key === "T") && st.tagsOn) st.needOne("Tag…", setTagging)(ids);
     else if (e.key === "i" || e.key === "I") st.needOne("All file information", setInfoIds)(ids);
     else if (e.key === "n" || e.key === "N") void st.nextIssue();
     else if (e.key === "e" || e.key === "E") a.openEdit();
@@ -278,6 +301,8 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
       actions={{
         quickFix: (ids) => void quickEdit("Quick Fix", ids),
         edit: () => actions.openEdit(),
+        redEye: () => actions.openEdit(undefined, "red_eye"),
+        straighten: () => actions.openEdit(undefined, "straighten"),
         rotate: (ids) => void quickEdit("Rotate", ids), // with Undo, as Quick edits had
         underwater: () => actions.openUnderwater(),
         title: (ids) => title(ids),
@@ -308,7 +333,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         deleteMarked: () => actions.deleteMarked(ctxIds),
         notBuilt: actions.notBuilt,
         correctDate: () => dates(ctxIds),
-        edit: actions.openEdit,
+        edit: () => actions.openEdit(),
         underwater: actions.openUnderwater,
         compare: actions.compare,
         rotate: () => actions.rotate(ctxIds),

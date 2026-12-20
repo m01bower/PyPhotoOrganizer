@@ -45,7 +45,7 @@ function key(k: string, extra: Partial<KeyboardEventInit> = {}) {
 function editsEngine(start: Omit<Edit, "position">[] = [], quarterTurns = 0) {
   let edits: Edit[] = start.map((e, i) => ({ ...e, position: i + 1 }));
   let next = 100;
-  const listOf = (id: number): EditList => ({ photo_id: id, edits: edits.map((e, i) => ({ ...e, position: i + 1 })), quarter_turns: quarterTurns, can_undo: true, can_redo: false, iphone: null });
+  const listOf = (id: number): EditList => ({ photo_id: id, edits: edits.map((e, i) => ({ ...e, position: i + 1 })), quarter_turns: quarterTurns, can_undo: true, can_redo: false, undo_steps: 0, iphone: null });
   const squaredFirst = (e: Edit) => [e, ...edits.filter((x) => x.kind !== "crop" && x.kind !== "straighten")];
   engine.on("edits/get_edits", (p) => listOf(p.photo_id as number));
   engine.on("edits/add_edit", (p) => {

@@ -21,6 +21,8 @@ import {
   type ImageSize,
   type PhotoSummary,
 } from "./types";
+import { changedBy, noteCall } from "../state/changes";
+import { startChange } from "../state/pending";
 
 export type ClientErrorCode = ApiError["code"] | "NETWORK" | "BAD_RESPONSE";
 
@@ -84,6 +86,15 @@ export async function call<K extends ApiKey>(fn: K, params: ApiParams<K>, signal
   }
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" };
   if (engineKey) headers[KEY_HEADER] = engineKey;
+  const ended = changedBy(fn).length ? startChange() : () => undefined;
+  try {
+    return await send(fn, params, headers, signal);
+  } finally {
+    ended(); // Undo waits for a change being saved (state/pending.ts)
+  }
+}
+
+async function send<K extends ApiKey>(fn: K, params: ApiParams<K>, headers: Record<string, string>, signal?: AbortSignal): Promise<ApiResult<K>> {
   let response: Response;
   try {
     response = await fetchImpl(`${API_BASE}/${fn}`, {
@@ -112,6 +123,7 @@ export async function call<K extends ApiKey>(fn: K, params: ApiParams<K>, signal
     }
     throw new ApiCallError(fn, response.status, "BAD_RESPONSE", `the engine answered ${response.status}`);
   }
+  noteCall(fn, body); // every screen that shows what this call changed reads it again (state/changes.ts)
   return body as ApiResult<K>;
 }
 

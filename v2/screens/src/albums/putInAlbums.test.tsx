@@ -110,6 +110,7 @@ describe("the photo menu", () => {
     engine.on("ratings/add_tags", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
     engine.on("ratings/find_tags", () => page([]));
     engine.on("edits/update_orientation", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+    engine.on("edits/get_edits", (p) => ({ photo_id: p.photo_id, edits: [], quarter_turns: 1, can_undo: true, can_redo: false, undo_steps: 1, iphone: null }));
     render(<App />);
     const cell = await screen.findByRole("gridcell", { name: /IMG_1001/ });
     fireEvent.contextMenu(cell);

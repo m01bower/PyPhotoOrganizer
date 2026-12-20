@@ -75,7 +75,7 @@ def test_start_import_runs_and_makes_a_session_per_source(impl, ctx):
     for sid in sids:
         s = imports.get_import_session(ctx, sid)
         assert s["state"] == "finished" and s["originals"] == "copy" and not s["review_before_archive"]
-        assert s["safe_to_delete_originals"]
+        assert s["photos_all_copied"] and s["safe_to_delete_originals"] == (s["left_out"]["count"] == 0)
         added += s["totals"]["added"]
     assert added == preview["to_import"] == preview["straight_to_archive"]
     assert _source(ctx, "Canon card")["last_imported"] is not None
@@ -102,7 +102,9 @@ def test_review_first_needs_the_feature_and_leaves_photos_waiting(impl, ctx):
     sid = _finish(ctx, imports.start_import(ctx, request))["result"]["session_ids"][0]
     s = imports.get_import_session(ctx, sid)
     assert s["state"] == "waiting_for_approval" and s["totals"]["waiting"] > 0 and s["totals"]["added"] == 0
-    assert s["safe_to_delete_originals"]           # the waiting copies in staging are checked copies (CC-004 item 20)
+    assert not s["safe_to_delete_originals"]       # none of them is in the archive until it is approved (CC-088)
+    assert s["totals"]["dates_to_check"] == 0      # Needs review lists photos of the archive
+    assert 0 <= s["totals"]["dates_to_check_waiting"] <= s["totals"]["waiting"]
     queued = imports.list_import_files(ctx, sid, status="Queued")["items"]
     assert queued and all(f["photo_id"] is not None for f in queued)        # photo IDs before the archive (D-01)
     assert any(f["media_kind"] == "video" for f in imports.list_import_files(ctx, sid, status="Skipped")["items"])
@@ -112,12 +114,38 @@ def test_review_first_needs_the_feature_and_leaves_photos_waiting(impl, ctx):
 
 def test_session_history_and_originals(impl, ctx):
     card, phone = _session(ctx, "Canon card"), _session(ctx, "Phone")
-    assert card["originals"] == "copy" and card["safe_to_delete_originals"]
+    assert card["originals"] == "copy" and card["photos_all_copied"]
+    assert not card["safe_to_delete_originals"]        # files were left out, with no copy (CC-091)
     assert phone["originals"] == "move" and not phone["safe_to_delete_originals"] and phone["originals_deleted"] > 0
     t = card["totals"]
     assert t["added"] >= 19 and t["copies_in_import"] == 1 and t["filtered"] == 1 and t["unpaired"] == 1
     assert phone["totals"]["already_in_archive"] == 1 and phone["totals"]["failed"] == 1
     assert _code(imports.get_import_session, ctx, "no-such-session") is ErrorCode.NOT_FOUND
+
+
+def test_what_was_left_out_is_named_and_a_problem_is_never_safe_to_delete(impl, ctx):      # CC-089
+    card, phone = _session(ctx, "Canon card"), _session(ctx, "Phone")
+    filtered = imports.list_import_files(ctx, card["session_id"], status="Filtered")["items"]
+    assert card["left_out"]["count"] >= len(filtered) == 1
+    assert filtered[0]["file_name"] in card["left_out"]["names"]
+    for s in imports.list_import_sessions(ctx)["items"]:
+        assert s["left_out"]["count"] >= len(s["left_out"]["names"])
+        assert 0 <= s["totals"]["live_clips"] <= s["totals"]["found"]
+        assert not (s["totals"]["failed"] and s["photos_all_copied"])
+        if s["safe_to_delete_originals"]:
+            assert s["photos_all_copied"] and s["left_out"]["count"] == 0
+        out = imports.list_left_out_files(ctx, s["session_id"])                                  # CC-091
+        assert out["total"] == s["left_out"]["count"] == len(out["items"])
+        assert [f["file_name"] for f in out["items"][:5]] == s["left_out"]["names"]
+        if out["total"] > 1:
+            first = imports.list_left_out_files(ctx, s["session_id"], page_size=1)
+            rest = imports.list_left_out_files(ctx, s["session_id"], cursor=first["next_cursor"])
+            assert first["items"] + rest["items"] == out["items"]
+    assert _code(imports.list_left_out_files, ctx, "no-such-session") is ErrorCode.NOT_FOUND
+    failed = imports.list_import_files(ctx, phone["session_id"], failed_only=True)["items"]
+    assert [f["can_try_again"] for f in failed] == [True]
+    added = imports.list_import_files(ctx, card["session_id"], status="Archived")["items"]
+    assert not any(f["can_try_again"] for f in added)
 
 
 def test_every_file_found_is_listed_with_its_status(impl, ctx):

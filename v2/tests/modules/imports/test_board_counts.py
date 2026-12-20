@@ -26,9 +26,12 @@ def test_files_say_where_they_went_and_totals_count_doubtful_dates(engine, sourc
             assert f["went_to"] and not f["went_to"].startswith("/")
         elif f["status"] in ("Skipped", "Unpaired", "Filtered", "NotKept"):
             assert f["went_to"] is None
-    doubtful = runtime.db().query_one("SELECT COUNT(*) FROM ImportStaging WHERE session_id = ? AND is_kept = 1 "
-                                      "AND date_level >= 3", (sid,))[0]
-    assert imports.get_import_session(ctx, sid)["totals"]["dates_to_check"] == doubtful
+    # What Needs review lists for this import, the quick looks (Level 2) too (CC-088).
+    waiting = runtime.db().query_one(
+        "SELECT COUNT(*) FROM UnreliableDates u JOIN ImportStaging s ON s.photo_id = u.photo_id AND s.is_kept = 1 "
+        "WHERE s.session_id = ? AND u.review_status = 'Pending'", (sid,))[0]
+    totals = imports.get_import_session(ctx, sid)["totals"]
+    assert totals["dates_to_check"] == waiting and totals["dates_to_check_waiting"] == 0
 
 
 def test_a_scan_skips_the_default_folders(engine, tmp_path, ctx):

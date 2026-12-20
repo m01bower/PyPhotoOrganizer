@@ -8,6 +8,7 @@ Outcome: every call that changes something leaves in the ChangeLog an 'apply' ro
 Undo step) followed by one row per value changed:
 - field 'rating' (0..5) and 'colour_label' (a colour or null) in PhotoMarks;
 - field 'tag': old null and new the tag path for a tag added, the reverse for one removed;
+- field 'favourite' and 'red_x' (true or false) in TriageActions (_flags.toggle, CC-090);
 - field 'title' and 'caption' (text or null) in PhotoFields (set_photo_text, CC-004 item 17).
 undo_last() reverses the rows after the user's newest 'apply' row that is not undone yet,
 up to the next 'apply' or 'merge' row of the same request. A request ID may carry several
@@ -21,18 +22,19 @@ from collections.abc import Callable
 from typing import Any
 
 import core.albums.service as albums
+import core.ratings._flags as _flags
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import BatchResult, Failure
 from core.db.connection import utc_now
 from core.shared import live as live_photo
 from core.ratings import _common
-from core.shared import audit_route, runtime
+from core.shared import audit_route, file_values, runtime
 
 Change = tuple[str, Any, Any]          # (field, old, new)
 Plan = Callable[[sqlite3.Connection, int], list[Change]]
 WRITE_FIELD = {"rating": "rating", "colour_label": "colour_label", "tag": "tags", "title": "title",
-               "caption": "caption"}
+               "caption": "caption", "favourite": "favourite"}      # the red X is never in a file
 TEXT_FIELDS = {"title": 200, "caption": 2000}           # PhotoFields text and its longest length
 
 
@@ -63,6 +65,8 @@ def _write(conn: sqlite3.Connection, pid: int, field: str, new: Any, old: Any, n
         _set_mark(conn, pid, "rating", new, now)
     elif field == "colour_label":
         _set_mark(conn, pid, "color_label", new, now)
+    elif field in _flags.ACTION:
+        _flags.put_flag(conn, pid, field, bool(new), now)
     elif field in TEXT_FIELDS:
         conn.execute(f"UPDATE PhotoFields SET {field} = ? WHERE photo_id = ?", (new, pid))
     elif new is not None:
@@ -76,6 +80,8 @@ def _current(conn: sqlite3.Connection, pid: int, field: str, tag: str | None = N
     if field == "tag":
         return conn.execute("SELECT 1 FROM PhotoTags WHERE photo_id = ? AND tag_path = ? "
                             "AND removed_timestamp IS NULL", (pid, tag)).fetchone() is not None
+    if field in _flags.ACTION:
+        return _flags.has_flag(conn, pid, field)
     if field in TEXT_FIELDS:
         row = conn.execute(f"SELECT {field} FROM PhotoFields WHERE photo_id = ?", (pid,)).fetchone()
         return row[0] if row else None
@@ -184,10 +190,19 @@ def remove_plan(ctx: RequestContext, tags: list[str]) -> Plan:
 
 
 # -- undo ----------------------------------------------------------------------------------
-_VALUE_FIELDS = ("rating", "colour_label", "tag", *TEXT_FIELDS)
+_VALUE_FIELDS = ("rating", "colour_label", "tag", *TEXT_FIELDS, *_flags.ACTION)
 
 
-def undo_last(ctx: RequestContext) -> BatchResult:
+def _own_mark(conn: sqlite3.Connection, pid: int, field: str, undoing: int) -> Any:
+    """Undoing the only change of a photo's stars or label gives back what its file had at import, also when an
+    earlier version recorded them as empty before the change (CC-089)."""
+    if field not in ("rating", "colour_label") or file_values.history_purged(conn, pid) \
+            or file_values.decision(conn, pid, field, undoing=undoing) == "decided":
+        return None
+    return file_values.own_marks(conn, pid)[field]
+
+
+def undo_last(ctx: RequestContext, photo_ids: list[int] | None = None) -> BatchResult:
     def tx(conn: sqlite3.Connection) -> tuple[list[int], list[str]]:
         mark = conn.execute(
             "SELECT * FROM ChangeLog c WHERE c.user_id = ? AND c.target_type = 'photo' AND c.field = 'apply' "
@@ -201,25 +216,33 @@ def undo_last(ctx: RequestContext) -> BatchResult:
             f"SELECT * FROM ChangeLog WHERE request_id = ? AND id > ? AND id < ? AND target_type = 'photo' "
             f"AND field IN ({','.join('?' * len(_VALUE_FIELDS))}) AND undoes_change_id IS NULL ORDER BY id DESC",
             (mark["request_id"], mark["id"], end or 2 ** 62, *_VALUE_FIELDS)).fetchall()
+        if photo_ids is not None and not {int(r["target_id"]) for r in rows} & set(photo_ids):
+            raise ServiceError(ErrorCode.CONFLICT, "that change can no longer be undone; nothing was changed")
         steps = []
         for r in rows:
             pid, field = int(r["target_id"]), r["field"]
+            kind = json.loads(mark["new_value"]).get("kind")
+            if field != kind and (field in _flags.ACTION or kind in _flags.ACTION):
+                continue                     # a favourite or red X step holds nothing else, and no other step holds one
             old = None if r["old_value"] is None else json.loads(r["old_value"])
             new = None if r["new_value"] is None else json.loads(r["new_value"])
             now_value = _current(conn, pid, field, old or new) if field == "tag" else _current(conn, pid, field)
+            if field in _flags.ACTION and now_value == old:
+                continue                     # back as it was already (a red X a restore from Trash took off)
             if now_value != (new is not None if field == "tag" else new):
                 raise ServiceError(ErrorCode.CONFLICT, "a later change has touched the same photos; "
                                    "the last Apply can no longer be undone", {"photo_id": pid})
             steps.append((r["id"], pid, field, old, new))
         now = utc_now()
         for change_id, pid, field, old, new in steps:
+            old = old or _own_mark(conn, pid, field, change_id) or old
             _write(conn, pid, field, old, new, now, revive=True)
             audit_route.record_change(ctx, conn, "photo", pid, field, new, old, undoes_change_id=change_id)
         audit_route.record_change(ctx, conn, "photo", mark["target_id"], "apply", json.loads(mark["new_value"]), None,
                                   undoes_change_id=mark["id"])
-        return list(dict.fromkeys(s[1] for s in steps)), sorted({WRITE_FIELD[s[2]] for s in steps})
+        return list(dict.fromkeys(s[1] for s in steps)), sorted({WRITE_FIELD[s[2]] for s in steps if s[2] in WRITE_FIELD})
 
     photos, fields = runtime.db().write(tx)
-    if photos:
+    if photos and fields:
         _common.queue_writes(ctx, photos, fields)
     return {"changed": len(photos), "failed": []}

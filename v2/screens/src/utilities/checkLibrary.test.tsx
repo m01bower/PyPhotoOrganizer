@@ -15,7 +15,7 @@ const util = (key: Utility["utility"], name: string, group: Utility["group"], de
 const LINES = [
   { check: "files", name: "Files are safe", outcome: "found", summary: "12 files checked and safe" },
   { check: "in_files", name: "Your changes are in the files", outcome: "found", summary: "Checked" },
-  { check: "live_photos", name: "Live Photos are paired", outcome: "not_available", summary: "Not available yet: this version of the app does not pair Live Photos." },
+  { check: "live_photos", name: "Live Photos are paired", outcome: "all_good", summary: "3 Live Photos checked" },
   { check: "complete", name: "Nothing missing, nothing extra", outcome: "all_good", summary: "Every photo has its file" },
   { check: "counts", name: "Counts agree", outcome: "all_good", summary: "40 counts compared" },
 ];
@@ -89,7 +89,7 @@ describe("Check my library", () => {
     show("check_archive", shown);
     const report = await screen.findByRole("region", { name: "What the check found" });
     expect(within(report).getByText("2 things to look at")).toBeInTheDocument();
-    expect(within(report).getByText(/Not available yet/)).toBeInTheDocument();
+    expect(within(report).getByText(/3 Live Photos checked/)).toBeInTheDocument();
     const disk = within(report).getByText("The disk with your PhotoVault folder isn't connected").closest("li")!;
     expect(within(disk).queryByRole("button", { name: /Fix it/ })).toBeNull();
     expect(disk).toHaveTextContent("What to do: Plug in the disk");

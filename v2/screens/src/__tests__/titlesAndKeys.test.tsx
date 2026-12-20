@@ -178,7 +178,7 @@ describe("one right-click menu", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByText("3 photos")).toBeInTheDocument();
     for (const [label, k] of [
-      ["Mark for delete (red X)", "X"], ["Correct date…", "D"], ["Title…", "Enter"], ["Tag…", "T"], ["Add to album…", "A"],
+      ["Red X (mark to delete)", "X"], ["Correct date…", "D"], ["Title…", "Enter"], ["Tag…", "T"], ["Add to album…", "A"],
       ["Compare side by side", "C"], ["Edit", "E"], ["Underwater fix", "U"], ["Print…", "Ctrl+P"], ["All file information…", "I"], ["Delete marked photos…", "Del"], ["Deselect all", "Esc"],
     ]) {
       const item = within(menu).getByRole("button", { name: new RegExp(`^${label.replace(/[()…]/g, (c) => `\\${c}`)}`) });
@@ -408,5 +408,32 @@ describe("All file information", () => {
     expect(await within(win).findByText(/disk with this photo is not connected/)).toBeInTheDocument();
     expect(within(win).getByText("2 of 2")).toBeInTheDocument();
     expect(engine.callsTo("images/get_file_info")).toEqual([{ photo_id: 1 }, { photo_id: 2 }]);
+  });
+});
+
+describe("Undo of a removed tag", () => {
+  it("takes back that step itself, so the next Undo takes back the change before it", async () => {
+    engine.on("filters/get_photo", (p) => detail(photo(p.photo_id as number), { tags: ["Family"] }));
+    engine.on("ratings/remove_tags", () => ({ changed: 1, failed: [] }));
+    engine.on("ratings/undo_last_apply", () => ({ changed: 1, failed: [] }));
+    await start();
+    fireEvent.click(cell(1));
+    fireEvent.click(await within(details()).findByRole("button", { name: /^Tags/ }));
+    fireEvent.click(await within(details()).findByRole("button", { name: "Remove tag Family" }));
+    await waitFor(() => expect(engine.callsTo("ratings/remove_tags")).toHaveLength(1));
+    key("z", { ctrlKey: true });
+    await waitFor(() => expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(1));
+    expect(engine.callsTo("ratings/add_tags")).toHaveLength(0);
+  });
+
+  it("a mark that changed nothing leaves nothing to undo", async () => {
+    engine.on("ratings/set_rating", () => ({ changed: 0, failed: [] }));
+    await start();
+    fireEvent.click(cell(1));
+    key("3");
+    await waitFor(() => expect(engine.callsTo("ratings/set_rating")).toHaveLength(1));
+    key("z", { ctrlKey: true });
+    expect(await screen.findByText(/Nothing to undo yet/)).toBeInTheDocument();
+    expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(0);
   });
 });

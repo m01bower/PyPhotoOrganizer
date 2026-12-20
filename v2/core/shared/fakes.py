@@ -51,6 +51,7 @@ class FakePhoto:
     owner_id: int = 1                       # People.person_id (CC-004)
     title: str | None = None
     caption: str | None = None
+    date_unknown: str | None = None         # a person decided the date is not known (CC-082)
     stack_id: int | None = None             # its open similar group (the similar stand-in's groups 1 and 3)
 
 
@@ -133,6 +134,24 @@ def library() -> FakeLibrary:
     return _library
 
 
+waiting: dict[int, dict[str, Any]] = {}
+"""Photos waiting for approval: photo_id -> {"photo": FakePhoto, "session_id", "reason", "similar"}. The archive
+stand-in fills it; review gives them dates, and the delete vault brings rejected ones back here (CC-088)."""
+rejected: dict[int, dict[str, Any]] = {}
+"""Photos rejected while waiting, as they waited, until they are brought back or erased."""
+
+
+def back_to_waiting(photo_id: int) -> dict[str, bool]:
+    """A rejected photo waits again as it did (CC-088): {waiting, red_x}."""
+    w = rejected.pop(photo_id, None)
+    if w is None:
+        return {"waiting": False, "red_x": False}
+    red_x = bool(w.pop("red_x"))
+    w["photo"].stage, w["photo"].red_x = "queued", red_x
+    waiting[photo_id] = w
+    return {"waiting": True, "red_x": red_x}
+
+
 def lock() -> threading.RLock:
     return _lock
 
@@ -196,7 +215,7 @@ def summary(p: FakePhoto) -> PhotoSummary:
         "favourite": p.favourite, "red_x": p.red_x, "review_status": p.review_status,  # type: ignore[typeddict-item]
         "date_level": p.date_level, "stage": p.stage, "thumbnail_version": p.thumbnail_version,  # type: ignore[typeddict-item]
         "file_hash": p.file_hash, "has_issue": bool(issues(p)), "is_edited": bool(p.edits),
-        "stack_id": p.stack_id, "title": p.title, "caption": p.caption,
+        "stack_id": p.stack_id, "title": p.title, "caption": p.caption, "date_unknown": p.date_unknown,  # type: ignore[typeddict-item]
     }
 
 

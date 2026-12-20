@@ -31,7 +31,7 @@ from core.db import open_database
 from core.db.connection import _upgrade_4_to_5
 from core.shared import storage
 from tests.db.test_upgrade_v4 import NEW, _as_schema_3, _as_schema_4, _at
-from tests.modules.backup.faults import FaultyFS, Invariants, flip_byte, manifest_of
+from tests.modules.backup.faults import FaultyFS, Invariants, flip_byte, manifest_of, whole
 from tests.modules.backup.library import ARCHIVE, Lib, populate, sha
 
 V2 = Path(__file__).resolve().parents[3]
@@ -572,8 +572,10 @@ def test_a_real_loopback_mount(tmp_path, how):
         # reading latest.json through the mount every 0.2 s (as this loop once did) counts as using it.
         want = inv.latest().snapshot_id
         for _ in range(300):
+            # rclone sends the cached files in any order, so the pointer can arrive before the last object:
+            # wait for the whole snapshot; one that never becomes whole fails the checks below.
             ref = _layout.find_latest(FS(), behind)
-            if ref is not None and ref.snapshot_id == want:
+            if ref is not None and ref.snapshot_id == want and _arrived(behind, ref):
                 break
             time.sleep(0.2)
         assert manifest_of(Invariants(behind).latest()) == lib.truth()
@@ -587,6 +589,13 @@ def test_a_real_loopback_mount(tmp_path, how):
                 p.wait(10)
             except subprocess.TimeoutExpired:
                 p.kill()
+
+
+def _arrived(root: Path, ref: _layout.SnapshotRef) -> bool:
+    try:
+        return whole(root, ref) == []
+    except (OSError, EOFError, ValueError):      # its list of files is still on its way
+        return False
 
 
 def _obscure(text: str) -> str:

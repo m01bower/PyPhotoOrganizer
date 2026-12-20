@@ -19,6 +19,7 @@
  * shows exactly what closing and opening it again would show. After Delete the window stays open
  * and section 2 comes into view, where the photos now are.
  */
+import { useLibraryChanges } from "../state/changes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "../components/Dialogs";
 import { MarkedSection } from "./MarkedSection";
@@ -38,7 +39,8 @@ export function Trash({ start, offerIds, onClose, onChanged }: {
   /** Photos were marked, moved, brought back, erased or forgotten: the grid reloads. */
   onChanged: () => void;
 }) {
-  const [token, setToken] = useState(0);
+  /** Counts the loads of both lists; keepTicks: something changed elsewhere, so what you ticked here stays. */
+  const [{ token, keepTicks }, setLoad] = useState({ token: 0, keepTicks: false });
   /** The section whose actions the pinned bar shows. */
   const [active, setActive] = useState<TrashStart>(start);
   const [counts, setCounts] = useState<{ marked: number | null; vault: number | null }>({ marked: null, vault: null });
@@ -55,10 +57,12 @@ export function Trash({ start, offerIds, onClose, onChanged }: {
   /** A scroll the window made itself: the section it went to stays the one in the bar. */
   const jumping = useRef(false);
 
+  const handled = useLibraryChanges(["photos", "marks"], () => setLoad((l) => ({ token: l.token + 1, keepTicks: true })));
   const changed = useCallback(() => {
-    setToken((t) => t + 1);
+    setLoad((l) => ({ token: l.token + 1, keepTicks: false }));
     onChanged();
-  }, [onChanged]);
+    handled();
+  }, [onChanged, handled]);
 
   const jump = useCallback((to: TrashStart) => {
     setActive(to);
@@ -138,6 +142,7 @@ export function Trash({ start, offerIds, onClose, onChanged }: {
         <MarkedSection
           offerIds={offerIds}
           token={token}
+          keepTicks={keepTicks}
           onChanged={changed}
           onMoved={showVault}
           onLoaded={markedLoaded}
@@ -150,6 +155,7 @@ export function Trash({ start, offerIds, onClose, onChanged }: {
       <div ref={vaultPart} className="dl-anchor" onClickCapture={() => setActive("vault")}>
         <VaultSection
           token={token}
+          keepTicks={keepTicks}
           onChanged={changed}
           onLoaded={vaultLoaded}
           collapsed={start === "marked"}

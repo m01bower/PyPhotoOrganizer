@@ -11,10 +11,10 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId
+from core.contracts.shapes import Failure, JobId, Page, PhotoId
 from core.db.connection import utc_now
 from core.shared import fakes, runtime
-from core.vault.service import DeletedPhoto, VaultPurgePreview
+from core.vault.service import DeletedPhoto, RestoreResult, VaultPurgePreview
 
 MAX_IDS = 10_000
 FILE_SIZE = 3_100_000
@@ -90,9 +90,10 @@ def list_deleted_photos(ctx: RequestContext, purged: bool | None = None, cursor:
     return _page(rows, cursor, page_size)
 
 
-def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId],
+                           keep_red_x: bool = False) -> RestoreResult:
     _check_ids(photo_ids)
-    changed, failed = 0, []
+    changed, failed, waiting = 0, [], 0
     with fakes.lock():
         _sync()
         lib = fakes.library()
@@ -104,11 +105,14 @@ def restore_deleted_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> Bat
                                       reason="its file was erased and cannot come back"))
             else:
                 p = lib.vault.pop(pid)
-                p.stage, p.red_x = "archived", False
-                lib.photos[pid] = p
+                if fakes.back_to_waiting(pid)["waiting"]:    # rejected from an import (CC-088)
+                    waiting += 1
+                else:
+                    p.stage, p.red_x = "archived", keep_red_x and p.red_x
+                    lib.photos[pid] = p
                 del _records[pid]
                 changed += 1
-    return {"changed": changed, "failed": failed}
+    return {"changed": changed, "failed": failed, "waiting": waiting}
 
 
 def _waiting() -> list[int]:

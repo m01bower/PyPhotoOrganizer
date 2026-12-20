@@ -55,6 +55,30 @@ MARKER_GROUP = "XMP-pyphoto"
 MARKER_TAGS = ("DateUnknown", "DateDecided", "DateDecidedPrecision", "DateDecidedFields", "DateDecidedAt")
 
 
+GIVEN_LABEL = "Date you gave while the photo waited for approval"
+"""DateEvidence.source_label of a date a person gave to a photo waiting for approval (CC-088)."""
+
+
+def given_row(e: str) -> str:
+    """SQL: the DateEvidence row (alias e) holds what a person decided while the photo waited for approval
+    (CC-088): family operator and no file of its own (a marker read from a file names that file). Its label is
+    one of LABELS for a Date unknown answer, else GIVEN_LABEL."""
+    return f"({e}.family = 'operator' AND {e}.staging_id IS NULL AND {e}.source_path IS NULL)"
+
+
+def given(conn: Any, photo_id: int) -> tuple[str, str, str] | None:
+    """(value, precision, label) a person decided while the photo waited for approval, or None."""
+    r = conn.execute(f"SELECT e.date_value, e.precision, e.source_label FROM DateEvidence e WHERE e.photo_id = ? "
+                     f"AND {given_row('e')} ORDER BY e.id DESC LIMIT 1", (photo_id,)).fetchone()
+    return (r[0], r[1], r[2]) if r is not None else None
+
+
+def given_source(label: str) -> str:
+    """The date_source of a decision given while waiting, from its label."""
+    kind = KIND_OF_LABEL.get(label)
+    return SOURCE[kind] if kind else "operator"
+
+
 def person_set(column: str) -> str:
     """SQL: the date_source column holds a date a person set or decided."""
     return f"{column} IN ({', '.join(repr(s) for s in PERSON_SOURCES)})"

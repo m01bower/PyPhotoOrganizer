@@ -9,6 +9,7 @@
  */
 import { ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { pageZoom } from "../state/pageZoom";
 
 export const ZOOMS = [1, 1.5, 2, 3, 4];
 
@@ -143,8 +144,8 @@ export function FitPicture({ src, alt, zoom, label, frameRef, frameClass = "", o
       onPointerMove={(e) => {
         const g = grab.current;
         if (!g || !box.current) return;
-        box.current.scrollLeft = g.left - (e.clientX - g.x);
-        box.current.scrollTop = g.top - (e.clientY - g.y);
+        box.current.scrollLeft = g.left - (e.clientX - g.x) / pageZoom();
+        box.current.scrollTop = g.top - (e.clientY - g.y) / pageZoom();
       }}
       onPointerUp={end}
       onPointerCancel={end}

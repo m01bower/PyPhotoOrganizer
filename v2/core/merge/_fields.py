@@ -36,7 +36,8 @@ _TEXT_TAGS = {
 }
 _DATE_TAGS = ("DateTimeOriginal", "CreateDate", "DateCreated")
 _TAG_TAGS = ("HierarchicalSubject", "Subject", "Keywords", "keywords", "LastKeywordXMP")
-_FAVOURITE_TAGS = ("favorited", "Favorite", "star")
+_FAVOURITE_TAGS = ("Favorited", "favorited", "Favorite", "Favourite", "star", "Pick")
+"""Google Takeout, other apps' XMP, the app's own private section, a Picasa star, a Lightroom or digiKam pick."""
 _KNOWN = {t for ts in _TEXT_TAGS.values() for t in ts} | set(_DATE_TAGS) | set(_TAG_TAGS) | set(_FAVOURITE_TAGS) | {
     "Rating", "Make", "Model", "GPSLatitude", "GPSLongitude", "GPSLatitudeRef", "GPSLongitudeRef", "latitude",
     "longitude", "GPSPosition"}
@@ -112,11 +113,12 @@ def details_from_tags(rows: list[tuple[str | None, str, str | None]]) -> dict[st
     d["camera"] = camera_text(make, model)
     paths: list[str] = []
     for n in _TAG_TAGS:
-        for _, v in by_name.get(n, []):
-            paths += _values(v)
+        for group, v in by_name.get(n, []):
+            # .picasa.ini keeps a photo's keywords in one line, with commas
+            paths += str(v or "").split(",") if group == "Picasa" else _values(v)
     d["tags"] = tidy_tags(paths)
-    fav = first(_FAVOURITE_TAGS)
-    d["favourite"] = bool(fav) and str(fav).lower() in ("1", "true", "yes")
+    d["favourite"] = any(str(v).strip().lower() in ("1", "true", "yes") for n in _FAVOURITE_TAGS
+                         for _, v in by_name.get(n, []))
     d["place"] = _place(by_name)
     d["albums"] = []
     other: dict[str, str] = {}

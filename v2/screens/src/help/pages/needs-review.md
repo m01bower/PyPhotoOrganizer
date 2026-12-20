@@ -6,13 +6,13 @@ Click **Needs review** in the sidebar's Review section. One decision settles a w
 
 - **On the left**, the date lists with their counts: **Quick review** (probably right; a quick look settles each group), **Needs review** (no reliable date of their own), **Problems** (two dates contradict each other), **No idea** (nothing says when they were taken), **Before 1900** and **Spot-check** (a few photos approved at import, picked at random). Below them, **Other things to look at**, such as notes files that disagree with their photos.
 - **In the middle**, the groups of the chosen list. The open group has every photo ticked; untick a photo to keep it for its own decision.
-- **On the right**, the question and its answers, with the suggestion already picked: the date is right, move the times by the clock correction found, the date most of the group would get, or another date you type (1988, 1988-07 or 1988-07-14). **There is no date** is an answer too. The button says exactly what it will do.
+- **On the right**, the question and its answers, with the suggestion already picked: the date is right, move the times by the clock correction found, the date most of the group would get, or another date you type (1988, 1988-07 or 1988-07-14). **There is no date** is an answer too, and **Another date** also offers **Date unknown**. The button says exactly what it will do.
 
 Every decision is one **Undo** step. **Leave for later** (`L`) moves a group to the end of the list.
 
 Keys: `↑` and `↓` or `N` change group, `Enter` accepts, `Space` shows the photos large, `Esc` closes.
 
-## In Photo Review
+## In Photos
 
 - The sidebar's **Needs review** section lists the photos by kind of problem; `N` goes to the next photo with an issue.
 - When the chosen photo has an issue, the **Issues** box comes first in the details panel. It says what is wrong; the worst issue colours the box red, orange or yellow. A good suggestion is already picked, and the button says what it will do. After a fix, **Undo** at the top right (or `Ctrl+Z`) takes it back. With several photos selected, it can use all the suggested dates at once.
@@ -39,7 +39,7 @@ A date you give, correct or accept is written into the photo's file with a small
 
 ## Date unknown
 
-When nobody knows when a photo was taken, choose **Date unknown** in the date choice (`D`), then **About when?**:
+When nobody knows when a photo was taken, choose **Date unknown** in the date choice (`D`, or **Another date** in any Needs review list, for all ticked photos at once), then **About when?**:
 
 - **Before 1900**: the photo sits with "Before 1900 · date unknown", first of all when grouped by year.
 - **Old photo (before 1950)**: the photo sits with "Old photos · date unknown (before 1950)", next.

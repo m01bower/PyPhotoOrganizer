@@ -3,6 +3,7 @@
  * what it holds and its place on this computer, and whether it is there. Places are changed with the
  * disk list below (a disk's folder, or a place for the delete vault and prior revisions).
  */
+import { useLibraryVersion } from "../state/changes";
 import { useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
 import type { DatabaseCheck, DatabasePlace, SetupFolderCheck } from "../api/types";
@@ -16,6 +17,7 @@ import "./setup.css";
 export function YourFolders() {
   const [folders, setFolders] = useState<SetupFolderCheck[] | null>(null);
   const [db, setDb] = useState<DatabasePlace | null>(null);
+  const version = useLibraryVersion("storage");
   useEffect(() => {
     let live = true;
     call("storage/get_setup", {})
@@ -28,7 +30,7 @@ export function YourFolders() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [version]);
   if (!folders || (folders.length === 0 && !db)) return null;
   return (
     <>

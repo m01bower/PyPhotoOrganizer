@@ -10,7 +10,7 @@ import { photoStore } from "../state/photoStore";
 import type { Marks } from "../state/useMarks";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { LargeView } from "./LargeView";
-import { forgetPlayback, formatDuration, HOLD_MS, motionClipOf, spaceDown, stopLive } from "./livePhoto";
+import { LiveBadge, forgetPlayback, formatDuration, HOLD_MS, motionClipOf, spaceDown, stopLive } from "./livePhoto";
 import { PhotoCell } from "./PhotoCell";
 import { VideoPlayer } from "./VideoPlayer";
 
@@ -19,7 +19,6 @@ const marks: Marks = {
   toggleRedX: async () => undefined,
   setRating: async () => undefined,
   setColour: async () => undefined,
-  undo: async () => undefined,
 };
 const still = photo(1, { live_motion_id: 50, file_name: "IMG_0001.HEIC" });
 const film = photo(2, { media_kind: "video", duration_seconds: 42.4, file_name: "IMG_0002.MOV" });
@@ -186,5 +185,15 @@ describe("Export asks about Live Photos", () => {
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "/media/out" } });
     fireEvent.click(screen.getByRole("button", { name: /^Export 1 photo/ }));
     await waitFor(() => expect(engine.callsTo("checkout/start_export")[0]?.motion).toBe(true));
+  });
+});
+
+describe("the LIVE badge's words", () => {
+  it("say what works where it is: hold on a thumbnail, click on the large view's button", () => {
+    const { rerender } = render(<LiveBadge />);
+    expect(screen.getByLabelText("Live Photo").title).toMatch(/press and hold/);
+    rerender(<LiveBadge big />);
+    expect(screen.getByLabelText("Live Photo").title).toMatch(/click/);
+    expect(screen.getByLabelText("Live Photo").title).not.toMatch(/hold/);
   });
 });

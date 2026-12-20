@@ -24,7 +24,7 @@ from core.dates._data import Loader
 from core.dates._run import CHECKPOINT_EVERY, check_session, open_photo_ids
 from core.dates.service import (ClockShiftBatch, DateEvidence, DateEvidenceRow, FolderReliabilityInfo,
                                 LevelAccuracy, ScoreProfile, ScoreWeights)
-from core.shared import runtime
+from core.shared import date_unknown, runtime
 
 CLOCK_BATCH_MIN = 3
 """A batch is 'many photos': at least this many from one camera in one folder, off by the same amount."""
@@ -72,6 +72,10 @@ def get_date_evidence(photo_id: PhotoId) -> DateEvidence:
             suggested = {"value": value, "precision": up["date_precision"] or "day", "source": "operator",
                          "utc_offset": up["taken_utc_offset"]}
         reasons.append(f"You confirmed this date: {score}")
+    elif up is None and (given := date_unknown.given(db.connection(), photo_id)) is not None:
+        if st is not None and st["suggested_date"]:         # decided while waiting for approval (CC-088)
+            suggested = {"value": given[0], "precision": given[1], "source": "operator"}
+        reasons.append(f"You decided this date: {score}")
     elif st is not None and st["suggested_date"]:
         base = next((r for r in found if r["role"] == "candidate" and r["points"] is not None), None)
         limit = bool(st["date_is_limit"])

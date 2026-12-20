@@ -49,6 +49,15 @@ describe("the status line", () => {
     expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
   });
 
+  it("a message about the same thing replaces the one before it, also a warning at the bottom", () => {
+    show();
+    say("Wait for my approval is off.", "warn", undefined, "feature.review");
+    say("Wait for my approval is on.", "done", undefined, "feature.review");
+    expect(shown()).toEqual(["Wait for my approval is on."]);
+    say("Something else needs care.", "warn");
+    expect(shown()).toHaveLength(2);
+  });
+
   it("fades after about 4 s; under the pointer it waits", () => {
     show();
     say("Saved", "done");
@@ -142,7 +151,7 @@ describe("Undo in the top bar", () => {
     fireEvent.click(undoButton());
     await flush();
     await flush();
-    expect(shown()).toContain('Could not undo "Moved Rome into Italy.": The album is gone.');
+    expect(shown()).toContain('Could not undo "Moved Rome into Italy": The album is gone.');
     expect(undoButton().title).toMatch(/nothing to undo/i);
   });
 });
@@ -202,5 +211,32 @@ describe("Ctrl+Z", () => {
     ctrlZ();
     await flush();
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("what Undo says", () => {
+  it("only why it could not, when the engine has nothing to take back (not Undone as well)", async () => {
+    show();
+    say("Title set on the photo.", "done", { label: "Undo", run: () => Promise.reject(new Error("there is nothing to undo")) });
+    fireEvent.click(undoButton());
+    await flush();
+    await flush();
+    expect(shown().filter((t) => /undo|undone/i.test(t ?? ""))).toEqual(['Could not undo "Title set on the photo": there is nothing to undo']);
+  });
+
+  it("the change alone, not what its message said about afterwards", async () => {
+    show();
+    say("Deleted the album Holiday. Its photos are still in Photos.", "done", { label: "Undo", run: () => undefined });
+    fireEvent.click(undoButton());
+    await flush();
+    expect(shown()).toEqual(["Undone: Deleted the album Holiday"]);
+  });
+
+  it("its own words when the change has some", async () => {
+    show();
+    say("Tool bar hidden. Turn it back on in Settings.", "info", { label: "Undo", run: () => "The tool bar is back under the photos." });
+    fireEvent.click(undoButton());
+    await flush();
+    expect(shown()).toEqual(["The tool bar is back under the photos."]);
   });
 });

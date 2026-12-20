@@ -1,6 +1,6 @@
 /** A small drop-down under its button; closes on a click outside or Esc. */
 import { useEffect, useRef, type ReactNode } from "react";
-import { keepsOwnKeys } from "../state/keyScope";
+import { keepsOwnKeys, windowOver } from "../state/keyScope";
 
 export function Popover({ onClose, children, className, label }: { onClose: () => void; children: ReactNode; className?: string; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -9,7 +9,7 @@ export function Popover({ onClose, children, className, label }: { onClose: () =
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !keepsOwnKeys(e)) {
+      if (e.key === "Escape" && !keepsOwnKeys(e) && !windowOver(ref.current)) {
         e.stopPropagation();
         onClose();
       }

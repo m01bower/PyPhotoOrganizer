@@ -276,6 +276,11 @@ def get_video_converter(ctx: RequestContext) -> Any:
     return {"state": can.problem or "ready", "platform": platform}
 
 
+def run_check_live_photo_pairs(ctx: RequestContext) -> Any:
+    from core.images import _live
+    return _live.check_pairs(runtime.db())
+
+
 def run_pair_live_photos(ctx: RequestContext) -> Any:
     """Pair the Live Photos not paired yet (CC-075)."""
     from core.images import _live

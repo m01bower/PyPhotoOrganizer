@@ -21,7 +21,7 @@ from core.filters._saved import ensure_system_filters, get_saved_filter
 from core.filters.service import Filter, TreeName, TreeNode
 from core.shared import runtime
 
-RECENT_SESSIONS = 5
+RECENT_IMPORTS = 5
 """Recent imports: the newest import sessions."""
 PREFIX = {"library": "library:", "needs_review": "filter:", "archive_folders": "date:", "places": "place:",
           "original_folders": "folder:", "import_sessions": "session:"}
@@ -46,8 +46,14 @@ def _grouped(select: str, joins: str, where: str, params: list[Any], group: str)
 
 
 def recent_sessions() -> list[str]:
-    rows = runtime.db().query("SELECT session_id FROM ImportSession ORDER BY start_timestamp DESC, session_id DESC "
-                              "LIMIT ?", (RECENT_SESSIONS,))
+    """The sessions of the newest imports, newest first. An import has one session for each source, all with the
+    import's own start time, so the imports are counted, not the sessions: one import of six cards is one import,
+    and all of it is shown (CC-087). An import that brought no photo is not one of them (CC-089)."""
+    rows = runtime.db().query("SELECT session_id FROM ImportSession WHERE start_timestamp IN (SELECT DISTINCT "
+                              "start_timestamp FROM ImportSession WHERE session_id IN (SELECT import_session_id FROM "
+                              "UniquePhotos UNION SELECT session_id FROM ImportStaging WHERE status = 'Queued') "
+                              "ORDER BY start_timestamp DESC LIMIT ?) "
+                              "ORDER BY start_timestamp DESC, session_id DESC", (RECENT_IMPORTS,))
     return [r[0] for r in rows]
 
 

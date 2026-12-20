@@ -17,13 +17,17 @@ import type {
   FilenameTemplate,
   RenamePreview,
   RotationPreview,
+  SimilarSettings,
   UtilityKey,
   WritePreview,
 } from "../api/types";
 import { LastExportLine } from "../export/LastExport";
 import { CheckLibraryPane } from "./CheckLibrary";
+import { HowAlikeSlider } from "../similar/HowAlike";
+import { useSetting } from "../settings/parts";
 import { RotationWarning } from "./RotationWarning";
 import { WatchedFoldersPane } from "./WatchedFolders";
+import { useLibraryVersion } from "../state/changes";
 import { useNotices } from "../state/notices";
 
 export type Options = Record<string, unknown>;
@@ -69,12 +73,14 @@ export interface UtilityPane {
   check?: (o: Options) => string | null;
 }
 
-/** Load a preview; null while loading, a string when it could not be worked out. */
+/** Load a preview, and again when the library changes (the one shown stays until the new one comes); null while
+ * loading the first time, a string when it could not be worked out. */
 function usePreview<T>(load: () => Promise<T>, key: string): T | string | null {
   const [value, setValue] = useState<T | string | null>(null);
+  const version = useLibraryVersion("photos", "marks", "albums", "settings", "copies");
+  useEffect(() => setValue(null), [key]);
   useEffect(() => {
     let live = true;
-    setValue(null);
     load()
       .then((v) => live && setValue(v))
       .catch(
@@ -90,7 +96,7 @@ function usePreview<T>(load: () => Promise<T>, key: string): T | string | null {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, version]);
   return value;
 }
 
@@ -159,8 +165,8 @@ function RenameSettings() {
           ))}
           {own && (
             <label className="check-line">
-              <input type="radio" name="ut-template" checked readOnly /> Your
-              own: <span className="mono">{current}</span>
+              <input type="radio" name="ut-template" checked readOnly /> Your own
+              pattern, written in Settings › General
             </label>
           )}
         </div>
@@ -218,11 +224,35 @@ function RenamePreviewPane({ template }: { template: string }) {
   );
 }
 
-/** Find similar photos: where to look (the options start_utility passes on to L4). */
+const SHOT_WINDOWS: { value: 2 | 10 | 60; words: string }[] = [
+  { value: 2, words: "2 seconds" },
+  { value: 10, words: "10 seconds (standard)" },
+  { value: 60, words: "1 minute" },
+];
+
+/** Find similar photos: where to look (the options start_utility passes on to L4), and how alike shots must be
+ * to go together (similar.update_similar_settings: the same settings as Settings › Import). */
 function SimilarSettingsPane({ options, setOptions, selectedIds }: PaneProps) {
   const scope = (options.scope as string | undefined) ?? "archive";
   const set = (o: Options) => setOptions({ ...options, ...o });
+  const similar = useSetting<SimilarSettings>(() => call("similar/get_similar_settings", {}), "Reading the similar-photo settings");
+  const change = (changes: Partial<SimilarSettings>) => void similar.save(() => call("similar/update_similar_settings", { changes }));
   return (
+    <>
+    <div className="ut-field ut-rule">
+      <span className="ut-label">How alike</span>
+      <HowAlikeSlider bits={similar.value?.threshold_bits ?? null} onPick={(bits) => change({ threshold_bits: bits })} />
+    </div>
+    <div className="ut-field ut-rule">
+      <span className="ut-label">Taken within</span>
+      <div className="ut-radios" role="radiogroup" aria-label="Shots taken within">
+        {SHOT_WINDOWS.map((w) => (
+          <label key={w.value} className="check-line">
+            <input type="radio" name="ut-window" checked={similar.value?.time_window_seconds === w.value} onChange={() => change({ time_window_seconds: w.value })} /> {w.words}
+          </label>
+        ))}
+      </div>
+    </div>
     <div className="ut-field ut-rule">
       <span className="ut-label">Look in</span>
       <div className="ut-radios" role="radiogroup" aria-label="Look in">
@@ -275,6 +305,7 @@ function SimilarSettingsPane({ options, setOptions, selectedIds }: PaneProps) {
         </label>
       </div>
     </div>
+    </>
   );
 }
 
@@ -284,9 +315,25 @@ function similarCheck(o: Options): string | null {
   if (o.scope === "date_range" && String(o.date_from) > String(o.date_to))
     return "The first day comes after the last day; swap them.";
   if (o.scope === "photos" && !(o.photo_ids as number[] | undefined)?.length)
-    return "No photos are selected. Close this window, select photos in Photo Review, and open Utilities again.";
+    return "No photos are selected. Close this window, select photos in Photos, and open Utilities again.";
   return null;
 }
+
+/** What waits to be written, in plain words (the engine's WriteKind). */
+const WRITE_WORDS: Record<string, string> = {
+  tags: "tags",
+  rating: "stars",
+  colour_label: "colour labels",
+  date: "dates",
+  orientation: "turned photos",
+  favourite: "favourites",
+  albums: "albums",
+  original_folder: "the folder each came from",
+  photo_id: "the app's own number for each photo",
+  edits: "edits",
+  gps: "places",
+  title_caption: "titles and captions",
+};
 
 function WritePreviewPane() {
   const p = usePreview<WritePreview>(
@@ -308,13 +355,13 @@ function WritePreviewPane() {
                   ? `${n(v.files)} file${v.files === 1 ? "" : "s"} waiting to be written`
                   : "Nothing is waiting to be written."}
                 {v.videos ? `, ${n(v.videos)} of them videos` : ""}
-                {v.sidecars ? ` (${n(v.sidecars)} get a sidecar)` : ""}
+                {v.sidecars ? ` (${n(v.sidecars)} get a notes file beside them)` : ""}
               </span>
             </p>
             {kinds.length > 0 && (
               <p className="muted">
                 {kinds
-                  .map(([k, c]) => `${k.replace(/_/g, " ")}: ${n(c)}`)
+                  .map(([k, c]) => `${WRITE_WORDS[k] ?? "other details"}: ${n(c)}`)
                   .join(" · ")}
               </p>
             )}
@@ -329,7 +376,7 @@ const ROTATION_KINDS: {
   kind: "quarter_turns" | "straighten";
   words: string;
 }[] = [
-  { kind: "quarter_turns", words: "Quarter turns (lossless)" },
+  { kind: "quarter_turns", words: "Quarter turns (no loss of quality)" },
   { kind: "straighten", words: "Straightening (saved at maximum quality)" },
 ];
 
@@ -433,9 +480,9 @@ function PurgePreviewPane({ options }: PaneProps) {
             <p>
               <strong>Preview</strong>{" "}
               <span className="muted">
-                {n(v.changes)} audit entr{v.changes === 1 ? "y" : "ies"} and{" "}
-                {n(v.import_log_rows)} import log row
-                {v.import_log_rows === 1 ? "" : "s"} before {v.cutoff}
+                {n(v.changes)} recorded change{v.changes === 1 ? "" : "s"} and{" "}
+                {n(v.import_log_rows)} line{v.import_log_rows === 1 ? "" : "s"} of
+                import history before {v.cutoff}
                 {v.oldest ? `; the oldest from ${v.oldest.slice(0, 10)}` : ""}
               </span>
             </p>

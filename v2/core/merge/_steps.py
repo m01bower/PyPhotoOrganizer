@@ -7,7 +7,8 @@ records each gap it fills in MetadataResolutions, and flags real differences
 Why: keeping one copy must never quietly lose what the others held, and the operator decides
 only the real differences (Spec 3, Step 6; Sidecar conflicts at import; Metadata merge).
 Outcome: the archive files the kept copy with the merged values (its latest
-MetadataResolutions row per field); differences wait in PhotoIssues (sidecar_conflict,
+MetadataResolutions row per field); its stars, colour label, tags and favourite become the photo's own
+at once (_imported.py, origin imported); differences wait in PhotoIssues (sidecar_conflict,
 metadata_conflict) and are never chosen here.
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, not_found
 from core.contracts.shapes import Failure, StepProgress
 from core.db.connection import utc_now
-from core.merge import _apply, _details, _fields
+from core.merge import _apply, _details, _fields, _imported
 from core.shared import runtime
 
 MERGED_FIELDS = (*_fields.CHOICE_FIELDS, "tags", "favourite")
@@ -174,6 +175,7 @@ def merge_group(ctx: RequestContext, conn: sqlite3.Connection, rows: list[sqlite
                             tuple(f for f in MERGED_FIELDS if f != "taken"), fills)
         for f, (value, source, rule) in fills.items():
             _apply.add_resolution(conn, pid, f, value, rule, source)
+        _imported.record(conn, pid, _details.copy_details(conn, kept["id"]), base)
         if side_diff:
             _flag(ctx, conn, pid, "sidecar_conflict", {"fields": side_diff}, False)
         if copy_diff:

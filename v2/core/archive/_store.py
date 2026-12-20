@@ -19,7 +19,7 @@ from typing import Any
 from core.archive import _naming
 from core.contracts.errors import ErrorCode, ServiceError
 from core.db.connection import Database
-from core.shared import features, storage
+from core.shared import damage, features, storage
 
 STAGING_FOLDER = "_Import"
 _CHUNK = 1024 * 1024
@@ -127,10 +127,15 @@ def copy_to_part(db: Database, source: Path, root_id: int, folder: str, expected
         shutil.copy2(source, tmp)
         got = sha256(tmp)
         if expected_hash and got != expected_hash.lower():
+            if sha256(source) != expected_hash.lower():
+                raise ServiceError(ErrorCode.EXTERNAL_FAILED, "The file changed while it was being imported, so it "
+                                   "was not copied. Try again.", {"expected": expected_hash, "found": got})
             raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the archive copy did not match the original",
                                {"expected": expected_hash, "found": got})
     except BaseException as exc:
         tmp.unlink(missing_ok=True)
+        if isinstance(exc, OSError) and exc.filename == str(source):
+            raise ServiceError(ErrorCode.EXTERNAL_FAILED, damage.why(exc)) from exc
         if isinstance(exc, OSError):
             raise ServiceError(ErrorCode.EXTERNAL_FAILED, f"the archive disk failed: {exc.strerror or exc}") from exc
         raise

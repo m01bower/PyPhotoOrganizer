@@ -42,13 +42,15 @@ class Engine:
 
 
 _engine: Engine | None = None
+_stopping = False
 
 
 def start_engine(db: Database, *, standins: set[str] | None = None, job_workers: int = 2,
                  resume: bool = False) -> Engine:
     """Create the process's engine: marks jobs left running as interrupted, registers every module's
     job handlers and, with resume, continues the interrupted jobs that can resume."""
-    global _engine
+    global _engine, _stopping
+    _stopping = False
     if standins is None:
         raw = os.environ.get(STANDINS_ENV, "")
         standins = {"all"} if raw.strip() == "all" else {s.strip() for s in raw.split(",") if s.strip()}
@@ -93,23 +95,48 @@ def start_scheduler() -> bool:
     return e.scheduler is not None
 
 
+def library_ready(job_id: int | None = None) -> None:
+    """Every catch-up of this start has ended: the one list of files to write is made now (CC-089)."""
+    import sys
+    try:                                              # small changes a stopped engine had not written yet
+        importlib.import_module("core.filewriter.jobs").catch_up_small_writes(job_id)
+    except Exception as exc:                          # noqa: BLE001 - start-up must go on
+        print(f"writing waiting changes: {exc}", file=sys.stderr, flush=True)
+
+
 def start_catch_ups() -> None:
     """Work the engine starts once on an archive that needs it, each as a resumable background job:
-    placing the camera GPS of photos already archived (places). Called by the web layer after it is
-    ready; a module's refusal is printed, never stops the engine."""
+    placing the camera GPS of photos already archived (places), the stars and tags earlier photos had in
+    their files (merge), and then, when those have ended, a few changes still waiting to be written into files
+    (filewriter): no file is written before, so each is written once (CC-089). Called by the web layer after it
+    is ready; a module's refusal is printed, never stops the engine."""
     import sys
+    importlib.import_module("core.filewriter.jobs").hold_writes()
     try:
         importlib.import_module("core.places.jobs").catch_up_camera_positions()
     except Exception as exc:                          # noqa: BLE001 - start-up must go on
         print(f"placing camera GPS: {exc}", file=sys.stderr, flush=True)
+    try:                                              # stars and tags photos imported earlier had in their files
+        waits = importlib.import_module("core.merge.jobs").start_catch_up() is not None
+    except Exception as exc:                          # noqa: BLE001 - start-up must go on
+        print(f"stars and tags of earlier photos: {exc}", file=sys.stderr, flush=True)
+        waits = False
+    if not waits:
+        library_ready()                               # else the catch-up calls it when it ends
     try:                                              # back up whenever the backup folder can be reached (D-45)
         importlib.import_module("core.backup.jobs").start_watcher()
     except Exception as exc:                          # noqa: BLE001 - start-up must go on
         print(f"backup watcher: {exc}", file=sys.stderr, flush=True)
 
 
+def stopping() -> bool:
+    """The engine is being stopped: work that goes on at the next start ends now."""
+    return _stopping
+
+
 def stop_engine() -> None:
-    global _engine
+    global _engine, _stopping
+    _stopping = True
     if _engine is not None:
         if _engine.scheduler is not None:
             _engine.scheduler.stop()

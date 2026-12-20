@@ -794,17 +794,19 @@ def delete_album_by_merging(ctx: RequestContext, album_id: AlbumId, into_album_i
 
 
 @contract
-def undo_album_change(ctx: RequestContext) -> AlbumHistoryEntry:
+def undo_album_change(ctx: RequestContext, album_id: AlbumId | None = None) -> AlbumHistoryEntry:
     """Ctrl+Z on the Albums tab: reverse the newest tree change (move, rename, convert,
     protect, merge or delete) made by this user.
 
     Outcome: the change is put back and recorded as a new history entry; the
     entry undone is returned. A deleted album comes back with its ID, settings,
     photos and sub-albums.
-    Errors: CONFLICT (nothing to undo, or a later change makes it impossible,
+    album_id: the album the caller means; when the newest change is another
+    album's, nothing is changed (CC-090).
+    Errors: CONFLICT (nothing to undo, not that album's, or a later change makes it impossible,
     such as another album now having the name).
     """
-    return _undo.undo(ctx)  # type: ignore[return-value]
+    return _undo.undo(ctx, album_id)  # type: ignore[return-value]
 
 
 # --- Photos in hand-picked albums ------------------------------------------------------------

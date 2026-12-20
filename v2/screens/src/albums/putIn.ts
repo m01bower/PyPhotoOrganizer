@@ -53,13 +53,10 @@ export async function putInAlbum(target: AlbumTarget, folder: string | null, ids
   const undoWith = (fn: () => Promise<unknown>) => ({
     label: "Undo",
     run: () =>
-      void fn().then(
-        () => {
-          notify(`Took ${where} back as it was.`, "done");
-          done();
-        },
-        (e) => fail(e, "Undo"),
-      ),
+      fn().then(() => {
+        done();
+        return `Took ${where} back as it was.`;
+      }),
   });
   try {
     if (target.add_by === "none") {
@@ -75,7 +72,7 @@ export async function putInAlbum(target: AlbumTarget, folder: string | null, ids
       notify(
         `${folderPutWords(r, where)}${r.failed.length ? ` ${r.failed.length.toLocaleString()} could not be put there: ${reasonsWords(r.failed)}` : ""}`,
         r.failed.length ? "warn" : "done",
-        undoWith(() => call("albums/undo_album_change", {})),
+        undoWith(() => call("albums/undo_album_change", { album_id: target.album_id })),
       );
       done();
       return true;
@@ -90,7 +87,7 @@ export async function putInAlbum(target: AlbumTarget, folder: string | null, ids
       notify(
         `${photoWords(r.changed)} added to ${where}: they got the tag ${tagWords(target.tags)}.${failed}`,
         r.failed.length ? "warn" : "done",
-        undoWith(() => call("ratings/undo_last_apply", {})),
+        r.changed ? undoWith(() => call("ratings/undo_last_apply", { photo_ids: ids })) : undefined,
       );
       done();
       return true;

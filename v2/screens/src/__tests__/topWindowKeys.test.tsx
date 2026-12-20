@@ -64,7 +64,7 @@ describe("keys while a top window is open", () => {
     engine.on("jobs/list_jobs", () => page([]));
     engine.on("imports/get_import_settings", () => ({ file_endings: [".jpg"], sidecar_extensions: [".xmp"], import_speed: "normal", skipped_folder_names: [] }));
     engine.on("copies/get_photo_filter_settings", () => ({ min_file_size: 51200 }));
-    engine.on("settings/get_features", () => [{ feature: "review_before_archive", on: false, name: "Review before archive", note: null }]);
+    engine.on("settings/get_features", () => [{ feature: "review_before_archive", on: false, name: "Wait for my approval", note: null }]);
     engine.on("imports/preview_import", () => ({ sources: [], straight_to_archive: 214, waiting_for_approval: 0, already_imported: 0, skipped: 0, to_import: 214 }));
     engine.on("imports/start_import", () => 7);
     await start();
@@ -123,7 +123,7 @@ describe("keys while a top window is open", () => {
   });
 
   it("the edit view: R, Q and Ctrl+Z under Settings do nothing, and Settings' own Esc leaves the editor open", async () => {
-    engine.on("edits/get_edits", (p) => ({ photo_id: p.photo_id as number, edits: [], quarter_turns: 0, can_undo: false, can_redo: false }));
+    engine.on("edits/get_edits", (p) => ({ photo_id: p.photo_id as number, edits: [], quarter_turns: 0, can_undo: false, can_redo: false, undo_steps: 0 }));
     engine.on("edits/update_orientation", () => ({ changed: 1, failed: [] }));
     await start();
     fireEvent.click(cell(1));

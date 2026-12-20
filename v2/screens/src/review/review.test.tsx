@@ -139,7 +139,7 @@ describe("review words", () => {
     expect(tabWords({ kind: "queue", queue: "problems" })).toBe("Needs review: Problems");
     expect(tabWords({ kind: "queue", queue: "needs_review" })).toBe("Needs review");
     expect(foundVerdict({ is_conflict: true, role: "candidate", points: 3 })).toEqual({ text: "Clash", bad: true });
-    expect(foundVerdict({ is_conflict: false, role: "limit", points: 3 })).toEqual({ text: "Limit", bad: false });
+    expect(foundVerdict({ is_conflict: false, role: "limit", points: 3 })).toEqual({ text: "Taken before this", bad: false });
     expect(typedAnswer("day", "1988-07-14")).toEqual({ value: "1988-07-14", precision: "day" });
     expect(typedAnswer("year", "88")).toBeNull();
   });
@@ -179,6 +179,30 @@ describe("Needs review window", () => {
     act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("review/undo_last_decision")).toHaveLength(1));
   });
+
+  it.each(["quick_review", "needs_review", "problems", "no_idea", "before_1900", "spot_check"] as const)(
+    "Date unknown with About when? is offered in %s and settles the ticked photos (CC-082)",
+    async (queue) => {
+      const engine = fakeEngine();
+      reviewEngine(engine, [queue === "problems" ? clockGroup : queue === "no_idea" ? groups[1] : groups[0]]);
+      if (queue === "no_idea") engine.on("review/get_date_review", (p) => ({ photo: photo(p.photo_id as number), issue: "nothing_says_when", question: "", why: "", suggested: null, answers: [], evidence: { dates_found: [] }, flags: [], date_score: 0, date_level: 5 }));
+      engine.on("review/set_date_unknown", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
+      render(
+        <NoticeProvider>
+          <NeedsReviewWindow queue={queue} onClose={() => undefined} onOther={() => undefined} onCompareSidecar={() => undefined} onOpenLarge={() => undefined} onChanged={() => undefined} />
+          <NoticeArea />
+        </NoticeProvider>,
+      );
+      if (queue !== "no_idea") fireEvent.click(await screen.findByRole("radio", { name: /Another date/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Date unknown" }));
+      expect(screen.getByText("About when?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("radio", { name: /Before 1900/ }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Date unknown for/ }));
+      const ids = queue === "no_idea" ? [3] : [1, 2];
+      await waitFor(() => expect(engine.callsTo("review/set_date_unknown")).toEqual([{ photo_ids: ids, about: "before_1900" }]));
+      expect(await screen.findByText(/^Date unknown \(before 1900\) for/)).toBeInTheDocument();
+    },
+  );
 
   it("an unticked photo is left out; a date entered as a day, month or year, and There is no date, apply to the ticked photos", async () => {
     reviewEngine(engine);
@@ -226,9 +250,9 @@ describe("Needs review window", () => {
     open({ queue: "needs_review" });
     const scanner = await screen.findByRole("radio", { name: /14 March 2009\s*Written by the scanner/ });
     expect(screen.getByText("Impossible date")).toBeTruthy();
-    expect(screen.getByText("Date Score 35")).toBeTruthy();
+    expect(screen.getByText("Not sure")).toBeTruthy();
     expect(screen.getAllByText("Clash").length).toBeGreaterThan(0);
-    expect(screen.getByText("35")).toBeTruthy();
+    expect(screen.getByText("35 points")).toBeTruthy();
     fireEvent.click(scanner);
     fireEvent.click(screen.getByRole("button", { name: "Use 14 Mar 2009 for 1 photo" }));
     await waitFor(() => expect(engine.callsTo("review/set_taken_date")[0]).toEqual({ photo_ids: [3], evidence_id: 44 }));
@@ -273,6 +297,27 @@ describe("Needs review window", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Move 2 photos" }));
     await waitFor(() => expect(engine.callsTo("review/start_time_shift")[0]).toEqual({ photo_ids: [1, 2], shift: { years: 9, months: 5, days: 13 } }));
     expect(await screen.findByText(/Moved forward 9 years, 5 months and 13 days for 2 photos/)).toBeTruthy();
+  });
+
+  it("a change elsewhere reads the list again and keeps the open group and its ticks", async () => {
+    reviewEngine(engine);
+    const props = { onClose: vi.fn(), onOther: vi.fn(), onCompareSidecar: vi.fn(), onOpenLarge: vi.fn(), onChanged: vi.fn(), onQueue: vi.fn() };
+    const at = (refreshToken: number) => (
+      <NoticeProvider>
+        <NeedsReviewWindow {...props} refreshToken={refreshToken} />
+      </NoticeProvider>
+    );
+    const view = render(at(0));
+    const tick = (await screen.findAllByRole("checkbox"))[0] as HTMLInputElement;
+    await waitFor(() => expect(tick).toBeChecked());
+    fireEvent.click(tick);
+    expect(tick).not.toBeChecked();
+    const asked = engine.callsTo("review/list_review_groups").length;
+    view.rerender(at(1));
+    await waitFor(() => expect(engine.callsTo("review/list_review_groups").length).toBeGreaterThan(asked));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(tick.isConnected).toBe(true); // never blanked
+    expect(tick).not.toBeChecked();
   });
 
   it("No idea asks for the date as a day, a month or a year", async () => {
@@ -332,6 +377,16 @@ describe("Needs review window", () => {
     expect(await screen.findByRole("status", { name: "No photos yet" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Import…" }));
     expect(menu).toHaveBeenCalledWith("file.import");
+  });
+
+  it("a date that is only a limit is shown as one, never as the date the photo gets", async () => {
+    reviewEngine(engine, [groups[0]]);
+    engine.on("review/list_review_photos", () =>
+      page([{ photo: photo(1), current: null, will_get: { value: "2026-12-20", precision: "day", source: "os", is_limit: true }, date_score: 0, date_level: 5, flags: [] }]),
+    );
+    open({ queue: "needs_review" });
+    expect(await screen.findByText("before 20 Dec 2026")).toBeTruthy();
+    expect(screen.queryByText("20 Dec 2026")).toBeNull();
   });
 
   it("a group whose photos each have their own date offers each photo's own date, never one date for all", async () => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArchiveSettings, AuditReminder, FeatureInfo } from "../api/types";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { FakeError, fakeEngine, type FakeEngine } from "../test/fakeEngine";
+import { folderExample, nameExample } from "./GeneralPage";
 import { reminderWords } from "./MorePages";
 import { aliases, passOn } from "./keyBindings";
 import { SettingsWindow, type SettingsPage } from "./SettingsWindow";
@@ -17,7 +18,7 @@ beforeEach(() => {
   delete document.documentElement.dataset.accent;
   engine = fakeEngine(3);
   features = [
-    { feature: "review_before_archive", on: false, name: "Review before archive", note: null },
+    { feature: "review_before_archive", on: false, name: "Wait for my approval", note: null },
     { feature: "underwater_fix", on: true, name: "Underwater fix", note: "Downloads a 100 MB depth model the first time it is used" },
     { feature: "write_into_files", on: true, name: "Write changes into files", note: null },
   ];
@@ -66,18 +67,42 @@ describe("a fresh library: pages that point somewhere say so and go there", () =
   });
 });
 
+describe("General: folders and file names in plain words", () => {
+  it("offers choices with an example and no pattern text; your own pattern opens its box", async () => {
+    open("general");
+    const day = await screen.findByRole("radio", { name: /^Year, month and day · a photo taken now: \d{4} \/ \d\d \/ \d\d$/ });
+    await waitFor(() => expect(day).toBeChecked());
+    expect(screen.queryByText(/\{/)).toBeNull();
+    expect(screen.queryByLabelText("Folder pattern")).toBeNull();
+    fireEvent.click(screen.getAllByRole("radio", { name: "Your own pattern…" })[0]);
+    const box = await screen.findByLabelText("Folder pattern");
+    fireEvent.change(box, { target: { value: "{YYYY}/{month_name}" } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(archive.organization_template).toBe("{YYYY}/{month_name}"));
+    expect(folderExample("{YYYY}/{MM}/{DD}", new Date(2026, 11, 19))).toBe("2026 / 12 / 19");
+    expect(nameExample("{year}{month}{day}-{original_name}", new Date(2026, 11, 19))).toBe("20261219-IMG_4021.jpg");
+  });
+
+  it("a pattern of your own from before stays as it is and can be changed", async () => {
+    archive = { ...archive, organization_template: "{YYYY}/{month_name}/{DD}" };
+    open("general");
+    expect(await screen.findByDisplayValue("{YYYY}/{month_name}/{DD}")).toBeInTheDocument();
+    expect(engine.callsTo("settings/update_archive_settings")).toHaveLength(0);
+  });
+});
+
 describe("Settings pages", () => {
   it("Features: one switch per feature with its words; a switch saves at once", async () => {
     open("features");
-    const sw = await screen.findByRole("switch", { name: "Review before archive" });
-    expect(screen.getByText(/Every import waits for your approval/)).toBeInTheDocument();
+    const sw = await screen.findByRole("switch", { name: "Wait for my approval" });
+    expect(screen.getByText(/New photos wait until you approve them/)).toBeInTheDocument();
     expect(screen.getByText(/Downloads a 100 MB depth model/)).toBeInTheDocument();
     // a turn is never written into a HEIC: said plainly where writing into files is switched on
     expect(screen.getByText(/A turned HEIC photo is the exception: its turn shows in this app and in exported copies, but other apps/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Coming later" })).toBeInTheDocument();
     fireEvent.click(sw);
     await waitFor(() => expect(engine.callsTo("settings/set_feature")).toEqual([{ feature: "review_before_archive", on: true }]));
-    expect(await screen.findByRole("switch", { name: "Review before archive" })).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("switch", { name: "Wait for my approval" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("Map storage: the two map settings and the areas, in Settings", async () => {
@@ -89,7 +114,7 @@ describe("Settings pages", () => {
 
   it("General: choosing an archive folder layout saves it", async () => {
     open("general");
-    fireEvent.click(await screen.findByRole("radio", { name: /Year \/ month \(2019\/06\)/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /^Year and month · / }));
     await waitFor(() => expect(engine.callsTo("settings/update_archive_settings")).toEqual([{ changes: { organization_template: "{YYYY}/{MM}" } }]));
   });
 

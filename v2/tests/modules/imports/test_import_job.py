@@ -40,7 +40,8 @@ def test_scan_and_read_a_camera_card(engine, source, card, ctx):
         "MVI_0003.mp4@2019-06-14 Beach day": "Staged", "IMG_0999.xmp@2019-06-14 Beach day": "Unpaired",
         "Thumbs.db@2019-06-14 Beach day": "Skipped", "IMG_0001.jpg@Backup": "Staged",
         "DSC_0100.jpg@Wedding": "Staged", "DSC_0101.jpg@Wedding": "Staged",
-        "PXL_20190614_120000000.jpg@Google Photos": "Staged"}            # no .DS_Store, nothing from @eaDir
+        "PXL_20190614_120000000.jpg@Google Photos": "Staged",            # no .DS_Store
+        "@eaDir/@Canon card": "Skipped"}                           # a folder with photos passed over is named (CC-089)
     assert files["MVI_0003.mp4@2019-06-14 Beach day"]["media_kind"] == "video"
     assert files["Thumbs.db@2019-06-14 Beach day"]["media_kind"] is None
     assert files["IMG_0999.xmp@2019-06-14 Beach day"]["media_kind"] is None
@@ -100,7 +101,8 @@ def test_skip_videos_and_subfolders(engine, source, ctx):
     job = _run(ctx, {"sources": [{"root_id": source}], "skip_videos": True, "include_subfolders": False,
                      "originals": "move", "speed": "background"})
     [sid] = job["result"]["session_ids"]
-    assert imports.list_import_files(ctx, sid)["items"] == []            # nothing at the top of the card
+    assert {(f["status"], f["file_name"][-1]) for f in imports.list_import_files(ctx, sid)["items"]} == {("Skipped", "/")}
+    # nothing at the top of the card; the folders with photos that were passed over are named
     s = imports.get_import_session(ctx, sid)
     assert s["originals"] == "move" and s["speed"] == "background"
     job = _run(ctx, {"sources": [{"root_id": source}], "skip_videos": True, "skip_folder_names": ["@eaDir"]})

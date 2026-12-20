@@ -49,13 +49,11 @@ export function SimilarIssue({ photoId, onChanged }: { photoId: number; onChange
       notify(`Kept all ${ids.length}; this stack will not be flagged again.`, "done", {
         label: "Undo",
         run: () =>
-          void call("merge/undo_merge", { merge_id: r.merge_id })
-            .then(() => {
-              reloadStacks().catch(() => undefined);
-              onChanged();
-              notify("Undone: the stack is back.", "done");
-            })
-            .catch((e) => fail(e, "Undo")),
+          call("merge/undo_merge", { merge_id: r.merge_id }).then(() => {
+            reloadStacks().catch(() => undefined);
+            onChanged();
+            return "Undone: the stack is back.";
+          }),
       });
     } catch (e) {
       fail(e, "Keeping all of them");

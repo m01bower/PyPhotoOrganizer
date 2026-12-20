@@ -3,10 +3,10 @@
 **New album** at the end of the sidebar's Albums (or **+ Album** on the **Albums** tab) asks for a name, where it goes in the album tree, and how it gets its photos:
 
 - **Hand-picked:** you add the photos. Its path is written into the photos as a tag.
-- **Filter:** a saved filter decides, now and later. Choose the saved filter and where it looks: the whole archive, or only inside the album it sits in.
+- **Smart album:** rules decide, now and later, such as every photo tagged Beach or taken in Italy. New photos that fit come in by themselves.
 - **None:** it holds other albums only.
 
-On the filter bar, **Save › Save as album…** turns the filter you are using into a filter album in one step.
+On the filter bar, **Save as smart album** turns the filter you are using into a smart album in one step.
 
 ## Add photos to an album
 

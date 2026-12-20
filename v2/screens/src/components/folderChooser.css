@@ -1,5 +1,7 @@
 /* "Is this the right folder?" (components/FolderChooser.tsx, CC-078): the full path large and plain. */
 .fc-window { max-width: 760px; }
+/* the question is the biggest text in its window */
+.fc-window .modal-head strong, .fc-window .modal-head h2 { font-size: 26px; font-weight: 700; line-height: 1.25; }
 .fc-lead { font-size: 17px; margin: 4px 0 6px; }
 .fc-path {
   font-size: 22px; font-weight: 600; line-height: 1.35; word-break: break-all; color: var(--text);

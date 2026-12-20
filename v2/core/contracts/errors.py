@@ -71,4 +71,6 @@ def invalid(field: str, why: str) -> ServiceError:
 
 def feature_off(feature: str) -> ServiceError:
     """Raised when a call needs a feature switched off on the Features page."""
-    return ServiceError(ErrorCode.NOT_AVAILABLE, f"The {feature} feature is switched off", {"feature": feature})
+    name = {"review_before_archive": "Wait for my approval"}.get(feature, feature.replace("_", " "))   # as on screen
+    return ServiceError(ErrorCode.NOT_AVAILABLE, f"{name[:1].upper()}{name[1:]} is off. Turn it on in Settings › Features",
+                        {"feature": feature})

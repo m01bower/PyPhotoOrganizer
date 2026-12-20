@@ -5,7 +5,6 @@ import { PhotoCell } from "../components/PhotoCell";
 import { NoticeArea, NoticeProvider } from "../state/notices";
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { CompareWindow } from "./CompareWindow";
-import { FindSimilarUtility } from "./FindSimilarUtility";
 import { SimilarWindow } from "./SimilarWindow";
 import { OPEN_STACK_EVENT, loadStacks, stackStore } from "./stacks";
 import { SimilarIssue } from "./SimilarIssue";
@@ -275,38 +274,5 @@ describe("how alike, in words (CC-073)", () => {
     expect(nearestStop(10)).toBe(2);
     expect(nearestStop(12)).toBe(2);
     expect(nearestStop(1)).toBe(0);
-  });
-});
-
-describe("Find similar photos utility", () => {
-  it("runs over a date range, follows the job and saves the settings", async () => {
-    engine.on("similar/get_similar_settings", () => ({ on_import: true, time_window_seconds: 10, threshold_bits: 10 }));
-    engine.on("similar/update_similar_settings", (p) => ({ on_import: true, time_window_seconds: 10, threshold_bits: 10, ...(p.changes as object) }));
-    engine.on("similar/start_find_similar", () => 5);
-    engine.on("jobs/get_job", () => ({ job_id: 5, type: "find_similar", state: "succeeded", progress_done: 3, progress_total: 3, message: null, result: { hashes_made: 4, groups_found: 2 }, errors: [], created: "", started: null, finished: null }));
-    render(
-      <NoticeProvider>
-        <FindSimilarUtility selectedIds={[]} />
-        <NoticeArea />
-      </NoticeProvider>,
-    );
-    await screen.findByText("Find similar photos after import");
-    fireEvent.click(screen.getByLabelText(/The 0 selected photos/));
-    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
-    expect(await screen.findByText(/Select some photos in Photo Review first/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2019-06-01" } });
-    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2019-06-30" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
-    expect(await screen.findByText(/4 fingerprints made, 2 stacks found or grown/)).toBeTruthy();
-    expect(engine.callsTo("similar/start_find_similar")[0]).toMatchObject({ scope: "date_range", date_from: "2019-06-01", date_to: "2019-06-30", photo_ids: null });
-    // How alike: a slider in plain words, from "Only near copies" to "Loosely alike" (CC-073); no fingerprint numbers
-    const slider = screen.getByRole("slider", { name: "How alike" });
-    expect(slider.getAttribute("aria-valuetext")).toBe("Alike (standard)");
-    expect(screen.getByText("Only near copies")).toBeTruthy();
-    expect(screen.getByText("Loosely alike")).toBeTruthy();
-    expect(screen.queryByText(/of 64|bits/)).toBeNull();
-    fireEvent.change(slider, { target: { value: "0" } });
-    fireEvent.blur(slider);
-    await waitFor(() => expect(engine.callsTo("similar/update_similar_settings")[0]).toEqual({ changes: { threshold_bits: 4 } }));
   });
 });

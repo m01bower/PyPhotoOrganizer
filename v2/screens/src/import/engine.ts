@@ -62,14 +62,14 @@ export function usePhotoSummaries(ids: number[]): void {
 
 /** What to do once an import ends (Start an import, After the import). */
 export interface AfterImport {
-  /** Group similar photos among the new ones from sources without Review first. */
+  /** Group similar photos among the new ones from sources without Wait for my approval. */
   findSimilar: boolean;
   /** Show the new photos in Photo Review, as a filter on this import. */
   showPhotos: boolean;
 }
 
 interface AfterHooks {
-  notify: (text: string, tone?: "info" | "done" | "warn" | "error", action?: { label: string; run: () => void }) => void;
+  notify: (text: string, tone?: "info" | "done" | "warn" | "error", action?: { label: string; run: () => void }, options?: { key?: string }) => void;
   onShowPhotos: (sessionIds: string[]) => void;
   /** Show any photos (the archive photos an import's files were copies of). */
   onShowFilter?: (filter: Filter, title: string) => void;
@@ -82,6 +82,9 @@ interface AfterHooks {
  * already in the archive, with a way to show them.
  */
 export const afterTiming = { every: 2000 };
+
+/** How an import ended: the newest replaces the one before it, wherever it shows. */
+const OUTCOME = { key: "import.outcome" };
 
 export async function afterImport(jobId: number, after: AfterImport, hooks: AfterHooks, every = afterTiming.every): Promise<void> {
   let end: JobStatus;
@@ -112,16 +115,16 @@ export async function afterImport(jobId: number, after: AfterImport, hooks: Afte
   if (outcome.show === "new") {
     if (after.showPhotos && !inWindow && end.state === "succeeded") {
       hooks.onShowPhotos(sessionIds);
-      hooks.notify(`${outcome.text} They are shown.`, outcome.tone);
-    } else hooks.notify(outcome.text, outcome.tone, { label: "Show the new photos", run: () => hooks.onShowPhotos(sessionIds) });
+      hooks.notify(`${outcome.text} They are shown.`, outcome.tone, undefined, OUTCOME);
+    } else hooks.notify(outcome.text, outcome.tone, { label: "Show the new photos", run: () => hooks.onShowPhotos(sessionIds) }, OUTCOME);
   } else if (outcome.show === "already" && hooks.onShowFilter) {
     const show = hooks.onShowFilter;
     hooks.notify(outcome.text, outcome.tone, {
       label: "Show them",
       run: () =>
         void alreadyFilter(sessionIds).then((f) => (f ? show(f, "Already in your archive") : hooks.notify("Those photos are no longer in the archive.", "info"))),
-    });
-  } else hooks.notify(outcome.text, outcome.tone);
+    }, OUTCOME);
+  } else hooks.notify(outcome.text, outcome.tone, undefined, OUTCOME);
 }
 
 async function findSimilarAfter(sessionIds: string[], hooks: AfterHooks): Promise<void> {
@@ -129,7 +132,7 @@ async function findSimilarAfter(sessionIds: string[], hooks: AfterHooks): Promis
     const ids: number[] = [];
     for (const sid of sessionIds) {
       const s = await call("imports/get_import_session", { session_id: sid });
-      if (s.review_before_archive) continue; // Review first sources had their similar shots grouped for approval
+      if (s.review_before_archive) continue; // sources that wait had their similar shots grouped for approval
       let cursor: string | null = null;
       do {
         const page: Page<ImportFile> = await call("imports/list_import_files", {

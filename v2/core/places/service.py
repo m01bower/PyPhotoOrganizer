@@ -186,10 +186,19 @@ class MapArea(TypedDict):
     """One map area on disk (Settings › Map storage)."""
     area_id: str
     name: str                    # "Andalusia", or "World (built in)"
-    status: Literal["built_in", "downloaded", "downloading", "failed"]
+    status: Literal["built_in", "missing", "downloaded", "downloading", "failed"]
+    # missing: the world map's file is not on this computer (CC-087)
     size_bytes: int
     automatic: bool              # downloaded because the operator's photos are there
     job_id: JobId | None         # the download job while downloading
+
+
+class MapData(TypedDict):
+    """Which of the files the map needs are on this computer (CC-087)."""
+    world_map: bool              # the picture of land and sea, down to town level
+    place_names: bool            # the list of towns and countries places are found and named with
+    map_labels: bool             # the letters the names on the map are drawn with
+    can_add_areas: bool          # the helper program that downloads street-level areas is there
 
 
 def _on() -> None:
@@ -454,6 +463,19 @@ def list_map_areas(ctx: RequestContext, cursor: str | None = None, page_size: in
     _on()
     from core.places import _areas
     return _areas.listed(ctx, cursor, page_size)
+
+
+@contract
+def get_map_data(ctx: RequestContext) -> MapData:
+    """Which of the map's files are on this computer, so the screens can say plainly what is missing.
+
+    Why: the world map comes with the app, but a computer may not have it: the map must not
+    show an empty sheet without a word, nor Map storage say it is up to date (CC-087).
+    Errors: NOT_AVAILABLE (map_places off).
+    """
+    _on()
+    from core.places import _areas
+    return _areas.map_data()
 
 
 @contract

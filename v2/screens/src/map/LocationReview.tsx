@@ -6,6 +6,7 @@
  * Accept, Move, Set place…, Reject and Skip; keys A or Enter accept, R rejects, N or S skips.
  * Nothing is placed without the operator.
  */
+import { useLibraryVersion } from "../state/changes";
 import { MapPin, Search } from "lucide-react";
 import { Marker, type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,10 +25,12 @@ import type {
   TrackPoint,
 } from "../api/types";
 import { useNotices } from "../state/notices";
-import { MapCanvas, frameOnPhotos } from "./MapCanvas";
+import { MapCanvas, frameOnPhotos, type MapProblem } from "./MapCanvas";
+import { MapPictureNote } from "./MapData";
+import { PROBLEM_WORDS } from "./MapPlaces";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
 
 const METHOD_WORDS: Record<Method, string> = {
@@ -79,6 +82,7 @@ export function LocationReview({ onBack, onClose }: Props) {
   const [placing, setPlacing] = useState(false);
   const mapRef = useRef<MlMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [problem, setProblem] = useState<MapProblem | null>(null);
   const pins = useRef<Marker[]>([]);
   /** Photos with no position at all (null until known): what the empty list talks about. */
   const [unplaced, setUnplaced] = useState<number | null>(null);
@@ -96,9 +100,10 @@ export function LocationReview({ onBack, onClose }: Props) {
     }
   }, [method, reliability, fail]);
 
+  const version = useLibraryVersion("photos");
   useEffect(() => {
     void loadGroups();
-  }, [loadGroups]);
+  }, [loadGroups, version]);
 
   const find = useFindPositions(() => void loadGroups());
 
@@ -253,7 +258,7 @@ export function LocationReview({ onBack, onClose }: Props) {
             : { suggestion_id: s.suggestion_id };
         }),
       });
-      notify(`${r.changed} photos placed${r.failed.length ? `; ${r.failed.length} could not be` : ""}.`, "done");
+      notify(`${r.changed} photos placed${r.failed.length ? `; ${r.failed.length} could not be` : ""}.`, "done", undefined, { final: "give the photos another place on the map." });
       await loadGroups();
     } catch (e) {
       fail(e, "The positions could not be accepted");
@@ -270,7 +275,7 @@ export function LocationReview({ onBack, onClose }: Props) {
       const r = await call("places/reject_location_suggestions", {
         suggestion_ids: tickedItems.map((s) => s.suggestion_id),
       });
-      notify(`${r.changed} suggestions dropped; they will not be offered again.`, "done");
+      notify(`${r.changed} suggestions dropped; they will not be offered again.`, "done", undefined, { final: "place the photos on the map yourself." });
       await loadGroups();
     } catch (e) {
       fail(e, "The suggestions could not be rejected");
@@ -279,7 +284,7 @@ export function LocationReview({ onBack, onClose }: Props) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (placing || topWindowOpen() || (e.target instanceof HTMLElement && e.target.closest("input, select, textarea"))) return;
+      if (placing || windowOver(".map-window") || (e.target instanceof HTMLElement && e.target.closest("input, select, textarea"))) return;
       const k = e.key.toLowerCase();
       if (k === "a" || k === "enter") void accept();
       else if (k === "r") void reject();
@@ -383,8 +388,22 @@ export function LocationReview({ onBack, onClose }: Props) {
               onReady={(m) => {
                 mapRef.current = m;
                 setMapReady(true);
+                setProblem(null);
               }}
+              onProblem={setProblem}
             />
+            {!problem && <MapPictureNote />}
+            {problem && (
+              <div className="map-cant">
+                <div className="map-empty" role="status">
+                  <strong>{PROBLEM_WORDS[problem].title}</strong>
+                  <p>
+                    {PROBLEM_WORDS[problem].why} You can still review: the photos and the suggested places are listed here, and Accept, Skip
+                    and Set place… work without the map.
+                  </p>
+                </div>
+              </div>
+            )}
             <div className="map-legend">
               <span className="map-pin solid" /> Known <span className="map-pin hollow" /> Suggested{" "}
               <span className="legend-track" /> Track
@@ -514,7 +533,7 @@ export function SetPlace({
     }
     try {
       const r = await call("places/set_photo_place", { photo_ids: photoIds, place: how });
-      notify(`${r.changed} photos placed.`, "done");
+      notify(`${r.changed} photos placed.`, "done", undefined, { final: "give the photos another place on the map." });
       onDone();
     } catch (e) {
       fail(e, "The photos could not be placed");

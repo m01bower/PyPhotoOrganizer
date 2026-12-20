@@ -57,6 +57,25 @@
 .amber { color: var(--amber); }
 
 /* Start an import */
+/* A small screen or Large text: the table would be wider than its place, and its last buttons were cut off. Each source
+   then shows as a block of its own, every field under its name; anything still too wide scrolls sideways. */
+.iw-sources-fit { container-type: inline-size; overflow-x: auto; }
+@container (max-width: 760px) {
+  .iw-sources, .iw-sources tbody { display: block; }
+  .iw-sources thead { display: none; }
+  .iw-sources tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px 14px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .iw-sources tbody td { display: block; padding: 0; border: none; min-width: 0; overflow-wrap: anywhere; }
+  .iw-sources tbody td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .iw-sources tbody td:nth-child(1) { grid-area: 1 / 1; }
+  .iw-sources tbody td:nth-child(2) { grid-area: 1 / 2 / 2 / 5; }
+  .iw-sources tbody td:nth-child(8) { grid-area: 1 / 5; }
+  .iw-sources tbody td:nth-child(3) { grid-area: 2 / 2; }
+  .iw-sources tbody td:nth-child(4) { grid-area: 2 / 3; }
+  .iw-sources tbody td:nth-child(5) { grid-area: 2 / 4 / 3 / 6; }
+  .iw-sources tbody td:nth-child(6) { grid-area: 3 / 2; }
+  .iw-sources tbody td:nth-child(7) { grid-area: 3 / 3 / 4 / 6; }
+  .iw-sources tbody td[colspan] { grid-area: 1 / 1 / 2 / 6; }
+}
 .iw-sources tr.dim td { color: var(--muted); }
 .iw-sources th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .iw-source { display: flex; gap: 10px; align-items: flex-start; }

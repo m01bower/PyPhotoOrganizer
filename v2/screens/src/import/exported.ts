@@ -20,6 +20,9 @@ export const EXPORTED_WHY: Record<ExportedKind, string> = {
   new_version: "It is now the photo's picture. The one before is kept with the photo's earlier versions.",
 };
 
+/** Why Undo cannot take it back. */
+export const VERSION_FINAL = "the picture before is kept with the photo's earlier versions.";
+
 export const KEEP_VERSION = "Keep as a new version of this photo";
 
 /** Keep one exported copy, edited elsewhere, as its photo's new version; the words to show, or throws. */

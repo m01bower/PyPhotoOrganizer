@@ -52,9 +52,9 @@ describe("F1 finds the page for the window in front", () => {
     ["Trash", "deleting"],
     ["Settings › People", "people"],
     ["Set owner", "people"],
-    ["Migrate from PyPhotoOrganizer 2.x", "migration"],
+    ["Move over from PyPhotoOrganizer 2.x", "migration"],
     ["Export 4 photos", "export"],
-    ["Bring back changes from Lightroom in", "export"],
+    ["Checked-out photos in Lightroom in", "export"],
     ["Keyboard shortcuts", "keys"],
   ])("%s → %s", (name, page) => {
     dialog(name);
@@ -118,7 +118,7 @@ describe("the pages", () => {
 
   it("the key list has the board's Review and compare keys, each one a real key of its window", () => {
     const words = KEYS.map(([k, w]) => `${k}: ${w}`);
-    for (const line of ["A, X, D: Approve, reject", "K, X, O: Keep, Trash, keep only this", "L: Leave this group for later", "Enter: Accept the suggested fix", "Ctrl+S: Write album changes", "Ctrl+Enter: Start the import"]) {
+    for (const line of ["A, X, D: Approve, reject", "K, X, O: Keep, Trash, keep only this", "L: Leave this group for later", "Enter: Accept the suggested fix", "Ctrl+Enter: Start the import"]) {
       expect(words.some((w) => w.startsWith(line))).toBe(true);
     }
   });
@@ -179,7 +179,7 @@ describe("Help in Photo Review", () => {
     await start();
     key("F1");
     const help = screen.getByRole("dialog", { name: "Help" });
-    expect(within(help).getByRole("heading", { level: 1, name: "Photo Review" })).toBeInTheDocument();
+    expect(within(help).getByRole("heading", { level: 1, name: "Photos: the main window" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("gridcell", { name: /IMG_1001/ }));
     key("d");
     expect(engine.callsTo("ratings/toggle_red_x")).toEqual([]);

@@ -2,7 +2,8 @@
 imports of made-up photos.
 
 - Exported edited, imported again into the same library: filed with its photo as an exported copy, no new photo.
-- Exported original (byte for byte): skipped as an exact copy, no new photo.
+- Exported original (byte for byte): skipped as an exact copy, no new photo. Changed in another program, it is
+  still known: the archive file itself names its photo and this library (CC-084).
 - Edited in another program after export: filed with its photo and offered as a new version; keeping it puts
   it in as the photo's file by the check-in path and takes the turn drawn into it off the photo.
 - Certificate removed, or from another library: matched as any other file (a new photo here).
@@ -110,11 +111,63 @@ def test_an_exported_edited_copy_carries_its_certificate_and_comes_back_linked(p
 
 def test_an_exported_original_is_skipped_as_an_exact_copy(photo, ctx, tmp_path):
     copy = _export(ctx, photo, tmp_path / "out", mode="original", picture="original")
-    assert _certificate(copy).get("LibraryID") is None              # byte for byte: its fingerprint names it
+    cert = _certificate(copy)                                         # byte for byte: what the archive file says
+    assert (int(cert["PhotoID"]), cert["LibraryID"]) == (photo, _library_id()) and "Exported" not in cert
     before = _photos()
     rows = _import(ctx, tmp_path, "back", copy)
     assert [(r["photo_id"], r["status"]) for r in rows] == [(photo, "NotKept")]
     assert _photos() == before
+
+
+@pytest.mark.parametrize("mode", ["original", "enriched"])
+@pytest.mark.parametrize("review_first", [False, True])
+def test_an_unedited_photo_exported_and_brightened_elsewhere_is_its_photo(photo, ctx, tmp_path, mode, review_first):
+    """No backup was ever made and the photo has no edits of its own, so an Original export is byte for byte."""
+    from PIL import ImageEnhance
+    from core.settings import service as settings
+    if review_first:
+        settings.set_feature(ctx, "review_before_archive", True)
+    copy = _export(ctx, photo, tmp_path / "out", mode=mode, picture="original")
+    bright = tmp_path / "bright.jpg"
+    with Image.open(copy) as img:
+        img.load()
+        ImageEnhance.Brightness(img).enhance(1.4).save(bright, "JPEG", quality=90, exif=img.info["exif"],
+                                                       xmp=img.info["xmp"])
+    before = _photos()
+    folder = tmp_path / "back"
+    folder.mkdir()
+    shutil.copyfile(bright, folder / "bright.jpg")
+    rid = imports.add_import_source(ctx, str(folder), name="back", kind="card")["root_id"]
+    job = imports.start_import(ctx, {"sources": [{"root_id": rid, "review_first": review_first}]})
+    assert runtime.jobs().wait(job, timeout=120) == "succeeded"
+    row = runtime.db().query_one("SELECT * FROM ImportStaging WHERE source_root_id = ?", (rid,))
+    assert (row["photo_id"], row["status"]) == (photo, "NotKept") and _photos() == before
+    assert _kind(ctx, row["id"]) == "edited_elsewhere"
+    assert runtime.db().query_one("SELECT COUNT(*) FROM SimilarGroupMembers")[0] == 0
+    assert checkout.approve_new_version(ctx, [row["id"]]) == {"changed": 1, "failed": []}
+    assert _kind(ctx, row["id"]) == "new_version"
+
+
+def test_a_copy_whose_certificate_is_in_its_notes_file_is_its_photo(ctx, tmp_path):
+    """A photo imported with an .xmp: an Enriched export updates the .xmp, which carries the certificate."""
+    from tests.photo_factory import make_sidecar
+    real_import.start(tmp_path)
+    try:
+        made = make_photo(tmp_path / "card" / "IMG_0002.jpg", size=(400, 300))
+        make_sidecar(made, "xmp", **{"XMP-dc:Title": "Garden"})
+        pid = real_import.run(ctx, tmp_path / "card")["IMG_0002.jpg"]
+        out = tmp_path / "out"
+        copy = _export(ctx, pid, out, mode="enriched", picture="original")
+        side = next(p for p in out.iterdir() if p.suffix == ".xmp")
+        assert _certificate(side)["LibraryID"] == _library_id()
+        changed = _edit_outside(copy, tmp_path / copy.name, keep_certificate=False)     # only the .xmp says it
+        assert "PhotoID" not in _certificate(changed)
+        rows = _import(ctx, tmp_path, "back", changed, side)
+        rows = [r for r in rows if r["original_filename"] == copy.name]
+        assert [(r["photo_id"], r["status"]) for r in rows] == [(pid, "NotKept")]
+        assert _kind(ctx, rows[0]["id"]) == "edited_elsewhere"
+    finally:
+        runtime.stop_engine()
 
 
 def test_a_copy_edited_elsewhere_is_offered_and_kept_as_a_new_version(photo, ctx, tmp_path):

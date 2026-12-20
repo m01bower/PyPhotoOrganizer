@@ -9,6 +9,7 @@
  * Why: Import is one-time; a folder is looked at again by itself only when it is watched here.
  * Controls are never greyed out: a choice that cannot be made says why when clicked.
  */
+import { useLibraryVersion } from "../state/changes";
 import { Eye, FolderOpen, FolderPlus, Play, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ApiCallError, call } from "../api/client";
@@ -20,7 +21,7 @@ import { ACTIVE_STATES, when } from "./words";
 export const MOVE_WARNING = "Files dropped here will be moved into your library and removed from this folder after they're checked.";
 export const MOVE_WAIT_NOTE = "While new photos wait for approval, their files stay in this folder.";
 const REVIEW_OFF =
-  "Waiting for approval is switched off. Switch it on in Settings › Features first; until then this folder can only go straight in.";
+  "Wait for my approval is off. Turn it on in Settings › Features first; until then this folder can only go straight in.";
 
 const plain = (e: unknown): string => (e instanceof ApiCallError ? e.plain : e instanceof Error ? e.message : String(e));
 
@@ -53,6 +54,7 @@ export function WatchedFoldersPane({ runNow, job, openImportHistory }: {
     }
   }, [fail]);
 
+  const version = useLibraryVersion("sources", "settings", "albums");
   useEffect(() => {
     void load();
     call("settings/list_people", {})
@@ -61,7 +63,7 @@ export function WatchedFoldersPane({ runNow, job, openImportHistory }: {
     call("albums/list_album_targets", {})
       .then(setAlbums)
       .catch(() => setAlbums([]));
-  }, [load]);
+  }, [load, version]);
 
   // A run that ends changes the counts and the last run's words.
   const running = job != null && ACTIVE_STATES.includes(job.state);
@@ -273,7 +275,7 @@ function FolderCard({ folder: f, people, albums, reviewAvailable, onChanged }: {
               <option value="">Pick an album…</option>
               {albums.map((a) => (
                 <option key={a.album_id} value={a.album_id}>
-                  {a.path.length ? [...a.path, a.name].join(" › ") : a.name}
+                  {a.path.length ? a.path.join(" › ") : a.name}
                 </option>
               ))}
             </select>
@@ -333,7 +335,7 @@ function FolderCard({ folder: f, people, albums, reviewAvailable, onChanged }: {
           >
             {(people.length ? people : [{ person_id: f.owner_id, name: "Me", is_operator: true, created: "" }]).map((p) => (
               <option key={p.person_id} value={p.person_id}>
-                {p.is_operator ? `${p.name} (me)` : p.name}
+                {p.is_operator && p.name.trim().toLowerCase() !== "me" ? `${p.name} (me)` : p.name}
               </option>
             ))}
           </select>

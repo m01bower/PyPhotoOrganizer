@@ -1,4 +1,4 @@
-Photos wait here when their source has **Review first** ticked. They are copied into staging, so your originals are safe, and nothing goes into the archive until you approve it.
+Photos wait here when **Wait for my approval** is ticked for their source. They are copied and kept aside, and nothing goes into the archive until you approve it. Keep the originals until then.
 
 ## Pick and approve
 
@@ -13,8 +13,8 @@ Nothing is chosen for you.
 ## Keys
 
 - `A` approves the chosen photos: they go into the archive.
-- `X` rejects them: they go to the delete vault, with **Undo**.
-- `D` corrects their date: type 1982-08-14, 1982-08 or 1982.
+- `X` rejects them: they go to the delete vault, with **Undo**. Undo, or **Restore** in Trash, puts them back here to wait, just as they were; they never go into the archive without your approval.
+- `D` corrects their date: type 1982-08-14, 1982-08 or 1982. Nobody knows? Choose **Date unknown**, then **About when?**. What you choose stays with the photo after you approve it.
 - `Space` opens the large view; `←` and `→` move; `Esc` clears the choice; `Ctrl+Z` undoes.
 
-Photos already approved are changed from Photo Review.
+Photos already approved are changed from the Photos tab.

@@ -4,6 +4,7 @@
  * applies it; Save as smart album keeps it as a smart album with its own copy of the rules (D-44).
  * On the Albums tab it edits a smart album's rules, so it has no Save there.
  */
+import { undoTreeChange } from "../albums/albumUndo";
 import { useEffect, useState } from "react";
 import { Pin, Search } from "lucide-react";
 import { call } from "../api/client";
@@ -11,7 +12,7 @@ import { combineFilters, filterSentence, makeFilter } from "../api/filters";
 import type { Filter } from "../api/types";
 import { useNotices } from "../state/notices";
 import { FilterBuilder, useFilterPreview } from "./FilterBuilder";
-import { topWindowOpen } from "../state/keyScope";
+import { windowOver } from "../state/keyScope";
 import { CloseButton } from "./CloseButton";
 
 interface Props {
@@ -37,7 +38,7 @@ export function FilterWindow({ initial, base, onShow, onClose, canSave = true, o
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !topWindowOpen() && !document.querySelector(".popover")) {   // Settings over it closes first
+      if (e.key === "Escape" && !windowOver(".filter-window")) { // what lies over it closes first
         e.stopPropagation();
         onClose();
       }
@@ -90,7 +91,7 @@ export function FilterWindow({ initial, base, onShow, onClose, canSave = true, o
                   if (!draft.root.items.length && !base) return notify("Pick what it holds first: choose at least one rule.");
                   try {
                     const a = await call("albums/create_album_from_filter", { name: saveName.trim(), filter: combineFilters(base, draft) ?? makeFilter(), parent_id: null });
-                    notify(`Made the smart album “${a.name}” with ${a.photo_count.toLocaleString()} photo${a.photo_count === 1 ? "" : "s"}. It is on the Albums tab.`, "done");
+                    notify(`Made the smart album “${a.name}” with ${a.photo_count.toLocaleString()} photo${a.photo_count === 1 ? "" : "s"}. It is on the Albums tab.`, "done", { label: "Undo", run: () => undoTreeChange(a.album_id)().then(() => onMade?.()) });
                     setSaveName(null);
                     onMade?.();
                   } catch (e) {

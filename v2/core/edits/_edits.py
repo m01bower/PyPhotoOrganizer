@@ -111,7 +111,8 @@ def get_edits(ctx: RequestContext, photo_id: PhotoId) -> EditList:
               "position": n, "params": e["params"], "from_iphone": _iphone_apply.is_iphone(e)}
              for n, e in enumerate(_store.active(conn, photo_id), 1)]
     return {"photo_id": photo_id, "edits": edits, "quarter_turns": turns,  # type: ignore[typeddict-item]
-            "iphone": _iphone_apply.info(conn, photo_id), "can_undo": bool(st.undo), "can_redo": bool(st.redo)}
+            "iphone": _iphone_apply.info(conn, photo_id), "can_undo": bool(st.undo), "can_redo": bool(st.redo),
+            "undo_steps": len(st.undo)}
 
 
 def add_edit(ctx: RequestContext, photo_ids: list[PhotoId], edit: NewEdit) -> BatchResult:
