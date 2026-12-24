@@ -1,5 +1,7 @@
 # PyPhotoOrganizer 4.0 specification (first draft)
 
+**Spec format:** Markdown is the master format for all specs from 24 December 2026; Word and PDF are no longer used.
+
 24 December 2026. First draft for the owner to read and correct. Nothing here is built. 3.0 is still in testing and ships as it is.
 
 **Updated 24 December 2026** with the owner's new decisions (events are not similarity; moving events; stack starting values from the trial; 3.0 fixes approved). The full feature list with IDs, tests and a completion checklist now lives beside this draft: *4.0 Feature list*, *4.0 Testing requirements*, *4.0 Completion checklist*, *4.0 Technical specification*, *4.0 Build and design specification*, *4.0 UX changes*. The feature list is the master list of IDs.
@@ -353,7 +355,7 @@ Every shipped model comes with a third-party notices file. Apple's patents on HE
 
 1. **Build order.** Still open. After stacks (and events): sentence search first, or culling first? (They do not depend on each other when running; this is only which is built first. Review Q30.)
 2. **Stack and event starting values**: the trial proposes 2 min / alike 14 / 1 km GPS safety / 10 min longest stack, and a 4 h event break. Agree as starting values, to be retested on the other libraries? Which event break in 2-6 h: 3, 4 or 5 h?
-3. **How specs are kept** (Q31): keep Word documents as the master, or move to Markdown in the repository (this draft is Markdown)?
+3. **How specs are kept** (Q31): **Decided 24 Dec 2026: Markdown in the repository is the master; Word and PDF are no longer used.**
 
 **From the review, not yet answered**
 
@@ -396,3 +398,5 @@ These win over anything above. Stacks and events are separate topics with separa
 
 **Someone else's library**
 - A helper may confirm rejects or delete only with the owner's OK; the library's owners or a super user may, always with a double confirmation.
+
+**Settings, never fixed values (owner, 24 December 2026).** Every time and distance used for stacks and for events is a setting the person can change; the values above are only starting values. Stacks: time apart (start 2 minutes), place apart (start 100 m). Events: break that starts a new event (start 4 hours), distance that starts a new event (start 1 km). No such value is hard-coded.
