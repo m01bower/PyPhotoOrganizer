@@ -411,6 +411,8 @@ class Compiler:
             return FAVOURITE, []
         if k == "red_x":
             return RED_X, []
+        if k == "has_place":     # CC-096: only an approved place counts; suggestions are not places
+            return among("SELECT photo_id FROM PhotoGPS WHERE status = 'approved'"), []
         if k == "date_level":
             return f"(IFNULL({DATE_LEVEL}, 0) IN ({_marks(len(r['levels']))}))", list(r["levels"])
         if k == "review_status":

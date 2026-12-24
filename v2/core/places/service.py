@@ -351,6 +351,23 @@ def reject_location_suggestions(ctx: RequestContext, suggestion_ids: list[int]) 
 
 
 @contract
+def set_places_not_needed(ctx: RequestContext, photo_ids: list[PhotoId], not_needed: bool = True) -> BatchResult:
+    """"I don't need places for these" in location review (CC-096), and its Undo.
+
+    Why: suggestions are only offers; a person may not care where some photos were taken.
+    Outcome: not_needed true: the photos' open suggestions are put away (kept, with their
+    values) and the job offers these photos no new suggestion. not_needed false: the put-away
+    suggestions come back as open suggestions (a photo that got a place meanwhile keeps it and
+    gets none back). Nothing is approved, nothing is written to any file. changed counts photos.
+    Errors: INVALID_INPUT (empty list, more than 10,000 IDs), NOT_AVAILABLE (map_places off);
+    per photo NOT_FOUND in failed.
+    """
+    _on()
+    from core.places import _positions
+    return _positions.set_not_needed(ctx, photo_ids, not_needed)
+
+
+@contract
 def list_track_points(ctx: RequestContext, date_from: str, date_to: str, cursor: str | None = None,
                       page_size: int | None = None) -> Page[TrackPoint]:
     """Location track points between two times, oldest first: the dashed line in location review.

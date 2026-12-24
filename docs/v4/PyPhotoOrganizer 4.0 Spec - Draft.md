@@ -378,7 +378,7 @@ These win over anything above. Stacks and events are separate topics with separa
 
 **Stacks (look-alike photos)**
 - Starting values: photos within **2 minutes** of each other and within **100 m** (when both have GPS), from **all cameras and phones together**. The camera or phone is never a stacking rule: many people shoot the same moment on different or shared phones.
-- Keys: **Down arrow opens** a stack, **Up arrow closes** it. (The 3.0 large view uses Up/Down for previous/next, so 4.0 must move those.)
+- Keys: **Down arrow opens** a stack, **Up arrow closes** it. (Since CC-097 the 3.0 large view uses only Left/Right for previous/next; Up/Down do nothing there, kept for this.)
 
 **Events (what you were doing)**
 - Starting values: a new event after a **4-hour** break, or when photos are more than **1 km** apart without a trip connecting them.

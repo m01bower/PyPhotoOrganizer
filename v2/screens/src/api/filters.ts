@@ -132,6 +132,7 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   colour_label: "Colour label",
   favourite: "Favourite",
   red_x: "Red X",
+  has_place: "Place",
   date_level: "Date level",
   date_score: "How sure the date is",
   review_status: "Review status",
@@ -239,6 +240,8 @@ export function ruleValue(r: FilterRule): string {
     case "favourite":
     case "red_x":
       return r.negate ? "not marked" : "marked";
+    case "has_place":
+      return r.negate ? "none yet" : "set";
     case "original_folder":
       return r.folder?.split("/").pop() ?? "";
     case "issue":
@@ -344,7 +347,7 @@ export const GROUP_SECTIONS: { title: string; levels: GroupLevel[] }[] = [
  * marked, Date conflict found or none found.
  */
 export function ruleWords(r: FilterRule): { name: string; not: boolean; value: string } {
-  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict") return { name: RULE_WORDS[r.kind], not: false, value: ruleValue(r) };
+  if (r.kind === "favourite" || r.kind === "red_x" || r.kind === "date_conflict" || r.kind === "has_place") return { name: RULE_WORDS[r.kind], not: false, value: ruleValue(r) };
   return { name: RULE_WORDS[r.kind], not: !!r.negate, value: ruleValue(r) };
 }
 

@@ -113,3 +113,20 @@ def test_a_name_differing_only_in_case_is_taken(db, ctx):
     with pytest.raises(ServiceError) as e:
         settings.update_person(ctx, 2, "   ")
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+# --- Removing someone (CC-097) ------------------------------------------------------------------
+
+def test_removing_someone_moves_what_they_own_and_one_undo_puts_it_back(db, ctx):
+    anna = settings.add_person(ctx, "Anna")["person_id"]
+    db.write(lambda c: c.execute("INSERT INTO Albums (album_name, created_timestamp, shared_with) VALUES ('Trip', 'x', ?)",
+                                 (json.dumps([anna]),)))
+    assert settings.get_person_use(ctx, anna) == {"person_id": anna, "photos": 0, "sources": 0, "shared_albums": 1}
+    out = settings.remove_person(ctx, anna)
+    assert out["photos_to"] == 1 and db.query_one("SELECT shared_with FROM Albums")[0] == "[]"
+    row = db.query_one("SELECT old_value, new_value FROM ChangeLog WHERE field = 'removed'")
+    assert json.loads(row[0])["shared_albums"] == [1] and row[1] is None and out["change_id"]
+    settings.restore_person(ctx, anna)
+    assert json.loads(db.query_one("SELECT shared_with FROM Albums")[0]) == [anna]
+    settings.remove_person(ctx, anna)                 # removed again, and put back again from the newer row
+    assert settings.restore_person(ctx, anna)["name"] == "Anna"

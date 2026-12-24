@@ -111,6 +111,32 @@ describe("a video plays with its controls", () => {
   });
 });
 
+describe("Moving between photos in the large view (CC-097)", () => {
+  it("Left and Right move to the previous and next photo; Up and Down do nothing", async () => {
+    photoStore.put([photo(1), photo(2), photo(3)]);
+    const closed = vi.fn();
+    const { container } = render(
+      <NoticeProvider>
+        <LargeView ids={[1, 2, 3]} startId={2} marks={marks} onClose={closed} onChanged={() => undefined} />
+      </NoticeProvider>,
+    );
+    await waitFor(() => expect(container.querySelector(".large-view")).not.toBeNull());
+    const where = () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+      return closed.mock.calls.at(-1)?.[0];
+    };
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(where()).toBe(2);
+    fireEvent.keyDown(window, { key: "ArrowUp" });
+    expect(where()).toBe(2);
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(where()).toBe(3);
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(where()).toBe(1);
+  });
+});
+
 describe("Open in its own window", () => {
   it("asks the desktop for a window on one photo (a link could not open one there)", async () => {
     const openPhotoWindow = vi.fn(async () => ({ ok: true }));

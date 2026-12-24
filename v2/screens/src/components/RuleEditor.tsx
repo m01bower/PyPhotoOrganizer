@@ -149,6 +149,7 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
     case "favourite":
     case "red_x":
     case "date_conflict":
+    case "has_place":
       return (
         <div className="pills">
           <button className={`pill${isSet && !rule.negate ? " on" : ""}`} aria-pressed={isSet && !rule.negate} onClick={() => set({ negate: false })}>

@@ -53,7 +53,7 @@ function ratingPick(label: string, min: number, max: number | null): Pick {
   return { label, on: same, apply: (r) => (same(r) ? null : rule("rating", { number_ranges: [{ min, max }] }, r)) };
 }
 
-const YES_NO: RuleKind[] = ["favourite", "red_x", "date_conflict"];
+const YES_NO: RuleKind[] = ["favourite", "red_x", "date_conflict", "has_place"];
 
 function yesNo(kind: RuleKind): Pick[] {
   return [false, true].map((no) => ({
@@ -169,6 +169,7 @@ function linePicks(kind: RuleKind, options: Option<string | number>[]): { picks:
       };
     case "favourite":
     case "red_x":
+    case "has_place":
       return { picks: yesNo(kind), total: null };
 
     case "years":

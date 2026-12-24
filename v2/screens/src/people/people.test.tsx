@@ -75,6 +75,72 @@ describe("Settings › People", () => {
   });
 });
 
+describe("Settings › People: Remove (CC-097)", () => {
+  let owned: Record<number, number>;
+  beforeEach(() => {
+    owned = { 1: 10, 2: 3 };
+    engine.on("settings/get_person_use", (p) => ({ person_id: p.person_id, photos: owned[p.person_id as number] ?? 0, sources: 0, shared_albums: 0 }));
+    engine.on("settings/remove_person", (p) => {
+      const gone = people.find((x) => x.person_id === p.person_id)!;
+      people = people.filter((x) => x !== gone);
+      return { person: gone, photos_to: (p.photos_to as number | null) ?? 1, photos_moved: owned[gone.person_id] ?? 0, sources_moved: 0, change_id: 5 };
+    });
+    engine.on("settings/restore_person", (p) => {
+      const back = person(p.person_id as number, "Anna");
+      people = [...people, back];
+      return back;
+    });
+  });
+
+  it("never offers to remove you", async () => {
+    shown(<PeopleWindow onClose={vi.fn()} />);
+    const list = await screen.findByRole("list", { name: "People" });
+    await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
+    expect(within(list).getAllByText("Remove")).toHaveLength(1);
+  });
+
+  it("asks who gets the photos, asks twice, removes, and Undo puts the person back", async () => {
+    people = [person(1, "Me"), person(2, "Anna"), person(3, "Ben")];
+    shown(<PeopleWindow onClose={vi.fn()} />);
+    const list = await screen.findByRole("list", { name: "People" });
+    await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
+    fireEvent.click(within(list).getAllByText("Remove")[0]);
+    expect(await screen.findByText(/Anna owns 3 photos\. No photo is deleted/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Ben"));
+    fireEvent.click(screen.getByText("Next"));
+    expect(await screen.findByText(/3 photos will belong to/)).toBeTruthy();
+    expect(engine.callsTo("settings/remove_person")).toEqual([]);
+    fireEvent.click(screen.getByText("Yes, remove Anna"));
+    await waitFor(() => expect(engine.callsTo("settings/remove_person")).toEqual([{ person_id: 2, photos_to: 3 }]));
+    expect(await screen.findByText(/Anna is removed\. Their 3 photos belong to Ben now\. No photo was deleted\./)).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(engine.callsTo("settings/restore_person")).toEqual([{ person_id: 2 }]));
+  });
+
+  it("someone who owns nothing, such as a person added in Set owner when it then failed, is removed after one Yes", async () => {
+    people = [person(1, "Me"), person(2, "Anna"), person(4, "Anan")];
+    shown(<PeopleWindow onClose={vi.fn()} />);
+    const list = await screen.findByRole("list", { name: "People" });
+    await waitFor(() => expect(within(list).getByText("Anan")).toBeTruthy());
+    fireEvent.click(within(list).getAllByText("Remove")[1]);
+    expect(await screen.findByText(/Remove Anan\? They own no photos/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Yes, remove Anan"));
+    await waitFor(() => expect(engine.callsTo("settings/remove_person")).toEqual([{ person_id: 4, photos_to: null }]));
+  });
+
+  it("a rename can be undone", async () => {
+    shown(<PeopleWindow onClose={vi.fn()} />);
+    const list = await screen.findByRole("list", { name: "People" });
+    await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
+    fireEvent.click(within(list).getAllByText("Rename")[1]);
+    fireEvent.change(screen.getByLabelText("New name for Anna"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByText("Save"));
+    expect(await screen.findByText(/Anna is now called Ana/)).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(engine.callsTo("settings/update_person")).toEqual([{ person_id: 2, name: "Ana" }, { person_id: 2, name: "Anna" }]));
+  });
+});
+
 describe("Set owner…", () => {
   it("sets the owner of the chosen photos", async () => {
     engine.on("archive/set_photo_owner", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));

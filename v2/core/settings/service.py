@@ -22,9 +22,10 @@ Rules every function here follows:
   when off (D-16).
 - Setting a value a setting already has is not a change: nothing is recorded.
 - People (CC-004): person 1 is the operator and always exists. A name is
-  unique, ignoring case. No logins in version 2, and no one is deleted:
-  sources, photos and filters keep pointing at a person. Adding and renaming
-  go through the audit route (target "person").
+  unique, ignoring case. No logins in version 2. Someone else can be removed
+  (CC-097): no photo is deleted; what they owned goes to another person or
+  back to the operator, and restore_person puts it all back. Adding,
+  renaming and removing go through the audit route (target "person").
 - Settings owned by other modules stay with them: similar photos (L4), dive
   gap (C16), duplicate rules (C4), colour label names (C10), storage roots
   (L7), sidecar formats (L5), thumbnail cache (C7). The theme and the other
@@ -207,3 +208,60 @@ def update_person(ctx: RequestContext, person_id: PersonId, name: str) -> Person
     Errors: NOT_FOUND, INVALID_INPUT and CONFLICT as add_person.
     """
     return _people.update_person(ctx, person_id, name)
+
+
+class PersonUse(TypedDict):
+    """What a person owns, shown before they are removed (CC-097)."""
+    person_id: PersonId
+    photos: int                    # photos they own, also those waiting for approval
+    sources: int                   # import sources they own
+    shared_albums: int             # albums shared with them
+
+
+class PersonRemoval(TypedDict):
+    """What remove_person did (CC-097)."""
+    person: Person                 # who was removed, as they were
+    photos_to: PersonId            # who has their photos, sources and saved views now
+    photos_moved: int
+    sources_moved: int
+    change_id: int                 # the ChangeLog row restore_person reads
+
+
+@contract
+def get_person_use(ctx: RequestContext, person_id: PersonId) -> PersonUse:
+    """How many photos and import sources a person owns, and how many albums are shared with them.
+
+    Why: before removing someone the screen says what happens to their photos (CC-097).
+    Errors: NOT_FOUND.
+    """
+    return _people.get_person_use(ctx, person_id)  # type: ignore[return-value]
+
+
+@contract
+def remove_person(ctx: RequestContext, person_id: PersonId, photos_to: PersonId | None = None) -> PersonRemoval:
+    """Remove someone the archive no longer needs, such as a misspelled extra or a person added by mistake.
+
+    Why: a name nobody uses any more clutters every owner list (CC-097).
+    Outcome: the person is gone. No photo is deleted: their photos, import
+    sources, saved filters and viewer tabs now belong to photos_to, or to the
+    operator when photos_to is null ("no owner": a photo always has an owner,
+    and the operator is the library owner); they leave every album's "who can
+    see it" list. One ChangeLog row (field "removed") keeps it all; each photo's
+    owner change is recorded too.
+    Errors: NOT_FOUND (the person or photos_to), CONFLICT (the operator, the
+    library owner, cannot be removed), INVALID_INPUT (photos_to is the person).
+    """
+    return _people.remove_person(ctx, person_id, photos_to)  # type: ignore[return-value]
+
+
+@contract
+def restore_person(ctx: RequestContext, person_id: PersonId) -> Person:
+    """Put back someone removed (Undo of remove_person, CC-097).
+
+    Outcome: the person with their old ID and name; the photos, sources,
+    saved views and album shares they had come back to them, unless one was
+    given to someone else since.
+    Errors: NOT_FOUND (never removed), CONFLICT (not removed now, or their
+    name has been given to someone since: rename that person first).
+    """
+    return _people.restore_person(ctx, person_id)

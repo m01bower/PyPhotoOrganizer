@@ -3,14 +3,26 @@ suggestions (resumable from its checkpoint) and downloading a map area. Also the
 catch-up that places the camera GPS of photos already in the archive."""
 from __future__ import annotations
 
+import logging
+
 from core.contracts.context import RequestContext
 from core.shared.jobs import JobRunner
+
+_log = logging.getLogger(__name__)
 
 
 def register(runner: JobRunner) -> None:
     from core.places import _areas, _suggest
     runner.register(_suggest.JOB_TYPE, _suggest.run, resumable=True)
     runner.register(_areas.JOB_TYPE, _areas.download)
+    try:
+        from core.places import _positions
+        back = _positions.turn_back_unapproved()
+        if back:
+            _log.warning("%d photos had a place the app worked out with nobody's OK; each is a suggestion again "
+                         "in Location review (nothing was deleted, no file was changed)", len(back))
+    except Exception:  # noqa: BLE001 - start-up goes on; the next start tries again
+        _log.exception("turning places nobody approved back into suggestions failed")
 
 
 def catch_up_camera_positions() -> int | None:
@@ -32,6 +44,7 @@ def catch_up_camera_positions() -> int | None:
     waiting = db.query_one(
         f"SELECT 1 FROM MetadataEvidence e LEFT JOIN ImportStaging s ON s.id = e.staging_id "
         "WHERE e.tag_name = 'GPSLatitude' AND e.tag_group IN ('Composite', 'XMP-exif') "
+        f"AND {_common.OWN_GPS} "
         f"AND {who} IS NOT NULL AND CAST(e.value AS REAL) != 0 AND {_common.LIVE.format(col=who)} "
         f"AND NOT EXISTS (SELECT 1 FROM PhotoGPS g WHERE g.photo_id = {who} "
         "AND (g.status = 'approved' OR g.method = 'camera')) LIMIT 1")

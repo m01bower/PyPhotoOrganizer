@@ -107,6 +107,8 @@ function ruleHold(r: FilterRule): string {
       return r.negate ? "not favourites" : "marked favourite";
     case "red_x":
       return r.negate ? "not marked Red X" : "marked Red X";
+    case "has_place":
+      return r.negate ? "with no place yet" : "with a place";
     case "gps_area":
       return `${not}taken in ${w.value}`;
     default:

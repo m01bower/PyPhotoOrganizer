@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocationGroup, LocationSuggestion, MapArea, MapBubble } from "../api/types";
-import { NoticeArea, NoticeProvider } from "../state/notices";
+import { NoticeArea, NoticeProvider, useNotices } from "../state/notices";
+
+/** Ctrl+Z's undo, as a button (the status line shows its own Undo only when floating). */
+function UndoButton() {
+  const { undo } = useNotices();
+  return <button onClick={() => void undo()}>Test undo</button>;
+}
 import { fakeEngine, photo, type FakeEngine } from "../test/fakeEngine";
 import { LocationReview, around, badge } from "./LocationReview";
 import { photoExtent } from "./MapCanvas";
@@ -416,6 +422,25 @@ describe("location review", () => {
     await waitFor(() =>
       expect(engine.callsTo("places/reject_location_suggestions")).toEqual([{ suggestion_ids: [1] }]),
     );
+  });
+
+  it("says the places are only suggestions, and puts them away with Undo (CC-096)", async () => {
+    engine.on("places/list_location_groups", () => page([group]));
+    engine.on("places/list_location_suggestions", () => page([sugg(1, 43.3)]));
+    engine.on("places/set_places_not_needed", () => ({ changed: 1, failed: [] }));
+    render(
+      <NoticeProvider>
+        <UndoButton />
+        <LocationReview onBack={() => undefined} onClose={() => undefined} />
+      </NoticeProvider>,
+    );
+    await screen.findByLabelText("IMG_1001.jpg");
+    expect(screen.getByText(/only suggestions\. Nothing is saved until you accept it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "I don't need places for these" }));
+    await waitFor(() => expect(engine.callsTo("places/set_places_not_needed")).toEqual([{ photo_ids: [sugg(1, 43.3).photo.photo_id], not_needed: true }]));
+    fireEvent.click(screen.getByRole("button", { name: "Test undo" }));
+    await waitFor(() => expect(engine.callsTo("places/set_places_not_needed")).toHaveLength(2));
+    expect(engine.callsTo("places/set_places_not_needed")[1]).toEqual({ photo_ids: [sugg(1, 43.3).photo.photo_id], not_needed: false });
   });
 
   it("words badges and the area around the suggestions", () => {

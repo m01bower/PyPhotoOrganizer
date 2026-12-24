@@ -143,6 +143,17 @@ def test_similar_photos_keep_their_own_date(engine, ctx, tmp_path):
     assert [f["code"] for f in p["failed"]] == ["INVALID_INPUT"]
 
 
+def test_a_similar_photo_never_gives_its_place_to_another(engine, ctx, tmp_path):
+    """CC-096: a similar photo is another photo; its place is not filled in by itself (Location review may suggest it)."""
+    archive, _ = _data.roots(tmp_path)
+    a = _data.archived(tmp_path, archive, "A.jpg", taken="2019-06-14T10:00:00")
+    b = _data.archived(tmp_path, archive, "B.jpg", taken="2019-06-14T10:00:04", caption="Lake", gps=(36.7, -3.8))
+    gid = _data.duplicate_group([a, b], bits=9, kind="similar")
+    for kept in ([a], [a, b]):
+        v = merge.get_merge_view(ctx, "similar_group", gid, kept)
+        assert "place" not in [f["field"] for f in v["filled_in"]]
+
+
 def test_settle_duplicates_is_one_job_with_one_undo(engine, ctx, tmp_path):
     archive, _ = _data.roots(tmp_path)
     easy = []

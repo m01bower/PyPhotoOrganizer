@@ -138,3 +138,52 @@ def test_screen_choices_are_each_devices_own_on_a_server(impl, ctx):
     with pytest.raises(ServiceError) as e:
         settings.update_screen_choices(RequestContext.new("web"), {"pyphoto.theme": "dark"})
     assert e.value.code is ErrorCode.NOT_AVAILABLE
+
+
+# --- Removing someone (CC-097) ------------------------------------------------------------------
+
+def test_removing_someone_gives_their_photos_to_the_library_owner_and_undo_puts_them_back(impl, ctx):
+    use = settings.get_person_use(ctx, 2)
+    assert use["person_id"] == 2 and use["photos"] >= 0
+    out = settings.remove_person(ctx, 2)
+    assert out["person"]["name"] == "Anna" and out["photos_to"] == 1 and out["photos_moved"] == use["photos"]
+    assert [p["name"] for p in settings.list_people(ctx)] == ["Me"]
+    assert settings.get_person_use(ctx, 1)["photos"] >= use["photos"]
+    back = settings.restore_person(ctx, 2)
+    assert back["person_id"] == 2 and back["name"] == "Anna"
+    assert settings.get_person_use(ctx, 2)["photos"] == use["photos"]
+
+
+def test_removing_someone_can_give_their_photos_to_another_person(impl, ctx):
+    ben = settings.add_person(ctx, "Ben")
+    before = settings.get_person_use(ctx, 2)["photos"]
+    assert settings.remove_person(ctx, 2, ben["person_id"])["photos_to"] == ben["person_id"]
+    assert settings.get_person_use(ctx, ben["person_id"])["photos"] == before
+
+
+def test_a_person_added_by_mistake_is_simply_removed(impl, ctx):
+    extra = settings.add_person(ctx, "Anan")          # added in Set owner, then setting the owner failed
+    assert settings.remove_person(ctx, extra["person_id"])["photos_moved"] == 0
+    assert "Anan" not in [p["name"] for p in settings.list_people(ctx)]
+
+
+def test_the_library_owner_is_never_removed(impl, ctx):
+    with pytest.raises(ServiceError) as e:
+        settings.remove_person(ctx, 1)
+    assert e.value.code is ErrorCode.CONFLICT
+    for bad, code in [((999, None), ErrorCode.NOT_FOUND), ((2, 2), ErrorCode.INVALID_INPUT),
+                      ((2, 999), ErrorCode.NOT_FOUND)]:
+        with pytest.raises(ServiceError) as e:
+            settings.remove_person(ctx, *bad)
+        assert e.value.code is code
+    with pytest.raises(ServiceError) as e:
+        settings.restore_person(ctx, 2)               # not removed
+    assert e.value.code is ErrorCode.CONFLICT
+
+
+def test_undo_refuses_when_the_name_is_taken_since(impl, ctx):
+    settings.remove_person(ctx, 2)
+    settings.add_person(ctx, "anna")
+    with pytest.raises(ServiceError) as e:
+        settings.restore_person(ctx, 2)
+    assert e.value.code is ErrorCode.CONFLICT

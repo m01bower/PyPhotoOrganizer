@@ -56,7 +56,8 @@ Keys settled on 15 December 2026: F always means Favourite and the filter window
 
 | Key | What it does |
 |---|---|
-| Arrow keys | Move between photos |
+| Arrow keys | Move between photos in the grid |
+| Left and right arrows | Next or previous photo in the large view (Up and Down do nothing there; 4.0 uses them for stacks) |
 | Click, Ctrl+click, Shift+click | Select one, add one, select a range |
 | Esc | Clear the selection, or go back from the large view |
 | Space, double-click | Open or close the large view |
@@ -216,7 +217,7 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 |---|---|
 | Open | Space, double-click, or right-click and Open large |
 | Go back | Esc or Space |
-| Next or previous | Arrow keys, the side arrows, or the strip of small photos at the bottom |
+| Next or previous | Left and right arrows, the side arrows, or the strip of small photos at the bottom |
 | Zoom | Ctrl + and Ctrl −; Ctrl 0 fits the screen; double-click jumps to 100%; drag to move |
 | Mark | 1–5, F, X |
 | Title | Enter (opens the details with the cursor in the Title) |
@@ -508,6 +509,10 @@ Choices made during design (approved):
 ![Zoomed in, a bubble opened](screens/MapTuscany.jpg)
 
 **Location review:** suggestion groups on the left, the map in the centre with solid pins for known positions and hollow pins for suggestions, a phone track as a dashed line where one was used, thumbnails at the bottom with Has GPS or Estimated, and Accept, Move, Set place…, Reject and Skip. Nothing is placed without the operator, and every accepted position records how it was found.
+
+**Places are only suggestions (CC-096).** The window says so at the top: "These places are only suggestions. Nothing is saved until you accept it, and you do not have to." Only a person's OK or the photo's own camera GPS makes a place real; positions worked out from other photos, tracks, place words or a weakly paired sidecar are suggestions only. **I don't need places for these** puts the ticked photos' suggestions away and stops new ones for them; Undo brings them back. Places the app had approved by itself in an older version come back as suggestions after the upgrade, said once.
+
+**No place yet (CC-096):** a built-in line in the sidebar's Review section, below Location review (when Map and places is on), with its count: every photo without an approved place (a suggestion is not a place). Clicking it lists them in the grid, so the person can find them and decide whether to set places.
 
 ![Location review](screens/MapLocations.jpg)
 

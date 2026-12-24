@@ -605,6 +605,8 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
         return "Not favourite" if neg else "Favourite"
     if k == "red_x":
         return "No red X" if neg else "Red X"
+    if k == "has_place":
+        return "No place yet" if neg else "Has a place"
     if k == "date_level":
         return f"{no}date level {_either(r['levels'])}"
     if k == "review_status":

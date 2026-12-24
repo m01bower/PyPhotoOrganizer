@@ -83,6 +83,8 @@ RuleKind = Literal[
     "colour_label",      # labels
     "favourite",         # no value: "is favourite"; negate for "is not"
     "red_x",             # no value
+    "has_place",         # no value: has an approved place (a person's or the camera's own GPS); negate for
+                         # "No place yet" (CC-096)
     "date_level",        # levels, 1..5
     "date_score",        # number_ranges, 0..100
     "review_status",     # statuses

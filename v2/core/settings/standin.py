@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from core.contracts.context import RequestContext
-from core.contracts.errors import ErrorCode, ServiceError, invalid
+from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.shapes import Feature, Person, PersonId
 from core.db.connection import utc_now
 from core.settings.service import ArchiveSettings, ArchiveSettingsChange, FeatureInfo
@@ -147,6 +147,68 @@ def update_person(ctx: RequestContext, person_id: PersonId, name: str) -> Person
         p = fakes.get_person(person_id)
         p["name"] = _check_name(name, person_id)
         return _person(p)
+
+
+_removed: dict[int, dict[str, Any]] = {}       # person_id -> what remove_person moved (CC-097)
+fakes.on_reset(_removed.clear)
+
+
+def _sources() -> dict[Any, dict[str, Any]]:
+    """The stand-in keeps no import sources of its own; the real module moves them (modules meet only through service)."""
+    return {}
+
+
+def get_person_use(ctx: RequestContext, person_id: PersonId) -> dict[str, Any]:
+    fakes.get_person(person_id)
+    lib = fakes.library()
+    return {"person_id": person_id, "photos": sum(1 for p in lib.photos.values() if p.owner_id == person_id),
+            "sources": sum(1 for s in _sources().values() if s.get("owner_id") == person_id),
+            "shared_albums": sum(1 for a in lib.albums.values() if person_id in a.get("shared_with", []))}
+
+
+def remove_person(ctx: RequestContext, person_id: PersonId, photos_to: PersonId | None = None) -> dict[str, Any]:
+    with fakes.lock():
+        p = fakes.get_person(person_id)
+        if p["is_operator"]:
+            raise ServiceError(ErrorCode.CONFLICT, "the library owner cannot be removed", {"person_id": person_id})
+        lib = fakes.library()
+        to = photos_to if photos_to is not None else next(q["person_id"] for q in lib.people.values() if q["is_operator"])
+        if to == person_id:
+            raise invalid("photos_to", "choose someone else to have their photos")
+        fakes.get_person(to)
+        photos = [ph.photo_id for ph in lib.photos.values() if ph.owner_id == person_id]
+        sources = [k for k, s in _sources().items() if s.get("owner_id") == person_id]
+        for pid in photos:
+            lib.photos[pid].owner_id = to
+        for k in sources:
+            _sources()[k]["owner_id"] = to
+        del lib.people[person_id]
+        _removed[person_id] = {"person": dict(p), "to": to, "photos": photos, "sources": sources}
+        return {"person": _person(p), "photos_to": to, "photos_moved": len(photos), "sources_moved": len(sources),
+                "change_id": len(_removed)}
+
+
+def restore_person(ctx: RequestContext, person_id: PersonId) -> Person:
+    with fakes.lock():
+        lib = fakes.library()
+        if person_id in lib.people:
+            raise ServiceError(ErrorCode.CONFLICT, "that person is not removed", {"person_id": person_id})
+        kept = _removed.pop(person_id, None)
+        if kept is None:
+            raise not_found("person", person_id)
+        try:
+            _check_name(kept["person"]["name"], None)
+        except ServiceError:
+            _removed[person_id] = kept
+            raise
+        lib.people[person_id] = kept["person"]
+        for pid in kept["photos"]:
+            if pid in lib.photos and lib.photos[pid].owner_id == kept["to"]:
+                lib.photos[pid].owner_id = person_id
+        for k in kept["sources"]:
+            if k in _sources() and _sources()[k].get("owner_id") == kept["to"]:
+                _sources()[k]["owner_id"] = person_id
+        return _person(lib.people[person_id])
 
 
 def get_key_bindings(ctx: RequestContext) -> dict[str, str]:

@@ -76,7 +76,7 @@ export type RevisionReason = "check_in" | "apply_rotations" | "replace_copy" | "
 export type RootKind = "archive" | "video" | "prior_revision" | "delete_vault" | "album" | "export" | "source" | "backup";
 export type RootStatus = "active" | "full" | "retired";
 export type RotationKind = "quarter_turns" | "straighten";
-export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword" | "album_folder";
+export type RuleKind = "date_window" | "duration" | "holidays" | "years" | "gps_area" | "original_folder" | "rating" | "colour_label" | "favourite" | "red_x" | "has_place" | "date_level" | "date_score" | "review_status" | "issue" | "in_album" | "tag" | "camera" | "import_session" | "text" | "owner" | "photo_ids" | "library" | "date_conflict" | "date_flag" | "folder_reliability" | "folder_photos" | "accepted_by" | "status_keyword" | "album_folder";
 export type SameStep = "exact" | "normal" | "loose";
 export type SessionState = "running" | "paused" | "waiting_for_approval" | "finished" | "failed" | "cancelled" | "interrupted";
 export type SetupKind = "archive" | "video" | "prior_revision" | "delete_vault";
@@ -1757,6 +1757,23 @@ export interface Person {
   created: string;
 }
 
+/** What remove_person did (CC-097). */
+export interface PersonRemoval {
+  person: Person;
+  photos_to: number;
+  photos_moved: number;
+  sources_moved: number;
+  change_id: number;
+}
+
+/** What a person owns, shown before they are removed (CC-097). */
+export interface PersonUse {
+  person_id: number;
+  photos: number;
+  sources: number;
+  shared_albums: number;
+}
+
 /** Why a photo is in an album, for the details panel. */
 export interface PhotoAlbum {
   album_id: number;
@@ -3365,6 +3382,8 @@ export interface ApiFunctions {
   "places/reject_location_suggestions": { params: { suggestion_ids: number[] }; result: BatchResult };
   /** Place photos by hand: drop a group on one spot, choose a saved place, or set the area only. */
   "places/set_photo_place": { params: { photo_ids: number[]; place: NewPlace }; result: BatchResult };
+  /** "I don't need places for these" in location review (CC-096), and its Undo. */
+  "places/set_places_not_needed": { params: { photo_ids: number[]; not_needed?: boolean }; result: BatchResult };
   /** Work out suggested positions for photos with none: the whole archive when photo_ids is None. */
   "places/start_location_suggestions": { params: { photo_ids?: number[] | null }; result: number };
   /** Add an area: download street-level detail for a place to be visited or imported later. */
@@ -3441,10 +3460,16 @@ export interface ApiFunctions {
   "settings/get_features": { params: {  }; result: FeatureInfo[] };
   /** The keys the operator changed in Settings › Keys: screen action name to key (CC-013). */
   "settings/get_key_bindings": { params: {  }; result: Record<string, string> };
+  /** How many photos and import sources a person owns, and how many albums are shared with them. */
+  "settings/get_person_use": { params: { person_id: number }; result: PersonUse };
   /** The choices this computer's screens keep (theme, text size, tool bar, sidebar, folds...). */
   "settings/get_screen_choices": { params: {  }; result: Record<string, string> };
   /** Everyone whose photos the archive keeps: the operator first, then the others by name. */
   "settings/list_people": { params: {  }; result: Person[] };
+  /** Remove someone the archive no longer needs, such as a misspelled extra or a person added by mistake. */
+  "settings/remove_person": { params: { person_id: number; photos_to?: number | null }; result: PersonRemoval };
+  /** Put back someone removed (Undo of remove_person, CC-097). */
+  "settings/restore_person": { params: { person_id: number }; result: Person };
   /** Switch one optional feature on or off. */
   "settings/set_feature": { params: { feature: Feature; on: boolean }; result: FeatureInfo[] };
   /** Replace the changed keys; an empty map puts every key back to its standard (CC-013). */
@@ -3705,6 +3730,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "settings/get_archive_settings",
   "settings/get_features",
   "settings/get_key_bindings",
+  "settings/get_person_use",
   "settings/get_screen_choices",
   "settings/list_people",
   "similar/find_similar",

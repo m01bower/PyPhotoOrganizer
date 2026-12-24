@@ -2651,3 +2651,58 @@ the engine-only `run_set_review_status`. Owners to build:
 - Tests: tests/modules/review/test_date_decided.py::test_a_date_a_person_set_is_never_picked_for_the_spot_check (rate 1,
   so every draw hits; fails without the fix).
 - Status: built, waiting for review.
+
+### CC-096 · No place without a person: worked-out places are only suggestions; No place yet; I don't need places for these
+- Asked by: the operator through the orchestrator, 2026-12-24 ("Do NOT EVER put a place into a photo without human
+  review"). Built by the r14 builder, acting for the architect. No schema change; no new job type.
+- Rule (Spec 3, Map and places; this note updates it): a place (position or place name) becomes the photo's approved
+  place, is used on the map and is written to the file only when a person approves it (Accept, Set place…, a merge they
+  approve between copies of the same photo, a place they edited in a checked-out file) or when it is the photo's own GPS
+  (its file, or a sidecar firmly paired with it: link_strength locked or probable, not stale). Photos before and after,
+  location tracks, place words (fields, keywords, folder words) and many photos of a folder with the same GPS are only
+  suggestions. Suggestions are optional.
+- places: camera GPS from a weak or unpaired, or a stale, sidecar is no longer approved (`_common.OWN_GPS`, used by
+  `record_camera_positions` and the start-up catch-up). Google Takeout JSON GPS (group JSON) was and is never used.
+- merge: a similar photo's place is never filled into another photo by itself (`_view.plan`); a real difference is still
+  offered for the person to choose. Copies of one photo (duplicates, sidecars) still fill a blank place.
+- New contract `places.set_places_not_needed(photo_ids, not_needed=True)`: "I don't need places for these" in Location
+  review puts the photos' open suggestions away (status rejected, reason "Not needed: " + the old reason, values kept) and
+  the job offers them no new one; `not_needed=False` (the screen's Undo) brings them back. Nothing approved, no file write.
+- New filter rule kind `has_place` (no value; negate = "No place yet") and built-in sidebar node `library:no_place`
+  "No place yet" (listed in the library tree when map_places is on; shown in Review under Location review with its count).
+- Upgrade at engine start (`_positions.turn_back_unapproved`, from places' job registration): an approved position with
+  method neighbour, track or place_name that no person approved (no standing ChangeLog `place` row from screen, web,
+  mcp or test with that method) becomes an open suggestion again with its values; reason starts "Was placed without
+  your OK, so it is only a suggestion now."; one ChangeLog row each (field place_suggestion, source job); its waiting
+  gps file write is dropped; no file is written. Camera GPS and person-set or person-accepted positions are never
+  touched. The engine log says how many; Location review says it once in plain words.
+- Screens: Location review header words, the "I don't need places for these" button (Undo), the once-only notice; the
+  sidebar's "No place yet" line; the rule's words in the filter line and editor (Place: set / none yet).
+- Spec 7 (docs/v2/Spec 7 - Screen design.md, Map and location review): two paragraphs added.
+- Tests: tests/modules/places/test_no_place_without_a_person.py, tests/modules/filters/test_no_place_yet.py,
+  tests/modules/merge/test_merge_actions.py::test_a_similar_photo_never_gives_its_place_to_another; Vitest map.test.tsx
+  (CC-096), sidebarOrder.test.tsx (No place yet).
+- Not done: a weakly paired sidecar's GPS is left out rather than offered as a suggestion (the method list has no
+  sidecar kind; adding one needs a PhotoGPS table rebuild). A derived place an older version already wrote into a file
+  stays in that file (nothing is written for the upgrade); if that file is imported again its GPS would read as the
+  file's own.
+
+### CC-097 · Remove a person, with Undo; Left and Right only move between photos in the large view
+- Asked by: the owner, 2026-12-24 ("add Edit and Remove person"; "why would you not use left right"). Built by the r15
+  builder, acting for the architect. No schema change; no new job type.
+- settings: new `get_person_use(person_id)` → `PersonUse` {photos, sources, shared_albums}; new
+  `remove_person(person_id, photos_to?)` → `PersonRemoval`; new `restore_person(person_id)` → `Person` (its Undo).
+  Removing never deletes a photo. Their photos, import sources, saved filters and viewer tabs go to `photos_to`, or to
+  the operator when it is null ("no owner": owner_id cannot be empty, and the operator is whom an unowned photo
+  belongs to). They leave every album's shared_with list. The operator is never removed (CONFLICT). One ChangeLog row
+  (target person, field "removed", old value = everything moved) plus each photo's owner_id change; restore reads the
+  newest such row and gives back only what still sits where it was moved. Restoring refuses (CONFLICT) when the name
+  has been taken since. Rename was already `update_person`; the People window now offers Undo for it.
+- Not changed: a smart album's "whose photos" rule naming a removed person keeps the ID (it then matches nothing; it
+  matches again after Undo).
+- Screens: Settings › People has Rename and Remove for each person but you; Remove asks twice when they own photos and
+  lets you choose who gets them. Large view: Up and Down no longer move between photos (kept free for opening and
+  closing stacks in 4.0).
+- Tests: tests/contracts/test_settings.py (removing someone ×5), tests/modules/settings/test_settings.py (audit row and
+  album shares), screens people.test.tsx, LargeView test.
+- Status: built, waiting for review.

@@ -179,8 +179,11 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
       }
       else if (ctrl) handled = false;
       else if (e.key === "Escape" || e.key === " ") onClose(current);
-      else if (e.key === "ArrowRight" || e.key === "ArrowDown") go(1);
-      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") go(-1);
+      else if (e.key === "ArrowRight") go(1);
+      else if (e.key === "ArrowLeft") go(-1);
+      // Up and Down do nothing here (CC-097): kept for opening and closing a stack in 4.0. Taken, so the list behind
+      // the large view does not move either.
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") { /* nothing yet */ }
       else if (e.key === "Home") go(-ids.length);
       else if (e.key === "End") go(ids.length);
       else if (/^[0-5]$/.test(e.key)) void marks.setRating(one, Number(e.key));

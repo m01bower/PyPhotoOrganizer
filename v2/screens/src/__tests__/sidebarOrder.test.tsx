@@ -53,6 +53,7 @@ function reviewLists() {
             { node_ref: "library:all", label: "All photos", count: 6, has_children: false },
             { node_ref: "library:recent", label: "Recent imports", count: 2, has_children: true },
             { node_ref: "library:undated", label: "Undated", count: 1, has_children: false },
+            { node_ref: "library:no_place", label: "No place yet", count: 4, has_children: false },
           ]),
   );
 }
@@ -175,13 +176,23 @@ describe("Review", () => {
     expect(at("Places disagree")).toBeLessThan(at("Duplicates"));
     expect(at("Duplicates")).toBeLessThan(at("Similar photos"));
     expect(at("Similar photos")).toBeLessThan(at("Location review"));
-    expect(at("Location review")).toBeLessThan(at("Trash"));
+    expect(at("Location review")).toBeLessThan(at("No place yet"));
+    expect(at("No place yet")).toBeLessThan(at("Trash"));
+    expect(line("No place yet")).toHaveTextContent("4"); // CC-096: photos without an approved place
     expect(labels().filter((l) => l === "Duplicates")).toHaveLength(1); // not repeated under Needs review
     expect(line("Needs review")).toHaveTextContent("11"); // the date levels' photos
     expect(line("Duplicates")).toHaveTextContent("8");
     expect(line("Similar photos")).toHaveTextContent("3");
     expect(line("Trash")).toHaveTextContent("3"); // both sections of the Trash window: 2 marked, 1 in the vault
     expect(heading("Review").parentElement?.querySelector(".box-summary")).toHaveTextContent("11");
+  });
+
+  it("No place yet lists the photos without a place in the grid (CC-096)", async () => {
+    reviewLists();
+    await start();
+    await waitFor(() => expect(line("No place yet")).toBeInTheDocument());
+    fireEvent.click(line("No place yet"));
+    await waitFor(() => expect(engine.callsTo("filters/get_node_filter")).toContainEqual({ node_ref: "library:no_place" }));
   });
 
   it("each line opens its screen (the sidebar is the Review screens' home)", async () => {
@@ -255,6 +266,7 @@ describe("features switched off", () => {
     await waitFor(() => expect(line("Duplicates")).toBeInTheDocument());
     expect(within(sidebar()).queryByRole("button", { name: /^Similar photos/ })).toBeNull();
     expect(within(sidebar()).queryByRole("button", { name: /^Location review/ })).toBeNull();
+    expect(within(sidebar()).queryByRole("button", { name: /^No place yet/ })).toBeNull();
     expect(within(sidebar()).queryByRole("button", { name: /^Places disagree/ })).toBeNull();
     expect(sidebarSections((f) => !["tags", "ratings_labels"].includes(f))).toEqual(["Pinned", "Folders", "Albums", "Review", "Original folders"]);
   });

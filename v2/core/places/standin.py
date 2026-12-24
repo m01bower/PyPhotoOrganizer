@@ -402,6 +402,27 @@ def reject_location_suggestions(ctx: RequestContext, suggestion_ids: list[int]) 
     return _decide([(sid, None) for sid in dict.fromkeys(suggestion_ids)], reject)
 
 
+def set_places_not_needed(ctx: RequestContext, photo_ids: list[PhotoId], not_needed: bool = True) -> BatchResult:
+    _on()
+    _check_ids(photo_ids)
+    if not isinstance(not_needed, bool):
+        raise invalid("not_needed", "must be true or false")
+    changed, failed = 0, []
+    with fakes.lock():
+        for pid in dict.fromkeys(photo_ids):
+            if pid not in fakes.library().photos:
+                failed.append(Failure(id=pid, code=str(ErrorCode.NOT_FOUND), reason=f"photo {pid} was not found"))
+                continue
+            if not not_needed and pid in _state["positions"]:
+                continue
+            frm, to = ("suggested", "not_needed") if not_needed else ("not_needed", "suggested")
+            mine = [s for s in _state["suggestions"].values() if s["photo_id"] == pid and s["status"] == frm]
+            for s in mine:
+                s["status"] = to
+            changed += bool(mine)
+    return {"changed": changed, "failed": failed}
+
+
 # -- tracks ----------------------------------------------------------------
 def _utc(value: str) -> str:
     t = datetime.fromisoformat(value.replace("Z", "+00:00"))

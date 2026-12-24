@@ -12,7 +12,7 @@
  */
 import {
   Calendar, CalendarX2, Check, ChevronDown, ChevronRight, ClipboardCheck, Copy, Download, Filter, Folder, Images, Info, Lock,
-  MapPin, Palette, Plus, Square, Star, Tag, Trash2, Upload, Waves, X,
+  MapPin, MapPinOff, Palette, Plus, Square, Star, Tag, Trash2, Upload, Waves, X,
 } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { call } from "../api/client";
@@ -236,6 +236,7 @@ async function libraryNodes() {
 /** Every photo, those still in Needs review too (CC-010): the All photos line. */
 const ALL_PHOTOS = { kind: "node", ref: "library:all", label: "All photos" } satisfies Pick;
 const JUST_IMPORTED = { kind: "node", ref: "library:recent", label: "Just imported" } satisfies Pick;
+const NO_PLACE = { kind: "node", ref: "library:no_place", label: "No place yet" } satisfies Pick;
 
 /**
  * The Needs review lists as the boards show them: the four date levels first, with their numbered
@@ -341,6 +342,12 @@ const reviewLoader =
     }
     if (on("map_places")) {
       items.push({ id: "review:location", label: "Location review", hasChildren: false, icon: <MapPin size={ICON} aria-hidden="true" />, run: menu("review.location"), opens: true });
+      // CC-096: every photo without an approved place (a suggestion is not a place), to find them and decide.
+      const noPlace = library.find((n) => n.node_ref === NO_PLACE.ref);
+      items.push({
+        id: NO_PLACE.ref, label: NO_PLACE.label, count: noPlace?.count, hasChildren: false, icon: <MapPinOff size={ICON} aria-hidden="true" />,
+        pick: NO_PLACE,
+      });
     }
     items.push({ id: "review:trash", label: "Trash", count: trashTotal(trash), hasChildren: true, foldId: "side.review.trash", icon: <Trash2 size={ICON} aria-hidden="true" />, note: trashWords(trash) });
     return items;

@@ -23,7 +23,8 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
   {
     group: "Moving around",
     items: [
-      { keys: "Arrow keys", words: "Next or previous photo" },
+      { keys: "Arrow keys", words: "Move between photos in the grid" },
+      { keys: "Left and right arrows", words: "Next or previous photo in the large view" },
       { keys: "Click, Ctrl+click, Shift+click", words: "Select one, add one, select a range" },
       { keys: "Space, double-click", words: "Large view, and back" },
       { keys: "Hold Space, or press and hold", words: "A Live Photo moves while you hold it" },

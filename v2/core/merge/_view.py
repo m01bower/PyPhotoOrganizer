@@ -124,6 +124,8 @@ def plan(t: Target, det: dict[int, dict[str, Any]], kept: list[int], rules: dict
             fill_only = len(kept) > 1 or (similar and f in _fields.SIMILAR_OWN)
             out = _fields.resolve(f, (f"photo:{k}", base.get(f)), [(s, d.get(f)) for s, d in sources],
                                   dup_rules, fill_only)
+            if out.kind == "fill" and f == "place" and similar:
+                continue     # CC-096: a similar photo is another photo; its place is never given to this one by itself
             if out.kind == "fill":
                 fills.append({"photo_id": k, "field": f, "value": out.value, "source": out.source, "rule": out.rule})
             elif out.kind == "diff":

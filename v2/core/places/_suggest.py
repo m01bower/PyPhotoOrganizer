@@ -111,8 +111,9 @@ def _targets(ids: list[int] | None) -> list[int]:
     scope = " AND p.photo_id IN (SELECT value FROM json_each(?))" if ids is not None else ""
     return [r[0] for r in runtime.db().query(
         f"SELECT p.photo_id FROM PhotoIds p WHERE {_common.LIVE.format(col='p.photo_id')} AND NOT EXISTS "
-        f"(SELECT 1 FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND g.status = 'approved'){scope} "
-        "ORDER BY p.photo_id", [json.dumps(ids)] if ids is not None else [])]
+        f"(SELECT 1 FROM PhotoGPS g WHERE g.photo_id = p.photo_id AND (g.status = 'approved' OR "
+        f"(g.status = 'rejected' AND substr(g.reason, 1, {len(_positions.NOT_NEEDED)}) = '{_positions.NOT_NEEDED}')))"
+        f"{scope} ORDER BY p.photo_id", [json.dumps(ids)] if ids is not None else [])]
 
 
 def _local(value: str | None) -> datetime | None:

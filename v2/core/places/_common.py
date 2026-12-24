@@ -29,6 +29,10 @@ LIVE = ("EXISTS (SELECT 1 FROM PhotoFields f WHERE f.photo_id = {col}) AND NOT "
 # copies are grouped into photos, so their own photo_id stays empty; the staged file's photo_id (set when it
 # was grouped) names the photo. Use with "LEFT JOIN ImportStaging s ON s.id = e.staging_id".
 EVIDENCE_PHOTO = "COALESCE(e.photo_id, s.photo_id)"
+OWN_GPS = ("(e.sidecar_id IS NULL OR EXISTS (SELECT 1 FROM Sidecars sc WHERE sc.id = e.sidecar_id "
+           "AND sc.link_strength IN ('locked', 'probable') AND sc.is_stale = 0))")
+"""CC-096: GPS that is the photo's own: read from its file, or from a sidecar firmly paired with it and not out of
+date. A weakly paired or stale sidecar may be another photo's: its GPS is never approved by itself."""
 POSITION_KEYS = ("latitude", "longitude", "precision", "method", "country", "region", "city", "saved_place_id")
 
 

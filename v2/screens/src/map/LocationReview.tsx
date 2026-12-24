@@ -4,9 +4,11 @@
  * positions, hollow pins for suggestions (drag one to move it before accepting) and a location
  * track as a dashed line; the group's thumbnails at the bottom, each ticked by default.
  * Accept, Move, Set place…, Reject and Skip; keys A or Enter accept, R rejects, N or S skips.
- * Nothing is placed without the operator.
+ * Nothing is placed without the operator: every pin here is only a suggestion, and nothing is saved until a person
+ * accepts it (CC-096). "I don't need places for these" puts the ticked photos' suggestions away (Undo brings them back).
  */
 import { useLibraryVersion } from "../state/changes";
+import { keepChoice, readChoice } from "../state/choices";
 import { MapPin, Search } from "lucide-react";
 import { Marker, type GeoJSONSource, type Map as MlMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +44,12 @@ const METHOD_WORDS: Record<Method, string> = {
   area: "Area only",
   operator: "Set by hand",
 };
+/** CC-096: said at the top of the window. */
+export const SUGGESTION_WORDS = "These places are only suggestions. Nothing is saved until you accept it, and you do not have to.";
+/** The start of a suggestion's reason when the upgrade turned an approved-by-nobody place back (core.places._positions.TURNED_BACK). */
+export const TURNED_BACK = "Was placed without your OK";
+const TURNED_BACK_SEEN = "pyphoto.places.turnedBackSaid";
+
 const RELIABILITY_WORDS: Record<Reliability, string> = { high: "High", area_only: "Area only", none: "None" };
 
 /** The badge on a thumbnail. */
@@ -265,6 +273,33 @@ export function LocationReview({ onBack, onClose }: Props) {
     }
   }, [tickedItems, moved, notify, fail, loadGroups, nothing]);
 
+  // CC-096: said once, the first time a place the upgrade turned back into a suggestion is shown.
+  useEffect(() => {
+    if (!items.some((s) => (s.reason ?? "").startsWith(TURNED_BACK))) return;
+    if (readChoice(TURNED_BACK_SEEN)) return;
+    keepChoice(TURNED_BACK_SEEN, "1");
+    notify("Some places had been set by the app without your OK. They are suggestions again: accept the ones you want. Nothing was deleted and no file was changed.");
+  }, [items, notify]);
+
+  const notNeeded = useCallback(async () => {
+    if (nothing()) return;
+    if (!tickedItems.length) {
+      notify("Tick the photos first.");
+      return;
+    }
+    const ids = [...new Set(tickedItems.map((s) => s.photo.photo_id))];
+    try {
+      const r = await call("places/set_places_not_needed", { photo_ids: ids, not_needed: true });
+      notify(`${r.changed} photos will not be offered places. Nothing was saved to them.`, "done", {
+        label: "Undo",
+        run: () => call("places/set_places_not_needed", { photo_ids: ids, not_needed: false }).then(() => void loadGroups()),
+      });
+      await loadGroups();
+    } catch (e) {
+      fail(e, "The suggestions could not be put away");
+    }
+  }, [tickedItems, notify, fail, loadGroups, nothing]);
+
   const reject = useCallback(async () => {
     if (nothing()) return;
     if (!tickedItems.length) {
@@ -305,6 +340,7 @@ export function LocationReview({ onBack, onClose }: Props) {
           <MapPin size={15} aria-hidden /> Location review
         </strong>
         <span className="muted">{groups ? `${groups.length} groups left` : "Loading…"}</span>
+        <span className="muted review-says">{SUGGESTION_WORDS}</span>
         <span className="spacer" />
         <button className="btn" onClick={onBack}>
           Map
@@ -437,6 +473,9 @@ export function LocationReview({ onBack, onClose }: Props) {
           <footer className="review-foot">
             <span className="muted">{tickedItems.length} photos ticked · Enter accepts, S skips</span>
             <span className="spacer" />
+            <button className="btn" onClick={() => void notNeeded()} title="No places for the ticked photos; Undo brings the suggestions back">
+              I don't need places for these
+            </button>
             <button className="btn" onClick={() => void reject()}>
               Reject
             </button>

@@ -181,6 +181,88 @@ def reject(ctx: RequestContext, suggestion_ids: Any) -> BatchResult:
     return _decide([(sid, None) for sid in ids], act)[0]
 
 
+# -- "I don't need places for these" (CC-096) ---------------------------------------------
+NOT_NEEDED = "Not needed: "
+"""The reason of a suggestion a person put away; what follows is the suggestion's own reason, given back on Undo."""
+
+
+def set_not_needed(ctx: RequestContext, photo_ids: Any, not_needed: Any = True) -> BatchResult:
+    ids = _common.check_ids(photo_ids)
+    if not isinstance(not_needed, bool):
+        raise invalid("not_needed", "must be true or false")
+    failed: list[Failure] = []
+    changed: list[int] = []
+
+    def write(conn: sqlite3.Connection) -> None:
+        live = _common.live_photos(conn, ids)
+        for pid in dict.fromkeys(ids):
+            if pid not in live:
+                failed.append(_common.failure(pid, ErrorCode.NOT_FOUND, f"photo {pid} was not found"))
+                continue
+            if not_needed:
+                rows = conn.execute("SELECT * FROM PhotoGPS WHERE photo_id = ? AND status = 'suggested'",
+                                    (pid,)).fetchall()
+                for r in rows:
+                    conn.execute("UPDATE PhotoGPS SET status = 'rejected', reason = ? WHERE id = ?",
+                                 (NOT_NEEDED + (r["reason"] or ""), r["id"]))
+                    record_change(ctx, conn, "photo", pid, "place_suggestion", suggestion_of(r),
+                                  {**suggestion_of(r), "status": "rejected", "reason": NOT_NEEDED + (r["reason"] or "")})
+            else:
+                if _approved(conn, pid) is not None:
+                    continue
+                rows = conn.execute("SELECT * FROM PhotoGPS WHERE photo_id = ? AND status = 'rejected' AND "
+                                    "substr(reason, 1, ?) = ?", (pid, len(NOT_NEEDED), NOT_NEEDED)).fetchall()
+                for r in rows:
+                    back = r["reason"][len(NOT_NEEDED):] or None
+                    conn.execute("UPDATE PhotoGPS SET status = 'suggested', reason = ? WHERE id = ?", (back, r["id"]))
+                    record_change(ctx, conn, "photo", pid, "place_suggestion", suggestion_of(r),
+                                  {**suggestion_of(r), "status": "suggested", "reason": back})
+            if rows:
+                changed.append(pid)
+    runtime.db().write(write)
+    return {"changed": len(changed), "failed": failed}
+
+
+# -- the upgrade: worked-out places nobody approved go back to suggestions (CC-096) ---------
+DERIVED = ("neighbour", "track", "place_name")
+PERSON_SOURCES = ("screen", "web", "mcp", "test")
+TURNED_BACK = "Was placed without your OK, so it is only a suggestion now. "
+"""The start of the reason of a place the upgrade turned back; the screens say it once."""
+
+
+def turn_back_unapproved() -> list[int]:
+    """At engine start: an approved position the app worked out (from photos before and after, a
+    location track or place words) that no person approved becomes an open suggestion again, with
+    its values kept. Camera GPS and positions a person set or accepted are never touched; no file
+    is written, and a waiting write of its position is dropped. One ChangeLog row per photo
+    (field place_suggestion, source job). Returns the photo IDs."""
+    db = runtime.db()
+    marks = ",".join("?" * len(PERSON_SOURCES))
+    rows = db.query(
+        f"SELECT g.* FROM PhotoGPS g WHERE g.status = 'approved' AND g.method IN ({','.join('?' * len(DERIVED))}) "
+        "AND NOT EXISTS (SELECT 1 FROM ChangeLog l WHERE l.target_type = 'photo' "
+        "AND l.target_id = CAST(g.photo_id AS TEXT) AND l.field = 'place' AND l.undoes_change_id IS NULL "
+        f"AND l.source IN ({marks}) AND json_extract(l.new_value, '$.method') = g.method) ORDER BY g.photo_id",
+        (*DERIVED, *PERSON_SOURCES))
+    if not rows:
+        return []
+    ctx = RequestContext.new("job")
+
+    def write(conn: sqlite3.Connection) -> list[int]:
+        done = []
+        for r in rows:
+            reason = TURNED_BACK + (r["reason"] or "")
+            if not conn.execute("UPDATE PhotoGPS SET status = 'suggested', reason = ? WHERE id = ? AND status = "
+                                "'approved'", (reason, r["id"])).rowcount:
+                continue
+            conn.execute("DELETE FROM PendingFileWrites WHERE photo_id = ? AND field = 'gps'", (r["photo_id"],))
+            record_change(ctx, conn, "photo", r["photo_id"], "place_suggestion", {**suggestion_of(r)},
+                          {**suggestion_of(r), "status": "suggested", "reason": reason})
+            done.append(r["photo_id"])
+        return done
+    return db.write(write)
+
+
 # -- camera GPS ------------------------------------------------------------
 def _gps_time(value: str | None) -> str | None:
     """ExifTool's '2019:06:14 08:00:00Z' as ISO 8601 UTC."""
@@ -208,7 +290,7 @@ def record_camera_positions(ctx: RequestContext, photo_ids: list[int] | None,
         f"SELECT {who} AS photo_id, e.origin, e.tag_group, e.tag_name, e.value, e.id, e.staging_id, e.sidecar_id, "
         "IFNULL(s.is_kept, 0) AS kept FROM MetadataEvidence e LEFT JOIN ImportStaging s ON s.id = e.staging_id WHERE "
         "e.tag_name IN ('GPSLatitude', 'GPSLongitude', 'GPSDateTime', 'GPSAltitude') AND e.tag_group IN "
-        f"('Composite', 'XMP-exif') AND {who} IS NOT NULL{scope} AND NOT EXISTS (SELECT 1 FROM PhotoGPS g "
+        f"('Composite', 'XMP-exif') AND {_common.OWN_GPS} AND {who} IS NOT NULL{scope} AND NOT EXISTS (SELECT 1 FROM PhotoGPS g "
         f"WHERE g.photo_id = {who} AND (g.status = 'approved' OR g.method = 'camera')) ORDER BY e.id", params)
     # One set of tags per file or sidecar read (copies of one photo each have their own), so a latitude
     # from one copy is never paired with another copy's longitude.

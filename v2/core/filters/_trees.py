@@ -25,6 +25,8 @@ RECENT_IMPORTS = 5
 """Recent imports: the newest import sessions."""
 PREFIX = {"library": "library:", "needs_review": "filter:", "archive_folders": "date:", "places": "place:",
           "original_folders": "folder:", "import_sessions": "session:"}
+NO_PLACE = "No place yet"
+"""CC-096: the built-in list of photos without an approved place (a suggestion is not a place)."""
 RATINGS_PREFIXES = ("rating:", "colour:", "flag:")
 
 
@@ -79,6 +81,8 @@ def list_tree_nodes(ctx: RequestContext, tree: TreeName, parent_ref: str | None,
             rows = [_node("library:all", "All photos", _count_of(ctx, "library:all"), False),
                     _node("library:recent", "Recent imports", _count_of(ctx, "library:recent"), True),
                     _node("library:undated", "Undated", _count_of(ctx, "library:undated"), False)]
+            if feature_on("map_places"):     # CC-096: photos without an approved place (suggestions do not count)
+                rows.append(_node("library:no_place", NO_PLACE, _count_of(ctx, "library:no_place"), False))
         elif parent_ref == "library:recent":
             rows = _sessions(recent_sessions())
         else:
@@ -216,9 +220,11 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
     if not isinstance(node_ref, str) or ":" not in node_ref:
         raise invalid("node_ref", "not a sidebar node")
     kind, _, value = node_ref.partition(":")
-    if kind == "library" and value in ("all", "recent", "undated"):
+    if kind == "library" and value in ("all", "recent", "undated", "no_place"):
         if value == "undated":
             return make_filter(rule("issue", issues=["no_date"]), include_in_review=True)
+        if value == "no_place":
+            return make_filter({**rule("has_place"), "negate": True}, include_in_review=True)  # type: ignore[arg-type]
         if value == "recent":
             sessions = recent_sessions()
             if not sessions:

@@ -601,6 +601,8 @@ class _Eval:
             return p.favourite
         if k == "red_x":
             return p.red_x
+        if k == "has_place":
+            return p.latlon is not None or p.place is not None
         if k == "date_level":
             return _level(p) in r["levels"]
         if k == "review_status":
@@ -950,6 +952,8 @@ def _describe_rule(r: dict[str, Any]) -> str:
         return "Not favourite" if neg else "Favourite"
     if k == "red_x":
         return "No red X" if neg else "Red X"
+    if k == "has_place":
+        return "No place yet" if neg else "Has a place"
     if k == "gps_area" and r["area"]["shape"] == "place":
         return f"{no}in {r['area']['place_name']}"
     if k in ("issue", "date_flag"):
@@ -1175,9 +1179,11 @@ def get_node_filter(ctx: RequestContext, node_ref: str) -> Filter:
     if not isinstance(node_ref, str) or ":" not in node_ref:
         raise invalid("node_ref", "not a sidebar node")
     kind, _, value = node_ref.partition(":")
-    if kind == "library" and value in ("all", "recent", "undated"):
+    if kind == "library" and value in ("all", "recent", "undated", "no_place"):
         if value == "undated":
             return _filter(_rule("issue", issues=["no_date"]), include_in_review=True)
+        if value == "no_place":     # CC-096
+            return _filter({**_rule("has_place"), "negate": True}, include_in_review=True)
         if value == "recent":
             return _filter(_rule("import_session", session_ids=sorted(SESSIONS.values())[-2:]), include_in_review=True)  # CC-015
         return _filter(include_in_review=True)   # All photos: those still in Needs review too (CC-010)
