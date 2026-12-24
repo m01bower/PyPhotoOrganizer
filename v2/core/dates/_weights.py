@@ -19,10 +19,12 @@ from core.dates.service import ScoreWeights
 from core.shared import audit_route
 from core.shared.runtime import db as runtime_db
 
-RULES_VERSION = 3
+RULES_VERSION = 4
 """The version of the scoring rules; every DateEvidence and FolderReliability row carries it. Photos still
 waiting in Needs review that were scored under an older version are scored again at engine start.
-2: the photo's own dates agree (CC-066). 3: doubts lower the score; a person's date saved in the file (CC-081)."""
+2: the photo's own dates agree (CC-066). 3: doubts lower the score; a person's date saved in the file (CC-081).
+4: the same clock time on 12 or more files in a folder is a stamped time on one day too; photos accepted
+without a person under older rules are checked again once (CC-094)."""
 
 STANDARD_NAME = "Standard"
 

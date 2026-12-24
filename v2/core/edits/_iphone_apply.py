@@ -115,12 +115,19 @@ def _render(rows: list[sqlite3.Row]) -> tuple[Image.Image, str] | None:
     return None
 
 
+def _edited_version_shown(conn: sqlite3.Connection, pid: int) -> bool:
+    """The photo's file is its edited picture (CC-093): the iPhone's edits are in its pixels already."""
+    return conn.execute("SELECT 1 FROM UniquePhotos u WHERE u.photo_id = ? AND u.revision_reason = 'edited_version' "
+                        "AND NOT EXISTS (SELECT 1 FROM UniquePhotos n WHERE n.revised_photo = u.file_hash)",
+                        (pid,)).fetchone() is not None
+
+
 def read(conn: sqlite3.Connection, pid: int) -> Reading | None:
     """What the photo's iPhone sidecars say (decoding the record, else comparing the edited copy);
     None when it has none, or nothing in them could be read (then nothing changes, and a later run,
     with the edited copy's disk connected, tries again)."""
     rows = _rows(conn, pid)
-    if not rows:
+    if not rows or _edited_version_shown(conn, pid):
         return None
     row = _store.photo(conn, pid)
     if row is None or row["media_kind"] == "video":

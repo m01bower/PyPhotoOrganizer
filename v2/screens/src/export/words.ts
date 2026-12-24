@@ -16,12 +16,12 @@ export const SIDECAR_WORDS: Record<SidecarAction["action"], string> = {
 };
 
 export const FORMAT_WORDS: Record<string, string> = {
-  xmp: "Standard notes file, .xmp (Lightroom, Bridge, darktable, digiKam, Mylio)",
-  aae: "Apple .AAE",
-  dop: "DxO .dop",
-  cos: "Capture One .cos",
-  on1: "ON1 .on1",
-  pp3: "RawTherapee .pp3",
+  xmp: "Notes file beside each photo, for other programs (Lightroom, Bridge, darktable, digiKam, Mylio)",
+  aae: "Notes file for Apple Photos",
+  dop: "Notes file for DxO PhotoLab",
+  cos: "Notes file for Capture One",
+  on1: "Notes file for ON1",
+  pp3: "Notes file for RawTherapee",
 };
 export const FORMATS = Object.keys(FORMAT_WORDS);
 

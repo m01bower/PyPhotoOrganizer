@@ -81,7 +81,7 @@ from core.shared.runtime import contract
 from core.utilities import _schedules, _utilities
 
 UtilityGroup = Literal["Import", "Archive maintenance", "Dates and places", "Export and backup", "Advanced"]
-UtilityKey = Literal["import", "watched_folders", "import_logs", "check_archive", "find_similar", "rename_archive_files",
+UtilityKey = Literal["import", "watched_folders", "import_logs", "check_archive", "find_edited_versions", "find_similar", "rename_archive_files",
                      "apply_rotations", "rebuild_thumbnails", "purge_audit", "refresh_filter_albums",
                      "write_to_files", "location_suggestions", "backup_database", "refresh_all_exports"]
 

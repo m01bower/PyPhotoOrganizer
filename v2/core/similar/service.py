@@ -70,14 +70,14 @@ class SimilarGroupDetail(SimilarGroup):
 
 class SimilarSettings(TypedDict):
     on_import: bool              # "Find similar photos after import"
-    time_window_seconds: Literal[2, 10, 60]
+    time_window_seconds: Literal[2, 10, 60, 120, 600]
     threshold_bits: int          # 0 to 64: the most bits two hashes may differ by
 
 
 class SimilarSettingsChange(TypedDict, total=False):
     """Any subset of SimilarSettings; keys left out are not changed."""
     on_import: bool
-    time_window_seconds: Literal[2, 10, 60]
+    time_window_seconds: Literal[2, 10, 60, 120, 600]
     threshold_bits: int
 
 

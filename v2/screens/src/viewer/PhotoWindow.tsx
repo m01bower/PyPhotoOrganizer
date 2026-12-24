@@ -22,9 +22,12 @@ export function PhotoWindow({ photoId }: { photoId: number }) {
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [full, setFull] = useState(false);
+  /** The engine said the photo is gone: it is not asked for again (item 9b). */
+  const [gone, setGone] = useState(false);
 
   const version = useLibraryVersion("photos");
   useEffect(() => {
+    if (gone) return;
     let live = true;
     call("filters/get_photo", { photo_id: photoId })
       .then((d) => {
@@ -33,11 +36,18 @@ export function PhotoWindow({ photoId }: { photoId: number }) {
         setProblem(null); // brought back from Trash while this window was open
         document.title = `${d.title || d.summary.file_name} - PyPhotoOrganizer`;
       })
-      .catch((e) => live && setProblem(e instanceof ApiCallError && e.code === "NOT_FOUND" ? "This photo is no longer in the library." : `This photo could not be shown. ${e instanceof ApiCallError ? e.plain : ""}`.trim()));
+      .catch((e) => {
+        if (!live) return;
+        if (e instanceof ApiCallError && e.code === "NOT_FOUND") {
+          setGone(true);
+          setDetail(null);
+          setProblem("This photo is no longer in your library.");
+        } else setProblem(`This photo could not be shown. ${e instanceof ApiCallError ? e.plain : ""}`.trim());
+      });
     return () => {
       live = false;
     };
-  }, [photoId, version]);
+  }, [photoId, version, gone]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -70,7 +80,7 @@ export function PhotoWindow({ photoId }: { photoId: number }) {
               </span>
             )}
             {photo.colour_label && <span className="swatch" title={photo.colour_label} style={{ background: COLOUR_HEX[photo.colour_label] }} />}
-            {photo.red_x && <span className="pw-x">Marked to delete</span>}
+            {photo.red_x && <span className="pw-x">Red X</span>}
           </span>
         )}
         <span className="spacer" />

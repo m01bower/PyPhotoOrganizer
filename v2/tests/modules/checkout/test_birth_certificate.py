@@ -4,8 +4,8 @@ imports of made-up photos.
 - Exported edited, imported again into the same library: filed with its photo as an exported copy, no new photo.
 - Exported original (byte for byte): skipped as an exact copy, no new photo. Changed in another program, it is
   still known: the archive file itself names its photo and this library (CC-084).
-- Edited in another program after export: filed with its photo and offered as a new version; keeping it puts
-  it in as the photo's file by the check-in path and takes the turn drawn into it off the photo.
+- Edited in another program after export: filed with its photo and kept at once as its new version (CC-093,
+  the owner's rule: an edit is a version), by the check-in path, taking the turn drawn into it off the photo.
 - Certificate removed, or from another library: matched as any other file (a new photo here).
 """
 from __future__ import annotations
@@ -142,10 +142,8 @@ def test_an_unedited_photo_exported_and_brightened_elsewhere_is_its_photo(photo,
     assert runtime.jobs().wait(job, timeout=120) == "succeeded"
     row = runtime.db().query_one("SELECT * FROM ImportStaging WHERE source_root_id = ?", (rid,))
     assert (row["photo_id"], row["status"]) == (photo, "NotKept") and _photos() == before
-    assert _kind(ctx, row["id"]) == "edited_elsewhere"
     assert runtime.db().query_one("SELECT COUNT(*) FROM SimilarGroupMembers")[0] == 0
-    assert checkout.approve_new_version(ctx, [row["id"]]) == {"changed": 1, "failed": []}
-    assert _kind(ctx, row["id"]) == "new_version"
+    assert _kind(ctx, row["id"]) == "new_version"                    # kept as its version by the import (CC-093)
 
 
 def test_a_copy_whose_certificate_is_in_its_notes_file_is_its_photo(ctx, tmp_path):
@@ -165,12 +163,12 @@ def test_a_copy_whose_certificate_is_in_its_notes_file_is_its_photo(ctx, tmp_pat
         rows = _import(ctx, tmp_path, "back", changed, side)
         rows = [r for r in rows if r["original_filename"] == copy.name]
         assert [(r["photo_id"], r["status"]) for r in rows] == [(pid, "NotKept")]
-        assert _kind(ctx, rows[0]["id"]) == "edited_elsewhere"
+        assert _kind(ctx, rows[0]["id"]) == "new_version"
     finally:
         runtime.stop_engine()
 
 
-def test_a_copy_edited_elsewhere_is_offered_and_kept_as_a_new_version(photo, ctx, tmp_path):
+def test_a_copy_edited_elsewhere_is_kept_as_a_new_version_by_the_import(photo, ctx, tmp_path):   # CC-093
     edits.update_orientation(ctx, [photo], 1)
     copy = _export(ctx, photo, tmp_path / "out")
     changed = _edit_outside(copy, tmp_path / "IMG_0001_edited.jpg")
@@ -179,8 +177,6 @@ def test_a_copy_edited_elsewhere_is_offered_and_kept_as_a_new_version(photo, ctx
     assert [(r["photo_id"], r["status"]) for r in rows] == [(photo, "NotKept")]
     assert _photos() == before
     fid = rows[0]["id"]
-    assert _kind(ctx, fid) == "edited_elsewhere"
-    assert checkout.approve_new_version(ctx, [fid]) == {"changed": 1, "failed": []}
     new = runtime.db().query_one("SELECT revision_reason FROM UniquePhotos WHERE file_hash = ?",
                                  (rows[0]["file_hash"],))
     assert new["revision_reason"] == "check_in"                     # the check-in revision path

@@ -17,7 +17,6 @@ from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.db.connection import utc_now
 from core.merge import _details, _fields, _steps
 from core.shared import audit_route, runtime
-from core.shared.runtime import NotBuilt
 
 COPY_STATUSES = ("Staged", "NotKept", "Queued", "Approved", "Archived", "Rejected")
 
@@ -75,9 +74,15 @@ def set_kept_copy(ctx: RequestContext, photo_id: int, copy_id: int) -> list[dict
                        (photo_id,))
     if _details.current_revision(db.connection(), photo_id) is not None:
         return _replace_archived_file(ctx, photo_id, old, copy_id)
+    if old is not None and old["status"] == "Queued":
+        # The kept copy waits for approval in the staging area (CC-004 item 19): the archive writer puts the
+        # chosen copy there in its place (CC-094).
+        import core.archive.service as archive
+        archive.run_replace_waiting_file(ctx, photo_id, copy_id)
+        return list_copies(photo_id)
     if old is not None and old["status"] != "Staged":
-        # The kept copy waits for approval in staging (CC-004 item 19, not built here).
-        raise NotBuilt("set_kept_copy for a photo waiting for approval")
+        raise ServiceError(ErrorCode.CONFLICT, "the photo's kept copy can no longer be changed here",
+                           {"photo_id": photo_id})
 
     def write(conn) -> None:  # type: ignore[no-untyped-def]
         now = utc_now()

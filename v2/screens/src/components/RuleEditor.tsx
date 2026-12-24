@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { call } from "../api/client";
-import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS } from "../api/filters";
+import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS, statusWords } from "../api/filters";
 import type { ColourLabel, DateRange, FilterRule, IssueKind, ReviewStatus, RuleKind } from "../api/types";
 import { NEW_PERSON, NewPersonField } from "../people/NewPerson";
 import { usePeople } from "../people/people";
@@ -206,7 +206,7 @@ function Body({ kind, rule, set, isSet }: { kind: RuleKind; rule: FilterRule; se
     case "status_keyword":
       return (
         <>
-          <Pills<string> options={STATUS_KEYWORDS} chosen={rule.words ?? []} onToggle={(w) => set({ words: toggle(rule.words, w) })} />
+          <Pills<string> options={STATUS_KEYWORDS} words={statusWords} chosen={rule.words ?? []} onToggle={(w) => set({ words: toggle(rule.words, w) })} />
           <WordsEditor
             values={(rule.words ?? []).filter((w) => !STATUS_KEYWORDS.includes(w))}
             placeholder="Another keyword, such as Scanned"

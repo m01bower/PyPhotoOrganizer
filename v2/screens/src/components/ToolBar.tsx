@@ -103,7 +103,7 @@ interface Tool {
 
 /** The tools from the one used most to the one used least: when the bar is too narrow for all of them the last
  * ones go behind More, in this order. */
-export const TOOLS_BY_USE = ["Rotate", "Delete mark", "Edit", "Title", "Dates", "Tags", "Add to album", "Quick Fix", "Straighten", "Red-eye", "Underwater fix"];
+export const TOOLS_BY_USE = ["Rotate", "Red X", "Edit", "Title", "Dates", "Tags", "Add to album", "Quick Fix", "Straighten", "Red-eye", "Underwater fix"];
 
 function ToolFace({ t }: { t: Tool }) {
   return (
@@ -133,7 +133,7 @@ export function PhotoToolBar({ ids, actions }: { ids: number[]; actions: ToolBar
     { name: "Tags", Icon: Tag, run: actions.tags, keyHint: "T", tip: "Add or remove tags" },
     { name: "Dates", Icon: CalendarDays, run: actions.dates, keyHint: "D", tip: "Check or correct the date" },
     { name: "Add to album", Icon: FolderPlus, run: actions.addToAlbum, keyHint: "A", tip: "Put the photos in an album" },
-    { name: "Delete mark", Icon: X, run: actions.deleteMark, keyHint: "X", tip: "The red X: mark to delete later, or unmark", className: "tool-delete" },
+    { name: "Red X", Icon: X, run: actions.deleteMark, keyHint: "X", tip: "Red X: delete it later, or take the Red X off", className: "tool-delete" },
   ];
   const tools = every.filter((t) => t.name !== "Tags" || tagsOn);
   const click = useCallback(

@@ -8,7 +8,12 @@ for each live photo with no approved position, offers at most one suggestion, th
   positions are within the distance of each other (core.settings); the spot is their middle
   (high, estimated);
 - place word: the city, region and country fields in the metadata, else a keyword or folder word
-  that names a place in the offline list or among the operator's places (area only).
+  that names a place in the offline list or among the operator's places (area only). A word that
+  names several places ("Salem") is settled by the photo's surroundings, never by size: the place
+  nearest the camera-GPS photos taken within WORD_DAYS of it; else the one place near the library's
+  approved positions or saved places; else the one place in a country the library is in; else
+  nothing (CC-093). An open place-word suggestion that this rule no longer gives is withdrawn when
+  the job runs again; approved positions are never touched.
 Positions set by hand are never anchors. A suggestion the photo was offered before (open or
 rejected: same method and same spot or place) is never offered again.
 Groups for the review window are a day, a method and a reliability.
@@ -38,6 +43,9 @@ BATCH = 200
 CAMERA_MESSAGE = "Placing camera positions"
 SUGGEST_MESSAGE = "Working out suggested positions"
 TRACK_GAP = timedelta(minutes=30)
+WORD_DAYS = timedelta(days=3)       # camera-GPS photos this close in time tell which "Salem" is meant
+WORD_NEAR_M = 500_000               # a place this close to them (or to the library's positions) fits
+WORD_REASONS = ("Keyword '", "Folder word '")
 RELIABILITY_ORDER = {"high": 0, "area_only": 1, "none": 2}
 METHOD_WORDS = {"track": "from a location track", "neighbour": "from photos taken before and after",
                 "place_name": "from place words"}
@@ -139,29 +147,53 @@ class _Suggester:
         self.day_offset: dict[str, timedelta] = {}     # local day -> UTC offset seen on camera GPS times
         self.names: dict[int, str] = {}
         self.tracks = False
+        # the camera-GPS anchors also settle ambiguous place words, so the import step reads them too
+        rows = db.query("SELECT g.photo_id, g.latitude, g.longitude, g.gps_datetime, f.taken_local, "
+                        "f.taken_utc_offset FROM PhotoGPS g JOIN PhotoFields f ON f.photo_id = g.photo_id "
+                        "WHERE g.status = 'approved' AND g.method = 'camera' AND g.latitude IS NOT NULL")
+        self.anchors = sorted((t, r["photo_id"], r["latitude"], r["longitude"]) for r in rows
+                              if (t := _local(r["taken_local"])) is not None)
+        for r in rows:
+            t, gps = _local(r["taken_local"]), r["gps_datetime"]
+            if t is not None and gps:
+                self.day_offset.setdefault(r["taken_local"][:10],
+                                           t - _common.parse_time("gps", gps).replace(tzinfo=None))
         if not words_only:
-            rows = db.query("SELECT g.photo_id, g.latitude, g.longitude, g.gps_datetime, f.taken_local, "
-                            "f.taken_utc_offset FROM PhotoGPS g JOIN PhotoFields f ON f.photo_id = g.photo_id "
-                            "WHERE g.status = 'approved' AND g.method = 'camera' AND g.latitude IS NOT NULL")
-            self.anchors = sorted((t, r["photo_id"], r["latitude"], r["longitude"]) for r in rows
-                                  if (t := _local(r["taken_local"])) is not None)
-            for r in rows:
-                t, gps = _local(r["taken_local"]), r["gps_datetime"]
-                if t is not None and gps:
-                    self.day_offset.setdefault(r["taken_local"][:10],
-                                               t - _common.parse_time("gps", gps).replace(tzinfo=None))
             self.names = {r["photo_id"]: (r["relative_path"] or r["file_name"] or "").replace("\\", "/").rsplit("/", 1)[-1]
                           for r in db.query("SELECT photo_id, relative_path, file_name FROM UniquePhotos "
                                             "WHERE photo_id IS NOT NULL")}
             self.tracks = db.query_one("SELECT 1 FROM TrackPoints LIMIT 1") is not None
         self.times = [a[0] for a in self.anchors]
         self.known: dict[str, tuple[str, str | None, str | None]] = {}
+        # only approved positions count as known: an open (maybe wrong) suggestion must not vouch for itself
         for r in db.query("SELECT DISTINCT country, region, city FROM PhotoGPS WHERE country IS NOT NULL "
-                          "AND status != 'rejected'"):
+                          "AND status = 'approved'"):
             for level, name in (("city", r["city"]), ("region", r["region"]), ("country", r["country"])):
                 if name:
                     self.known.setdefault(name.lower(), (r["country"], r["region"] if level != "country" else None,
                                                          r["city"] if level == "city" else None))
+
+        # where the library is: approved spots (rounded to about 10 km) and saved places; its countries
+        spots = {(round(r[0], 1), round(r[1], 1)) for r in db.query(
+            "SELECT latitude, longitude FROM PhotoGPS WHERE status = 'approved' AND latitude IS NOT NULL")}
+        spots |= {(round(r[0], 1), round(r[1], 1)) for r in db.query("SELECT latitude, longitude FROM SavedPlaces")}
+        self.spots = sorted(spots)
+        self.countries = {r[0] for r in db.query("SELECT DISTINCT country FROM PhotoGPS WHERE status = 'approved' "
+                                                 "AND country IS NOT NULL")}
+
+    def _withdraw(self, conn: sqlite3.Connection, pids: list[int], words: dict[int, Any],
+                  fields: dict[int, Any]) -> dict[int, list[sqlite3.Row]]:
+        """Open keyword/folder-word suggestions the place-word rule no longer gives (a far-off "Salem")."""
+        out: dict[int, list[sqlite3.Row]] = {}
+        for r in _rows(conn, "SELECT * FROM PhotoGPS WHERE photo_id IN ({}) AND status = 'suggested' "
+                             "AND method = 'place_name'", pids):
+            if not (r["reason"] or "").startswith(WORD_REASONS):
+                continue
+            f = fields.get(r["photo_id"])
+            now = self._place_word(*words.get(r["photo_id"], ({}, [])), _local(f["taken_local"]) if f else None)
+            if now is None or (now["country"], now["region"], now["city"]) != (r["country"], r["region"], r["city"]):
+                out.setdefault(r["photo_id"], []).append(r)
+        return out
 
     def offer_batch(self, ctx: RequestContext, pids: list[int]) -> int:
         """Offer each photo its first suggestion not offered before. Returns how many were offered."""
@@ -170,18 +202,23 @@ class _Suggester:
         fields = {r["photo_id"]: r for r in _rows(conn, "SELECT photo_id, taken_local, taken_utc_offset FROM "
                                                         "PhotoFields WHERE photo_id IN ({})", pids)}
         words = self._words(conn, pids)
+        stale = self._withdraw(conn, pids, words, fields)
         ways: dict[int, list[dict[str, Any]]] = {}
         for pid in pids:
             f = fields.get(pid)
             taken = _local(f["taken_local"]) if f else None
-            found = (self._place_word(*words.get(pid, ({}, []))),) if self.words_only else \
-                (self._track(f, taken), self._neighbour(taken), self._place_word(*words.get(pid, ({}, []))))
+            found = (self._place_word(*words.get(pid, ({}, [])), taken),) if self.words_only else \
+                (self._track(f, taken), self._neighbour(taken), self._place_word(*words.get(pid, ({}, [])), taken))
             if any(found):
                 ways[pid] = [w for w in found if w is not None]
-        if not ways:
+        if not ways and not stale:
             return 0
 
         def write(c: sqlite3.Connection) -> int:
+            for pid, rows in stale.items():
+                for old in rows:
+                    if c.execute("DELETE FROM PhotoGPS WHERE id = ? AND status = 'suggested'", (old["id"],)).rowcount:
+                        record_change(ctx, c, "photo", pid, "place_suggestion", _positions.suggestion_of(old), None)
             offered: dict[int, list[sqlite3.Row]] = {}
             for r in _rows(c, "SELECT photo_id, method, latitude, longitude, country, region, city FROM PhotoGPS "
                               "WHERE photo_id IN ({}) AND status IN ('suggested', 'rejected')", list(ways)):
@@ -265,7 +302,8 @@ class _Suggester:
                   f"{int(_common.distance_m(near[2], near[3], (before[2] + after[2]) / 2, (before[3] + after[3]) / 2))} m away")
         return _estimate("neighbour", (before[2] + after[2]) / 2, (before[3] + after[3]) / 2, near[1], reason)
 
-    def _place_word(self, fields: dict[str, str], clues: list[tuple[str, str]]) -> dict[str, Any] | None:
+    def _place_word(self, fields: dict[str, str], clues: list[tuple[str, str]],
+                    taken: datetime | None = None) -> dict[str, Any] | None:
         if fields.get("country"):
             reason = "City, region and country in the metadata: " + ", ".join(
                 v for v in (fields.get("city"), fields.get("region"), fields["country"]) if v)
@@ -274,19 +312,56 @@ class _Suggester:
             phrases = _WORDS.findall(value)
             # the whole value, its runs of words ("San Gimignano"), then each word alone ("Holiday Spain")
             for word in [value, *phrases, *(w for ph in phrases for w in re.split(r"[ '\-]", ph))]:
-                found = self._name(word.strip())
+                found = self._name(word.strip(), taken)
                 if found is not None:
                     what = "Keyword" if kind == "keyword" else "Folder word"
-                    return _area(*found, f"{what} '{word.strip()}'")
+                    return _area(*found[0], f"{what} '{word.strip()}'{found[1]}")
         return None
 
-    def _name(self, word: str) -> tuple[str, str | None, str | None] | None:
+    def _name(self, word: str, taken: datetime | None = None) -> tuple[tuple[str, str | None, str | None], str] | None:
+        """The place a word names and a note on how it was chosen, or None when it is unclear."""
         if len(word) < 3:
             return None
-        p = _names.named(word, set(self.known))
-        if p is not None:
-            return p.country, p.region, p.city
-        return self.known.get(word.lower())
+        found = _names.candidates(word, set(self.known))
+        if not found:
+            k = self.known.get(word.lower())
+            return (k, "") if k else None
+        p, note = self._pick(found, taken)
+        if p is None:
+            return None
+        return (p.country, p.region, p.city), note
+
+    def _pick(self, found: list[Any], taken: datetime | None) -> tuple[Any, str]:
+        near = self._near_in_time(taken)
+        if near:      # camera GPS the same days: the place must be near them, the nearest one wins
+            fits = sorted((min(_common.distance_m(p.latitude, p.longitude, a, b) for a, b in near), i, p)
+                          for i, p in enumerate(found))
+            fits = [f for f in fits if f[0] <= WORD_NEAR_M]
+            if not fits:
+                return None, ""
+            return fits[0][2], (" (the place of that name nearest the photos taken the same days)"
+                                if len(found) > 1 else "")
+        if len(found) == 1:
+            return found[0], ""
+        close = [p for p in found if self._near_library(p)]
+        if len(close) == 1:
+            return close[0], " (the place of that name near your other photos)"
+        if not close:
+            home = [p for p in found if p.country in self.countries]
+            if len(home) == 1:
+                return home[0], " (the place of that name in a country your photos are in)"
+        return None, ""     # several places fit, or none: no guess
+
+    def _near_in_time(self, taken: datetime | None) -> list[tuple[float, float]]:
+        if taken is None or not self.anchors:
+            return []
+        lo = bisect.bisect_left(self.times, taken - WORD_DAYS)
+        hi = bisect.bisect_right(self.times, taken + WORD_DAYS)
+        return [(a[2], a[3]) for a in self.anchors[lo:hi]]
+
+    def _near_library(self, p: Any) -> bool:
+        return any(abs(lat - p.latitude) < 5 and _common.distance_m(p.latitude, p.longitude, lat, lon) <= WORD_NEAR_M
+                   for lat, lon in self.spots)
 
 
 def _rows(conn: sqlite3.Connection, sql: str, ids: list[int], extra: tuple[Any, ...] = ()) -> list[sqlite3.Row]:

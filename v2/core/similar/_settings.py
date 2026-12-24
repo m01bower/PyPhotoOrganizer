@@ -15,6 +15,7 @@ from core.similar._common import settings_row
 if TYPE_CHECKING:
     from core.similar.service import SimilarSettings, SimilarSettingsChange
 
+WINDOWS = (2, 10, 60, 120, 600)   # seconds; 2 and 10 minutes added for 4.0 testing (CC-093)
 _COLUMNS = {"on_import": "similar_on_import", "time_window_seconds": "similar_time_window",
             "threshold_bits": "similar_threshold"}
 
@@ -32,8 +33,8 @@ def _check(key: str, v: Any) -> int:
         if not isinstance(v, bool):
             raise invalid(key, "must be true or false")
     elif key == "time_window_seconds":
-        if isinstance(v, bool) or v not in (2, 10, 60):
-            raise invalid(key, "must be 2, 10 or 60 seconds")
+        if isinstance(v, bool) or v not in WINDOWS:
+            raise invalid(key, "must be 2, 10 or 60 seconds, or 2 or 10 minutes")
     elif key == "threshold_bits":
         if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 64:
             raise invalid(key, "must be 0 to 64")

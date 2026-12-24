@@ -185,7 +185,7 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {actions.underwater && item("Underwater fix", actions.underwater, "U")}
         <li className="sep" role="separator" />
         {item("Favourite", actions.favourite, "F")}
-        {item("Red X (mark to delete)", actions.redX, "X")}
+        {item("Red X", actions.redX, "X")}
         {item("Correct date…", actions.correctDate ?? (() => actions.notBuilt("Correct date")), "D")}
         {actions.titleCaption && item("Title…", actions.titleCaption, "Enter")}
         {tagsOn && item("Tag…", actions.tag, "T")}

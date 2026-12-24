@@ -276,7 +276,7 @@ function MarksBar({ ids, marks }: { ids: number[]; marks: Marks }) {
       <button className={`icon-btn mark-btn${fav ? " on" : ""}`} aria-pressed={fav} aria-label="Favourite" title="Favourite (F)" onClick={() => void marks.toggleFavourite(ids)}>
         <Heart size={18} className={`heart-icon${fav ? " on" : ""}`} fill={fav ? "currentColor" : "none"} aria-hidden="true" />
       </button>
-      <button className={`icon-btn mark-btn red${red ? " on" : ""}`} aria-pressed={red} aria-label="Red X" title="Red X: mark to delete later (X)" onClick={() => void marks.toggleRedX(ids)}>
+      <button className={`icon-btn mark-btn red${red ? " on" : ""}`} aria-pressed={red} aria-label="Red X" title="Red X: delete it later (X)" onClick={() => void marks.toggleRedX(ids)}>
         <X size={18} aria-hidden="true" />
       </button>
     </div>

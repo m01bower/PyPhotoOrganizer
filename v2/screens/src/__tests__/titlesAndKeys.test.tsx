@@ -178,7 +178,7 @@ describe("one right-click menu", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByText("3 photos")).toBeInTheDocument();
     for (const [label, k] of [
-      ["Red X (mark to delete)", "X"], ["Correct date…", "D"], ["Title…", "Enter"], ["Tag…", "T"], ["Add to album…", "A"],
+      ["Red X", "X"], ["Correct date…", "D"], ["Title…", "Enter"], ["Tag…", "T"], ["Add to album…", "A"],
       ["Compare side by side", "C"], ["Edit", "E"], ["Underwater fix", "U"], ["Print…", "Ctrl+P"], ["All file information…", "I"], ["Delete marked photos…", "Del"], ["Deselect all", "Esc"],
     ]) {
       const item = within(menu).getByRole("button", { name: new RegExp(`^${label.replace(/[()…]/g, (c) => `\\${c}`)}`) });

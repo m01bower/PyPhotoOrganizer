@@ -182,14 +182,14 @@ describe("the Library and Date quality lines (CC-011)", () => {
       </NoticeProvider>
     );
     const { rerender } = render(view());
-    for (const name of ["Date level", "Date Score", "Review status", "Issues", "Date conflict", "Date flags", "Folder reliability", "Photos in folder", "Accepted by", "Status keywords"]) {
+    for (const name of ["Date level", "How sure the date is", "Review status", "Issues", "Date conflict", "Date flags", "How well the folder's name matches its photos", "Photos in folder", "Accepted by", "Old app's status tags"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
-    fireEvent.click(screen.getByRole("button", { name: "Folder reliability: 90% or more" }));
+    fireEvent.click(screen.getByRole("button", { name: "How well the folder's name matches its photos: 90% or more" }));
     expect(value.root.items[0].node).toEqual({ type: "rule", kind: "folder_reliability", number_ranges: [{ min: 90, max: null }] });
     rerender(view());
-    fireEvent.click(screen.getByRole("button", { name: "Status keywords: Wrong Dates" }));
-    expect(filterSentence(value)).toBe("Folder reliability is 90% or more, and Status keywords is Wrong Dates");
+    fireEvent.click(screen.getByRole("button", { name: "Old app's status tags: Wrong dates" }));
+    expect(filterSentence(value)).toBe("How well the folder's name matches its photos is 90% or more, and Old app's status tags is Wrong dates");
   });
 });
 

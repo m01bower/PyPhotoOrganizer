@@ -109,13 +109,19 @@ function photoWindowUrl(engineOrigin, photoId) {
 }
 
 /**
- * May a page have this permission? Only full screen (a playing video's Full screen button), and only
- * for the engine's own pages; every other permission (camera, microphone, location, notifications,
- * clipboard, ...) is always refused.
+ * May a page have this permission? Only for the engine's own pages, and only two: full screen (a playing
+ * video's Full screen button) and the microphone for voice typing (CC-092): 'media' when every device asked
+ * for is audio. `mediaTypes`: Electron's details.mediaTypes for a request, [details.mediaType] for a check;
+ * without it 'media' is refused. Every other permission (camera, location, notifications, clipboard, screen
+ * capture, ...) is always refused.
  */
-function isAllowedPermission(permission, requestingUrl, engineOrigin) {
-  return permission === 'fullscreen' && typeof requestingUrl === 'string' && isAllowedUrl(requestingUrl, engineOrigin) &&
+function isAllowedPermission(permission, requestingUrl, engineOrigin, mediaTypes) {
+  const ours = typeof requestingUrl === 'string' && isAllowedUrl(requestingUrl, engineOrigin) &&
     new URL(requestingUrl).origin === engineOrigin;
+  if (!ours) return false;
+  if (permission === 'fullscreen') return true;
+  return permission === 'media' && Array.isArray(mediaTypes) && mediaTypes.length > 0 &&
+    mediaTypes.every((t) => t === 'audio');
 }
 
 /** The Electron fuses the packaged app is built with (checked by the build check too). */

@@ -14,6 +14,7 @@ import { Album, CircleHelp, Download, Images, Search, Settings, Tag, Wrench } fr
 import { call } from "../api/client";
 import type { SearchSuggestion } from "../api/types";
 import { StatusSlot, UndoButton } from "../state/notices";
+import { MicButton } from "../voice/MicButton";
 
 export type Place = "photos" | "albums" | "import" | "utilities";
 
@@ -58,6 +59,7 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch, onPick }
   const searchWords = useTagsOn() ? "Search photos, tags, albums and folders" : "Search photos, albums and folders";
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
   const [suggestions, clearSuggestions] = useSuggestions(onPick ? text : "");
   const pick = (s: SearchSuggestion) => {
     setOpen(false);
@@ -92,6 +94,7 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch, onPick }
       >
         <Search size={14} aria-hidden="true" className="muted" />
         <input
+          ref={box}
           id="search-box"
           placeholder={searchWords}
           aria-label={searchWords}
@@ -105,6 +108,10 @@ export function TopBar({ active, onPlace, onSettings, onHelp, onSearch, onPick }
             if (e.key === "Escape") setOpen(false);
           }}
         />
+        <MicButton box={box} value={text} what="search words" onChange={(t) => {
+          setText(t);
+          setOpen(true);
+        }} />
         <span className="kbd">Ctrl+K</span>
         {open && suggestions.length > 0 && (
           <ul className="search-suggest" role="listbox" aria-label="Suggestions">

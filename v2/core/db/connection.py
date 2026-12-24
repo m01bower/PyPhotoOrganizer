@@ -27,7 +27,7 @@ from typing import Any, TypeVar
 
 from core.contracts.errors import ErrorCode, ServiceError
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 """Version of schema.sql. Stored in DatabaseMetadata.schema_version and PRAGMA user_version.
 open_database brings an older version 2 database up to date (_UPGRADES).
 
@@ -47,7 +47,9 @@ Upgrade notes, one step each, every step one transaction that leaves the databas
   AlbumHistory action 'folders' (upgrade_v8.py).
 - 8 to 9 (CC-075): LivePhotos, a Live Photo's still and its motion clip (upgrade_v9.py).
 - 9 to 10 (CC-077): WatchedFolders, the folders chosen under Utilities › Watched folders (upgrade_v10.py). No
-  row is added: sources imported before stay Import sources and are not watched."""
+  row is added: sources imported before stay Import sources and are not watched.
+- 10 to 11 (CC-093): SimilarGroups.made_with (the settings a group was made with) and SimilarCorrections, the
+  owner's corrections to similar groups kept for 4.0 learning (upgrade_v11.py). Old groups keep made_with NULL."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 
@@ -482,8 +484,14 @@ def _upgrade_9_to_10(conn: sqlite3.Connection) -> None:
     upgrade(conn, _schema_sql())
 
 
+def _upgrade_10_to_11(conn: sqlite3.Connection) -> None:
+    """CC-093: SimilarGroups.made_with and the SimilarCorrections log."""
+    from core.db.upgrade_v11 import upgrade
+    upgrade(conn, _schema_sql())
+
+
 _UPGRADES: dict[int, Callable[[sqlite3.Connection], None]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3,
                                                               3: _upgrade_3_to_4, 4: _upgrade_4_to_5,
                                                               5: _upgrade_5_to_6, 6: _upgrade_6_to_7,
                                                               7: _upgrade_7_to_8, 8: _upgrade_8_to_9,
-                                                              9: _upgrade_9_to_10}
+                                                              9: _upgrade_9_to_10, 10: _upgrade_10_to_11}

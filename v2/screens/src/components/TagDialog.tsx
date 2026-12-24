@@ -5,12 +5,13 @@
  * (the write job writes them as keywords).
  */
 import { Tag, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
 import type { TagCount } from "../api/types";
 import { useNotices } from "../state/notices";
 import { reasonsWords } from "../state/failureWords";
 import { Modal } from "./Dialogs";
+import { MicButton } from "../voice/MicButton";
 
 /** "Trips › Italy" or "Trips > Italy" typed: the tag path "Trips|Italy". */
 export function tagPathOf(text: string): string {
@@ -27,6 +28,7 @@ export const tagShown = (path: string) => path.split("|").join(" › ");
 export function TagField({ chosen, onChange, autoFocus = false }: { chosen: string[]; onChange: (tags: string[]) => void; autoFocus?: boolean }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<TagCount[]>([]);
+  const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let live = true;
     const words = text.trim();
@@ -58,7 +60,9 @@ export function TagField({ chosen, onChange, autoFocus = false }: { chosen: stri
           </span>
         ))}
       </div>
+      <div className="mic-row">
       <input
+        ref={box}
         className="input wide tag-field-input"
         autoFocus={autoFocus}
         aria-label="Tag to add"
@@ -70,6 +74,8 @@ export function TagField({ chosen, onChange, autoFocus = false }: { chosen: stri
           if (e.key === "Enter") add(tagPathOf(text));
         }}
       />
+      <MicButton box={box} value={text} onChange={setText} what="tag" />
+      </div>
       {found.length > 0 && (
         <div className="tag-field-found" role="group" aria-label="Tags already used">
           {found.map((t) => (

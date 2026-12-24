@@ -806,7 +806,7 @@ function CompareMenu({ x, y, letter, marked, onPick, onClose }: { x: number; y: 
       <ul>
         {item("Keep this one", "keep", "K")}
         {item("Keep only this one", "only", "Enter")}
-        {item("Mark to delete", "delete", "X")}
+        {item("Red X", "delete", "X")}
         {item("Unmark", "unmark", marked ? undefined : "not marked")}
         <li className="sep" role="separator" />
         {item("Open large", "large", "Space")}

@@ -156,11 +156,13 @@ function watchWindow(win) {
 }
 
 function lockSession(ses) {
-  // Every permission is refused, except full screen for the engine's own pages (a video's Full screen button).
+  // Every permission is refused, except for the engine's own pages: full screen (a video's Full screen button)
+  // and the microphone alone for voice typing (CC-092); never the camera.
   ses.setPermissionRequestHandler((_wc, permission, callback, details) =>
-    callback(security.isAllowedPermission(permission, details && details.requestingUrl, engineOrigin)));
+    callback(security.isAllowedPermission(permission, details && details.requestingUrl, engineOrigin, details && details.mediaTypes)));
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
-    security.isAllowedPermission(permission, (details && details.requestingUrl) || requestingOrigin, engineOrigin));
+    security.isAllowedPermission(permission, (details && details.requestingUrl) || requestingOrigin, engineOrigin,
+      details && details.mediaType ? [details.mediaType] : undefined));
   ses.webRequest.onBeforeRequest((details, callback) => {
     const ok = security.isAllowedRequest(details.url, engineOrigin) ||
       (isDev && details.url.startsWith('devtools://'));

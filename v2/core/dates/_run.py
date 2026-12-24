@@ -179,6 +179,9 @@ def _write_review(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) -> N
 
 
 def _rescore_handler(handle: JobHandle) -> dict[str, Any]:
+    if handle.params.get("accepted"):      # photos accepted under older rules, checked again (CC-094)
+        from core.dates import _recheck
+        return _recheck.handler(handle)
     db = runtime.db()
     ctx = handle.ctx
     given = handle.params.get("photo_ids")
@@ -251,8 +254,12 @@ def rescore_older_rules_at_start() -> JobId | None:
         return None
 
 
-def submit_rescore(ctx: RequestContext, session_id: SessionId | None, photo_ids: list[PhotoId] | None) -> JobId:
+def register_rescore() -> None:
     runtime.jobs().register("rescore", _rescore_handler, resumable=True)
+
+
+def submit_rescore(ctx: RequestContext, session_id: SessionId | None, photo_ids: list[PhotoId] | None) -> JobId:
+    register_rescore()
     return runtime.jobs().submit(ctx, "rescore", {"session_id": session_id, "photo_ids": photo_ids})
 
 

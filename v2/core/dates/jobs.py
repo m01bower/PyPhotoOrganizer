@@ -9,6 +9,7 @@ from core.shared.jobs import JobRunner
 
 def register(runner: JobRunner) -> None:
     _check.register(runner)
-    from core.dates import _found, _run
+    from core.dates import _found, _recheck, _run
     _found.find_at_start()
     _run.rescore_older_rules_at_start()
+    _recheck.recheck_at_start()          # accepted photos scored under older rules, once (CC-094)

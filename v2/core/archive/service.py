@@ -98,10 +98,11 @@ class NamePreview(TypedDict):
     new_name: str
 
 
-RevisionReason = Literal["check_in", "apply_rotations", "replace_copy", "metadata_upgrade"]
+RevisionReason = Literal["check_in", "apply_rotations", "replace_copy", "metadata_upgrade", "edited_version"]
 """Why a photo gets a new file (UniquePhotos.revision_reason): a checked-in file (L5), turns and
-straightening written into the pixels (C12), a better copy chosen by the merge (C4), or a copy
-with a better date taken by a metadata upgrade (C4, CC-007)."""
+straightening written into the pixels (C12), a better copy chosen by the merge (C4), a copy
+with a better date taken by a metadata upgrade (C4, CC-007), or the phone's or Mylio's edited
+picture of the same photo (L5, CC-093: an edit is a version, never a photo of its own)."""
 
 
 class ArchiveMove(TypedDict):
@@ -328,6 +329,14 @@ def run_refile_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchRes
     Engine-only (CC-001). Errors: NOT_FOUND (session or photo); per file failures in failed.
     """
     return _names.refile(ctx, photo_ids)
+
+
+@contract
+def run_replace_waiting_file(ctx: RequestContext, photo_id: PhotoId, copy_id: int) -> None:
+    """Another copy of a photo still waiting for approval becomes the copy that waits (merge's set_kept_copy,
+    CC-004 item 19, CC-094). Engine-only. Errors: NOT_FOUND (copy), CONFLICT (no longer waiting, original gone)."""
+    from core.archive import _filing
+    _filing.replace_waiting_file(ctx, photo_id, copy_id)
 
 
 @contract

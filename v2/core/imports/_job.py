@@ -49,7 +49,7 @@ STEPS: tuple[tuple[str, Any, str], ...] = (
     ("filter", copies, "run_filter_step"), ("hash", copies, "run_hash_step"), ("group", copies, "run_group_step"),
     ("score", dates, "run_score_step"), ("choose", merge, "run_choose_step"), ("merge", merge, "run_merge_step"),
     ("file", archive, "run_file_step"), ("finish", archive, "run_finish_step"))
-STAGES = ("scan", "read", *(s[0] for s in STEPS), "iphone", "live")
+STAGES = ("scan", "read", *(s[0] for s in STEPS), "iphone", "edited", "live")
 STEP_ORDER = ("found", "read", "filtered", "hashed", "grouped", "scored", "chosen", "merged", "filed")
 STAGE_STEP = {"filter": "filtered", "hash": "hashed", "group": "grouped", "score": "scored", "choose": "chosen",
               "merge": "merged", "file": "filed"}
@@ -57,7 +57,7 @@ STAGE_STEP = {"filter": "filtered", "hash": "hashed", "group": "grouped", "score
 STAGE_LABELS = {"scan": "Looking for files", "read": "Reading metadata", "filter": "Filtering",
                 "hash": "Finding copies", "group": "Grouping copies", "score": "Judging dates",
                 "choose": "Choosing copies", "merge": "Merging metadata", "file": "Filing", "finish": "Finishing",
-                "iphone": "Reading iPhone edits", "live": "Pairing Live Photos"}
+                "iphone": "Reading iPhone edits", "edited": "Keeping edited versions", "live": "Pairing Live Photos"}
 ACTIVE_JOB_STATES = ("queued", "running", "paused", "cancelling", "interrupted")
 
 
@@ -184,6 +184,11 @@ class _Run:
                 done = self.scan(session_id, params) if stage == "scan" else self.read(session_id, params)
             elif stage == "iphone":
                 done = self.iphone(session_id)
+            elif stage == "edited":      # edited pictures become versions of their photos (CC-093)
+                self.job.progress(0, None, f"{_query.session_name(session_id)}: {STAGE_LABELS['edited']}")
+                import core.checkout.service as checkout
+                checkout.run_keep_edited_versions(self.job.ctx, session_id)
+                done = True
             elif stage == "live":
                 self.job.progress(0, None, f"{_query.session_name(session_id)}: {STAGE_LABELS['live']}")
                 images.run_pair_live_photos(self.job.ctx)     # a Live Photo's still and clip, one item (CC-075)

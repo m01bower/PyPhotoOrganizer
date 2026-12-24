@@ -3,6 +3,8 @@ photos job (hashes first, grouping, extending open groups, never re-offering dec
 the stacks and the settings."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from core.contracts.errors import ErrorCode, ServiceError
@@ -76,6 +78,18 @@ def test_time_window_setting_and_stack_members(lib, ctx):
     lib.run(ctx)
     similar.update_similar_settings(ctx, {"time_window_seconds": 2})
     assert _ids(similar.find_similar(ctx, a)) == [b]          # stacked together: still found
+
+
+def test_two_and_ten_minute_windows_and_groups_remember_their_settings(lib, ctx):   # CC-093
+    a = lib.photo("A.jpg", T0, seed="cat", hashed=True)
+    b = lib.photo("B.jpg", "2019-06-14T10:01:30", seed="cat", size=(380, 285), hashed=True)
+    assert _ids(similar.find_similar(ctx, a)) == []
+    assert similar.update_similar_settings(ctx, {"time_window_seconds": 120})["time_window_seconds"] == 120
+    assert _ids(similar.find_similar(ctx, a)) == [b]
+    assert similar.update_similar_settings(ctx, {"time_window_seconds": 600})["time_window_seconds"] == 600
+    lib.run(ctx)
+    [made] = [r[0] for r in lib.db.query("SELECT made_with FROM SimilarGroups")]
+    assert json.loads(made)["time_window_seconds"] == 600
 
 
 def test_open_groups_grow_and_decided_ones_are_not_offered_again(lib, ctx):

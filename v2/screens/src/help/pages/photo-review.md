@@ -42,7 +42,7 @@ With several photos chosen the panel shows the same order for all of them: their
 
 ## The tool bar under the photos
 
-Under the photos is one row of buttons for the photos you chose: **Quick Fix**, **Red-eye**, **Straighten**, **Rotate**, **Edit**, **Underwater fix**, **Title**, **Tags**, **Dates**, **Add to album** and **Delete mark**. They do the same as right-click and the keys (`E` Edit, `R` Rotate, `U` Underwater fix, `T` Tags, `D` Dates, `A` Add to album, `X` Delete mark). Red-eye, Straighten and Edit work on one photo at a time. With no photo chosen, a button says to choose one first. When the row has no room for all of them, the ones used least are behind **More** at its right end; they come back when you make the window wider or a side panel narrower.
+Under the photos is one row of buttons for the photos you chose: **Quick Fix**, **Red-eye**, **Straighten**, **Rotate**, **Edit**, **Underwater fix**, **Title**, **Tags**, **Dates**, **Add to album** and **Red X**. They do the same as right-click and the keys (`E` Edit, `R` Rotate, `U` Underwater fix, `T` Tags, `D` Dates, `A` Add to album, `X` Red X). Red-eye, Straighten and Edit work on one photo at a time. With no photo chosen, a button says to choose one first. When the row has no room for all of them, the ones used least are behind **More** at its right end; they come back when you make the window wider or a side panel narrower.
 
 The tool bar is on to begin with. Its **×** hides it; turn it back on in **Settings › Appearance** (Show the tool bar under the photos), under **View** (Tool bar: Show tools), or with `Ctrl+E`, which shows and hides it.
 

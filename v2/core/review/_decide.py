@@ -277,6 +277,39 @@ def person_1900_to_unknown() -> list[int]:
     return changed
 
 
+STANDIN_1900_NOTES = ("1 January 1900 with nothing else from the camera: treated as an unknown date",
+                      "1 January 1900 in the file name: a stand-in, treated as an unknown date")
+"""DateEvidence notes of the 1 January 1900 stand-in (core.dates._evidence, CC-081/CC-082)."""
+
+
+def standin_1900_to_no_idea() -> list[int]:
+    """At engine start: a photo whose only date is the 1 January 1900 stand-in (midnight to 1 a.m., not set by a
+    person in this app) is Date unknown, No idea at all, the operator's decision of 19 Dec (CC-082, CC-094).
+    Only photos with no date at all and nothing a person decided; one logged decision each (Undo works); no file
+    is written or queued (the marker rides along with the next write of that file, as for person_1900_to_unknown).
+    Returns the photos changed."""
+    ctx = RequestContext.new("job")
+    notes = ", ".join("?" * len(STANDIN_1900_NOTES))
+    persons = ", ".join("?" * len(date_unknown.PERSON_SOURCES))
+    ids = [r[0] for r in runtime.db().query(
+        f"SELECT DISTINCT e.photo_id FROM DateEvidence e WHERE e.role = 'ignored' AND e.note IN ({notes}) "
+        "AND e.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM DateEvidence o WHERE o.photo_id = e.photo_id "
+        "AND o.role = 'candidate') AND NOT EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.photo_id = e.photo_id "
+        f"AND (u.create_datetime IS NOT NULL OR COALESCE(u.date_source, '') IN ({persons}))) "
+        "AND NOT EXISTS (SELECT 1 FROM UnreliableDates d WHERE d.photo_id = e.photo_id "
+        "AND d.review_status NOT IN ('Pending')) "
+        "AND NOT EXISTS (SELECT 1 FROM DeletedFiles x WHERE x.photo_id = e.photo_id "
+        "AND COALESCE(x.is_restored, 0) = 0) "
+        "AND NOT EXISTS (SELECT 1 FROM ChangeLog l WHERE l.target_type = 'photo' "
+        "AND l.target_id = CAST(e.photo_id AS TEXT) AND l.field = ?)",       # decided (or undone) before: never again
+        (*STANDIN_1900_NOTES, *date_unknown.PERSON_SOURCES, _state.DECISION_FIELD))]
+    if not ids:
+        return []
+    changed, _, _ = _apply(ctx, ids, "date_unknown", lambda old, now: (
+        None if old["source"] in date_unknown.PERSON_SOURCES or old["taken"] else _state.unknown(old, "no_idea", now)))
+    return changed
+
+
 def made_old() -> list[dict[str, Any]]:
     """The photos person_1900_to_unknown changed whose newest decision that still is."""
     return [{"photo_id": int(r[0]), "when": r[1]} for r in runtime.db().query(
@@ -294,6 +327,10 @@ def register(runner: Any) -> None:
     runner.register(TIME_SHIFT_JOB, _time_shift_job, resumable=True)
     runtime.db().write(_state.clear_settled_issues)
     try:
+        settled = standin_1900_to_no_idea()
+        if settled:
+            _log.info("%d photos with only the 1 January 1900 stand-in are now Date unknown, no idea at all",
+                      len(settled))
         moved = person_1900_to_unknown()
         if moved:
             _log.info("%d photos dated 1900 by hand are now Date unknown, old photo (before 1950)", len(moved))

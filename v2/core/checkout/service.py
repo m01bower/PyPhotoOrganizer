@@ -269,6 +269,40 @@ def reject_check_in(ctx: RequestContext, check_out_ids: list[int]) -> BatchResul
 
 
 @contract
+def run_keep_edited_versions(ctx: RequestContext, session_id: str) -> BatchResult:
+    """An import's edited pictures become versions of their photos (CC-093; the import's last steps call it).
+
+    Why: an edit is a version of the same photo, never a photo of its own: Apple's edited copy
+    (IMG_E1234 beside IMG_1234), Mylio's edited picture inside a .myb, and an exported copy that came
+    back edited in another program (CC-080) are kept, and shown, as the photo's newest version.
+    Outcome: for each archived photo of the import with an edited picture not yet kept, the picture
+    becomes its file (archive.run_add_revision, reason edited_version; the original goes to the Prior
+    Revision Archive untouched), the iPhone's crop, straighten and turn the app had drawn over the
+    original come off (they are in the picture), edits made here stay. Each exported copy edited
+    elsewhere is kept as approve_new_version does. Running it again changes nothing. A photo waiting for
+    approval is left for Find edited versions. Engine-only.
+    Errors: NOT_FOUND (no such import session); per photo or file in failed: CONFLICT (the edited
+    picture is already a photo of its own, or the photo is in the delete vault), EXTERNAL_FAILED.
+    """
+    from core.checkout import _edited
+    return _edited.keep_session(ctx, session_id)
+
+
+@contract
+def start_find_edited_versions(ctx: RequestContext) -> JobId:
+    """Find edited versions (Utilities, CC-093): photos imported before whose edited picture is still at
+    its source become their versions, as an import now makes them.
+
+    Why: photos imported before this rule kept only the original; where the iPhone's or Mylio's edited
+    picture is still where it was imported from, it can be kept now, as an import keeps it. Nothing is guessed: a picture that
+    is gone, changed since, or already a photo of its own is left (the last in failed).
+    Outcome: a job ("find_edited_versions") whose result is a BatchResult.
+    """
+    from core.checkout import _edited
+    return _edited.start(ctx)
+
+
+@contract
 def approve_new_version(ctx: RequestContext, file_ids: list[FileId]) -> BatchResult:
     """Keep an exported copy that came back through an import, edited in another program, as a new
     version of its photo (CC-080: "Keep as a new version of this photo").

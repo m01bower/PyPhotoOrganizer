@@ -68,7 +68,7 @@ def _hashes(folder: Path) -> dict[str, str]:
     return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
 
 
-def _phone(folder: Path) -> Path:
+def _phone(folder: Path, edited: bool = True) -> Path:
     """IMG_0001: an .AAE crop and its edited copy IMG_E0001; IMG_0002: a .myb with Adjustments.plist (a
     turn and Vivid), FullSizeRender and a Live Photo video; IMG_0003: only an edited copy (no record)."""
     one = save_jpeg(textured(SIZE, 1), folder / "IMG_0001.JPG", "2021:05:01 10:00:00")
@@ -81,43 +81,69 @@ def _phone(folder: Path) -> Path:
     save_jpeg(three, folder / "IMG_0003.JPG", "2021:05:03 10:00:00")
     save_jpeg(three.crop((0, 0, 900, 900)), folder / "IMG_E0003.JPG")
     assert one.exists()
+    if not edited:      # the records only: what CC-058's "From iPhone" edits are for (CC-093)
+        for name in ("IMG_E0001.JPG", "IMG_0002.myb", "IMG_E0003.JPG"):
+            (folder / name).unlink()
     return folder
 
 
 def test_an_import_makes_iphone_edits_and_writes_no_sidecar(real, ctx):
-    card = _phone(real / "phone")
+    """The records alone (no edited picture): CC-058's "From iPhone" edits over the original."""
+    card = _phone(real / "phone", edited=False)
     before = _hashes(card)
     sid, totals = _import(ctx, card)
     assert _hashes(card) == before                                         # the originals are only read
-    assert _archive_files(real) == [".jpg"] * 3                            # no sidecar, no edited copy
-    names = [r[0] for r in runtime.db().query("SELECT source_path FROM ImportStaging WHERE photo_id IS NOT NULL")]
-    assert not [n for n in names if "IMG_E" in n]                          # IMG_E* is not a photo
-    assert totals["iphone_edited_copies"] == 3                             # two IMG_E files, one FullSizeRender
-
-    p1, p2, p3 = _pid("IMG_0001.JPG"), _pid("IMG_0002.JPG"), _pid("IMG_0003.JPG")
+    assert _archive_files(real) == [".jpg"] * 3                            # no sidecar
+    p1 = _pid("IMG_0001.JPG")
     assert _kinds(ctx, p1) == [("crop", True)] and _crop(ctx, p1) == (0.1, 0.4, 0.6, 0.9)
     e1 = edits.get_edits(ctx, p1)
     assert e1["iphone"] == {"notes": ["Light"], "how": "record", "question": None}
     assert e1["edits"][0]["name"].endswith("From iPhone")
-    e2 = edits.get_edits(ctx, p2)
-    assert e2["quarter_turns"] == 1 and e2["iphone"]["notes"] == ["Vivid"] and e2["edits"] == []
-    e3 = edits.get_edits(ctx, p3)                                          # worked out from the edited copy
-    assert e3["iphone"]["how"] == "compared" and _crop(ctx, p3) == (0.0, 0.0, 0.75, 1.0)
 
+
+def _versions(pid: int) -> list[tuple]:
+    """(where, is the edited picture) of the photo's earlier file kept in Prior revisions and its edited version."""
+    return [tuple(r) for r in runtime.db().query(
+        "SELECT storage_type, revision_reason IS 'edited_version' FROM UniquePhotos WHERE photo_id = ? AND storage_type = 'prior_revision' "
+        "OR photo_id = ? AND revision_reason = 'edited_version' ORDER BY rowid", (pid, pid))]
+
+
+def test_edited_pictures_become_versions_of_their_photos(real, ctx):           # CC-093
+    card = _phone(real / "phone")
+    before = _hashes(card)
+    sid, totals = _import(ctx, card)
+    assert _hashes(card) == before                                         # the originals are only read
     db = runtime.db()
+    names = [r[0] for r in db.query("SELECT source_path FROM ImportStaging WHERE photo_id IS NOT NULL")]
+    assert not [n for n in names if "IMG_E" in n]                          # IMG_E* is never a photo of its own
+    assert db.query_one("SELECT COUNT(DISTINCT photo_id) FROM UniquePhotos")[0] == 3
+    assert totals["iphone_edited_copies"] == 3                             # two IMG_E files, one FullSizeRender
+    p1, p2, p3 = _pid("IMG_0001.JPG"), _pid("IMG_0002.JPG"), _pid("IMG_0003.JPG")
+    for pid in (p1, p2, p3):                    # the original kept untouched in Prior revisions, the edit shown
+        assert _versions(pid) == [("prior_revision", 0), ("archive", 1)]
+        assert edits.get_edits(ctx, pid)["edits"] == []                    # the iPhone's crop is in the picture
+    prior = db.query_one("SELECT file_hash FROM UniquePhotos WHERE photo_id = ? AND storage_type = 'prior_revision'",
+                         (p1,))[0]
+    assert prior == hashlib.sha256((card / "IMG_0001.JPG").read_bytes()).hexdigest()
+    assert edits.get_edits(ctx, p2)["quarter_turns"] == 0                  # the FullSizeRender is upright
     assert db.query_one("SELECT COUNT(*) FROM Sidecars WHERE root_id IS NOT NULL AND dropped IS NULL")[0] == 0
     assert db.query_one("SELECT MAX(length(content)) FROM Sidecars")[0] < 8192   # the database stays small
     note = db.query_one("SELECT dropped FROM Sidecars WHERE kind = 'myb'")[0]
     assert note.startswith("2 pictures") and "1 video" in note and "edited on the iPhone" in note
-    # the FullSizeRender's date is evidence; the record's time stamp is an edit time, never a taken date
     lines = imports.list_metadata_evidence(ctx, p2)["items"]
     assert ("iPhoneEdit", "AdjustmentTimestamp") in {(r["tag_group"], r["tag_name"]) for r in lines}
     dates = [r[0] for r in db.query("SELECT date_value FROM DateEvidence WHERE photo_id = ?", (p2,))]
     assert dates and not [d for d in dates if d.startswith("2023")]       # 2023: the record's edit time
+    left = imports.list_left_out_files(ctx, sid)["items"]
+    assert not [f for f in left if f["why"] == "edited_copy"]              # kept now, not left out
+
+    _, again = _import(ctx, card)                                          # a re-import knows them: no change
+    for pid in (p1, p2, p3):
+        assert _versions(pid) == [("prior_revision", 0), ("archive", 1)]
 
 
 def test_a_reimport_updates_only_the_iphone_edits(real, ctx):
-    card = _phone(real / "phone")
+    card = _phone(real / "phone", edited=False)
     _import(ctx, card)
     p1 = _pid("IMG_0001.JPG")
     edits.add_edit(ctx, [p1], {"kind": "brightness", "params": {"amount": 20}})   # the operator's own edit
@@ -134,7 +160,7 @@ def test_a_reimport_updates_only_the_iphone_edits(real, ctx):
 
 
 def test_both_changed_the_crop_so_it_waits_in_needs_review(real, ctx):
-    card = _phone(real / "phone")
+    card = _phone(real / "phone", edited=False)
     _import(ctx, card)
     p1 = _pid("IMG_0001.JPG")
     [crop] = [e for e in edits.get_edits(ctx, p1)["edits"] if e["kind"] == "crop"]
@@ -156,7 +182,7 @@ def test_both_changed_the_crop_so_it_waits_in_needs_review(real, ctx):
 
 
 def test_keep_mine_leaves_the_operators_edit(real, ctx):
-    card = _phone(real / "phone")
+    card = _phone(real / "phone", edited=False)
     _import(ctx, card)
     p1 = _pid("IMG_0001.JPG")
     [crop] = [e for e in edits.get_edits(ctx, p1)["edits"] if e["kind"] == "crop"]
@@ -242,3 +268,27 @@ def test_the_start_up_step_asks_when_the_operator_changed_the_same_kind(real, ct
     _restart(real)
     assert _crop(ctx, pid) == (0.3, 0.0, 1.0, 1.0)
     assert edits.get_edits(ctx, pid)["iphone"]["question"]
+
+
+def test_find_edited_versions_picks_up_photos_imported_before(real, ctx, monkeypatch):     # CC-093
+    """A library imported before CC-093 kept only the originals; where IMG_E is still at its source, the
+    utility keeps it now. A picture changed since it was read is left (never a guess)."""
+    from core.checkout import _edited, service as checkout
+    from core.utilities import service as utilities
+    card = _phone(real / "phone")
+    with monkeypatch.context() as m:              # imported the old way
+        m.setattr(_edited, "keep_session", lambda ctx, sid: {"changed": 0, "failed": []})
+        _import(ctx, card)
+    p1, p2, p3 = _pid("IMG_0001.JPG"), _pid("IMG_0002.JPG"), _pid("IMG_0003.JPG")
+    assert all(_versions(p) == [] for p in (p1, p2, p3))                  # the old way: originals only
+    save_jpeg(textured(SIZE, 9), card / "IMG_E0003.JPG")                 # changed since: not what was read
+    job = utilities.start_utility(ctx, "find_edited_versions", {})
+    assert runtime.jobs().wait(job, timeout=60) == "succeeded"
+    assert runtime.jobs().get_job(ctx, job)["result"]["changed"] == 2
+    for pid in (p1, p2):
+        assert _versions(pid) == [("prior_revision", 0), ("archive", 1)]
+        assert edits.get_edits(ctx, pid)["edits"] == []
+    assert _versions(p3) == [] and _crop(ctx, p3) == (0.0, 0.0, 0.75, 1.0)   # left as it was
+    again = checkout.start_find_edited_versions(ctx)
+    assert runtime.jobs().wait(again, timeout=60) == "succeeded"
+    assert runtime.jobs().get_job(ctx, again)["result"]["changed"] == 0

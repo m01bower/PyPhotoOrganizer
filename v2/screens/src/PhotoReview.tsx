@@ -30,6 +30,7 @@ import { PhotoGrid } from "./components/PhotoGrid";
 import { photoDragProps } from "./albums/FolderTree";
 import { Sidebar, pickKey, type Pick } from "./components/Sidebar";
 import { useSidebarLayout } from "./components/useSidebarLayout";
+import { useDetailsWidth } from "./components/useDetailsWidth";
 import { NoticeArea, useNotices } from "./state/notices";
 import { photoStore } from "./state/photoStore";
 import { useSelectionPrune } from "./state/useSelectionPrune";
@@ -207,6 +208,7 @@ export function PhotoReview() {
   const [sideToken, setSideToken] = useState(0);
   const [showDetails, setShowDetails] = useState(true);
   useToolBarKey(); // the key that shows and hides the tool bar under the photos (CC-081)
+  const detailsWidth = useDetailsWidth(showDetails); // the right panel's width: a divider like the sidebar's, kept
   const side = useSidebarLayout(); // width (draggable divider), hidden or shown (Ctrl+B), both kept
   const { shown: showSidebar, setShown: setShowSidebar } = side;
   const [groupPicker, setGroupPicker] = useState(false);
@@ -709,7 +711,7 @@ export function PhotoReview() {
   const shown = data.total;
 
   return (
-    <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`} style={side.style}>
+    <div className={`app${showSidebar ? "" : " no-sidebar"}${showDetails ? "" : " no-details"}`} style={{ ...side.style, ...detailsWidth.style }}>
       <TopBar
         active={place}
         onPlace={goTo}
@@ -730,6 +732,7 @@ export function PhotoReview() {
         />
       )}
       {side.divider}
+      {detailsWidth.divider}
       <main className="centre">
         <TabsBar tabs={tabs} active={activeTab} onSelect={(id) => void switchTab(id)} onClose={(id) => void closeTab(id)} onNew={() => void newTab()} />
         <FilterBar

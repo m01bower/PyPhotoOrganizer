@@ -193,8 +193,9 @@ class Loader:
             if p and p.precision == "time" and (p.dt.hour, p.dt.minute, p.dt.second) != (0, 0, 0):
                 times[p.dt.strftime("%H:%M:%S")].add(p.dt.strftime("%Y-%m-%d") + str(cp.staging_id))
         info.os_copy_days = {d for d, n in days.items() if n >= 2 and n * 2 >= len(rows)}
-        info.stamped_times = {t for t, s in times.items()
-                              if len(s) >= STAMPED_MIN_FILES and len({x[:10] for x in s}) >= 2}
+        # Spec 3: the same clock time on many files (12 or more in one folder, the operator's rule of 19 Dec)
+        # means a tool set it, on one day or on many (CC-094: no longer only across 2 or more days).
+        info.stamped_times = {t for t, s in times.items() if len(s) >= STAMPED_MIN_FILES}
         seen: set[Any] = set()
         for r, cp in zip(rows, copies):
             key = r["photo_id"] or f"s{r['id']}"

@@ -394,3 +394,49 @@ def finish_step(ctx: RequestContext, session_id: str) -> StepProgress:
     totals: dict[str, Any] = {**_totals(session_id), "album_id": album_id}
     db.write(lambda c: audit_route.record_import(ctx, c, session_id, totals))
     return {"done": deleted, "remaining": 0, "failed": failed}
+
+
+def replace_waiting_file(ctx: RequestContext, photo_id: int, copy_id: int) -> None:
+    """Another copy of a photo still waiting for approval becomes the one that waits (CC-004 item 19, CC-094).
+
+    The chosen copy's original is copied into the photo's place in the import staging area and read back; then,
+    in one transaction, it is the kept copy (Queued, keep_reason operator) and the copy kept before is NotKept.
+    Only then is the old staged file removed (it was the app's own copy; the original is never touched).
+    Errors: CONFLICT when the photo no longer waits or the chosen original cannot be read; nothing changes."""
+    from core.shared import photo_files
+    db = runtime.db()
+    with photo_files.held([photo_id]):
+        old = db.query_one("SELECT * FROM ImportStaging WHERE photo_id = ? AND is_kept = 1 AND status = 'Queued' "
+                           "ORDER BY id DESC LIMIT 1", (photo_id,))
+        if old is None or old["staging_root_id"] is None or not old["staging_relative_path"]:
+            raise ServiceError(ErrorCode.CONFLICT, "the photo is no longer waiting for approval", {"id": photo_id})
+        new = db.query_one("SELECT * FROM ImportStaging WHERE id = ? AND photo_id = ?", (copy_id, photo_id))
+        if new is None:
+            raise not_found("copy", copy_id)
+        source = _source(db, new)
+        if not new["file_hash"] or not source.is_file():
+            raise ServiceError(ErrorCode.CONFLICT, "the copy's original file can no longer be read",
+                               {"copy_id": copy_id})
+        root_id, old_rel = old["staging_root_id"], old["staging_relative_path"]
+        folder = old_rel.rsplit("/", 1)[0] if "/" in old_rel else ""
+        tmp = _store.copy_to_part(db, source, root_id, folder, new["file_hash"])
+        stem = Path(old_rel).stem
+        ext = Path(new["original_filename"] or source.name).suffix.lower() or Path(old_rel).suffix
+        rel = _store.claim_name(db, tmp, root_id, folder, stem, ext)
+
+        def record(conn: Any) -> None:
+            now = utc_now()
+            conn.execute("UPDATE ImportStaging SET is_kept = 0, keep_reason = NULL, status = 'NotKept', "
+                         "status_timestamp = ?, staging_root_id = NULL, staging_relative_path = NULL WHERE id = ?",
+                         (now, old["id"]))
+            conn.execute("UPDATE ImportStaging SET is_kept = 1, keep_reason = 'operator', status = 'Queued', "
+                         "status_timestamp = ?, step = ?, problem = NULL, staging_root_id = ?, "
+                         "staging_relative_path = ? WHERE id = ?", (now, old["step"], root_id, rel, copy_id))
+            audit_route.record_changes(ctx, conn, [("photo", photo_id, "kept_copy", old["id"], copy_id),
+                                                   ("photo", photo_id, "relative_path", old_rel, rel)])
+        try:
+            db.write(record)
+        except BaseException:
+            storage.resolve(db, root_id, rel).unlink(missing_ok=True)
+            raise
+        storage.resolve(db, root_id, old_rel).unlink(missing_ok=True)

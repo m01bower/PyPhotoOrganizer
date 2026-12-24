@@ -57,6 +57,11 @@ def _check_archive(ctx: RequestContext, o: dict[str, Any]) -> int:
     return dates.start_check_archive(ctx, o.get("checks"))
 
 
+def _edited_versions(ctx: RequestContext, o: dict[str, Any]) -> int:
+    import core.checkout.service as checkout
+    return checkout.start_find_edited_versions(ctx)
+
+
 def _refresh_filter_albums(ctx: RequestContext, o: dict[str, Any]) -> int:
     import core.albums.service as albums
     return albums.start_refresh_filter_albums(ctx)
@@ -149,6 +154,10 @@ CATALOGUE: tuple[UtilityDef, ...] = (
                "Checks that your files are safe, that your changes are in the files, that nothing is missing "
                "and that the counts agree. It only looks; where it finds something, Fix it mends what the app can.",
                _check_archive, ("checks",), ("check_archive",)),
+    UtilityDef("find_edited_versions", "Find edited versions", "Archive maintenance", "L5 Export and check-out",
+               "Photos edited on the iPhone or in Mylio that were imported before: where the edited picture is "
+               "still where it came from, it becomes the photo's newest version. The original is kept too.",
+               _edited_versions, (), ("find_edited_versions",)),
     UtilityDef("find_similar", "Find similar photos", "Archive maintenance", "L4 Similar photos",
                "Groups bursts and near-copies across the archive, a date range or a selection. Missing "
                "fingerprints are worked out first.",

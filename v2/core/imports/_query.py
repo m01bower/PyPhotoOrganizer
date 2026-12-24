@@ -120,6 +120,7 @@ _NO_COPY = f"""
     SELECT 1, MIN(c.id), c.source_path, NULL, CASE WHEN c.kind = 'iphone_render' THEN 'edited_copy' ELSE 'big_notes' END
     FROM Sidecars c WHERE c.session_id = ?1 AND c.dropped IS NOT NULL
       AND c.source_path NOT IN (SELECT s.source_path FROM ImportStaging s WHERE s.session_id = ?1)
+      AND NOT (c.kind = 'iphone_render' AND EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.file_hash = c.sha256))
     GROUP BY c.source_path"""
 _FILE = "s.original_filename NOT LIKE '%/'"       # not a folder that was passed over (_scan.FOLDER_MARK)
 

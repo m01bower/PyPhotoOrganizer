@@ -1610,6 +1610,7 @@ the engine-only `run_set_review_status`. Owners to build:
   review status; Vitest src/__tests__/oneDateQueue.test.tsx.
 - Who is affected: review (C11) lists and decisions, filters (C8) rules, badges and system filters, the details panel,
   the right-click menu, the sidebar and the Needs review window.
+- Status: done (2726b80, 2026-12-18; merged to version-2). Status line added by CC-094.
 ### CC-070 · Videos play; Open in its own window opens one; the sidebar's Map shows every photo; Similar photos in the main area
 - Asked by: the operator through the orchestrator, 2026-12-18, after testing the Linux AppImage: "So there is no way to play
   videos? I see them, but I can't play them", "The button in the right bar that shows I can view it in its own window does
@@ -1956,6 +1957,8 @@ the engine-only `run_set_review_status`. Owners to build:
   after their last date write); Live Photos not available yet; 168 counts compared, all agree.
 - Who is affected: dates (C3), filewriter (C6), copies (C2), utilities (L2), the Utilities window, the edit view.
 - Status: done (this commit).
+- Note (CC-094): "Live Photos not available yet" above was true on that day; the Live Photo check in Check my
+  library was built since (CC-084).
 
 ### CC-080 · An exported copy's birth certificate, recognised on import; Turn photos upright for old photo frames
 
@@ -2015,6 +2018,7 @@ the engine-only `run_set_review_status`. Owners to build:
   remembered), ImportWindow.test.tsx (Import history words and Keep as a new version).
 - Who is affected: checkout (L5), copies (C2), imports (C1 shapes), images (C7), backup (D-45), the Export dialog,
   Import history, Waiting for approval.
+- Status: done (a169f05, 2026-12-19; merged to version-2). Status line added by CC-094.
 
 
 ### CC-083 · A renamed base folder found from one folder; folder-tree albums' wording and gaps; names compared without case in every language
@@ -2068,6 +2072,7 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: storage (L7), albums (C9), merge (C4), every module's SQL through the connection, the start of
   the app, the album settings panel. A folder scan that lists the four folders' files (Check my library, backup)
   should leave `.pyphotoorganizer-folder.json` out, as it leaves out .DS_Store and the like.
+- Status: done (0599356, 2026-12-19; merged to version-2). Status line added by CC-094.
 ### CC-081 · Doubts lower a date's score; "Date/time never set"; a date a person set survives a new import; the tool bar
 - Asked by: the operator through the orchestrator, 2026-12-19: a 2006 scan date beside 1973 typed fields sat in Quick
   review; a notes file with another date was never doubted; "Clock never set" was unclear; dates set by hand came back
@@ -2136,6 +2141,8 @@ the engine-only `run_set_review_status`. Owners to build:
   Undo, the 1900 change that queues no write and rides along with the next write); Vitest
   __tests__/dateUnknown.test.tsx (the fourth choice, About when?, the words).
 - Who is affected: review (C8), filters, dates (C3), filewriter (C14), the date choice everywhere.
+- Status: done (9f9ddb2, 2026-12-19; merged to version-2). The 1 January 1900 stand-in not set by a person is
+  settled as "No idea at all" since CC-094 (the decision of 2026-12-19). Status line added by CC-094.
 ### CC-075 · Live Photos are one item; every video plays (converted on play); a video's length; schema 9
 - Asked by: the operator through the orchestrator, 2026-12-19 ("Live Photos and all moving pictures"). Built by a
   builder acting for the architect.
@@ -2205,6 +2212,7 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: images (C7), filters (C8/C9), albums, places, ratings, similar, merge, review, archive, vault,
   checkout, imports (one stage), the web layer, the desktop wrapper and packaging, every grid, the large view,
   the video player, Export.
+- Status: done (ffc9990, 2026-12-19; merged to version-2). Status line added by CC-094.
 ### CC-077 · Import is one-time; watched folders are chosen one by one with their own settings (schema 10); "Where should your backup go?" instead of a missing-folder error
 - Asked by: the operator through the orchestrator, 2026-12-19 ("Import… one time"; "in the Utility watched folder and
   define part at top"; "it must also follow the wait for Approval"; backup never an error for a folder not chosen
@@ -2343,6 +2351,7 @@ the engine-only `run_set_review_status`. Owners to build:
   tests/modules/archive/test_undated_filing.py, tests/modules/images/test_live_photos.py,
   tests/modules/checkout/test_birth_certificate.py, tests/contracts/test_images.py; Vitest review/review.test.tsx.
 - Who is affected: merge (C4), filewriter (C6), archive (C5), images (C7), dates (C3), shared jobs, Needs review.
+- Status: done (merged in a8b31ff, 2026-12-20). Status line added by CC-094.
 
 ### CC-085 · An import's counts are photos, a Live Photo once; its own smallest file size is used; "Wait for my approval"
 - Asked by: the operator through the orchestrator, 2026-12-19 (a tester ran the built app). Built by the import and
@@ -2395,7 +2404,7 @@ the engine-only `run_set_review_status`. Owners to build:
   tests/modules/places/test_map_data.py, tests/modules/filters/test_fresh_import.py; Vitest state/choices.test.ts,
   map/mapData.test.tsx.
 - Who is affected: settings, places, filters, the web layer, every screen that keeps a choice.
-- Status: done, waiting for review.
+- Status: done; merged and pushed in a8b31ff (2026-12-20) without a separate review being recorded. Updated by CC-094.
 
 ### CC-088 · Undo puts things back exactly; a file's day is this computer's; dates given while a photo waits
 - Asked by: the operator through the orchestrator, 2026-12-19 (a tester walked through the built app). Built by the
@@ -2426,7 +2435,7 @@ the engine-only `run_set_review_status`. Owners to build:
 - Tests: tests/modules/review/test_undo_and_waiting.py (real imports, four time zones), tests/contracts/test_vault.py,
   test_review.py, test_imports.py; Vitest ImportWindow, outcome, delete, notices, DatePicker.
 - Who is affected: archive, vault, review, filewriter, dates, imports, filters; the Import window, Trash, Help.
-- Status: built, waiting for review.
+- Status: done; merged and pushed in a8b31ff (2026-12-20) without a separate review being recorded. Updated by CC-094.
 
 ### CC-089 · Nothing a file says is lost; one write list after every catch-up; a file that cannot be read is a problem; Undo is the latest change only
 - Asked by: the operator through the orchestrator, 2026-12-19 (a tester's third round, findings F1 to F6, N1 to N6).
@@ -2469,6 +2478,7 @@ the engine-only `run_set_review_status`. Owners to build:
   test_ratings.py, test_review.py; Vitest libraryReady, outcome, ImportWindow.
 - Who is affected: filewriter, merge, imports, copies, archive, ratings, review, vault, filters, shared jobs and runtime;
   the Import window, Photo Review, Utilities.
+- Status: done (merged in a8b31ff, 2026-12-20). Status line added by CC-094.
 
 ### CC-090 · Every change has its own Undo step; the search box finds what the words plainly mean
 - Asked by: the operator through the orchestrator, 2026-12-19 (the third walkthrough of the built app). Built by the
@@ -2500,7 +2510,7 @@ the engine-only `run_set_review_status`. Owners to build:
 - Who is affected: ratings, vault, archive, albums, edits, filters; every screen that changes a photo or an album.
 - Joining with CC-089: its `photo_ids` guard on `undo_last_apply` and `undo_last_decision` stays; both touch
   core/ratings/_apply.py, the two service files and state/notices.tsx, undo.ts (the `final` and `NoUndo` parts are the same).
-- Status: built, waiting for review.
+- Status: done; merged and pushed in a8b31ff (2026-12-20) without a separate review being recorded. Updated by CC-094.
 
 ### CC-091 · Safe means safe; every changing call has its Undo decision; what Needs review leaves out is said; a safety copy for each new version
 - Asked by: the operator through the orchestrator, 2026-12-20 (the last test before a real library, 2026-12-19). Built by
@@ -2529,4 +2539,104 @@ the engine-only `run_set_review_status`. Owners to build:
   dates/test_check_my_library, review/test_date_decided, db/test_safety_copy; screens undoDecisions, outcome, ImportWindow,
   ExportWindow, libraryReady, startAndReviewNotes, albums.
 - Who is affected: imports, archive, filters, review, filewriter, dates, storage, db; the screens named above.
+- Status: done; merged and pushed in a8b31ff (2026-12-20) without a separate review being recorded. Updated by CC-094.
+
+### CC-092 · Voice typing: speak instead of type in the search box, Title, Caption and Tags
+- Asked by: the operator through the orchestrator, 2026-12-24 ("add Whisper to 3.0 so I can use it; I like using voice
+  more and more"). Built by a builder acting for the architect. No schema change; no spec rule changed.
+- New module `voice` (core.MODULES), with stand-in, contract tests and `jobs.py`; new job type `voice_model_download`.
+  - `get_voice_typing(ctx)`: VoiceTyping (`can_run`, `why_not`, `installed` quick|better|null, `installed_bytes`,
+    `recommended`, `options`: VoiceModelOption (`size`, `name`, `size_bytes`, `licence`, `host`), `download_job_id`,
+    `language`).
+  - `start_voice_model_download(ctx, size)`: JobId. INVALID_INPUT, NOT_AVAILABLE (a build without whisper.cpp),
+    CONFLICT (that size is there, or a download runs); the job fails EXTERNAL_FAILED.
+  - `remove_voice_model(ctx)`: VoiceTyping. CONFLICT while a download runs.
+  - `get_spoken_text(ctx, audio)`: SpokenText (`text`, `heard`, `audio_seconds`, `seconds_taken`). audio is a base64
+    WAV, 16-bit PCM, mono, 16 kHz, at most 60 s. INVALID_INPUT, PRECONDITION_FAILED (`{"model": "missing"}`),
+    NOT_AVAILABLE, EXTERNAL_FAILED. A read: nothing in the library changes, no ChangeLog, no Undo step.
+- Engine: whisper.cpp through pywhispercpp 1.5.1 (MIT, a 4.7 MB wheel with its own ggml libraries; pyproject and the
+  PyInstaller spec). faster-whisper was not chosen: CTranslate2, PyAV and onnxruntime add about 90 MB to the installer.
+  Models (not shipped): whisper.cpp's ggml-base.en-q5_1 (quick, 59.7 MB) and ggml-small.en-q5_1 (better, 190.1 MB) from
+  huggingface.co/ggerganov/whisper.cpp at a fixed revision, MIT (OpenAI's Whisper weights: MIT), each checked by its
+  SHA-256; into `<settings folder>/models/whisper/`, one at a time. A broken or stopped download keeps its `.part` and
+  goes on with a range request; a file whose check fails is deleted. Under pytest the real address is refused.
+- Speech: the audio is held in memory for the one call and never written; silence (loudest 20 ms below 0.004 RMS) never
+  reaches the model; Whisper's sound notes ([BLANK_AUDIO], (wind)) are taken out. The model is kept loaded for 5 minutes
+  after use; one recording at a time; threads min(cores, 16). English (.en models); no language detection.
+- Measured on the build computer (32 cores, no GPU), a 4.5 s phrase: quick 0.29 s (16 threads, quiet computer) to 0.6-0.7 s
+  (load 20 from other work); better 1.1 s (quiet) to 2.2-2.5 s (load 20). Model load 0.05 s / 0.12 s. `recommended` is
+  better with 8 or more cores, else quick.
+- Desktop: `security.isAllowedPermission(permission, url, origin, mediaTypes)` gives 'media' to the engine's own pages
+  only when every device asked for is audio; never the camera; check-security.js checks it.
+- Screens: voice/ (MicButton in TopBar's search, TitleFields, TitleDialog, TagField; VoiceSetup; Settings › General ›
+  Voice typing; Help page "Voice typing"); Ctrl+M in such a box (keys.ts, Spec 7's key table); Esc while listening throws
+  the sound away. The words are put at the cursor; nothing is searched or saved until Enter.
+- Tests: contracts/test_voice (stand-in and real, a fake download server and a fake transcriber), modules/voice;
+  screens voice/voice.test.tsx; desktop security.test.js.
+- Who is affected: core.MODULES, core/shared/jobs.py JOB_TYPES; the screens and desktop files named above.
+- Status: built, waiting for review.
+
+### CC-093 · The right town for a place word; edited pictures are versions; the owner's similar-group corrections kept for 4.0
+- Asked by: the owner through the orchestrator, 2026-12-24 (walk-through round 10). Built by the tenth-round builder,
+  acting for the architect. Schema 11. An older build refuses a schema 11 library (accepted by the owner).
+- places: a place word that names several places ("Salem") is no longer the biggest one: the place nearest the
+  camera-GPS photos taken within 3 days of the photo (within 500 km), else the one near the library's approved
+  positions or saved places, else the one in a country the library is in, else no suggestion. A single place far from
+  that day's camera GPS is not offered either. Only approved positions count as "known" (an open suggestion no longer
+  vouches for itself). An open keyword/folder-word suggestion the rule no longer gives is withdrawn (audited) the next
+  time Location suggestions or an import's place step runs; approved positions are never touched. Offering the
+  candidates to choose from is not built (no screen for it yet): ambiguous gives nothing.
+- archive: RevisionReason gains `edited_version`.
+- checkout: engine-only `run_keep_edited_versions(ctx, session_id)`: BatchResult, called by the import after the iPhone
+  step (new import stage `edited`, "Keeping edited versions"). Apple's IMG_E copy and Mylio's FullSizeRender (in a .myb)
+  become the photo's newest version (the original's file goes to Prior revisions, kept); the iPhone's "From iPhone" crop,
+  straighten and turn come off (they are in the picture), the photo turned as the picture's own flag says; edits made
+  in the app stay. An exported copy that came back edited elsewhere (CC-080) is kept as its photo's new version at once
+  (no longer waits for "Keep as a new version"; approve_new_version stays for files from before). New
+  `start_find_edited_versions(ctx)`: JobId (job type `find_edited_versions`) and the utility "Find edited versions"
+  (UtilityKey `find_edited_versions`): photos imported before whose edited picture is still at its source, unchanged.
+  Never guessed: a picture gone, changed since it was read, or already a photo of its own is left (the last in failed).
+  A photo waiting for approval is left for Find edited versions. The iPhone step no longer draws edits over a photo
+  whose file is its edited version.
+- imports: "left out" no longer lists an IMG_E copy kept as a version.
+- merge / similar: SimilarGroups.made_with (the settings a group was made with, JSON) and the new SimilarCorrections log:
+  keep all, separate, a changed pick and link as edit, each with seconds apart, pHash distance, metres apart (both
+  placed), cameras, kinds, the group's settings and today's. Nothing in 3.0 reads it. `take_out` and `add` are in the
+  CHECK list for 4.0; 3.0 has no such action. The similar time window may also be 120 or 600 seconds (2 and 10 minutes).
+- db: schema 11 (upgrade_v11.py, one transaction, safety copy first as for every step).
+- Screens: Settings › Import and Utilities › Find similar photos offer 2 and 10 minutes; Utilities lists Find edited versions.
+- Not done: a link made by the merge ("link as edit", PhotoLinks edited_version) is not turned into a version: the two
+  photos each have their own ID, details, albums and history, and folding one into the other is not clean; reported.
+- Tests: places/test_ambiguous_place_words, merge/test_similar_corrections, similar/test_similar, db/test_upgrade_v11,
+  imports/test_iphone_edits, imports/test_problem_files, checkout/test_birth_certificate.
+- Who is affected: places, archive, checkout, imports, edits, merge, similar, copies, utilities, db; the screens named above.
+- Status: built, waiting for review.
+
+### CC-094 · Audit leftovers of 24 Dec: stamped times on one day, older photos checked again, the 1900 stand-in, a waiting photo's copy, plain words
+- Asked by: the operator through the orchestrator, 2026-12-24 ("build everything in 3.0 that is not done", audit report
+  of that day). Built by the r11 builder, acting for the architect. No schema change; no new job type.
+- dates (C3; RULES_VERSION 3 → 4): the same clock time on 12 or more files in one folder is a stamped time on one day
+  too (Spec 3 has no day condition; before, only across 2 or more days). New core/dates/_recheck.py: at engine start,
+  photos accepted on their score alone (no person's date, no Date unknown, no Needs review or spot-check row ever, not in
+  the delete vault) and scored under older rules are scored again once ("rescore" job with `accepted: true`). The new
+  reading is kept as evidence; when it needs a look, or its date or precision differs from the date the photo is filed
+  under (a stamped time dropped, a 1 January stand-in), the photo goes to Needs review (Pending, Quick review or worse).
+  The filed date and the files are never changed and nothing is queued for writing: a new date reaches the file only
+  after a person accepts it, through the usual write. This also reaches photos accepted under the rule before CC-063.
+- review: `standin_1900_to_no_idea()` at engine start: a photo whose only date is the 1 January 1900 stand-in (not set by
+  a person) is Date unknown, No idea at all (the decision of 2026-12-19), one logged decision each (Undo works; a photo
+  once decided or undone is never changed again). Queues no file write. New imports are settled at the next start.
+- merge/archive: `set_kept_copy` works for a photo waiting for approval (CC-004 item 19): new engine-only
+  `archive.run_replace_waiting_file(ctx, photo_id, copy_id)` copies the chosen original into the staging area, reads it
+  back, swaps the kept copy (Queued, keep reason operator; the other NotKept), then removes the app's old staged copy.
+  Originals are only read. NotBuilt is gone.
+- Screens (plain words): the red X is "Red X" everywhere; the level 3 list is "Not sure" ("Needs review" is only the
+  section); filter, status-tag, export-format and "Your own pattern" words are plain; .git, node_modules, @eaDir and the
+  like are hidden from the shown skip list but still skipped; a waiting photo with no date says so once; a photo's own
+  window stops asking for a deleted photo; the right panel has a resize handle (width remembered, pyphoto.details).
+- Tests: tests/modules/dates/test_stamped_and_recheck.py, tests/modules/filewriter/test_many_waiting.py (more than
+  immediate_write_limit waiting: nothing written until Run now; default 200), tests/modules/merge/test_waiting_copy.py,
+  tests/modules/filters/test_plain_rule_words.py; Vitest plainWording, detailsResize, reviewParity, ImportWindow, viewer.
+- Not done: the Set owner "person stays listed" report could not be reproduced (no remove-person call exists); Ctrl+E for
+  the tool bar left as is (the operator asked Ctrl+B, which shows the sidebar); the six open decisions and the map files.
 - Status: built, waiting for review.

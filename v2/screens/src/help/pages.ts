@@ -28,6 +28,7 @@ import people from "./pages/people.md?raw";
 import photoReview from "./pages/photo-review.md?raw";
 import settings from "./pages/settings.md?raw";
 import utilities from "./pages/utilities.md?raw";
+import voiceTyping from "./pages/voice-typing.md?raw";
 import whereKept from "./pages/where-kept.md?raw";
 
 export interface HelpPage {
@@ -62,6 +63,7 @@ export const PAGES: HelpPage[] = [
   { id: "photo-review", title: "Photos: the main window", topic: "Finding photos", text: photoReview, related: ["finding", "large-view", "keys"] },
   { id: "large-view", title: "The large view", topic: "Finding photos", text: largeView, related: ["photo-review", "keys"] },
   { id: "finding", title: "Finding and filtering", topic: "Finding photos", text: finding, related: ["photo-review", "albums"], opens: { label: "Open the filter window", command: "filter.window" } },
+  { id: "voice-typing", title: "Voice typing: speak instead of type", topic: "Finding photos", text: voiceTyping, related: ["finding", "settings", "keys"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "people", title: "People and whose photos", topic: "Finding photos", text: people, related: ["importing", "finding"], opens: { label: "Open People", command: "settings.people" } },
   { id: "needs-review", title: "Needs review and dates", topic: "Dates and Needs review", text: needsReview, related: ["import-waiting", "copies"], opens: { label: "Open Needs review", command: "actions.needs-review" } },
   { id: "copies", title: "Copies, duplicates and similar shots", topic: "Copies and similar photos", text: copies, related: ["compare", "import-waiting", "deleting"], opens: { label: "Open Duplicates", command: "actions.duplicates" } },

@@ -1,6 +1,6 @@
 # PyPhotoOrganizer Spec 7 - Screen design
 
-15 December 2026 · design review with Claude Code, approved by the operator on 15 December 2026
+15 December 2026 · design review with Claude Code, approved by the operator on 15 December 2026 · updated 24 December 2026 with the decisions since (see Changes since 15 December)
 
 ## About this document
 
@@ -60,23 +60,38 @@ Keys settled on 15 December 2026: F always means Favourite and the filter window
 | Click, Ctrl+click, Shift+click | Select one, add one, select a range |
 | Esc | Clear the selection, or go back from the large view |
 | Space, double-click | Open or close the large view |
+| Hold Space, or press and hold | A Live Photo moves while you hold it |
 | 1–5, 0 | Set stars, clear stars |
 | F | Favourite on or off |
-| Ctrl+F | Filter window |
+| X | Red X on or off (delete later) |
+| D | Dates: the date choice for one photo; Correct date… for several |
+| Enter | Title: the cursor goes to the Title in the right panel |
+| T | Tags (Tag…) |
+| A | Add to album |
+| I | All file information |
+| C | Compare side by side |
+| E, U | Edit view; Underwater fix |
+| R | Turn a quarter to the right |
+| N | Next photo with an issue |
+| M | Map |
+| Ctrl+H, Ctrl+L, Ctrl+I, Ctrl+U | Photos (home), Albums, Import, Utilities |
+| Ctrl+P | Print |
+| Ctrl+F, Ctrl+K | Filter window; search |
+| Ctrl+A | Select every photo of the list shown |
+| Ctrl+B, Ctrl+E | Show or hide the sidebar; the tool bar |
 | Ctrl+, | Settings |
 | F1, ? | Help for the window you are in; ? shows every key |
-| D | Red X on or off |
-| E | Edit view |
-| U | Underwater fix |
-| I | Show or hide details in the large view |
-| N, Enter | Next photo with an issue; accept the suggested fix |
 | Ctrl + and Ctrl − | Thumbnail size in the grid (three sizes); zoom in the large view |
 | Ctrl 0 | Medium thumbnails; fit to screen in the large view |
-| Ctrl+Z, Ctrl+S | Undo; write album changes |
+| Ctrl+Z | Undo the newest change (again for the one before) |
+| Ctrl+Del, Delete | Trash: delete the marked photos (Delete asks first) |
 | Ctrl+Enter | Start the import |
-| A, D, C | In import approval: approve, reject, correct date |
-| K, D, O, Enter | In compare: keep, send to Trash, keep only this one, finish |
-| L | In Needs review: leave this group for later |
+| Ctrl+M | In a box with a microphone (search, Title, Caption, Tags): voice typing; speak, then pause or press again; Esc throws it away (CC-092) |
+| A, X, D | In Waiting for approval: approve, reject, correct date |
+| K, X, O, Ctrl+Enter | In compare: keep, Trash, keep only this one, apply |
+| Enter, L | In Needs review: accept the suggested fix; leave this group for later |
+
+This table is the key map of 19 December 2026 (CC-071, CC-073). The app's own list (Settings › Keys, the ? window and Help) is the full one. Ctrl+S "write album changes" is **Open**: it was designed but is not in the app (see Open items).
 
 ## Photo Review
 
@@ -276,7 +291,7 @@ One decision settles a whole group, not photo by photo. Photos are grouped by a 
 - **No date anywhere:** type a day, a month or a year, or say there is no date.
 - Untick a photo and it stays in the list for its own decision.
 - Keys: up and down change group, Enter accepts, L leaves it for later.
-- Sidebar lists: the date levels, before 1900, Problems, Places disagree, Notes files disagree, Duplicates, Similar photos, spot-check and location review.
+- Sidebar lists: the date levels, before 1900, Problems, Places disagree, Notes files disagree, Duplicates, Similar photos and location review. A Spot-check list in the sidebar is **Open**: it was designed but is not in the app (see Open items).
 
 ![Camera clock wrong](screens/ReviewProblems.jpg)
 
@@ -407,7 +422,7 @@ Tree on the left, the album's settings in the middle, its photos on the right. E
 - **Grouped filter album:** generated sub-albums in italics, each with Make a separate album from this.
 - **Export to a photo frame:** target, names, shape, "2 new, 1 changed since the last Refresh", Refresh and Rebuild; the tick box **Turn photos upright for old photo frames** (off unless ticked, kept per album; ticking it makes the sideways copies "changed", replaced at the next Refresh; CC-080).
 - Rules enforced: a protected album cannot be deleted or moved out of; nothing hand-picked goes inside a filter album; an album cannot go inside itself.
-- Keys: Ctrl+Z undoes, Ctrl+S writes, arrows move through the tree. Albums can be dragged, or moved with Move to.
+- Keys: Ctrl+Z undoes, arrows move through the tree (Ctrl+S to write is **Open**, see Open items). Albums can be dragged, or moved with Move to.
 
 Choices made during design (approved):
 
@@ -615,7 +630,7 @@ These were open in the specs and were decided during design. The operator approv
 2. Filter bar shortcuts: the default five, pins, +, drag, Back to the default five.
 3. "Issues" is the name everywhere for the date-quality issue list.
 4. Keys 1–5 set stars, 0 clears; thumbnail size moves to Ctrl + and Ctrl −.
-5. The selection bar shows only with two or more photos selected.
+5. The selection bar shows only with two or more photos selected. (Replaced by CC-071: the bar is gone; everything is on right-click.)
 6. The red X crosses the whole photo.
 7. Photos with nothing to group by go last, under "No tags", "No location", "Not rated".
 8. Photos dated only to a month or year do not match a narrower date filter.
@@ -636,7 +651,7 @@ These were open in the specs and were decided during design. The operator approv
 23. The tablet runs the full product, laid out for touch, with search first; the phone looks, searches, marks and sends photos in.
 24. Search on the tablet and phone reads plain words into filter chips.
 25. Help is built into the app, works offline, and F1 opens the page for the current window.
-26. F always means Favourite and Ctrl+F opens the filter window; D always means "throw away".
+26. F always means Favourite and Ctrl+F opens the filter window; D always means "throw away". (Replaced by CC-071: X is the Red X, D is Dates.)
 27. Settings are saved as they are changed, with no OK button.
 
 ## Not designed yet
@@ -650,6 +665,33 @@ These were open in the specs and were decided during design. The operator approv
 - **Underwater fix:** final tuning needs camera originals (ideally with RAW and a dive-computer log).
 - **Video playback** (SD-16): settled by CC-075: HEVC, AVI and WMV are converted on play by the computer's own ffmpeg (nothing bundled); without one, Open in my video player and how to get ffmpeg.
 - **License:** waiting on the original author's written OK.
+- **Ctrl+S and the Spot-check list:** in this design, not in the app. The operator has not decided whether to build them or drop them.
+- **Names:** "Delete mark" (tool bar) or "Red X"; "Needs review" is used for two things (the window and its third level).
+- **Decisions waiting (audit of 24 December 2026):** should stamped times stay in the file; should a file date close to the import day count as No date; should titles found only in notes files be written into the photo; ship the 3.6 GB map or download it at first start; copy cut-off photos with a warning; should Ctrl+Z on Import and Utilities ask first.
+- **Later:** Print 2, 4 or 6 a page and the contact sheet.
+
+## Changes since 15 December
+
+Decided by the operator from 18 to 20 December 2026 and built in 3.0. The CC numbers are in v2/CONTRACT_CHANGES.md.
+
+- **Keys** (CC-071, CC-073): X is the Red X, D is Dates, Enter is Title, T is Tags, I is All file information, Ctrl+I Import, Ctrl+H Photos, Ctrl+L Albums, Ctrl+U Utilities, Ctrl+P Print, Ctrl+E the tool bar.
+- **One right-click menu** (CC-071): the selection bar is gone. Expand all / Collapse all above grouped lists. One tree picker for Move to album folder and Add to album.
+- **Right panel** (CC-073, CC-081): marks bar under the photo, Title and Caption, Date, Issues, then folded sections; Quick edits moved to the **tool bar** under the photos.
+- **Titles** (CC-071, CC-073): typed in the right panel; View › Titles under photos.
+- **All file information** (CC-072): every field in the file, read only.
+- **Notes file disagrees** (CC-074): each detail side by side, keep one side.
+- **Dates** (CC-063, CC-065, CC-066, CC-068, CC-081, CC-082, CC-084): one meaning of "a date to check" for every count; Quick review has "Accept all N suggested dates"; **Date unknown** with "About when?" (Before 1900, Old photo before 1950, No idea at all) in every date choice; "Date/time never set"; a limit shows as "before 20 Dec 2026".
+- **Albums** (CC-062, CC-064, CC-067, CC-069, CC-083): Set as album cover; a source's folders become an album only when "Make an album from its folders" is ticked; such an album opens as Folders or List, photos move between its folders; every album takes photos as a folder does.
+- **Videos and Live Photos** (CC-070, CC-075): videos play (converted on play by the computer's own ffmpeg, never bundled); a Live Photo is one item with a LIVE badge; Open in its own window works; the sidebar's Map shows the whole library; Similar photos opens in the main area.
+- **Checked out badge and last export** (CC-060, CC-061).
+- **Print** (CC-073): one photo a page.
+- **Check my library** (CC-079): replaces Check the archive; Apply rotations moves to Advanced with a WARNING.
+- **Exports** (CC-080, CC-084): a "birth certificate" in each copy so it is known when it comes back; "Turn photos upright for old photo frames".
+- **Import and backup** (CC-077, CC-085, CC-089, CC-091): Import is one time; Watched folders are chosen one by one with their own settings; "Where should your backup go?"; "Wait for my approval" is the feature's one name; counts are photos, a Live Photo once; "Safe to delete the originals" only when nothing was left out.
+- **Folders** (CC-078, CC-083): one folder chooser that shows the full path and refuses system and hidden folders; "We can't find your folders" finds a renamed base folder.
+- **Choices kept** (CC-087): theme, text size and the like now last after a restart.
+- **Undo** (CC-088, CC-090, CC-091): every change has its own Undo step; what cannot be undone says so.
+- **Safety copy** (CC-091): a copy of the database the first time each new version opens it.
 
 ## Board list
 

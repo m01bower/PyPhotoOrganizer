@@ -18,7 +18,7 @@ from core.contracts.shapes import Failure
 from core.db.connection import utc_now
 import core.filewriter.service as filewriter
 from core.merge import _apply, _details, _rules, _view
-from core.shared import runtime
+from core.shared import runtime, similar_log
 
 MAX_IDS = 10_000
 
@@ -65,6 +65,7 @@ def _apply_plan(ctx: RequestContext, conn: sqlite3.Connection, moves: _apply.Fil
         new = {m: (keep if int(m) in kept else "reject" if int(m) in t.members else old[m] or "reject")
                for m in old}
         status = "settled" if "reject" in new.values() else "kept_all"
+        _log_corrections(ctx, conn, t, kept, link, status)
         _apply.set_detail(ctx, conn, kept[0], "group",
                           {"group_id": t.target_id, "status": t.group["status"],
                            "settled": t.group["settled_timestamp"], "decisions": old},
@@ -77,6 +78,25 @@ def _apply_plan(ctx: RequestContext, conn: sqlite3.Connection, moves: _apply.Fil
     for pid, fields in queue.items():
         filewriter.run_queue_writes(ctx, [pid], sorted(fields))
     return len(p["fills"]), len(p["folders"])
+
+
+def _log_corrections(ctx: RequestContext, conn: sqlite3.Connection, t: _view.Target, kept: list[int], link: bool,
+                     status: str) -> None:
+    """CC-093: what the owner changed about the suggested group, with its numbers, for 4.0 learning."""
+    gid, pick = t.target_id, t.group["pick_photo_id"]
+    against = pick if pick is not None else kept[0]
+    if link:
+        similar_log.record(conn, ctx.request_id, gid, "linked_edit", kept[1], kept[0])
+    elif status == "kept_all":
+        for m in t.members:
+            if m != against:
+                similar_log.record(conn, ctx.request_id, gid, "keep_all", m, against)
+    elif len(kept) > 1:
+        for m in kept:
+            if m != against:
+                similar_log.record(conn, ctx.request_id, gid, "separate", m, against)
+    if pick is not None and kept[0] != pick and pick in t.members:
+        similar_log.record(conn, ctx.request_id, gid, "pick_change", kept[0], pick)
 
 
 def approve(ctx: RequestContext, kind: str, target_id: int, kept: list[int], choices: dict[str, str],

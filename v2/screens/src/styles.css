@@ -37,19 +37,23 @@
 .app {
   position: relative;
   display: grid;
-  grid-template-columns: var(--side-w, 248px) minmax(0, 1fr) 352px;
+  grid-template-columns: var(--side-w, 248px) minmax(0, 1fr) var(--details-w, 352px);
   grid-template-rows: 38px minmax(0, 1fr);
   grid-template-areas: "menu menu menu" "side centre details";
   height: calc(var(--vh) * 100);
   overflow: hidden;
 }
-.app.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) 352px; }
+.app.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) var(--details-w, 352px); }
 .app.no-details { grid-template-columns: var(--side-w, 248px) minmax(0, 1fr) 0; }
 /* The divider between the sidebar and the main area: drag to resize, double-click for the usual width. */
 .side-resizer { position: absolute; top: 38px; bottom: 0; left: calc(var(--side-w, 248px) - 3px); width: 6px; cursor: col-resize; z-index: 5; }
 .side-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; }
 .side-resizer:hover::after, .side-resizer:focus-visible::after, body.side-resizing .side-resizer::after { background: var(--accent); }
 body.side-resizing { cursor: col-resize; user-select: none; }
+/* The same divider between the main area and the right panel (item 9d). */
+.details-resizer { position: absolute; top: 38px; bottom: 0; right: calc(var(--details-w, 352px) - 3px); width: 6px; cursor: col-resize; z-index: 5; }
+.details-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; }
+.details-resizer:hover::after, .details-resizer:focus-visible::after, body.side-resizing .details-resizer::after { background: var(--accent); }
 .app.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .spacer { flex: 1; }
 .row-gap { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -764,7 +768,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
     grid-template-rows: 44px minmax(0, 1fr) auto;
     grid-template-areas: "menu" "centre" "details";
   }
-  .sidebar, .side-resizer { display: none; }
+  .sidebar, .side-resizer, .details-resizer { display: none; }
   .details { max-height: calc(var(--vh) * 40); border-left: none; border-top: 1px solid var(--line); }
   .top-tab { font-size: 0; gap: 0; padding: 0 8px; } /* narrow: the tabs keep their icons */
   .top-undo-word { display: none; } /* narrow: Undo keeps its arrow */

@@ -4,7 +4,8 @@
  *
  * What: fails (exit 1) if the wrapper's locked-down settings change: the webPreferences in
  * src/security.js, every BrowserWindow using them, the navigation and new-window guards, the
- * permission refusals (full screen for the engine's own pages is the one permission given), the preload
+ * permission refusals (full screen and the microphone alone, for the engine's own pages, are the only permissions
+ * given), the preload
  * exposing only the folder picker, Show log folder, Show folder, open photo file and open photo window (each
  * handler checking its caller), and the Electron fuses in the electron-builder config.
  * Why: these settings are what keep a local web page from becoming a way into the computer;
@@ -87,7 +88,15 @@ function checkSecurity() {
   }
   if (security.isAllowedUrl(`${origin}/`, null)) problems.push('isAllowedUrl allows an engine address before the engine started');
 
-  // 2b. Permissions: full screen for the engine's own pages only; nothing else, for anyone.
+  // 2b. Permissions: full screen and the microphone alone (voice typing, CC-092) for the engine's own pages
+  // only; never the camera; nothing else, for anyone.
+  if (!security.isAllowedPermission('media', `${origin}/`, origin, ['audio'])) problems.push('isAllowedPermission refuses the microphone to the engine page');
+  for (const kinds of [undefined, [], ['video'], ['audio', 'video'], ['unknown'], 'audio']) {
+    if (security.isAllowedPermission('media', `${origin}/`, origin, kinds)) problems.push(`isAllowedPermission allows media ${JSON.stringify(kinds)}`);
+  }
+  for (const u of [...refused, security.placeholderUrl(), security.startUrl()]) {
+    if (security.isAllowedPermission('media', u, origin, ['audio'])) problems.push(`isAllowedPermission allows the microphone to ${u}`);
+  }
   if (!security.isAllowedPermission('fullscreen', `${origin}/?photo=1`, origin)) problems.push('isAllowedPermission refuses full screen to the engine page');
   for (const p of ['media', 'geolocation', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal',
                    'pointerLock', 'midi', 'hid', 'serial', 'usb', 'display-capture', 'fileSystem', 'unknown']) {
@@ -124,8 +133,9 @@ function checkSecurity() {
     ["contents.on('will-attach-webview'", 'webview refusal'],
     ["setWindowOpenHandler", 'new-window refusal'],
     ["action: 'deny'", 'new windows denied'],
-    ['setPermissionRequestHandler((_wc, permission, callback, details) =>\n    callback(security.isAllowedPermission(permission, details && details.requestingUrl, engineOrigin)))', 'permission refusal (only full screen, engine pages)'],
-    ['setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>\n    security.isAllowedPermission(', 'permission check (only full screen, engine pages)'],
+    ['setPermissionRequestHandler((_wc, permission, callback, details) =>\n    callback(security.isAllowedPermission(permission, details && details.requestingUrl, engineOrigin, details && details.mediaTypes)))', 'permission refusal (only full screen and the microphone, engine pages)'],
+    ['setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>\n    security.isAllowedPermission(', 'permission check (only full screen and the microphone, engine pages)'],
+    ["details && details.mediaType ? [details.mediaType] : undefined", 'permission check passes the device kind'],
     ["ipcMain.handle('pyphoto:open-photo-window', openPhotoWindow)", 'open photo window handler'],
     ['webRequest.onBeforeRequest', 'request filter (no remote content)'],
     ["ipcMain.handle('pyphoto:pick-folder', pickFolder)", 'folder picker handler'],

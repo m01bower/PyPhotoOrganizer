@@ -35,7 +35,7 @@ describe("the tool bar under the photos", () => {
   it("shows by default with every tool, big and named, and the old Quick edits are gone from the right panel", async () => {
     await start();
     const tools = within(bar() as HTMLElement);
-    for (const name of ["Quick Fix", "Red-eye", "Straighten", "Rotate", "Edit", "Underwater fix", "Title", "Tags", "Dates", "Add to album", "Delete mark"])
+    for (const name of ["Quick Fix", "Red-eye", "Straighten", "Rotate", "Edit", "Underwater fix", "Title", "Tags", "Dates", "Add to album", "Red X"])
       expect(tools.getByRole("button", { name: new RegExp(`${name}$`) })).toBeInTheDocument();
     fireEvent.click(cell(1));
     await waitFor(() => expect(document.querySelector(".details")).not.toBeNull());
@@ -60,8 +60,8 @@ describe("the tool bar under the photos", () => {
     // Edit works on one photo at a time: with two chosen it says so
     fireEvent.click(tools.getByRole("button", { name: /Edit$/ }));
     expect(await screen.findByText(/Edit works on one photo at a time/)).toBeInTheDocument();
-    // Delete mark is the red X of the right-click menu and X
-    fireEvent.click(tools.getByRole("button", { name: /Delete mark$/ }));
+    // Red X is the red X of the right-click menu and X
+    fireEvent.click(tools.getByRole("button", { name: /Red X$/ }));
     await waitFor(() => expect(engine.callsTo("ratings/toggle_red_x").length).toBeGreaterThan(0));
   });
 

@@ -4,6 +4,7 @@
  * finding similar shots at import, and the spot check of approved photos. Each value is its owner's
  * (imports, copies, similar, review), saved as it is changed.
  */
+import { shownSkipped, withHiddenSkipped } from "../import/skippedFolders";
 import { call } from "../api/client";
 import type { ImportSettings, ImportSpeed, PhotoFilterChanges, PhotoFilterSettings, SimilarSettings } from "../api/types";
 import { listWords, parseList, Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
@@ -24,7 +25,7 @@ export function ImportPage() {
   const s = imp.value;
   const setList = (key: keyof ImportSettings, fn: "imports/set_file_endings" | "imports/set_sidecar_extensions" | "imports/set_skipped_folder_names", text: string) =>
     void imp.save(async () => {
-      const arg = fn === "imports/set_skipped_folder_names" ? { names: parseList(text) } : { endings: parseList(text) };
+      const arg = fn === "imports/set_skipped_folder_names" ? { names: withHiddenSkipped(parseList(text), s?.skipped_folder_names ?? []) } : { endings: parseList(text) };
       const got = (await call(fn, arg as never)) as string[];
       return { ...(s as ImportSettings), [key]: got };
     }, "Saving the import setting");
@@ -41,7 +42,7 @@ export function ImportPage() {
           <SaveOnBlur wide label="Companion file endings" value={s ? listWords(s.sidecar_extensions) : ""} onSave={(t) => setList("sidecar_extensions", "imports/set_sidecar_extensions", t)} />
         </Row>
         <Row label="Folders skipped" note="Folders with these names are never looked in. * matches any letters.">
-          <SaveOnBlur wide label="Folders skipped" value={s ? listWords(s.skipped_folder_names) : ""} onSave={(t) => setList("skipped_folder_names", "imports/set_skipped_folder_names", t)} />
+          <SaveOnBlur wide label="Folders skipped" value={s ? listWords(shownSkipped(s.skipped_folder_names)) : ""} onSave={(t) => setList("skipped_folder_names", "imports/set_skipped_folder_names", t)} />
         </Row>
       </Section>
       <Section title="Import speed" note="Run overnight is chosen in the Import window.">
@@ -88,11 +89,11 @@ export function ImportPage() {
           onToggle={() => similar.value && void similar.save(() => call("similar/update_similar_settings", { changes: { on_import: !similar.value?.on_import } }))}
         />
         <Row label="Shots taken within">
-          <Radios<2 | 10 | 60>
+          <Radios<2 | 10 | 60 | 120 | 600>
             name="similar-window"
             label="Shots taken within"
             value={similar.value?.time_window_seconds ?? null}
-            options={[[2, "2 seconds"], [10, "10 seconds (standard)"], [60, "1 minute"]]}
+            options={[[2, "2 seconds"], [10, "10 seconds (standard)"], [60, "1 minute"], [120, "2 minutes"], [600, "10 minutes"]]}
             onPick={(w) => void similar.save(() => call("similar/update_similar_settings", { changes: { time_window_seconds: w } }))}
           />
         </Row>

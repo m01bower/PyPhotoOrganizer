@@ -1,6 +1,6 @@
 ## Search
 
-Type in the search box at the top (`Ctrl+K`): a place, a year, a tag, an album, a camera, or words from a photo's title or caption. The photos that match fill the grid.
+Type in the search box at the top (`Ctrl+K`): a place, a year, a tag, an album, a camera, or words from a photo's title or caption. The photos that match fill the grid. To speak instead of typing, click the microphone at the end of the box (or press `Ctrl+M`); see [Voice typing](#voice-typing).
 
 Photos whose date still needs your check, and photos waiting for your approval, are left out. The line above the grid says how many there are, such as "23 more are in Needs review"; click **Show them too** to see them as well.
 

@@ -160,11 +160,16 @@ def search(text: str) -> list[Place]:
     return out
 
 
-def named(word: str, known: set[str]) -> Place | None:
-    """The place a single word or phrase names, for an area-only suggestion: a country, a region, or a
-    town that is big or already among the operator's places; known places first, then the biggest."""
+def candidates(word: str, known: set[str]) -> list[Place]:
+    """Every place a single word or phrase may name, for an area-only suggestion: countries, regions, and
+    towns that are big or already among the operator's places. Biggest first. More than one means the
+    word is ambiguous ("Salem"): the caller picks by the photo's surroundings, never by size alone (CC-093)."""
     found = [p for p in gazetteer().by_name.get(word.lower(), [])
              if p.level != "city" or p.population >= WORD_MIN_POPULATION or word.lower() in known]
-    if not found:
-        return None
-    return max(found, key=lambda p: (p.name.lower() in known, p.level == "country", p.population))
+    seen: set[tuple[str, str, str | None, str | None]] = set()
+    out = []
+    for p in sorted(found, key=lambda p: (p.level != "country", p.level != "region", -p.population)):
+        if p.key not in seen:
+            seen.add(p.key)
+            out.append(p)
+    return out

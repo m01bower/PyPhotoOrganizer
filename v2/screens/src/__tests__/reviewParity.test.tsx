@@ -67,7 +67,7 @@ describe("day headings", () => {
 });
 
 describe("sidebar", () => {
-  it("names the date levels as the boards do, with their numbered badges, and counts them in the heading", async () => {
+  it("names the date levels (level 3 is Not sure, not a second Needs review), with their numbered badges, and counts them in the heading", async () => {
     engine.on("filters/list_tree_nodes", (p) =>
       p.tree === "needs_review"
         ? {
@@ -86,7 +86,7 @@ describe("sidebar", () => {
     render(<App />);
     const quick = await screen.findByRole("button", { name: /Quick review/ });
     expect(quick.querySelector(".level-chip.level-2")).toHaveTextContent("2");
-    expect(document.querySelector(".level-chip.level-3")?.closest("button")).toHaveTextContent("Needs review");
+    expect(document.querySelector(".level-chip.level-3")?.closest("button")).toHaveTextContent("Not sure");
     expect(screen.getByRole("button", { name: /Dates that look wrong/ })).toBeInTheDocument();
     const labels = [...document.querySelectorAll(".sidebar .node-text")].map((e) => e.textContent);
     expect(labels.indexOf("Quick review")).toBeLessThan(labels.indexOf("Needs a date"));

@@ -15,6 +15,7 @@ import { useNotices } from "../state/notices";
 import { photoStore, usePhotoStoreVersion } from "../state/photoStore";
 import { reasonsWords } from "../state/failureWords";
 import { Modal } from "./Dialogs";
+import { MicButton } from "../voice/MicButton";
 
 /** How many of these photos have a value already (and how many of them differ from `text`). */
 export function haveText(ids: number[], field: TextField, text = ""): { have: number; differ: number } {
@@ -170,7 +171,10 @@ function InPlace({ field, ids, onChanged, multiline = false, focusToken = 0, onF
           {have === n ? `All ${n} have a ${words.one}` : `${have} of ${n} already have a ${words.one}`}
         </div>
       )}
-      {multiline ? <textarea rows={text.length > 60 ? 3 : 1} {...common} /> : <input {...common} />}
+      <div className="mic-row">
+        {multiline ? <textarea rows={text.length > 60 ? 3 : 1} {...common} /> : <input {...common} />}
+        <MicButton box={ref} value={text} onChange={setText} sentence={multiline} what={words.one} />
+      </div>
       {asking && (
         <Modal title={field === "title" ? "Replace titles?" : "Replace captions?"} onClose={() => void answer("cancel")} className="replace-dialog"
           foot={
@@ -222,6 +226,7 @@ export function TitleDialog({ ids, onClose, onDone }: { ids: number[]; onClose: 
   const [t, setT] = useState(title.text);
   const [c, setC] = useState(caption.text);
   const titleRef = useRef<HTMLInputElement>(null);
+  const captionRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => titleRef.current?.focus(), []);
   const n = ids.length;
   const keep = async () => {
@@ -257,6 +262,7 @@ export function TitleDialog({ ids, onClose, onDone }: { ids: number[]; onClose: 
       <label className="field-label" htmlFor="title-dialog-title">
         Title
       </label>
+      <div className="mic-row">
       <input
         id="title-dialog-title"
         ref={titleRef}
@@ -269,10 +275,14 @@ export function TitleDialog({ ids, onClose, onDone }: { ids: number[]; onClose: 
           if (e.key === "Enter") void keep();
         }}
       />
+      <MicButton box={titleRef} value={t} onChange={setT} what="title" />
+      </div>
       <label className="field-label" htmlFor="title-dialog-caption">
         Caption
       </label>
+      <div className="mic-row">
       <textarea
+        ref={captionRef}
         id="title-dialog-caption"
         className="input wide big-input"
         rows={4}
@@ -287,6 +297,8 @@ export function TitleDialog({ ids, onClose, onDone }: { ids: number[]; onClose: 
           }
         }}
       />
+      <MicButton box={captionRef} value={c} onChange={setC} sentence what="caption" />
+      </div>
       <p className="muted small">Enter saves; Shift+Enter starts a new line in the caption; Esc closes without saving.</p>
     </Modal>
   );

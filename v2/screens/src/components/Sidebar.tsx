@@ -239,13 +239,13 @@ const JUST_IMPORTED = { kind: "node", ref: "library:recent", label: "Just import
 
 /**
  * The Needs review lists as the boards show them: the four date levels first, with their numbered
- * badges and names (2 Quick review, 3 Needs review, 4 Problems, 5 No idea), then Before 1900 and
+ * badges and names (2 Quick review, 3 Not sure, 4 Problems, 5 No idea), then Before 1900 and
  * the other lists below a thin line, each with its icon. The engine's own names are kept in the
  * title so they can still be found.
  */
 const REVIEW_NAMES: Record<string, { label: string; level?: number; icon?: ReactNode; order: number }> = {
   "Level 2 dates": { label: "Quick review", level: 2, order: 1 },
-  "Level 3 dates": { label: "Needs review", level: 3, order: 2 },
+  "Level 3 dates": { label: "Not sure", level: 3, order: 2 },
   "Level 4 dates": { label: "Problems", level: 4, order: 3 },
   "Level 5 dates": { label: "No idea", level: 5, order: 4 },
   "Before 1900": { label: "Before 1900", icon: <Calendar size={ICON} aria-hidden="true" />, order: 5 },

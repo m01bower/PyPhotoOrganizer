@@ -1,5 +1,6 @@
 /* Videos play, and Open in its own window opens one (CC-070). */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { signalChange } from "../state/changes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { LargeView } from "../components/LargeView";
@@ -190,6 +191,22 @@ describe("Open in its own window", () => {
       throw new FakeError(404, "NOT_FOUND", "photo 99 was not found");
     });
     render(<NoticeProvider><PhotoWindow photoId={99} /></NoticeProvider>);
-    expect(await screen.findByRole("alert")).toHaveTextContent("This photo is no longer in the library.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This photo is no longer in your library.");
+  });
+
+  it("a photo that is gone is not asked for again when the library changes (item 9b)", async () => {
+    engine.on("filters/get_photo", () => {
+      throw new FakeError(404, "NOT_FOUND", "photo 99 was not found");
+    });
+    render(<NoticeProvider><PhotoWindow photoId={99} /></NoticeProvider>);
+    await screen.findByRole("alert");
+    expect(engine.callsTo("filters/get_photo")).toHaveLength(1);
+    act(() => {
+      signalChange(["photos"]);
+      signalChange(["photos"]);
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(engine.callsTo("filters/get_photo")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("This photo is no longer in your library.");
   });
 });

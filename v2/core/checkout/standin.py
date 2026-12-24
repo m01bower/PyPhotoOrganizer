@@ -322,6 +322,23 @@ def set_sidecar_formats(ctx: RequestContext, formats: list[str]) -> list[str]:
     return list(_state["formats"])
 
 
+def run_keep_edited_versions(ctx: RequestContext, session_id: str) -> BatchResult:
+    """Stand-in (CC-093): the made-up imports hold no edited pictures; nothing changes."""
+    if not isinstance(session_id, str) or not session_id:
+        raise not_found("import session", session_id)
+    return {"changed": 0, "failed": []}
+
+
+def _edited_handler(job: JobHandle) -> dict[str, Any]:
+    return {"changed": 0, "failed": []}
+
+
+def start_find_edited_versions(ctx: RequestContext) -> JobId:
+    """Stand-in (CC-093): a job that finds nothing."""
+    runtime.jobs().register("find_edited_versions", _edited_handler)
+    return runtime.jobs().submit(ctx, "find_edited_versions", {})
+
+
 def approve_new_version(ctx: RequestContext, file_ids: list[FileId]) -> BatchResult:
     """Stand-in (CC-080): the made-up imports hold no exported copy edited elsewhere, so each file is NOT_FOUND."""
     _check_ids(file_ids, "file_ids")

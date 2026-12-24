@@ -77,7 +77,7 @@ CREATE TABLE DatabaseMetadata (
     filter_shortcuts TEXT NOT NULL DEFAULT '[]',       -- JSON list of pinned items: 'section:<key>', 'rule:<kind>', 'filter:<id>' (Spec 7) [D-33]
     colour_label_names TEXT NOT NULL DEFAULT '{}',     -- JSON {"Red": "To print", ...}
     similar_on_import INTEGER NOT NULL DEFAULT 1 CHECK (similar_on_import IN (0, 1)),
-    similar_time_window INTEGER NOT NULL DEFAULT 10 CHECK (similar_time_window > 0),  -- seconds: 2, 10 or 60
+    similar_time_window INTEGER NOT NULL DEFAULT 10 CHECK (similar_time_window > 0),  -- seconds: 2, 10, 60, 120 or 600
     similar_threshold INTEGER NOT NULL DEFAULT 10 CHECK (similar_threshold BETWEEN 0 AND 64),  -- bits; to be tuned on real libraries
     duplicate_rules TEXT NOT NULL DEFAULT '{}',        -- JSON: step (exact/normal/loose), keep order, preferred folder, stars, captions [D-22]
     enabled_features TEXT NOT NULL DEFAULT '["date_names","similar_photos","map_places","holidays","ratings_labels","tags","underwater_fix","write_into_files"]',  -- [D-16]
@@ -657,7 +657,8 @@ CREATE TABLE SimilarGroups (
     pick_photo_id INTEGER REFERENCES PhotoIds(photo_id),  -- suggestion only, never chosen for the operator
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'settled', 'kept_all')),
     created_timestamp TEXT NOT NULL,
-    settled_timestamp TEXT
+    settled_timestamp TEXT,
+    made_with TEXT  -- JSON: the settings the group was made with {"time_window_seconds", "threshold_bits"}; NULL before schema 11 (CC-093)
 );
 CREATE INDEX idx_similar_status ON SimilarGroups(kind, status);
 CREATE TABLE SimilarGroupMembers (
@@ -668,6 +669,31 @@ CREATE TABLE SimilarGroupMembers (
     PRIMARY KEY (group_id, photo_id)
 );
 CREATE INDEX idx_similar_members_photo ON SimilarGroupMembers(photo_id);
+
+-- SimilarCorrections: new in schema 11 (CC-093). Each correction the owner made to a similar or
+-- same-picture group, with the numbers that made the two photos look alike, kept for 4.0 learning.
+-- Nothing reads it in 3.0; rows are never changed.
+CREATE TABLE SimilarCorrections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,            -- no link: the log outlives the group
+    group_kind TEXT NOT NULL,             -- similar or duplicate
+    action TEXT NOT NULL CHECK (action IN ('take_out', 'add', 'keep_all', 'pick_change', 'separate', 'linked_edit')),
+    photo_id INTEGER NOT NULL,            -- the photo the owner moved or chose
+    other_photo_id INTEGER,               -- the photo it is measured against (the suggested pick)
+    seconds_apart REAL,
+    phash_distance INTEGER,
+    metres_apart REAL,                    -- only when both have an approved position with coordinates
+    same_camera INTEGER CHECK (same_camera IS NULL OR same_camera IN (0, 1)),
+    camera TEXT,
+    other_camera TEXT,
+    media_kind TEXT,
+    other_media_kind TEXT,
+    made_with TEXT,                       -- JSON: the group's settings when made (NULL if made before schema 11)
+    settings_now TEXT NOT NULL,           -- JSON: the similar settings when the owner corrected it
+    request_id TEXT,
+    created_timestamp TEXT NOT NULL
+);
+CREATE INDEX idx_similar_corrections_group ON SimilarCorrections(group_id);
 
 -- Auto-import watcher tables: carried as is. Today they sit in a separate file
 -- (.autoimport_state.db); version 2 keeps them in the one database [D-19].

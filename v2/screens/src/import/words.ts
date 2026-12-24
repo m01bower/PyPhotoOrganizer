@@ -85,7 +85,7 @@ export function folderWords(folder: string): string {
 export const LEVEL_WORDS: Record<number, string> = {
   1: "Good",
   2: "Quick review",
-  3: "Needs review",
+  3: "Not sure",
   4: "Problems",
   5: "No idea",
 };

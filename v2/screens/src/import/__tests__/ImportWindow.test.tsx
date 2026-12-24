@@ -283,8 +283,10 @@ describe("Start an import", () => {
     fireEvent.change(screen.getByLabelText("Folder name to skip"), { target: { value: "tmp" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(engine.callsTo("imports/set_skipped_folder_names")).toEqual([{ names: [".git", "Thumbnails", "tmp"] }]));
-    fireEvent.click(screen.getByLabelText("Stop skipping .git"));
-    await waitFor(() => expect(engine.callsTo("imports/set_skipped_folder_names")[1]).toEqual({ names: ["Thumbnails", "tmp"] }));
+    // .git is a program's folder: not shown (item 8d), but still skipped when another name is taken off
+    expect(screen.queryByLabelText("Stop skipping .git")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Stop skipping Thumbnails"));
+    await waitFor(() => expect(engine.callsTo("imports/set_skipped_folder_names")[1]).toEqual({ names: [".git", "tmp"] }));
   });
 
   it("uses the desktop's folder picker when there is one", async () => {
@@ -479,6 +481,17 @@ describe("Waiting for approval", () => {
     } finally {
       photos.splice(1, 0, waiting(2, "1982/08/14", { has_similar: true }));
     }
+  });
+
+  it("a photo with no date says so once, not \"date · No idea · no date\" (item 9a)", async () => {
+    engine.on("archive/list_waiting_photos", () => page([waiting(4, "0000/00/00", { reason: "no date" }, 5)]));
+    open("waiting");
+    fireEvent.click(await screen.findByRole("gridcell", { name: /IMG_1004/ }));
+    const right = screen.getByRole("complementary", { name: "Selected" });
+    expect(within(right).getByText("No date yet")).toBeInTheDocument();
+    expect(within(right).queryByText("no date")).toBeNull();
+    expect(within(right).queryByText("No idea")).toBeNull();
+    expect(within(right).getByText(/Nothing says when it was taken\. The best guess is/)).toBeInTheDocument();
   });
 
   it("corrects the date of the selected photos with D", async () => {

@@ -598,7 +598,7 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
     if k == "rating":
         return no + " or ".join(_range_text(rg, "stars") for rg in r["number_ranges"])
     if k == "date_score":
-        return f"{no}Date Score " + " or ".join(_range_text(rg, "%") for rg in r["number_ranges"])
+        return f"{no}how sure the date is: " + " or ".join(_range_text(rg, "%") for rg in r["number_ranges"])
     if k == "colour_label":
         return f"{no}labelled {_either(['no colour' if c == 'none' else c for c in r['labels']])}"
     if k == "favourite":
@@ -617,13 +617,13 @@ def describe_rule(r: dict[str, Any]) -> str:  # noqa: C901 - one sentence per ru
     if k == "date_conflict":
         return "Dates agree" if neg else "Dates disagree"
     if k == "folder_reliability":
-        return f"{no}in a folder " + " or ".join(_range_text(rg, "%") for rg in r["number_ranges"]) + " reliable"
+        return f"{no}in a folder whose name matches its photos " + " or ".join(_range_text(rg, "%") for rg in r["number_ranges"])
     if k == "folder_photos":
         return f"{no}in a folder with " + " or ".join(_range_text(rg, "dated photos") for rg in r["number_ranges"])
     if k == "accepted_by":
         return f"{no}date accepted by {_either(r['words'])}"
     if k == "status_keyword":
-        return f"{no}with status keyword {_either(r['words'])}"
+        return f"{no}with the old app's status tag {_either(r['words'])}"
     if k == "in_album":
         if not r["album_ids"]:
             return f"{no}in no album"

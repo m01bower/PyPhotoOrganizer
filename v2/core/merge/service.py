@@ -451,8 +451,9 @@ def set_kept_copy(ctx: RequestContext, photo_id: PhotoId, copy_id: int) -> list[
     """Keep another copy of a photo (Copies view: "the operator can keep another").
 
     Outcome: the chosen copy becomes the photo's file (keep reason operator) through a metadata
-    merge, the old file goes to the Prior Revision Archive, and the photo ID stays. Choosing the copy
-    already kept changes nothing.
+    merge, the old file goes to the Prior Revision Archive, and the photo ID stays. For a photo still
+    waiting for approval, the chosen copy waits in the import staging area in place of the other (CC-094).
+    Choosing the copy already kept changes nothing.
     Errors: NOT_FOUND (photo, or a copy not of this photo), CONFLICT (the copy's original file can
     no longer be read).
     """

@@ -11,6 +11,7 @@ import { usePeople } from "../people/people";
 import { NAME_TEMPLATES } from "../utilities/panes";
 import { ConverterHelp, converterWords, useVideoConverter } from "../components/VideoConverterHelp";
 import { Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
+import { VoiceTypingSection } from "../voice/VoiceSettings";
 
 export const FOLDER_TEMPLATES: [string, string][] = [
   ["{YYYY}/{MM}/{DD}", "Year, month and day"],
@@ -18,6 +19,12 @@ export const FOLDER_TEMPLATES: [string, string][] = [
   ["{YYYY}/{MM}", "Year and month"],
   ["{YYYY}", "Year only"],
 ];
+
+/** What the codes of "Your own pattern" stand for, in plain words with an example (a photo of 4 July 2018). */
+export const OWN_PATTERN_NOTE =
+  "Write / between folders. Each word in { } is swapped for part of the photo's date: {YYYY} the year (2018), {MM} the month as a number (07), " +
+  "{DD} the day (04), {month_name} the month's name (July), {month_sname} its short name (Jul), {day_name} the day of the week (Wednesday). " +
+  "For example, {YYYY}/{MM} puts a photo of 4 July 2018 in 2018 / 07.";
 
 const two = (n: number) => String(n).padStart(2, "0");
 
@@ -90,7 +97,7 @@ export function GeneralPage() {
           }}
         />
         {(ownFolder || writing.folder) && (
-          <Row label="Your own pattern" note="Write / between folders. {YYYY} is the year, {MM} the month, {DD} the day, {month_name} June, {month_sname} Jun, {day_name} Sunday.">
+          <Row label="Your own pattern" note={OWN_PATTERN_NOTE}>
             <SaveOnBlur wide label="Folder pattern" value={folder} onSave={(t) => void change({ organization_template: t })} />
           </Row>
         )}
@@ -156,6 +163,7 @@ export function GeneralPage() {
           />
         </Row>
       </Section>
+      <VoiceTypingSection />
       {peopleOpen && (
         <PeopleWindow onClose={() => setPeopleOpen(false)} />
       )}

@@ -768,6 +768,8 @@ function Chosen({
   const archivedOnly = ids.every((id) => !waiting.has(id));
   const p = one?.photo ?? (ids.length === 1 ? photoStore.get(ids[0]) : undefined);
   const n = ids.filter((id) => waiting.has(id)).length;
+  // "no date" from the engine is the same news as the level's "No idea": say it once (not "4 July 2018 · No idea · no date")
+  const noDate = !p?.date_unknown && one?.reason === "no date";
   const limit = p?.taken?.is_limit && !p.date_unknown ? { ...p.taken, precision: p.taken.precision === "time" ? ("day" as const) : p.taken.precision } : null;
 
   return (
@@ -784,11 +786,12 @@ function Chosen({
           <div className="row-gap">
             {p.date_level ? <span className={`iw-level l${p.date_level}`}>{p.date_level}</span> : null}
             {/* a date that is only a limit is not the photo's date: it is never shown as one (CC-084) */}
-            <strong>{limit ? "No date yet" : photoDateWords(p)}</strong>
-            {!limit && <span className="muted">{levelWords(p.date_level)}</span>}
+            <strong>{limit || noDate ? "No date yet" : photoDateWords(p)}</strong>
+            {!limit && !noDate && <span className="muted">{levelWords(p.date_level)}</span>}
           </div>
           {limit && <p className="small">Nothing says when it was taken. The file is from {takenWords(limit)}, so it was taken then or before.</p>}
-          {one?.reason && !limit && <p className="small">{one.reason}</p>}
+          {noDate && !limit && <p className="small">Nothing says when it was taken{p.taken ? `. The best guess is ${takenWords(p.taken)}` : ""}.</p>}
+          {one?.reason && !limit && !noDate && <p className="small">{one.reason}</p>}
           {one && shotWords(p.photo_id, groups, waiting) && (
             <button className="link small left" onClick={onShowSimilar}>
               {shotWords(p.photo_id, groups, waiting)}

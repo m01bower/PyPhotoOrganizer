@@ -30,7 +30,7 @@ from core.copies import _exported
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, log_file, require_session, source_file
 from core.shared.image_hash import sharpness, to_unsigned
 from core.db.connection import Database, utc_now
-from core.shared import features, storage, workers
+from core.shared import features, similar_log, storage, workers
 
 _ACTIVE = f"session_id = ? AND status NOT IN {INACTIVE_SQL}"
 
@@ -216,8 +216,9 @@ def _form_similar_groups(conn: sqlite3.Connection, db: Database, session_id: str
     sharp = {s.photo_id: v or -1.0 for s, v in zip(members, workers.map(lambda s: sharpness(s.path), members))}
     for group in groups:
         pick = max(group, key=lambda s: (sharp[s.photo_id], not s.in_archive, -s.photo_id))
-        gid = conn.execute("INSERT INTO SimilarGroups (kind, session_id, pick_photo_id, status, created_timestamp) "
-                           "VALUES ('similar', ?, ?, 'open', ?)", (session_id, pick.photo_id, now)).lastrowid
+        gid = conn.execute("INSERT INTO SimilarGroups (kind, session_id, pick_photo_id, status, created_timestamp, "
+                           "made_with) VALUES ('similar', ?, ?, 'open', ?, ?)",
+                           (session_id, pick.photo_id, now, similar_log.made_with(conn))).lastrowid
         conn.executemany("INSERT INTO SimilarGroupMembers (group_id, photo_id, closeness_bits) VALUES (?, ?, ?)",
                          [(gid, s.photo_id, int(_distances(pick.phash, np.array([to_unsigned(s.phash)],
                                                                                  dtype=np.uint64))[0]))

@@ -63,3 +63,22 @@ test('a playing video may go full screen on the engine page; every other permiss
     assert.strictEqual(security.isAllowedPermission('fullscreen', u, origin), false, String(u));
   }
 });
+
+test('the microphone alone, for the engine page only: voice typing (CC-092); never the camera', () => {
+  const security = require('../src/security');
+  const origin = 'http://127.0.0.1:41234';
+  assert.strictEqual(security.isAllowedPermission('media', `${origin}/`, origin, ['audio']), true);
+  for (const kinds of [undefined, null, [], ['video'], ['audio', 'video'], ['video', 'audio'], ['unknown'], 'audio', [undefined]]) {
+    assert.strictEqual(security.isAllowedPermission('media', `${origin}/`, origin, kinds), false, JSON.stringify(kinds));
+  }
+  for (const u of ['https://example.com/', 'http://127.0.0.1:41235/', 'http://localhost:41234/', security.placeholderUrl(), security.startUrl(), undefined]) {
+    assert.strictEqual(security.isAllowedPermission('media', u, origin, ['audio']), false, String(u));
+  }
+  assert.strictEqual(security.isAllowedPermission('media', `${origin}/`, null, ['audio']), false, 'not before the engine started');
+  for (const p of ['geolocation', 'notifications', 'display-capture', 'clipboard-read']) {
+    assert.strictEqual(security.isAllowedPermission(p, `${origin}/`, origin, ['audio']), false, p);
+  }
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  assert.match(main, /engineOrigin, details && details\.mediaTypes\)\)\)/, 'a request passes the devices asked for');
+  assert.match(main, /details && details\.mediaType \? \[details\.mediaType\] : undefined/, 'a check passes the device kind');
+});

@@ -40,7 +40,7 @@ describe("F6: every open window shows the same", () => {
     otherWindow(["marks"]); // edits and marks are news of this kind
     expect(await screen.findByTitle("4 stars")).toBeInTheDocument();
     expect(screen.getByTitle("Favourite")).toBeInTheDocument();
-    expect(screen.getByText("Marked to delete")).toBeInTheDocument();
+    expect(screen.getByText("Red X")).toBeInTheDocument();
     expect(container.querySelector(".red-x")).not.toBeNull();
     expect(screen.getByRole("img", { name: "IMG_1001.jpg" }).getAttribute("src")).not.toBe(before);
   });

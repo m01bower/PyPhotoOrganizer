@@ -34,7 +34,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError, invalid
 from core.contracts.shapes import JobId, PhotoId
 from core.db.connection import utc_now
-from core.shared import runtime, storage
+from core.shared import runtime, similar_log, storage
 from core.shared.jobs import JobHandle
 from core.similar._common import CURRENT, IN_VAULT, STACKED, Shot, library_shots, settings_row
 from core.shared.image_hash import sharpness
@@ -221,8 +221,8 @@ def _save(conn: sqlite3.Connection, cluster: list[Shot], shots: dict[int, Shot],
     if open_of:
         gid = min(open_of.values())
     else:
-        gid = conn.execute("INSERT INTO SimilarGroups (kind, pick_photo_id, status, created_timestamp) "
-                           "VALUES ('similar', NULL, 'open', ?)", (utc_now(),)).lastrowid
+        gid = conn.execute("INSERT INTO SimilarGroups (kind, pick_photo_id, status, created_timestamp, made_with) "
+                           "VALUES ('similar', NULL, 'open', ?, ?)", (utc_now(), similar_log.made_with(conn))).lastrowid
     conn.executemany("INSERT OR IGNORE INTO SimilarGroupMembers (group_id, photo_id, closeness_bits) VALUES (?, ?, 0)",
                      [(gid, pid) for pid in new])
     members = [r[0] for r in conn.execute("SELECT photo_id FROM SimilarGroupMembers WHERE group_id = ?", (gid,))]

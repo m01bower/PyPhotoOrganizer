@@ -20,7 +20,7 @@ export const NOTE = {
 /** The same notes under one photo, where the engine's own words are not plain. */
 const ONE_PHOTO: Record<string, string> = {
   [NOTE.mylio]: "This photo's notes file came from Mylio, which may rewrite it on its next sync; correct it through Mylio if so",
-  [NOTE.chooseXmp]: "Tick Standard notes file (.xmp) to send this photo's dates, tags and ratings with it",
+  [NOTE.chooseXmp]: "Tick Notes file beside each photo to send this photo's dates, tags and ratings with it",
 };
 
 export interface Line {
@@ -62,7 +62,7 @@ function noteLine(text: string, n: number, all: number): Line {
     case NOTE.mylio:
       return { key: text, warn: true, text: `${plural(n, "notes file")} came from Mylio, which may rewrite ${one(n, "it", "them")} on its next sync; correct ${one(n, "it", "them")} through Mylio if so.` };
     case NOTE.chooseXmp:
-      return { key: text, warn: true, text: `${plural(n, "photo")} can carry the dates, tags and ratings only in a notes file beside them: tick Standard notes file (.xmp) to send it.` };
+      return { key: text, warn: true, text: `${plural(n, "photo")} can carry the dates, tags and ratings only in a notes file beside them: tick Notes file beside each photo to send it.` };
     default:
       return { key: text, warn: true, text: n === all ? `${text}.` : `${text} (${plural(n, "photo")}).` };
   }

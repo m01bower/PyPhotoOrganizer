@@ -92,6 +92,8 @@ export const UNDO_DECISIONS: Record<string, Partial<Record<Decision, string>>> =
   "utilities/WatchedFolders.tsx": { setting: "imports/add_watched_folder imports/remove_watched_folder imports/update_watched_folder" },
   "utilities/panes.tsx": { setting: "archive/set_filename_template similar/update_similar_settings" },
   "utilities/useUtilitiesScreens.tsx": { final: "utilities/start_utility" },
+  "voice/VoiceSettings.tsx": { setting: "voice/remove_voice_model" },
+  "voice/VoiceSetup.tsx": { setting: "voice/start_voice_model_download", job: "jobs/cancel_job" },
 };
 
 /** The file that adds the step, for "elsewhere". */

@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Pin } from "lucide-react";
 import { call } from "../api/client";
-import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS, ruleValue } from "../api/filters";
+import { COLOURS, DATE_FLAGS, ISSUE_WORDS, LIBRARY_NAMES, RULE_WORDS, ruleValue, statusWords } from "../api/filters";
 import type { DateRange, FilterRule, RuleKind } from "../api/types";
 import { RuleEditor } from "./RuleEditor";
 
@@ -220,7 +220,7 @@ function linePicks(kind: RuleKind, options: Option<string | number>[]): { picks:
         total: null,
       };
     case "status_keyword":
-      return { picks: STATUS_KEYWORDS.map((w) => listPick(kind, "words", { value: w, label: w })), total: null };
+      return { picks: STATUS_KEYWORDS.map((w) => listPick(kind, "words", { value: w, label: statusWords(w) })), total: null };
     default:
       return { picks: [], total: null };
   }

@@ -6,6 +6,7 @@ from core.shared.jobs import JobRunner
 
 
 def register(runner: JobRunner) -> None:
-    from core.checkout import _checkin, _export
+    from core.checkout import _checkin, _edited, _export
+    runner.register(_edited.JOB_TYPE, _edited.run)
     runner.register(_export.JOB_TYPE, _export.run, resumable=True)
     runner.register(_checkin.JOB_TYPE, _checkin.run, resumable=True)

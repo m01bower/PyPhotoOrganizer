@@ -140,9 +140,6 @@ def test_files_left_out_on_purpose_are_named(card, ctx):
 @pytest.mark.parametrize("make, name, why", [
     (lambda d: (d / "letter.pdf").write_bytes(b"%PDF-1.4"), "letter.pdf", "not_photo"),
     (lambda d: ((d / "@eaDir").mkdir(), (d / "@eaDir" / "will.doc").write_bytes(b"x")), "@eaDir/", "folder"),
-    (lambda d: (make_photo(d / "IMG_1234.jpg", taken="2018-03-12 10:00:00"),
-                make_photo(d / "IMG_E1234.jpg", taken="2018-03-12 10:00:00", colour=(9, 99, 9))),
-     "IMG_E1234.jpg", "edited_copy"),
     (lambda d: (d / "lost.xmp").write_text("<x/>"), "lost.xmp", "notes"),
 ])
 def test_originals_are_never_safe_while_a_file_has_no_copy(card, ctx, make, name, why):      # CC-091
@@ -158,6 +155,17 @@ def test_originals_are_never_safe_while_a_file_has_no_copy(card, ctx, make, name
     assert again["left_out"] == {"count": 1, "names": [name]}
     page = imports.list_left_out_files(ctx, again["session_id"])
     assert page["total"] == 1 and [(f["file_name"], f["why"]) for f in page["items"]] == [(name, why)]
+
+
+def test_an_edited_copy_is_kept_as_a_version_so_nothing_is_left_out(card, ctx):      # CC-093
+    """Before, IMG_E1234 was read for its edits and listed as left out: lost once the card was cleared."""
+    make_photo(card / "IMG_1234.jpg", taken="2018-03-12 10:00:00")
+    make_photo(card / "IMG_E1234.jpg", taken="2018-03-12 10:00:00", colour=(9, 99, 9))
+    s, _ = _import(ctx, card)
+    assert s["left_out"] == {"count": 0, "names": []} and s["safe_to_delete_originals"]
+    reasons = [r[0] for r in runtime.db().query("SELECT revision_reason FROM UniquePhotos ORDER BY rowid")]
+    assert "edited_version" in reasons
+    assert runtime.db().query_one("SELECT COUNT(DISTINCT photo_id) FROM UniquePhotos")[0] == 2   # good.jpg and IMG_1234
 
 
 @pytest.mark.parametrize("when", ["before", "just after"])

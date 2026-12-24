@@ -72,7 +72,7 @@ export type ReviewIssue = "dates_disagree" | "clues_only" | "quick_look" | "befo
 export type ReviewQueue = "quick_review" | "needs_review" | "problems" | "no_idea" | "before_1900" | "spot_check";
 export type ReviewSort = "lowest_score" | "most_reliable_folder";
 export type ReviewStatus = "Pending" | "Corrected" | "Reorganized" | "Approved" | "NoDate" | "Archived";
-export type RevisionReason = "check_in" | "apply_rotations" | "replace_copy" | "metadata_upgrade";
+export type RevisionReason = "check_in" | "apply_rotations" | "replace_copy" | "metadata_upgrade" | "edited_version";
 export type RootKind = "archive" | "video" | "prior_revision" | "delete_vault" | "album" | "export" | "source" | "backup";
 export type RootStatus = "active" | "full" | "retired";
 export type RotationKind = "quarter_turns" | "straighten";
@@ -90,10 +90,11 @@ export type TableAction = "copy" | "copy_with_photo_ids" | "convert_paths" | "mu
 export type TargetType = "folder" | "meural" | "google_photos";
 export type TreeName = "library" | "needs_review" | "archive_folders" | "places" | "original_folders" | "ratings_colours" | "import_sessions";
 export type UtilityGroup = "Import" | "Archive maintenance" | "Dates and places" | "Export and backup" | "Advanced";
-export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
+export type UtilityKey = "import" | "watched_folders" | "import_logs" | "check_archive" | "find_edited_versions" | "find_similar" | "rename_archive_files" | "apply_rotations" | "rebuild_thumbnails" | "purge_audit" | "refresh_filter_albums" | "write_to_files" | "location_suggestions" | "backup_database" | "refresh_all_exports";
 export type VaultReason = "deleted" | "red_x" | "rejected" | "duplicate" | "other";
 export type VideoConverterState = "ready" | "not_found" | "no_hevc" | "no_h264" | "no_aac";
 export type VideoSize = "small" | "full";
+export type VoiceModelSize = "quick" | "better";
 export type WatchedAlbumMode = "none" | "album" | "folder_tree";
 export type WatchedWhen = "schedule" | "manual";
 export type WaterType = "blue_ocean" | "green_lake";
@@ -2311,14 +2312,14 @@ export interface SimilarPhoto {
 
 export interface SimilarSettings {
   on_import: boolean;
-  time_window_seconds: 2 | 10 | 60;
+  time_window_seconds: 2 | 10 | 60 | 120 | 600;
   threshold_bits: number;
 }
 
 /** Any subset of SimilarSettings; keys left out are not changed. */
 export interface SimilarSettingsChange {
   on_import?: boolean;
-  time_window_seconds?: 2 | 10 | 60;
+  time_window_seconds?: 2 | 10 | 60 | 120 | 600;
   threshold_bits?: number;
 }
 
@@ -2367,6 +2368,13 @@ export interface SourcePreview {
   album_name: string;
   album_clash: AlbumClash | null;
   bytes: number;
+}
+
+export interface SpokenText {
+  text: string;
+  heard: boolean;
+  audio_seconds: number;
+  seconds_taken: number;
 }
 
 export interface StorageRoot {
@@ -2674,6 +2682,25 @@ export interface ViewerTabChange {
   scroll_anchor?: number | null;
   pinned?: boolean;
   position?: number;
+}
+
+export interface VoiceModelOption {
+  size: VoiceModelSize;
+  name: string;
+  size_bytes: number;
+  licence: string;
+  host: string;
+}
+
+export interface VoiceTyping {
+  can_run: boolean;
+  why_not: string | null;
+  installed: VoiceModelSize | null;
+  installed_bytes: number | null;
+  recommended: VoiceModelSize;
+  options: VoiceModelOption[];
+  download_job_id: number | null;
+  language: string;
 }
 
 /** An import with photos waiting for approval (a tab in the Waiting for approval window). */
@@ -3022,6 +3049,8 @@ export interface ApiFunctions {
   "checkout/start_check_in": { params: { check_out_ids: number[] }; result: number };
   /** Export photos with their sidecars to a folder; with check_out, check each one out. */
   "checkout/start_export": { params: { photo_ids: number[]; destination: string; mode?: ExportMode; check_out?: boolean; sidecar_formats?: string[] | null; picture?: ExportPicture; motion?: boolean; upright?: boolean }; result: number };
+  /** Find edited versions (Utilities, CC-093): photos imported before whose edited picture is still at its source become their versions, as an import now makes them. */
+  "checkout/start_find_edited_versions": { params: {  }; result: number };
   /** Every copy of one photo ever found, kept first (details panel, Copies view). */
   "copies/get_copy_group": { params: { photo_id: number }; result: CopyGroup };
   /** The photo filter's settings, with the camera override (Settings, Import page). */
@@ -3546,6 +3575,14 @@ export interface ApiFunctions {
   "vault/start_purge_deleted_photos": { params: { photo_ids: number[] }; result: number };
   /** Empty the vault: erase every file in it that is not yet purged. */
   "vault/start_purge_vault": { params: {  }; result: number };
+  /** The words in a short recording: what the operator said into the microphone. */
+  "voice/get_spoken_text": { params: { audio: string }; result: SpokenText };
+  /** Whether voice typing is ready on this computer: the model downloaded, its size, the choices. */
+  "voice/get_voice_typing": { params: {  }; result: VoiceTyping };
+  /** Remove the speech model from this computer (and any half-done download). Nothing else changes. */
+  "voice/remove_voice_model": { params: {  }; result: VoiceTyping };
+  /** Download the speech model of this size, once, with a progress bar; it can be cancelled. */
+  "voice/start_voice_model_download": { params: { size: VoiceModelSize }; result: number };
 }
 
 export type ApiKey = keyof ApiFunctions;
@@ -3694,6 +3731,8 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "utilities/list_schedules",
   "utilities/list_utilities",
   "vault/list_deleted_photos",
+  "voice/get_spoken_text",
+  "voice/get_voice_typing",
 ];
 
 /** Answer with image bytes, not JSON. */

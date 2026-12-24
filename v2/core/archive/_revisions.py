@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from core.archive.service import ArchiveMove
 
 MAX_IDS = 10_000
-REASONS = ("check_in", "apply_rotations", "replace_copy", "metadata_upgrade")
+REASONS = ("check_in", "apply_rotations", "replace_copy", "metadata_upgrade", "edited_version")
 
 # The photo's current revision with a file (the one no newer revision points back to).
 _CURRENT = ("SELECT * FROM UniquePhotos u WHERE u.photo_id = ? AND NOT EXISTS "

@@ -67,7 +67,7 @@ export function RedX() {
 }
 
 /** The review levels' names, as the sidebar and the Dates section show them. */
-export const LEVEL_NAMES: Record<number, string> = { 2: "Quick review", 3: "Needs review", 4: "Problems", 5: "No idea" };
+export const LEVEL_NAMES: Record<number, string> = { 2: "Quick review", 3: "Not sure", 4: "Problems", 5: "No idea" };
 
 export function LevelBadge({ level }: { level: number | null }) {
   if (!level || level < 2) return null;

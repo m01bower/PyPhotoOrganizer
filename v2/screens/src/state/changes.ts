@@ -110,6 +110,7 @@ const BY_MODULE: Record<string, readonly Topic[]> = {
   underwater: ["marks"],
   utilities: ["settings"],
   vault: ["photos"],
+  voice: ["settings"],
 };
 
 /** Jobs that leave the photos as they are. Any other job that ends counts as "everything about photos changed". */
@@ -125,6 +126,7 @@ const BY_JOB: Record<string, readonly Topic[]> = {
   rebuild_album: ["copies"],
   map_download: ["storage"],
   underwater_model_download: ["settings"],
+  voice_model_download: ["settings"],
   refresh_album: ["albums"],
   write_to_files: ["copies"], // the files on disk now say what the library said already
   import: ["photos", "albums", "sources", "storage"],

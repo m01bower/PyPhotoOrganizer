@@ -93,8 +93,8 @@ def update_similar_settings(ctx: RequestContext, changes: SimilarSettingsChange)
             raise invalid(k, "unknown setting")
         if k == "on_import" and not isinstance(v, bool):
             raise invalid(k, "must be true or false")
-        if k == "time_window_seconds" and (isinstance(v, bool) or v not in (2, 10, 60)):
-            raise invalid(k, "must be 2, 10 or 60 seconds")
+        if k == "time_window_seconds" and (isinstance(v, bool) or v not in (2, 10, 60, 120, 600)):
+            raise invalid(k, "must be 2, 10 or 60 seconds, or 2 or 10 minutes")
         if k == "threshold_bits" and (not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 64):
             raise invalid(k, "must be 0 to 64")
     current = get_similar_settings(ctx)

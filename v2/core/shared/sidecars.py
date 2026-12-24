@@ -64,6 +64,11 @@ def file_sha256(path: Path) -> tuple[str, int]:
     return h.hexdigest(), size
 
 
+def bytes_sha256(data: bytes) -> str:
+    """SHA-256 of bytes in hand (an edited picture read out of a .myb, CC-093)."""
+    return hashlib.sha256(data).hexdigest()
+
+
 def amount(size: int) -> str:
     """A size in plain words: "8.8 MB", "120 KB"."""
     if size >= 1_000_000:

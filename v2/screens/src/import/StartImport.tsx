@@ -4,6 +4,7 @@
  * right, Ready to import (imports.preview_import, updated as ticks change), Originals: Copy or Move,
  * Speed, and the one button "Import 272 photos" (Ctrl+Enter).
  */
+import { shownSkipped } from "./skippedFolders";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookImage, CardSim, Folder, HardDrive, Smartphone, X } from "lucide-react";
 import { ApiCallError, call, callAll } from "../api/client";
@@ -588,13 +589,13 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
         <Section
           id="import.skip"
           title="What to skip"
-          summary={`${plural(folderNames.length, "folder name")}${Number(minKb) > 0 ? `, files under ${minKb} KB` : ""}${skipVideos ? ", videos" : ""}`}
+          summary={`${plural(shownSkipped(folderNames).length, "folder name")}${Number(minKb) > 0 ? `, files under ${minKb} KB` : ""}${skipVideos ? ", videos" : ""}`}
         >
           <div className="iw-skip">
             <div>
               <div className="iw-label">Folders with these names</div>
               <div className="chips">
-                {folderNames.map((n) => (
+                {shownSkipped(folderNames).map((n) => (
                   <span key={n} className="chip">
                     {n}
                     <button className="chip-x" aria-label={`Stop skipping ${n}`} onClick={() => void saveFolderNames(folderNames.filter((x) => x !== n))}>

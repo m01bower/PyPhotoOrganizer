@@ -133,7 +133,7 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   favourite: "Favourite",
   red_x: "Red X",
   date_level: "Date level",
-  date_score: "Date Score",
+  date_score: "How sure the date is",
   review_status: "Review status",
   issue: "Issues",
   in_album: "Album",
@@ -146,10 +146,10 @@ export const RULE_WORDS: Record<RuleKind, string> = {
   library: "Library",
   date_conflict: "Date conflict",
   date_flag: "Date flags",
-  folder_reliability: "Folder reliability",
+  folder_reliability: "How well the folder's name matches its photos",
   folder_photos: "Photos in folder",
   accepted_by: "Accepted by",
-  status_keyword: "Status keywords",
+  status_keyword: "Old app's status tags",
   album_folder: "Album folder",
 };
 
@@ -157,6 +157,14 @@ export const RULE_WORDS: Record<RuleKind, string> = {
 export const DATE_FLAGS: IssueKind[] = [
   "midnight", "lone_date", "batch_stamped_time", "stale_sidecar", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier",
 ];
+
+/** The old app's status tags (kept as they are, the rule matches them) in plain words for the screens. */
+export const STATUS_KEYWORD_WORDS: Record<string, string> = {
+  "Wrong Dates": "Wrong dates",
+  "To Be Indexed": "Waiting to be sorted",
+  "Import Files": "Waiting to be brought in",
+};
+export const statusWords = (w: string): string => STATUS_KEYWORD_WORDS[w] ?? w;
 
 /** Library (source) names by root ID, filled as the Library line loads them, for the words on chips. */
 export const LIBRARY_NAMES = new Map<number, string>();
@@ -277,7 +285,7 @@ export function ruleValue(r: FilterRule): string {
       return (r.number_ranges ?? []).map((g) => numberWords(g.min, g.max, " dated photos")).join(" or ");
     case "accepted_by":
     case "status_keyword":
-      return (r.words ?? []).join(" or ");
+      return (r.words ?? []).map(statusWords).join(" or ");
     default:
       return "set";
   }

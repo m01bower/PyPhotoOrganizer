@@ -53,12 +53,16 @@ a = Analysis(
         (str(V2 / "core" / "edits" / "models" / "face_detection_yunet_2023mar.LICENSE.txt"), "core/edits/models"),
     ],
     # The holidays library imports each country and market module by name when it is first asked for it.
-    hiddenimports=engine_modules + collect_submodules("uvicorn") + collect_submodules("holidays"),
+    # Voice typing (CC-092): whisper.cpp's binding, a top-level extension (_pywhispercpp) beside its package.
+    hiddenimports=engine_modules + collect_submodules("uvicorn") + collect_submodules("holidays")
+                  + ["_pywhispercpp", "pywhispercpp.model", "pywhispercpp.utils", "pywhispercpp.constants"],
     hookspath=[],
     runtime_hooks=[str(PACKAGING / "hooks" / "rthook_subprocess_env.py")],
     # The repository's .venv also holds version 1 (PySide6, SciPy); the engine never uses them.
     excludes=["PySide6", "shiboken6", "scipy", "tkinter", "matplotlib", "pytest", "_pytest", "IPython",
-              "pywt", "imagehash", "piexif", "tqdm", "pygments", "jinja2"],
+              "pywt", "imagehash", "piexif", "pygments", "jinja2",
+              # pywhispercpp's examples and GUI (CC-092); its utils need tqdm and requests, so those stay
+              "pywhispercpp.examples", "sounddevice", "webrtcvad", "PyQt5"],
     module_collection_mode={"core": "py", "api": "py"},
     noarchive=False,
     optimize=0,

@@ -76,6 +76,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Ctrl+Del", words: "Trash: delete the marked photos", id: "delete_marked", std: "Ctrl+Delete" },
       { keys: "Delete", words: "Trash: delete the marked or selected photos (asks first)" },
       { keys: "Ctrl+Enter", words: "Start the import (Import tab)" },
+      { keys: "Ctrl+M", words: "Voice typing in the box you are typing in (search, Title, Caption, Tags): speak, then pause or press Ctrl+M again; Esc throws it away" },
     ],
   },
   {
@@ -101,7 +102,7 @@ export const KEY_GROUPS: { group: string; items: KeyItem[] }[] = [
       { keys: "Ctrl+Enter", words: "Apply: keep and delete as the status line says (compare)" },
       { keys: "Ctrl+Z", words: "Undo the last mark (compare; Waiting for approval and the Edit view undo their own last step)" },
       { keys: "G", words: "Side by side or grid (compare)" },
-      { keys: "Right-click", words: "Keep this one, Keep only this one, Mark to delete, Unmark, Open large (compare)" },
+      { keys: "Right-click", words: "Keep this one, Keep only this one, Red X, Unmark, Open large (compare)" },
       { keys: "L", words: "Leave this group for later (Needs review)" },
       { keys: "I", words: "Show or hide details (compare)" },
     ],

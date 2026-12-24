@@ -34,6 +34,7 @@ export const NEEDS_ARCHIVE: UtilityKey[] = [
 export const FINAL: Record<string, string> = {
   apply_rotations: "the turns are drawn into new copies of the photos. Press R on a photo to turn it again.",
   rename_archive_files: "the files have their new names.",
+  find_edited_versions: "the edited pictures become the photos' newest versions. The originals are kept in Prior revisions.",
   watched_folders: IMPORT_FINAL,
   purge_audit: "entries taken out of the history are only in the exported file.",
 };

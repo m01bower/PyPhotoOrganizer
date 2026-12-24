@@ -304,11 +304,19 @@ def _relative(value: Any, field: str) -> str:
     return value
 
 
+def run_replace_waiting_file(ctx: RequestContext, photo_id: PhotoId, copy_id: int) -> None:
+    """Stand-in (CC-094): the sample library keeps no staged files; a photo that is not waiting is a CONFLICT."""
+    with fakes.lock():
+        fakes.get_photo(photo_id)
+        if photo_id not in _waiting:
+            raise ServiceError(ErrorCode.CONFLICT, "the photo is no longer waiting for approval", {"id": photo_id})
+
+
 def run_add_revision(ctx: RequestContext, photo_id: PhotoId, root_id: RootId, relative_path: str,
                      reason: RevisionReason) -> str:
     _relative(relative_path, "relative_path")
-    if reason not in ("check_in", "apply_rotations", "replace_copy", "metadata_upgrade"):
-        raise invalid("reason", "must be check_in, apply_rotations, replace_copy or metadata_upgrade")
+    if reason not in ("check_in", "apply_rotations", "replace_copy", "metadata_upgrade", "edited_version"):
+        raise invalid("reason", "must be check_in, apply_rotations, replace_copy, metadata_upgrade or edited_version")
     with fakes.lock():
         if photo_id in _waiting:
             raise ServiceError(ErrorCode.CONFLICT, "the photo is waiting for approval")

@@ -224,10 +224,12 @@ function RenamePreviewPane({ template }: { template: string }) {
   );
 }
 
-const SHOT_WINDOWS: { value: 2 | 10 | 60; words: string }[] = [
+const SHOT_WINDOWS: { value: 2 | 10 | 60 | 120 | 600; words: string }[] = [
   { value: 2, words: "2 seconds" },
   { value: 10, words: "10 seconds (standard)" },
   { value: 60, words: "1 minute" },
+  { value: 120, words: "2 minutes" },
+  { value: 600, words: "10 minutes" },
 ];
 
 /** Find similar photos: where to look (the options start_utility passes on to L4), and how alike shots must be
