@@ -231,7 +231,10 @@ def write_archived(conn: sqlite3.Connection, row: Any, root_id: int, rel: str, k
         return
     if look:
         reason = flag_reason(row)
-    elif spot_check_rate and random.randrange(spot_check_rate) == 0:
+    elif spot_check_rate and family not in date_unknown.PERSON_SOURCES and not person_decided(row) \
+            and random.randrange(spot_check_rate) == 0:
+        # The spot check samples dates the app accepted on its own; a date a person set (a marker read back
+        # at a new import, CC-081/CC-088) is settled and never drawn (CC-095).
         reason = "spot_check"
     else:
         return

@@ -105,6 +105,27 @@ def test_a_date_a_person_set_comes_back_settled_after_a_new_import(lib, ctx):
         assert (s["value"], s["precision"], s["source"], s["waits"]) == (value, precision, "operator", False), file
 
 
+def test_a_date_a_person_set_is_never_picked_for_the_spot_check(lib, ctx):
+    """The spot check samples dates the app accepted on its own (1 in N at filing): a date a person set,
+    brought back by the marker at a new import, is never picked, whatever the draw (the flaky failure of
+    the test above: 1 in 200 per photo at the default rate)."""
+    card = lib / "card"
+    make_photo(card / "K.JPG", taken=None, camera=None, size=BIG)
+    make_photo(card / "L.JPG", taken=None, camera=None, size=BIG)
+    ids = real_import.run(ctx, card)
+    given = {"K.JPG": ("1957", "year"), "L.JPG": ("2005-01-01", "day")}
+    for name, (value, precision) in given.items():
+        review.set_taken_date(ctx, [ids[name]], date={"value": value, "precision": precision})
+    _write_and_take_out(ctx, [ids[n] for n in given], lib / "out")
+    runtime.stop_engine()
+    real_import.start(lib / "lib2")
+    review.set_spot_check_rate(ctx, 1)                 # every photo accepted on its own is drawn
+    again = real_import.run(ctx, lib / "out")
+    for file, pid in again.items():
+        s = _now(pid)
+        assert s["source"] == "operator" and not s["waits"], file
+
+
 def test_a_marker_the_file_no_longer_matches_is_ignored(lib, ctx):
     card = lib / "card"
     make_photo(card / "E.JPG", taken=None, camera=None, size=BIG)

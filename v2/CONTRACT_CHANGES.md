@@ -2640,3 +2640,14 @@ the engine-only `run_set_review_status`. Owners to build:
 - Not done: the Set owner "person stays listed" report could not be reproduced (no remove-person call exists); Ctrl+E for
   the tool bar left as is (the operator asked Ctrl+B, which shows the sidebar); the six open decisions and the map files.
 - Status: built, waiting for review.
+
+### CC-095 · A date a person set is never drawn for the spot check
+- Asked by: the orchestrator, 2026-12-24 (an intermittent failure of "a date a person set comes back settled after a new
+  import"). Built by the r13 builder, acting for the architect. No schema change; no new job type.
+- archive: filing drew the spot check (1 in `spot_check_rate`, default 200) for every photo that did not need a look,
+  including one whose date a person set and that came back by the file's marker at a new import (date_source operator
+  or Date unknown, or a person-decided month, year or undated photo). Such a photo got a Pending `spot_check` row and
+  showed as waiting. Now the spot check only samples dates the app accepted on its own (as its own words say).
+- Tests: tests/modules/review/test_date_decided.py::test_a_date_a_person_set_is_never_picked_for_the_spot_check (rate 1,
+  so every draw hits; fails without the fix).
+- Status: built, waiting for review.
