@@ -369,3 +369,30 @@ Every shipped model comes with a third-party notices file. Apple's patents on HE
 10. ~~Start the family member's library in 3.0?~~ **Answered 24 Dec 2026**: yes, after the 3.0 edited-copy fix, as its own library (LIB-11).
 11. **When to start 4.0**: the full design phase (screens, schema, tests) can start now on paper; building should wait until 3.0 has passed its restarted testing, so fixes to 3.0 do not have to be made twice.
 12. **Home and long stays** (EVT-08, EVT-10): ask for home in setup, or suggest it from the photos and confirm? What counts as a long stay elsewhere (overnight, or 2+ days)?
+
+## Owner answers, 24 December 2026
+
+These win over anything above. Stacks and events are separate topics with separate rules.
+
+**Stacks (look-alike photos)**
+- Starting values: photos within **2 minutes** of each other and within **100 m** (when both have GPS), from **all cameras and phones together**. The camera or phone is never a stacking rule: many people shoot the same moment on different or shared phones.
+- Keys: **Down arrow opens** a stack, **Up arrow closes** it. (The 3.0 large view uses Up/Down for previous/next, so 4.0 must move those.)
+
+**Events (what you were doing)**
+- Starting values: a new event after a **4-hour** break, or when photos are more than **1 km** apart without a trip connecting them.
+- **Locations, not "home".** A library can have several regular locations, each named by the person (for example "Home 1", "Home 2", or a street name). The app never assumes one home.
+
+**Places**
+- The app never makes a place real without a person's approval, except the photo's own camera GPS. Everything else is a suggestion in review. A "No place yet" list lets the person decide whether they care.
+
+**Order of work**
+- There is **no defined order** between sentence search and culling. Plans and wording must not imply one until the owner sets it.
+
+**Tasks for when 4.0 development starts**
+- Review the backup engine again (restic recommended); 4.0 may change what 3.0 does.
+- Revisit the remote access route (Tailscale suggested).
+- Review all UX details with the owner before development starts (open-stack look, stack lasting after a choice, one tile per stack, and the rest from the review).
+- Revisit speed targets and learned measures in 4.0's first testing.
+
+**Someone else's library**
+- A helper may confirm rejects or delete only with the owner's OK; the library's owners or a super user may, always with a double confirmation.

@@ -19,4 +19,4 @@ Folders:
 - `screens/`: screenshots of the 79 screen designs used by Spec 7: the desktop screens, Settings, Help, tablet, phone and light mode.
 - `current-app/`: screenshots of today's app, for comparison.
 
-Status: the specs and the screen design were approved by the operator on 15 December 2026. The Word files are the masters; the Markdown copy of Spec 7 is for reading on GitHub.
+Status: the specs and the screen design were approved by the operator on 15 December 2026, and Specs 3, 4 and 7 were updated on 24 December 2026 with the decisions since (each has a "Changes since 15 December" section). Specs 1, 2, 5 and 6 needed no change. The Word files are the masters; the Markdown copy of Spec 7 is for reading on GitHub.
