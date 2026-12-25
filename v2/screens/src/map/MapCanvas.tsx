@@ -8,9 +8,23 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { useEffect, useRef } from "react";
-import { callAll } from "../api/client";
+import { call, callAll } from "../api/client";
 import type { MapArea, MapBounds, MapBubble } from "../api/types";
 import { MAPS_BASE, mapStyle } from "./mapStyle";
+
+/** Street-level areas go down to this zoom. */
+export const AREA_MAX_ZOOM = 15;
+
+/** How close the map may zoom (CC-099): to what is downloaded, the world map's own max zoom; an area goes deeper. */
+export async function closestZoom(areas: string[]): Promise<number | null> {
+  if (areas.length) return AREA_MAX_ZOOM;
+  try {
+    const o = await call("places/get_world_map_offer", {});
+    return o.max_zoom ?? null;
+  } catch {
+    return null; // an engine that can't say: MapLibre's own limit
+  }
+}
 
 let protocolAdded = false;
 function addPmtilesProtocol(): void {
@@ -100,7 +114,8 @@ export function MapCanvas({ onReady, onProblem, center = [10, 30], zoom = 1.5, c
     addPmtilesProtocol();
     readyAreas()
       .catch(() => [] as string[])
-      .then((areas) => {
+      .then(async (areas) => [areas, await closestZoom(areas)] as const)
+      .then(([areas, maxZoom]) => {
         if (gone || !box.current) return;
         const at = box.current;
         // Made inside a try: without WebGL2 the map throws here, and nothing else would ever say so.
@@ -109,6 +124,7 @@ export function MapCanvas({ onReady, onProblem, center = [10, 30], zoom = 1.5, c
           style: mapStyle({ origin: window.location.origin, areas }),
           center,
           zoom,
+          ...(maxZoom != null ? { maxZoom } : {}),
           attributionControl: { compact: false },
           dragRotate: false,
         });
@@ -163,7 +179,7 @@ export function photoExtent(bubbles: MapBubble[]): MapBounds | null {
 const WORLD: MapBounds = { south: -90, west: -180, north: 90, east: 180 };
 /** Coarse cells: enough to find where the photos are without asking for every position. */
 const EXTENT_ZOOM = 3;
-/** The world map goes down to town level (zoom 10); framing stops short of it. */
+/** The world map goes down to zoom 8 to 10 (what is downloaded); framing stops short of 10. */
 const FRAME_MAX_ZOOM = 9;
 
 /**

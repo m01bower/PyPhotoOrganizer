@@ -1,5 +1,5 @@
 /** CC-098: the world map is downloaded the first time the map opens, after asking (size, Cancel); progress; offline; Try again. */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { NoticeProvider } from "../state/notices";
 import { fakeEngine, type FakeEngine } from "../test/fakeEngine";
@@ -59,4 +59,57 @@ it("says plainly when offline, and Try again goes on", async () => {
   expect(screen.getByText(/1.0 GB of 3.6 GB is already here/)).toBeInTheDocument();
   fireEvent.click(screen.getByText("Try again"));
   await waitFor(() => expect(engine.callsTo("places/start_world_map_download")).toHaveLength(1));
+});
+
+/** CC-099: zooming stops at what is downloaded; at the closest zoom the foot of the map offers more, asking first. */
+function fakeMap(zoom: number, maxZoom = 8) {
+  const handlers: Record<string, () => void> = {};
+  const m = {
+    z: zoom,
+    max: maxZoom,
+    getZoom: () => m.z,
+    getMaxZoom: () => m.max,
+    setMaxZoom: (v: number) => (m.max = v),
+    on: (ev: string, f: () => void) => (handlers[ev] = f),
+    off: () => undefined,
+    zoomTo: (v: number) => {
+      m.z = v;
+      handlers.zoomend?.();
+    },
+  };
+  return m;
+}
+const more = (state = "available", extra: Record<string, unknown> = {}) => ({ zoom: 9, size_bytes: 1_036_000_000, state, downloaded_bytes: 0, job_id: null, problem: null, offline: false, ...extra });
+const here = (m: unknown, max = 8) => offer("on_computer", { size_bytes: 566_000_000, downloaded_bytes: 566_000_000, max_zoom: max, build: "x", more: m });
+
+it("offers more detail only at the closest zoom, asking first with the size", async () => {
+  let state = here(more());
+  engine.on("places/get_world_map_offer", () => state);
+  engine.on("places/start_world_map_download", () => {
+    state = here(more("downloading", { job_id: 9, downloaded_bytes: 518_000_000 }));
+    return 9;
+  });
+  const map = fakeMap(5);
+  render(<NoticeProvider><WorldMapDownload pollMs={20} map={map as never} /></NoticeProvider>);
+  await waitFor(() => expect(engine.callsTo("places/get_world_map_offer").length).toBeGreaterThan(0));
+  expect(screen.queryByText("Download more map…")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull(); // the map is here: nothing is asked at open
+  act(() => map.zoomTo(8));
+  expect(await screen.findByText("For more detail:")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Download more map…"));
+  expect(screen.getByRole("dialog", { name: "Download more map?" })).toBeInTheDocument();
+  expect(screen.getByText(/Level 9 adds more detail for the whole world: about 1.0 GB/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Download (1.0 GB)"));
+  await waitFor(() => expect(engine.callsTo("places/start_world_map_download")[0]).toEqual({ more: true }));
+  expect(await screen.findByRole("progressbar", { name: "Map download" })).toHaveAttribute("value", "50");
+  state = here(more("available", { zoom: 10, size_bytes: 2_246_000_000 }), 9);
+  await waitFor(() => expect(map.max).toBe(9)); // the map may now zoom one level closer
+});
+
+it("says nothing more at zoom 10", async () => {
+  engine.on("places/get_world_map_offer", () => here(null, 10));
+  const map = fakeMap(10, 10);
+  render(<NoticeProvider><WorldMapDownload map={map as never} /></NoticeProvider>);
+  await waitFor(() => expect(engine.callsTo("places/get_world_map_offer").length).toBeGreaterThan(0));
+  expect(screen.queryByText("For more detail:")).toBeNull();
 });

@@ -201,16 +201,30 @@ class MapData(TypedDict):
     can_add_areas: bool          # the helper program that downloads street-level areas is there
 
 
+class WorldMapMore(TypedDict):
+    """The next zoom level the world map can add, for the whole world (CC-099), up to zoom 10."""
+    zoom: int                    # the level added: one more than max_zoom
+    size_bytes: int              # what it adds, shown before asking
+    state: Literal["available", "downloading", "stopped"]
+    downloaded_bytes: int
+    job_id: JobId | None
+    problem: str | None
+    offline: bool
+
+
 class WorldMapOffer(TypedDict):
-    """The world map is downloaded the first time the map is opened, after asking (CC-098)."""
+    """The world map is downloaded the first time the map is opened, after asking (CC-098, CC-099)."""
     state: Literal["on_computer", "not_downloaded", "downloading", "stopped", "unavailable"]
     # stopped: a download stopped or failed; Try again goes on from where it stopped
-    # unavailable: this copy of the app does not say where the map comes from
-    size_bytes: int              # the whole map (about 3.6 GB), shown before asking
+    # unavailable: this copy of the app cannot download it (kept for older engines; not given now)
+    size_bytes: int              # the first download (the whole world to zoom 8, about 0.57 GB), or the file's size
     downloaded_bytes: int        # how much is on this computer so far
     job_id: JobId | None         # the download job while downloading
     problem: str | None          # in plain words, when stopped by a problem
     offline: bool                # stopped because this computer is not connected to the internet
+    max_zoom: int | None         # the closest zoom the map on this computer has; the map stops zooming there
+    build: str | None            # the Protomaps build it was cut from
+    more: WorldMapMore | None    # the next level to add ("For more detail: Download more map…"); None at zoom 10
 
 
 def _on() -> None:
@@ -511,7 +525,8 @@ def get_map_data(ctx: RequestContext) -> MapData:
 def get_world_map_offer(ctx: RequestContext) -> WorldMapOffer:
     """Whether the world map is on this computer and, when not, its size to ask about (CC-098).
 
-    Why: the world map (about 3.6 GB) is not bundled; the map screen asks first, showing the size.
+    Why: the world map is not bundled; the map screen asks first, showing the size (about 0.57 GB,
+    the whole world to zoom 8), and at the closest zoom offers the next level (more), asking first.
     Errors: NOT_AVAILABLE (map_places off).
     """
     _on()
@@ -520,19 +535,21 @@ def get_world_map_offer(ctx: RequestContext) -> WorldMapOffer:
 
 
 @contract
-def start_world_map_download(ctx: RequestContext) -> JobId:
-    """Download the world map, after the person said yes (CC-098).
+def start_world_map_download(ctx: RequestContext, more: bool = False) -> JobId:
+    """Download the world map, after the person said yes (CC-098); more: add the next zoom level (CC-099).
 
-    Outcome: a job (type world_map_download) with progress in bytes; a stopped one is gone on with
-    from where it stopped; the file is checked (SHA-256 and size) before it is kept. Calling again
-    while it downloads gives the same job. Cancel with jobs.cancel_job.
-    Errors: CONFLICT (already on this computer), EXTERNAL_FAILED (this copy cannot download it),
+    Outcome: a job (type world_map_download) with progress in bytes. The map is cut from the newest
+    Protomaps daily build with range requests: the whole world to zoom 8 first; with more, the next
+    level for the whole world (up to zoom 10), merged into the same file. A stopped one goes on from
+    where it stopped; the directories, every tile's length and the finished file are checked before
+    it is kept. Calling again while it downloads gives the same job. Cancel with jobs.cancel_job.
+    Errors: CONFLICT (already on this computer; with more, no map yet or already at zoom 10),
     NOT_AVAILABLE (map_places off). The job fails with EXTERNAL_FAILED (details.offline when not
     connected); get_world_map_offer then says why.
     """
     _on()
     from core.places import _world
-    return _world.start(ctx)
+    return _world.start(ctx, more)
 
 
 @contract

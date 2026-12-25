@@ -5,7 +5,7 @@
  * - The built-in world map (zoom 0 to 10) is drawn everywhere.
  * - Each downloaded area (street level, zoom up to 15) is drawn on top of it from zoom 10, so the
  *   places in the operator's photos show every street.
- * - "© OpenStreetMap contributors" is shown, as the data licence requires.
+ * - "© OpenStreetMap contributors" is shown, as the data licence requires, and Protomaps (CC-099).
  *
  * Layers follow the Protomaps basemap schema (v4): earth, water, landcover, landuse, roads,
  * boundaries, buildings, places. Muted colours, the same in both themes (Spec 7, Light mode), so
@@ -15,7 +15,8 @@ import type { FilterSpecification, LayerSpecification, SourceSpecification, Styl
 
 export const MAPS_BASE = "/maps";
 export const ATTRIBUTION =
-  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>';
+  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>' +
+  ' · <a href="https://protomaps.com" target="_blank" rel="noreferrer">Protomaps</a>';
 export const AREA_FROM_ZOOM = 10;
 const FONT = ["Noto Sans Regular"];
 /** Fill layers draw areas only: rivers and streams in the same source layer are lines. */

@@ -2794,7 +2794,18 @@ export interface WeightsPreview {
   examples: ScoreChangeExample[];
 }
 
-/** The world map is downloaded the first time the map is opened, after asking (CC-098). */
+/** The next zoom level the world map can add, for the whole world (CC-099), up to zoom 10. */
+export interface WorldMapMore {
+  zoom: number;
+  size_bytes: number;
+  state: "available" | "downloading" | "stopped";
+  downloaded_bytes: number;
+  job_id: number | null;
+  problem: string | null;
+  offline: boolean;
+}
+
+/** The world map is downloaded the first time the map is opened, after asking (CC-098, CC-099). */
 export interface WorldMapOffer {
   state: "on_computer" | "not_downloaded" | "downloading" | "stopped" | "unavailable";
   size_bytes: number;
@@ -2802,6 +2813,9 @@ export interface WorldMapOffer {
   job_id: number | null;
   problem: string | null;
   offline: boolean;
+  max_zoom: number | null;
+  build: string | null;
+  more: WorldMapMore | null;
 }
 
 export interface WriteError {
@@ -3400,8 +3414,8 @@ export interface ApiFunctions {
   "places/start_location_suggestions": { params: { photo_ids?: number[] | null }; result: number };
   /** Add an area: download street-level detail for a place to be visited or imported later. */
   "places/start_map_area_download": { params: { name: string; bounds: MapBounds }; result: number };
-  /** Download the world map, after the person said yes (CC-098). */
-  "places/start_world_map_download": { params: {  }; result: number };
+  /** Download the world map, after the person said yes (CC-098); more: add the next zoom level (CC-099). */
+  "places/start_world_map_download": { params: { more?: boolean }; result: number };
   /** Rename, move or resize a saved place. Photos already placed there keep their position. */
   "places/update_saved_place": { params: { place_id: number; changes: SavedPlaceSpec }; result: SavedPlace };
   /** Add tags to photos. A tag path uses '|' between levels ("Family|Anna"). */

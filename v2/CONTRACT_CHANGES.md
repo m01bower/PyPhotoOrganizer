@@ -2741,3 +2741,42 @@ the engine-only `run_set_review_status`. Owners to build:
   test_a_title_only_in_the_sidecar_is_written_into_the_library_copy_never_the_source; screens
   worldMapDownload.test.tsx (4), state/askBeforeUndo.test.tsx (3); Import and album tests answer the question.
 - Status: built, waiting for review.
+
+### CC-099 · The world map is cut from Protomaps' daily build: the whole world to zoom 8 first, more levels when asked
+- Asked by: the owner, 2026-12-25. Built by the r17 builder, acting for the architect. No schema change; job type
+  `world_map_download` kept (params `{}` = first download, `{"to_zoom": n}` = one more level).
+- Source: Protomaps' public daily world build: the newest key in https://build-metadata.protomaps.dev/builds.json,
+  file https://build.protomaps.com/<key> (~140 GB, z0-15), read with HTTP Range requests and the User-Agent
+  "PyPhotoOrganizer" (the server refuses Python's default). PYPHOTO_WORLD_SOURCE may name another .pmtiles address
+  or a local file. Protomaps' docs: the basemap is an ODbL Produced Work (OpenStreetMap attribution required); their
+  getting-started guide shows `pmtiles extract https://build.protomaps.com/<day>.pmtiles … --maxzoom=…`; the
+  downloads page says build URLs may change and hotlinking is discouraged (copy to your own storage). Each computer
+  takes one extract and then works offline. Before release, consider hosting our own copy (see the report).
+- New core/places/_pmtiles.py: PMTiles v3 reader/writer (header, gzip directories, leaves, Hilbert tile ids),
+  `plan(src, min_zoom, max_zoom, bbox=None)` (only the leaves needed are read; shared tiles kept shared), `write`,
+  `check` (reopens and reads every directory and a few tiles), `merge` (two archives of different levels into one).
+  The bbox + zoom range is there for a later by-country choice (e.g. USA, Sweden, Spain at zoom 10-11); no
+  chooser is built.
+- core/places/_world.py rewritten: the first download is zoom 0-8 for the whole world (measured 25 Dec 2026:
+  566,246,442 bytes; level 9 1,035,691,362; level 10 2,246,001,204). No SHA-256 (builds change daily): header and
+  directories must read, every tile range must come back with its exact length, the finished file must reopen and
+  read; the build used is kept in maps/world.pmtiles.json {build, max_zoom, level_bytes, levels[]}. Resume: tiles
+  are written in order to <file>.data.part with <file>.progress.json {build, zoom range, bbox, pieces, bytes}; Try
+  again goes on with the same build, or the newest when that one is gone (403/404/410). Network errors are retried
+  (4 tries, back-off); offline is said plainly. More: the next level is cut into world-z<N>-<N>.pmtiles, merged
+  with world.pmtiles into world.pmtiles.new, checked, then put in place. After the first download the sizes of
+  levels 9 and 10 are measured from the directories (estimates until then). core/places/world_map.json removed.
+- places: `WorldMapOffer` gains max_zoom, build, more: `WorldMapMore` {zoom, size_bytes, state: available |
+  downloading | stopped, downloaded_bytes, job_id, problem, offline} | null (null below the map or at zoom 10);
+  size_bytes before the first download is 566 MB (was 3.6 GB). `start_world_map_download(more=False)`: with more,
+  adds the next level (CONFLICT when there is no map yet or it is at zoom 10). State "unavailable" is no longer
+  given.
+- Screens: MapCanvas sets the map's maxZoom to the world map's max_zoom (15 when a street-level area is on this
+  computer); WorldMapDownload, at the closest zoom, shows "For more detail: Download more map…" at the foot of
+  the map, which asks "Download more map?" with the size, then progress/Stop/Try again; when a level is added the
+  map may zoom one closer. Credit: "© OpenStreetMap contributors · Protomaps".
+- Tests: tests/modules/places/test_world_map_download.py (9: fake HTTP over a small PMTiles with leaf directories,
+  no network), test_map_and_names.py::test_world_map_first_open_download_through_the_contract (first + more);
+  screens worldMapDownload.test.tsx (+2). Checked by hand against the real build (directories only, and a z0-5
+  extract plus a Spain z6-7 bbox extract, both passing `pmtiles verify`).
+- Status: built, waiting for review.

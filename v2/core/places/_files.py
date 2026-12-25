@@ -2,7 +2,8 @@
 
 What: the maps folder in this machine's settings folder (the one that holds its machine ID,
 D-10, as the depth model, D-38), holding
-  world.pmtiles                  the built-in world map, down to town level (zoom 0 to 10)
+  world.pmtiles                  the world map, downloaded at first open (zoom 0 to 8, more levels up to 10 when
+                                 asked; world.pmtiles.json says which build and zoom; CC-099, core/places/_world.py)
   areas/<slug>.pmtiles + .json   street-level areas (zoom up to 15) and what they are
   fonts/<font>/<range>.pbf       the label glyphs the map draws with
   geonames/                      the offline place names (cities1000.txt, admin1CodesASCII.txt,

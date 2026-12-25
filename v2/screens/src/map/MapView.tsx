@@ -141,6 +141,7 @@ export function MapView({
   const bodyRef = useRef<HTMLDivElement>(null);
   const layout = useMapLayout(bodyRef);
   const mapRef = useRef<MlMap | null>(null);
+  const [liveMap, setLiveMap] = useState<MlMap | null>(null);
   const markers = useRef<Marker[]>([]);
   const cache = useRef(new Map<string, { bubbles: MapBubble[]; summary: MapSummary }>());
   const timer = useRef<number | undefined>(undefined);
@@ -262,6 +263,7 @@ export function MapView({
   const ready = useCallback(
     (map: MlMap) => {
       mapRef.current = map;
+      setLiveMap(map);
       setProblem(null); // a slow map that came after all
       setPicked(null);
       map.on("moveend", settle);
@@ -289,11 +291,13 @@ export function MapView({
   }, [problem, year, query]);
   const onProblem = useCallback((why: MapProblem) => {
     mapRef.current = null;
+    setLiveMap(null);
     setProblem(why);
   }, []);
   const retry = () => {
     cache.current.clear();
     mapRef.current = null;
+    setLiveMap(null);
     setProblem(null);
     setPicked(null);
     setSummary(null);
@@ -414,7 +418,7 @@ export function MapView({
         <div className="map-stage">
           <MapCanvas key={attempt} onReady={ready} onProblem={onProblem} />
           {!problem && <MapPictureNote />}
-          <WorldMapDownload />
+          <WorldMapDownload map={problem ? null : liveMap} />
           {problem && <MapPlaces problem={problem} query={query} year={year} picked={picked?.key ?? null} onPick={(r) => void openPlace(r)} onRetry={retry} />}
         </div>
         <div

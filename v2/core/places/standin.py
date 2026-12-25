@@ -616,10 +616,10 @@ def get_map_data(ctx: RequestContext) -> MapData:
 def get_world_map_offer(ctx: RequestContext) -> WorldMapOffer:
     _on()
     return {"state": "on_computer", "size_bytes": 3_600_000_000, "downloaded_bytes": 3_600_000_000, "job_id": None,
-            "problem": None, "offline": False}
+            "problem": None, "offline": False, "max_zoom": 10, "build": None, "more": None}
 
 
-def start_world_map_download(ctx: RequestContext) -> JobId:
+def start_world_map_download(ctx: RequestContext, more: bool = False) -> JobId:
     _on()
     raise ServiceError(ErrorCode.CONFLICT, "the world map is already on this computer", {})
 

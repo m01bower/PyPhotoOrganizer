@@ -142,17 +142,18 @@ def test_a_dateline_download_is_refused(lib, ctx):
     assert e.value.code is ErrorCode.INVALID_INPUT
 
 
-def test_world_map_first_open_download_through_the_contract(lib, ctx, monkeypatch):
-    """CC-098: asked first (the offer has the size), then the job downloads, checks and keeps it; no network."""
-    import hashlib
-    import io
+def test_world_map_first_open_download_through_the_contract(lib, ctx, monkeypatch, tmp_path):
+    """CC-098/099: asked first (the offer has the size), then the job cuts zoom 0-8 from the build by range
+    requests, checks and keeps it; then one more level; no network."""
     from core.places import _world
-    data = b"pmtiles" * 1000
+    from tests.modules.places.test_world_map_download import URL, make_source
+    src, _ = make_source(tmp_path / "src.pmtiles", top=9)
+    raw = src.read_bytes()
     _files.maps_folder().mkdir(parents=True, exist_ok=True)
-    (_files.maps_folder() / "world.pmtiles").unlink(missing_ok=True)
-    (_files.maps_folder() / "world_source.json").write_text(json.dumps(
-        {"url": "https://example.invalid/w.pmtiles", "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}))
-    monkeypatch.setattr(_world, "opener", lambda url, start: (io.BytesIO(data[start:]), True))
+    for f in _files.maps_folder().glob("world*"):
+        f.unlink()
+    monkeypatch.setenv(_world.SOURCE_ENV, URL)
+    monkeypatch.setattr(_world, "http", lambda url, offset=None, length=None: raw[offset:offset + length])
     assert places.get_world_map_offer(ctx)["state"] == "not_downloaded"
     job = places.start_world_map_download(ctx)
     runtime.jobs().wait(job)
@@ -161,3 +162,9 @@ def test_world_map_first_open_download_through_the_contract(lib, ctx, monkeypatc
     with pytest.raises(ServiceError) as e:
         places.start_world_map_download(ctx)
     assert e.value.code == ErrorCode.CONFLICT
+    offer = places.get_world_map_offer(ctx)
+    assert offer["max_zoom"] == 8 and offer["more"]["zoom"] == 9
+    job = places.start_world_map_download(ctx, more=True)
+    runtime.jobs().wait(job)
+    assert runtime.jobs().get_job(ctx, job)["state"] == "succeeded"
+    assert places.get_world_map_offer(ctx)["max_zoom"] == 9
