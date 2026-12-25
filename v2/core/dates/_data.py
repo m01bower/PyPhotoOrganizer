@@ -128,9 +128,38 @@ class Loader:
                     tags[e["staging_id"]].setdefault((e["tag_group"] or "", e["tag_name"]), e["value"])
                 else:
                     side[e["staging_id"]].append((e["tag_group"] or "", e["tag_name"], e["value"]))
+        first = self._first_imported(rows)
         return [ev.Copy(staging_id=r["id"], source_path=r["source_path"], filename=r["original_filename"],
                         media_kind=r["media_kind"], os_created=r["os_created"], os_modified=r["os_modified"],
-                        tags=tags[r["id"]], sidecar_tags=side[r["id"]]) for r in rows]
+                        tags=tags[r["id"]], sidecar_tags=side[r["id"]], first_imported=first.get(r["id"]))
+                for r in rows]
+
+    def _first_imported(self, rows: list[sqlite3.Row]) -> dict[int, date]:
+        """Each copy's photo's first import day: the earliest import session of any copy of that photo (a copy
+        without a photo yet: its own session). Missing while that first import is still running (today is used)."""
+        out: dict[int, date] = {}
+        pids = sorted({r["photo_id"] for r in rows if r["photo_id"] is not None})
+        by_photo: dict[int, str] = {}
+        for i in range(0, len(pids), 500):
+            chunk = pids[i:i + 500]
+            for q in self.db.query(
+                    "SELECT s.photo_id, MIN(i.start_timestamp) FROM ImportStaging s JOIN ImportSession i "
+                    f"ON i.session_id = s.session_id WHERE s.photo_id IN ({_in(len(chunk))}) GROUP BY s.photo_id", chunk):
+                if q[1]:
+                    by_photo[q[0]] = q[1]
+        sessions = {r["session_id"] for r in rows if r["photo_id"] is None}
+        by_session = {q[0]: q[1] for q in self.db.query(
+            f"SELECT session_id, start_timestamp FROM ImportSession WHERE session_id IN ({_in(len(sessions))})",
+            sorted(sessions))} if sessions else {}
+        for r in rows:
+            stamp = by_photo.get(r["photo_id"]) if r["photo_id"] is not None else by_session.get(r["session_id"])
+            try:
+                day = date.fromisoformat(str(stamp)[:10]) if stamp else None
+            except ValueError:
+                day = None
+            if day is not None and day < self.today:      # a first import still running counts as today
+                out[r["id"]] = day
+        return out
 
     def photo_rows(self, photo_ids: list[int]) -> dict[int, list[sqlite3.Row]]:
         out: dict[int, list[sqlite3.Row]] = defaultdict(list)

@@ -86,6 +86,7 @@ class Copy:
     os_modified: str | None
     tags: dict[tuple[str, str], str]            # (group, tag) -> value, origin 'file'
     sidecar_tags: list[tuple[str, str, str]]     # (group, tag, value), origin 'sidecar'
+    first_imported: date | None = None           # the photo's own first import day (None: its first import is now)
 
 
 @dataclass
@@ -650,7 +651,9 @@ def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
 
 
 IMPORT_DAY_DAYS = 2
-"""A file date within this many days of the import day is the copy's date (CC-098)."""
+"""A file date within this many days of the import day is the copy's date (CC-098). The import day is the photo's
+own first import (the earliest import session of any of its copies), so a re-check months later gives the same
+answer; only during that first import, before the photo has one, is it today."""
 
 
 def os_dates(cp: Copy, folder: FolderInfo, is_scan: bool) -> list[Cand]:
@@ -662,7 +665,7 @@ def os_dates(cp: Copy, folder: FolderInfo, is_scan: bool) -> list[Cand]:
     c = make("os", "File date (earliest of created and modified)", d, "day", writer=None)
     if is_scan or iso(d, "day") in folder.os_copy_days or folder.files < 3:
         c.flags.add("os_copy_like")
-    elif folder.import_day is not None and abs((d.date() - folder.import_day).days) <= IMPORT_DAY_DAYS:
+    elif (day := cp.first_imported or folder.import_day) is not None and abs((d.date() - day).days) <= IMPORT_DAY_DAYS:
         # Owner's decision 24 Dec 2026 (CC-098): a file date this close to the import day is the copy, not the
         # photo: the photo goes to No date, with that day kept only as "older than".
         c.flags.add("os_copy_like")

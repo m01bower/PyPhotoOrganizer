@@ -2725,7 +2725,7 @@ the engine-only `run_set_review_status`. Owners to build:
 - Ctrl+Z: `useAskBeforeUndo()` (state/notices.tsx) in ImportWindow, UtilitiesWindow and AlbumsTab: Ctrl+Z asks in the
   app "Undo the last change?" naming it (Undo / Keep it; Esc keeps it). Other screens and the top bar's Undo
   button as before.
-- Dates: (2) a file date within 2 days of the import day is copy-like (IMPORT_DAY_DAYS, core/dates/_evidence.py
+- Dates: (2) a file date within 2 days of the photo's own first import day (earliest ImportSession.start_timestamp of its copies; today only during that first import, so a later re-check gives the same answer) is copy-like (IMPORT_DAY_DAYS, core/dates/_evidence.py
   os_dates): the photo goes to No date, the day kept as "older than". (5) a burst keeps its time: 12+ files at one
   clock time are not a stamped time when all are on one day from one camera (Make+Model) and each has its own
   SubSecTimeOriginal (core/dates/_data.py `_burst`; SubSecTimeOriginal added to DATE_TAGS). (1) a stamped time stays

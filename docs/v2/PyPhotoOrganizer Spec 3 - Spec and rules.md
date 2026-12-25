@@ -1723,7 +1723,7 @@ Decided by the operator from 18 to 20 December 2026 and built in 3.0. Where this
 - **File dates (CC-088):** a file's created and modified times are read as a day on this computer's clock, with that date's daylight saving. A file-name date is read as local time (CC-081).
 
 - **Stamped times:** the same clock time on 12 or more files is treated as stamped and ignored for sorting; **decided 24 Dec 2026 (CC-098): it stays in the file** (the library copy keeps its date and time; the source is never changed). A burst is not a stamped time: 12 or more shots on one day from one camera, each with its own sub-second time, keep their time.
-- **File dates near the import day (CC-098):** a file date within 2 days of the import day is the date the file was copied, so the photo goes to No date (that day is kept only as "taken before").
+- **File dates near the import day (CC-098):** a file date within 2 days of the day the photo was first imported (never the day of a later re-check) is the date the file was copied, so the photo goes to No date (that day is kept only as "taken before").
 - **Titles in notes files (CC-098):** a title or caption found only in a sidecar is written into the library copy, never into the source or the sidecar.
 - **Cut-off photos:** copied as they are, with the warning "This photo is damaged or cut off…" (core/shared/damage.py).
 

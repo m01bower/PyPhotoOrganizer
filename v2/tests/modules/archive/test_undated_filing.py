@@ -99,3 +99,23 @@ def test_a_file_date_near_the_import_day_is_no_date(lib, ctx):
                                "relative_path IS NOT NULL", (pid,))
     assert u["relative_path"].startswith("0000/00/00/")              # No date, not filed under yesterday
     assert "no_date" in {r[0] for r in runtime.db().query("SELECT issue FROM PhotoIssues WHERE photo_id = ?", (pid,))}
+
+
+def test_a_file_date_of_the_import_day_is_still_no_date_when_checked_again_300_days_later(lib, ctx):
+    """CC-098: the import day is the photo's own first import, never the day of a later re-check."""
+    from datetime import date, datetime, timedelta
+    from core.dates import _weights
+    from core.dates._data import Loader
+    card = lib / "fresh"
+    for i in range(1, 7):
+        make_photo(card / f"m{i}.jpg", taken=f"2018-05-0{i} 10:00:00", file_time=f"2018-05-0{i} 10:00:00")
+    make_photo(card / "copied.jpg", taken=None, camera=None, size=BIG, file_time=datetime.now().strftime("%Y-%m-%d 09:00:00"))
+    pid = real_import.run(ctx, card)["copied.jpg"]
+    first = runtime.db().query_one("SELECT MIN(i.start_timestamp) FROM ImportStaging s JOIN ImportSession i "
+                                   "ON i.session_id = s.session_id WHERE s.photo_id = ?", (pid,))[0][:10]
+    for when in (None, date.fromisoformat(first) + timedelta(days=300)):  # at import, and the re-check later
+        loader = Loader(runtime.db(), _weights.current(), today=when)
+        result = loader.score(pid, loader.photo_rows([pid])[pid]).result
+        assert "no_date" in result.issues, (when, result.suggested)                  # No date
+        assert result.suggested is None or result.suggested.get("is_limit"), when   # the day only as "taken before"
+        assert [c.role for c in result.rows if c.family == "os"] == ["limit"], when   # kept only as "taken before"
