@@ -2794,6 +2794,16 @@ export interface WeightsPreview {
   examples: ScoreChangeExample[];
 }
 
+/** The world map is downloaded the first time the map is opened, after asking (CC-098). */
+export interface WorldMapOffer {
+  state: "on_computer" | "not_downloaded" | "downloading" | "stopped" | "unavailable";
+  size_bytes: number;
+  downloaded_bytes: number;
+  job_id: number | null;
+  problem: string | null;
+  offline: boolean;
+}
+
 export interface WriteError {
   photo_id: number;
   file_name: string;
@@ -3362,6 +3372,8 @@ export interface ApiFunctions {
   "places/get_map_file": { params: { relative: string }; result: MapFile };
   /** The year bar under the map and the panel's counts for an area. */
   "places/get_map_summary": { params: { bounds: MapBounds; query?: Record<string, unknown> | null }; result: MapSummary };
+  /** Whether the world map is on this computer and, when not, its size to ask about (CC-098). */
+  "places/get_world_map_offer": { params: {  }; result: WorldMapOffer };
   /** The suggestion groups for the location review window, most reliable first. */
   "places/list_location_groups": { params: { method?: Method | null; reliability?: Reliability | null; precision?: "exact" | "estimated" | "area" | "operator" | null; date_from?: string | null; date_to?: string | null; camera?: string | null; cursor?: string | null; page_size?: number | null }; result: Page<LocationGroup> };
   /** The open suggestions of one group: the thumbnails at the bottom and the hollow pins. */
@@ -3388,6 +3400,8 @@ export interface ApiFunctions {
   "places/start_location_suggestions": { params: { photo_ids?: number[] | null }; result: number };
   /** Add an area: download street-level detail for a place to be visited or imported later. */
   "places/start_map_area_download": { params: { name: string; bounds: MapBounds }; result: number };
+  /** Download the world map, after the person said yes (CC-098). */
+  "places/start_world_map_download": { params: {  }; result: number };
   /** Rename, move or resize a saved place. Photos already placed there keep their position. */
   "places/update_saved_place": { params: { place_id: number; changes: SavedPlaceSpec }; result: SavedPlace };
   /** Add tags to photos. A tag path uses '|' between levels ("Family|Anna"). */
@@ -3710,6 +3724,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "migration/get_migration_report",
   "places/find_places",
   "places/get_map_data",
+  "places/get_world_map_offer",
   "places/list_location_groups",
   "places/list_location_suggestions",
   "places/list_map_areas",

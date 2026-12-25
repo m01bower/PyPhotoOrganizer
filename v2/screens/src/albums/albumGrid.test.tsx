@@ -2,6 +2,7 @@
  * The photos inside an album have the Photos grid's controls (usePhotoGridControls): right-click, the
  * selection bar, the keys; a hand-picked album adds Remove from album and Delete asks to take photos out.
  */
+import { ctrlZAndSayYes } from "../test/askUndo";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
@@ -90,7 +91,7 @@ describe("the photos inside an album", () => {
     await waitFor(() => expect(within(region).queryByRole("gridcell", { name: /IMG_1003/ })).toBeNull());
     expect(within(region).getByText(/^2 photos/)).toBeInTheDocument();
     // Ctrl+Z in the album grid takes back the newest change once (the removal), not the Red X before it
-    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await ctrlZAndSayYes();
     await waitFor(() => expect(engine.callsTo("albums/add_to_album")).toEqual([{ album_id: 4, photo_ids: [3] }]));
     expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", expect.stringMatching(/^Undo: Red X on: 1 photo/));

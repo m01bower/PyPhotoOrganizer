@@ -96,6 +96,36 @@ def test_different_times_are_never_stamped(lib, ctx):
     assert not any(_stamped(pid) for pid in ids.values())
 
 
+def test_a_burst_from_one_camera_in_one_second_keeps_its_time(lib, ctx):
+    """CC-098 (owner, 24 Dec 2026): 12+ shots from one camera in the same second, each with its own sub-second."""
+    for i in range(14):
+        make_photo(lib / "card" / f"IMG_{i:04d}.JPG", taken="2015-08-02 12:00:07", seed=f"s{i}",
+                   extra={"EXIF:SubSecTimeOriginal": f"{i * 7:02d}"})
+    ids = real_import.run(ctx, lib / "card")
+    assert len(ids) == 14 and not any(_stamped(pid) for pid in ids.values())
+
+
+def test_a_burst_needs_one_camera_and_its_own_sub_seconds(lib, ctx):
+    for i in range(12):                                               # one sub-second on all: a tool stamped them
+        make_photo(lib / "card" / f"IMG_{i:04d}.JPG", taken="2015-08-02 12:00:07", seed=f"s{i}",
+                   extra={"EXIF:SubSecTimeOriginal": "00"})
+    ids = real_import.run(ctx, lib / "card")
+    assert all(_stamped(pid) for pid in ids.values())
+
+
+def test_a_stamped_time_is_not_used_for_filing_and_the_files_are_never_changed(lib, ctx):
+    """Audit decision 1 (24 Dec 2026): the stamped time stays in the file; it is only ignored for sorting."""
+    _card(lib / "card", 12)
+    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (lib / "card").iterdir()}
+    ids = real_import.run(ctx, lib / "card")
+    real_import.wait_for_background_jobs()
+    assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (lib / "card").iterdir()} == before
+    assert fw.get_pending_writes_summary(ctx)["photos"] == 0           # nothing waits to be written into the copies
+    for pid in ids.values():
+        assert _stamped(pid)
+        assert [v for k, v in exiftool.read_tags([_archive_file(pid)])[0].items() if k.endswith(":DateTimeOriginal")] == ["2015:08:02 12:00:00"]
+
+
 # -- photos accepted under older rules ---------------------------------------------------------------------------
 
 

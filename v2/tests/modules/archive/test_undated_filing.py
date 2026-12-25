@@ -84,3 +84,18 @@ def test_a_file_date_of_its_own_is_still_the_suggested_date(lib, ctx):
     u = runtime.db().query_one("SELECT relative_path, date_level FROM UniquePhotos WHERE photo_id = ? AND "
                                "relative_path IS NOT NULL", (pid,))
     assert u["relative_path"].startswith("1998/03/02/") and u["date_level"] == 3
+
+
+def test_a_file_date_near_the_import_day_is_no_date(lib, ctx):
+    """CC-098 (owner, 24 Dec 2026): a file date within two days of the import day is the copy, so No date."""
+    from datetime import datetime, timedelta
+    card = lib / "fresh"
+    for i in range(1, 7):
+        make_photo(card / f"m{i}.jpg", taken=f"2018-05-0{i} 10:00:00", file_time=f"2018-05-0{i} 10:00:00")
+    yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d 09:00:00")
+    make_photo(card / "copied.jpg", taken=None, camera=None, size=BIG, file_time=yesterday)
+    pid = real_import.run(ctx, card)["copied.jpg"]
+    u = runtime.db().query_one("SELECT relative_path FROM UniquePhotos WHERE photo_id = ? AND "
+                               "relative_path IS NOT NULL", (pid,))
+    assert u["relative_path"].startswith("0000/00/00/")              # No date, not filed under yesterday
+    assert "no_date" in {r[0] for r in runtime.db().query("SELECT issue FROM PhotoIssues WHERE photo_id = ?", (pid,))}

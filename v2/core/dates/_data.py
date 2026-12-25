@@ -36,10 +36,20 @@ OWN_ISSUES = ("no_date", "partial_date", "dates_disagree", "before_1900", "midni
               "batch_stamped_time", "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier")
 """The PhotoIssues kinds C3 adds and clears; other kinds belong to other modules."""
 
-DATE_TAGS = ("DateTimeOriginal", "CreateDate", "OffsetTimeOriginal", "Make", "Model", "Software", "FileSource",
+DATE_TAGS = ("DateTimeOriginal", "CreateDate", "OffsetTimeOriginal", "SubSecTimeOriginal", "Make", "Model", "Software", "FileSource",
              "DateCreated", "TimeCreated", "GPSDateStamp", "GPSTimeStamp", "CreationDate", "MediaCreateDate",
              "TrackCreateDate", "ContentCreateDate", "PhotoTakenTimeTimestamp", "SiblingFile", *date_unknown.MARKER_TAGS)
 """The only tags the scorer reads."""
+
+def _burst(shots: list[tuple[str, str, str]]) -> bool:
+    """A burst keeps its time (owner's decision 24 Dec 2026, CC-098): every shot on one day, from one camera,
+    each with its own sub-second time (SubSecTimeOriginal) - a camera firing many frames in one second, not a tool
+    stamping one time on many files (a tool does not write a different sub-second on each)."""
+    days = {d for d, _, _ in shots}
+    cameras = {c for _, c, _ in shots}
+    subs = [s for _, _, s in shots]
+    return len(days) == 1 and len(cameras) == 1 and "" not in cameras and all(subs) and len(set(subs)) == len(subs)
+
 
 SKIPPED_STATUSES = ("Unpaired", "Skipped", "Filtered")
 STAMPED_MIN_FILES = 12
@@ -182,20 +192,24 @@ class Loader:
     def _read_folder(self, folder: str, stop_at: int) -> ev.FolderInfo:
         fd = ev.folder_date(folder, self.today, self.holidays, stop_at)
         rows = [r for r in self._folder_rows(folder, "*") if ev.normalise_folder(r["source_path"]) == folder]
-        info = ev.FolderInfo(folder=folder, date=fd, files=len(rows))
+        info = ev.FolderInfo(folder=folder, date=fd, files=len(rows), import_day=self.today)
         copies = self.copies(rows)
         days: Counter[str] = Counter()
         times: dict[str, set[str]] = defaultdict(set)
+        shots: dict[str, list[tuple[str, str, str]]] = defaultdict(list)   # time -> (day, camera, sub-second)
         for cp in copies:
             for c in ev.os_dates(cp, info, False):
                 days[c.value] += 1
             p = ev.parse(ev.tag(cp.tags, ev.EXIF_GROUPS, "DateTimeOriginal"))
             if p and p.precision == "time" and (p.dt.hour, p.dt.minute, p.dt.second) != (0, 0, 0):
                 times[p.dt.strftime("%H:%M:%S")].add(p.dt.strftime("%Y-%m-%d") + str(cp.staging_id))
+                camera = " ".join(str(ev.tag(cp.tags, ev.EXIF_GROUPS, t) or "") for t in ("Make", "Model")).strip()
+                shots[p.dt.strftime("%H:%M:%S")].append((p.dt.strftime("%Y-%m-%d"), camera,
+                                                         str(ev.tag(cp.tags, ev.EXIF_GROUPS, "SubSecTimeOriginal") or "")))
         info.os_copy_days = {d for d, n in days.items() if n >= 2 and n * 2 >= len(rows)}
         # Spec 3: the same clock time on many files (12 or more in one folder, the operator's rule of 19 Dec)
         # means a tool set it, on one day or on many (CC-094: no longer only across 2 or more days).
-        info.stamped_times = {t for t, s in times.items() if len(s) >= STAMPED_MIN_FILES}
+        info.stamped_times = {t for t, s in times.items() if len(s) >= STAMPED_MIN_FILES and not _burst(shots[t])}
         seen: set[Any] = set()
         for r, cp in zip(rows, copies):
             key = r["photo_id"] or f"s{r['id']}"

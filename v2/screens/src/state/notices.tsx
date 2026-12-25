@@ -116,6 +116,8 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   const [alert, setAlert] = useState<Notice | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const history = useRef(new UndoHistory()).current;
+  /** Ctrl+Z on the Import, Utilities and Albums tabs asks first (CC-098): the change it would take back. */
+  const [asking, setAsking] = useState<string | null>(null);
   const [undoNext, setUndoNext] = useState<string | null>(null);
   const next = useRef(1);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -229,6 +231,10 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
           notifyRef.current(newest ? notHere(changeWords(newest.text)) : "There is nothing to undo in this window.", "info");
           return;
         }
+        if (askBeforeUndo > 0 && newest) {
+          setAsking(changeWords(newest.text));
+          return;
+        }
         void undoRef.current();
       };
       // A change still being saved has no Undo step yet: waited for, so it is the one taken back.
@@ -275,7 +281,73 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     }),
     [notify, fail, dismiss, hold, status, alert, undo, undoNext, forgetUndo, statusSlot],
   );
-  return <NoticeContext.Provider value={api}>{children}</NoticeContext.Provider>;
+  // The question sits beside the provider, never around the children: wrapping them would remount the screens.
+  return (
+    <>
+      <NoticeContext.Provider value={api}>{children}</NoticeContext.Provider>
+      {asking !== null && (
+        <UndoQuestion
+          change={asking}
+          onNo={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            void undo();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+let askBeforeUndo = 0;
+/**
+ * While mounted, Ctrl+Z asks before it undoes (CC-098, owner's decision 24 Dec 2026): the Import, Utilities and
+ * Albums tabs, where the change taken back may not be in sight. The top bar's Undo button names its change and
+ * does not ask; every other screen keeps Ctrl+Z as it was.
+ */
+export function useAskBeforeUndo(): void {
+  useEffect(() => {
+    askBeforeUndo += 1;
+    return () => {
+      askBeforeUndo -= 1;
+    };
+  }, []);
+}
+
+export const UNDO_QUESTION = "Undo the last change?";
+
+/** The in-app question (never a browser dialog): Undo or Keep it; Esc keeps it, Enter undoes. */
+function UndoQuestion({ change, onYes, onNo }: { change: string; onYes: () => void; onNo: () => void }) {
+  const yes = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    yes.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.preventDefault();
+        onNo();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [onNo]);
+  return createPortal(
+    <div className="modal-back over-top" onMouseDown={(e) => e.target === e.currentTarget && onNo()}>
+      <div className="modal undo-question" role="alertdialog" aria-modal="true" aria-label={UNDO_QUESTION}>
+        <div className="modal-head">
+          <strong>{UNDO_QUESTION}</strong>
+        </div>
+        <div className="modal-body">
+          <p>Ctrl+Z would take back: “{change}”.</p>
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onNo}>Keep it</button>
+          <button type="button" className="btn primary" ref={yes} onClick={onYes}>Undo</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 export function useNotices(): NoticeApi {

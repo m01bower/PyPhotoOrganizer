@@ -18,7 +18,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId
-from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapData, MapBubble, MapSummary,
+from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapData, MapBubble, WorldMapOffer, MapSummary,
                                  Method, NewPlace, PlaceName, Precision, Reliability, SavedPlace, SavedPlaceSpec,
                                  SuggestionApproval, Track, TrackPoint)
 from core.shared import fakes, runtime
@@ -611,6 +611,17 @@ def list_map_areas(ctx: RequestContext, cursor: str | None = None, page_size: in
 def get_map_data(ctx: RequestContext) -> MapData:
     _on()
     return {"world_map": True, "place_names": True, "map_labels": True, "can_add_areas": True}
+
+
+def get_world_map_offer(ctx: RequestContext) -> WorldMapOffer:
+    _on()
+    return {"state": "on_computer", "size_bytes": 3_600_000_000, "downloaded_bytes": 3_600_000_000, "job_id": None,
+            "problem": None, "offline": False}
+
+
+def start_world_map_download(ctx: RequestContext) -> JobId:
+    _on()
+    raise ServiceError(ErrorCode.CONFLICT, "the world map is already on this computer", {})
 
 
 def start_map_area_download(ctx: RequestContext, name: str, bounds: MapBounds) -> JobId:

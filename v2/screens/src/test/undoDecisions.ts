@@ -60,6 +60,7 @@ export const UNDO_DECISIONS: Record<string, Partial<Record<Decision, string>>> =
   "import/exported.ts": { elsewhere: "checkout/approve_new_version" },
   "map/LocationReview.tsx": { final: "places/approve_location_suggestions places/reject_location_suggestions places/set_photo_place", undo: "places/set_places_not_needed x2" },
   "map/MapStorage.tsx": { outside: "places/delete_map_area places/start_map_area_download" },
+  "map/WorldMapDownload.tsx": { outside: "places/start_world_map_download", job: "jobs/cancel_job" },
   "map/useFindPositions.ts": { suggests: "utilities/start_utility" },
   "migration/MigrationWindow.tsx": { final: "migration/start_migration" },
   "people/NewPerson.tsx": { setting: "settings/add_person" },

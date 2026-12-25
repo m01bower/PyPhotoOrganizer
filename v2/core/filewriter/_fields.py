@@ -179,6 +179,15 @@ def _own_offset(db: Database, pid: int, value: str) -> str | None:
     return offset if stamp and offset and stamp[:19].replace(":", "-", 2).replace(" ", "T") == value[:19] else None
 
 
+def _stamped_same_day(db: Database, pid: int, day: str) -> bool:
+    """The time was dropped only because a tool stamped one time on many files (batch_stamped_time) and the day is
+    the file's own: the file keeps its date and time as they are; the app only ignores that time for sorting."""
+    if db.query_one("SELECT 1 FROM PhotoIssues WHERE photo_id = ? AND issue = 'batch_stamped_time'", (pid,)) is None:
+        return False
+    stamp = _own(db, pid, ["EXIF:DateTimeOriginal"]).get("EXIF:DateTimeOriginal")
+    return bool(stamp) and str(stamp)[:10].replace(":", "-") == day
+
+
 def _date(db: Database, pid: int, t: Target, now: Current) -> dict[str, Any]:
     """The approved date into every taken-date field the file holds, so they agree, with the private
     marker when a person set or decided it.
@@ -204,6 +213,10 @@ def _date(db: Database, pid: int, t: Target, now: Current) -> dict[str, Any]:
     value = row["taken_local"]
     offset = row["taken_utc_offset"] or (_own_offset(db, pid, value) if "T" in value else None) or ""
     day, _, time = value.partition("T")
+    if not time and _stamped_same_day(db, pid, day):
+        own = _own_dates(db, pid, t)
+        if own is not None:                 # the stamped time stays in the file (audit decision 1, 24 Dec 2026)
+            return {**own, **_decided(db, pid, value)}
     parts = day.split("-")
     out: dict[str, Any]
     if time:

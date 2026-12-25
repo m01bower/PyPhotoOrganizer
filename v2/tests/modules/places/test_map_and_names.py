@@ -140,3 +140,24 @@ def test_a_dateline_download_is_refused(lib, ctx):
     with pytest.raises(ServiceError) as e:
         places.start_map_area_download(ctx, "Fiji", {"south": -20, "west": 177, "north": -15, "east": -178})
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def test_world_map_first_open_download_through_the_contract(lib, ctx, monkeypatch):
+    """CC-098: asked first (the offer has the size), then the job downloads, checks and keeps it; no network."""
+    import hashlib
+    import io
+    from core.places import _world
+    data = b"pmtiles" * 1000
+    _files.maps_folder().mkdir(parents=True, exist_ok=True)
+    (_files.maps_folder() / "world.pmtiles").unlink(missing_ok=True)
+    (_files.maps_folder() / "world_source.json").write_text(json.dumps(
+        {"url": "https://example.invalid/w.pmtiles", "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}))
+    monkeypatch.setattr(_world, "opener", lambda url, start: (io.BytesIO(data[start:]), True))
+    assert places.get_world_map_offer(ctx)["state"] == "not_downloaded"
+    job = places.start_world_map_download(ctx)
+    runtime.jobs().wait(job)
+    assert runtime.jobs().get_job(ctx, job)["state"] == "succeeded"
+    assert places.get_world_map_offer(ctx)["state"] == "on_computer" and places.get_map_data(ctx)["world_map"]
+    with pytest.raises(ServiceError) as e:
+        places.start_world_map_download(ctx)
+    assert e.value.code == ErrorCode.CONFLICT

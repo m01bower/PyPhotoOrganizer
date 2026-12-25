@@ -40,7 +40,7 @@ import { FilterWindow } from "../components/FilterWindow";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { Popover } from "../components/Popover";
 import { usePhotoGridControls, type GridExtra, type PhotoActions } from "../components/usePhotoGridControls";
-import { useNotices } from "../state/notices";
+import { useAskBeforeUndo, useNotices } from "../state/notices";
 import { EMPTY_SELECTION, targetIds, type Selection } from "../state/selection";
 import { useGridData } from "../state/useGridData";
 import { useMarks } from "../state/useMarks";
@@ -97,6 +97,7 @@ export function AlbumsTab({ start = { kind: "wall" }, onChanged, onOpenLarge, on
   /** Buttons Photo Review adds to the cover wall (Export to a photo frame…). */
   tools?: ReactNode;
 }) {
+  useAskBeforeUndo(); // CC-098: Ctrl+Z asks first here
   const { notify, fail } = useNotices();
   const [albums, setAlbums] = useState<AlbumNode[] | null>(null);
   const [mode, setMode] = useState<AlbumsStart>(start);

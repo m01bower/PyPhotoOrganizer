@@ -59,7 +59,7 @@ JOB_TYPES: frozenset[str] = frozenset({
     "apply_rotations", "rescore", "time_shift", "find_similar", "find_edited_versions", "settle_duplicates", "refresh_album",
     "rebuild_album", "export_album", "export_photos", "check_in", "delete_marked", "purge_vault",
     "purge_audit", "export_audit", "metadata_upgrade", "move_into_standard_layout", "underwater_fix",
-    "underwater_model_download", "map_download", "place_photos", "suggest_albums", "migration",
+    "underwater_model_download", "map_download", "world_map_download", "place_photos", "suggest_albums", "migration",
     "auto_import", "rebuild_thumbnails", "check_archive", "backup_database", "backup_check", "backup_restore",
     "prepare_library", "voice_model_download",
     "test",

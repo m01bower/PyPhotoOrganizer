@@ -25,6 +25,7 @@ import { DIVIDER, PRESETS, useMapLayout, type MapPreset } from "./mapLayout";
 import { MapPhotos } from "./MapPhotos";
 import { MapCanvas, frameOnPhotos, viewBounds, viewZoom, type MapProblem } from "./MapCanvas";
 import { MapPictureNote } from "./MapData";
+import { WorldMapDownload } from "./WorldMapDownload";
 import { MapPlaces, PLACE_LEVELS, type PlaceRow } from "./MapPlaces";
 import { useFindPositions } from "./useFindPositions";
 import { BackToPhotos } from "../components/BackToPhotos";
@@ -413,6 +414,7 @@ export function MapView({
         <div className="map-stage">
           <MapCanvas key={attempt} onReady={ready} onProblem={onProblem} />
           {!problem && <MapPictureNote />}
+          <WorldMapDownload />
           {problem && <MapPlaces problem={problem} query={query} year={year} picked={picked?.key ?? null} onPick={(r) => void openPlace(r)} onRetry={retry} />}
         </div>
         <div

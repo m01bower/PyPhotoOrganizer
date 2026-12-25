@@ -126,3 +126,24 @@ def test_photos_imported_before_get_theirs_once_and_nothing_a_person_did_is_chan
     assert rating == {ids["side.jpg"]: 5, ids["subject.jpg"]: 4}
     ratings.remove_tags(ctx, [ids["hier.jpg"]], ["Places|Beach"])
     assert _imported.catch_up()["photos"] == 0 and _tags(ids["hier.jpg"]) == []       # once: a removed tag stays off
+
+
+def test_a_title_only_in_the_sidecar_is_written_into_the_library_copy_never_the_source(lib, ctx):
+    """Audit decision 3 (24 Dec 2026): a title found only in a notes file goes into the library copy; the source
+    photo and its sidecar are only read."""
+    import hashlib
+    card = lib / "card"
+    side = make_sidecar(make_photo(card / "titled.jpg", taken="2019-06-10 10:00:00"), "xmp", **{"XMP-dc:Title": "Rialto"})
+    src = card / "titled.jpg"
+    before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in (src, side)}
+    rid = imports.add_import_source(ctx, str(card), name="Card", kind="card")["root_id"]
+    job = imports.start_import(ctx, {"sources": [{"root_id": rid}]})
+    assert runtime.jobs().wait(job, timeout=120) == "succeeded"
+    real_import.wait_for_background_jobs()
+    pid = runtime.db().query_one("SELECT photo_id FROM ImportStaging WHERE original_filename = 'titled.jpg'")[0]
+    row = runtime.db().query_one("SELECT root_id, relative_path FROM UniquePhotos WHERE photo_id = ? AND "
+                                 "relative_path IS NOT NULL", (pid,))
+    tags = exiftool.read_tags([storage.resolve(runtime.db(), row[0], row[1])])[0]
+    assert tags.get("XMP-dc:Title") == "Rialto"
+    assert {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in (src, side)} == before
+    assert "XMP-dc:Title" not in exiftool.read_tags([src])[0]

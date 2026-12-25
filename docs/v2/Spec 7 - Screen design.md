@@ -84,7 +84,7 @@ Keys settled on 15 December 2026: F always means Favourite and the filter window
 | F1, ? | Help for the window you are in; ? shows every key |
 | Ctrl + and Ctrl − | Thumbnail size in the grid (three sizes); zoom in the large view |
 | Ctrl 0 | Medium thumbnails; fit to screen in the large view |
-| Ctrl+Z | Undo the newest change (again for the one before) |
+| Ctrl+Z | Undo the newest change (again for the one before). On the Import, Utilities and Albums tabs it first asks, in the app, “Undo the last change?” naming the change (Undo / Keep it; Esc keeps it) (CC-098) |
 | Ctrl+Del, Delete | Trash: delete the marked photos (Delete asks first) |
 | Ctrl+Enter | Start the import |
 | Ctrl+M | In a box with a microphone (search, Title, Caption, Tags): voice typing; speak, then pause or press again; Esc throws it away (CC-092) |
@@ -534,6 +534,7 @@ One Settings window (File › Settings…, Ctrl+,) with its pages down the left:
 
 - **Appearance:** Theme (Match the system, Dark, Light) with a small picture of each; the window repaints the moment one is chosen. Match the system says what the computer is set to now. Accent colour (four, each tuned for dark and for light). **Behind photos:** always dark grey (recommended) or follow the theme. Marks on photos on or off. Text size Normal or Large.
 - **Features:** one switch per optional feature: Wait for my approval, Date-based file names, Similar photos, Map and places, Underwater fix (with a note that it downloads a 100 MB depth model the first time), Write changes into files, Google Photos export (needs a Google account under Accounts). People shows "Coming later". Turning a feature off hides it everywhere and stops its background work; nothing is deleted, and turning it on brings it all back.
+- **First open of the map (CC-098):** the world map (about 3.6 GB) is not bundled. The first time the map is opened in a run of the app without it, the map asks “Download the map?” with its size, **Download (3.6 GB)** and **Cancel**. Downloading shows a bar with how much has come; Stop download keeps what has come. A stopped download says why in plain words (offline: “This computer is not connected to the internet, so the map can't be downloaded now.”) and **Try again** goes on from where it stopped. The file is checked before it is kept. After Cancel a note at the foot of the map offers **Download the map…**.
 - **Map storage:** what the map uses on disk and where; Download detail for places in my photos (on); Load detail online for other places (on); a list of areas with status, size and Remove (the built-in world map is always kept); a region downloading shows its progress; **Add an area…** for a place to be visited or imported later.
 - The other pages (General, Archive and disks, Import, Keys, Accounts, Backup, Advanced) hold the settings already described in Spec 3; they are not drawn.
 
@@ -672,7 +673,7 @@ These were open in the specs and were decided during design. The operator approv
 - **License:** waiting on the original author's written OK.
 - **Ctrl+S and the Spot-check list:** in this design, not in the app. The operator has not decided whether to build them or drop them.
 - **Names:** "Delete mark" (tool bar) or "Red X"; "Needs review" is used for two things (the window and its third level).
-- **Decisions waiting (audit of 24 December 2026):** should stamped times stay in the file; should a file date close to the import day count as No date; should titles found only in notes files be written into the photo; ship the 3.6 GB map or download it at first start; copy cut-off photos with a warning; should Ctrl+Z on Import and Utilities ask first.
+- **Decisions waiting (audit of 24 December 2026):** should stamped times stay in the file; should a file date close to the import day count as No date; should titles found only in notes files be written into the photo; ship the 3.6 GB map or download it at first start; copy cut-off photos with a warning; should Ctrl+Z on Import and Utilities ask first. **Decided 24 December 2026 (CC-098):** the map is downloaded the first time the map is opened, after asking; Ctrl+Z asks first on Import, Utilities and Albums; the others as recommended.
 - **Later:** Print 2, 4 or 6 a page and the contact sheet.
 
 ## Changes since 15 December

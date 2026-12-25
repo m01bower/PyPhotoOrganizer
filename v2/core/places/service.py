@@ -201,6 +201,18 @@ class MapData(TypedDict):
     can_add_areas: bool          # the helper program that downloads street-level areas is there
 
 
+class WorldMapOffer(TypedDict):
+    """The world map is downloaded the first time the map is opened, after asking (CC-098)."""
+    state: Literal["on_computer", "not_downloaded", "downloading", "stopped", "unavailable"]
+    # stopped: a download stopped or failed; Try again goes on from where it stopped
+    # unavailable: this copy of the app does not say where the map comes from
+    size_bytes: int              # the whole map (about 3.6 GB), shown before asking
+    downloaded_bytes: int        # how much is on this computer so far
+    job_id: JobId | None         # the download job while downloading
+    problem: str | None          # in plain words, when stopped by a problem
+    offline: bool                # stopped because this computer is not connected to the internet
+
+
 def _on() -> None:
     from core.places._common import on
     on()
@@ -493,6 +505,34 @@ def get_map_data(ctx: RequestContext) -> MapData:
     _on()
     from core.places import _areas
     return _areas.map_data()
+
+
+@contract
+def get_world_map_offer(ctx: RequestContext) -> WorldMapOffer:
+    """Whether the world map is on this computer and, when not, its size to ask about (CC-098).
+
+    Why: the world map (about 3.6 GB) is not bundled; the map screen asks first, showing the size.
+    Errors: NOT_AVAILABLE (map_places off).
+    """
+    _on()
+    from core.places import _world
+    return _world.offer()  # type: ignore[return-value]
+
+
+@contract
+def start_world_map_download(ctx: RequestContext) -> JobId:
+    """Download the world map, after the person said yes (CC-098).
+
+    Outcome: a job (type world_map_download) with progress in bytes; a stopped one is gone on with
+    from where it stopped; the file is checked (SHA-256 and size) before it is kept. Calling again
+    while it downloads gives the same job. Cancel with jobs.cancel_job.
+    Errors: CONFLICT (already on this computer), EXTERNAL_FAILED (this copy cannot download it),
+    NOT_AVAILABLE (map_places off). The job fails with EXTERNAL_FAILED (details.offline when not
+    connected); get_world_map_offer then says why.
+    """
+    _on()
+    from core.places import _world
+    return _world.start(ctx)
 
 
 @contract

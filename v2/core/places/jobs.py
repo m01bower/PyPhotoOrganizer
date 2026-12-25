@@ -12,9 +12,10 @@ _log = logging.getLogger(__name__)
 
 
 def register(runner: JobRunner) -> None:
-    from core.places import _areas, _suggest
+    from core.places import _areas, _suggest, _world
     runner.register(_suggest.JOB_TYPE, _suggest.run, resumable=True)
     runner.register(_areas.JOB_TYPE, _areas.download)
+    runner.register(_world.JOB_TYPE, _world.download, resumable=True)
     try:
         from core.places import _positions
         back = _positions.turn_back_unapproved()

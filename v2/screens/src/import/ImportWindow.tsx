@@ -13,7 +13,7 @@ import { useLibraryVersion } from "../state/changes";
 import type { Filter, JobStatus, StorageRoot } from "../api/types";
 import type { SettingsPage } from "../settings/SettingsWindow";
 import { afterImport, POLL_MS, type AfterImport } from "./engine";
-import { useNotices } from "../state/notices";
+import { useAskBeforeUndo, useNotices } from "../state/notices";
 import { History } from "./History";
 import { isActive, importProgress } from "./progress";
 import { Running, sessionFilter } from "./Running";
@@ -43,6 +43,7 @@ interface Props {
 
 export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenUtilities, onOpenSettings, onOpenMigration, onOpenCheckOuts }: Props) {
   const [view, setView] = useState<ImportView>(initial);
+  useAskBeforeUndo(); // CC-098: Ctrl+Z asks first here
   const [job, setJob] = useState<JobStatus | null>(null);
   const [waiting, setWaiting] = useState<number | null>(null);
   /** The archive disk on this computer: undefined while asking, null when there is none yet. */

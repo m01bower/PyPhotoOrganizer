@@ -236,8 +236,11 @@ def test_a_title_from_a_notes_file_is_not_blamed_on_another_program(lib, ctx):
     job = dates.start_check_archive(ctx, ["in_files"])
     assert runtime.jobs().wait(job, timeout=120) == "succeeded"
     found = {f["kind"]: f for f in runtime.jobs().get_job(ctx, job)["result"]["findings"]}
-    assert found["titles_from_notes"]["photo_ids"] == [ids["NOTES.JPG"]] and found["titles_from_notes"]["fix"] is None
-    assert "notes file" in found["titles_from_notes"]["detail"] and "program may have" not in found["titles_from_notes"]["detail"]
+    # CC-098 (audit decision 3): the title from the notes file is now written into the library copy, so nothing
+    # is found for it at all - neither "only in the notes file" nor blamed on another program
+    assert exiftool.read_tags([_file(ids["NOTES.JPG"])])[0].get("XMP-dc:Title") == "From the notes"
+    assert "titles_from_notes" not in found
+    assert all(ids["NOTES.JPG"] not in f["photo_ids"] for f in found.values())
     assert found["file_title_differs"]["photo_ids"] == [ids["TYPED.JPG"]]      # the old words stay for a real change
 
 

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ctrlZAndSayYes } from "../../test/askUndo";
 import { signalChange } from "../../state/changes";
 import { call } from "../../api/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -519,7 +520,7 @@ describe("Waiting for approval", () => {
     fireEvent.click(within(picker).getAllByRole("button", { name: "Date unknown" }).at(-1)!);
     await waitFor(() => expect(engine.callsTo("review/set_date_unknown")).toEqual([{ photo_ids: [4], about: "before_1900" }]));
     expect(await screen.findByText(/Date unknown, before 1900, for 1 photo/)).toBeInTheDocument();
-    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await ctrlZAndSayYes();
     await waitFor(() => expect(engine.callsTo("review/undo_last_decision")).toEqual([{ photo_ids: [4] }])); // only its own photo
   });
 
@@ -532,7 +533,7 @@ describe("Waiting for approval", () => {
     act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" })));
     expect(await screen.findByText(/Undo puts it back here/)).toBeInTheDocument();
     expect(screen.getByText(/1 photo rejected$/)).toBeInTheDocument();
-    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await ctrlZAndSayYes();
     expect(await screen.findByText(/1 photo is back in Waiting for approval, as before/)).toBeInTheDocument();
     expect(screen.queryByText(/into the archive\.$/)).toBeNull();
     expect(await screen.findByText(/0 photos rejected$/)).toBeInTheDocument();
@@ -552,11 +553,11 @@ describe("Waiting for approval", () => {
     await screen.findByText(/1 photo rejected: red X/);
     await pick(/IMG_1002/, "a");
     await screen.findByText(/1 photo approved and filed/);
-    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await ctrlZAndSayYes();
     expect(await screen.findByText(/cannot be undone: approved photos are in the archive.*Nothing was changed\. Undo again takes back the change before it: "1 photo rejected/)).toBeInTheDocument();
     expect(engine.callsTo("vault/restore_deleted_photos")).toHaveLength(0);
     expect(engine.callsTo("ratings/undo_last_apply")).toHaveLength(0);
-    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
+    await ctrlZAndSayYes();
     await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toEqual([{ photo_ids: [4] }]));
   });
 
@@ -608,7 +609,7 @@ describe("Waiting for approval", () => {
     await waitFor(() => expect(engine.callsTo("archive/reject_waiting_photos")).toEqual([{ photo_ids: [1] }]));
     await screen.findByText(/1 photo rejected: red X/);
     // Waiting for approval uses the app's undo history (CC-089)
-    act(() => void fireEvent.keyDown(window, { key: "z", ctrlKey: true })); // Ctrl+Z: the app's undo
+    await ctrlZAndSayYes(); // Ctrl+Z: the app's undo
     await waitFor(() => expect(engine.callsTo("vault/restore_deleted_photos")).toHaveLength(1));
   });
 

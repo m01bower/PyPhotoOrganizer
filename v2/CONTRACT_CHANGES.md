@@ -2706,3 +2706,38 @@ the engine-only `run_set_review_status`. Owners to build:
 - Tests: tests/contracts/test_settings.py (removing someone ×5), tests/modules/settings/test_settings.py (audit row and
   album shares), screens people.test.tsx, LargeView test.
 - Status: built, waiting for review.
+
+### CC-098 · The world map downloads at first open, after asking; Ctrl+Z asks first on Import, Utilities and Albums; the audit decisions of 24 Dec 2026
+- Asked by: the owner, 2026-12-24 (the six audit decisions, "yes to your recommendation"). Built by the r17 builder,
+  acting for the architect. No schema change. New job type `world_map_download` (added to JOB_TYPES; resumable).
+- places: new `get_world_map_offer()` → `WorldMapOffer` {state: on_computer | not_downloaded | downloading | stopped |
+  unavailable, size_bytes, downloaded_bytes, job_id, problem, offline}; new `start_world_map_download()` → JobId
+  (CONFLICT when the map is there; the same job when one is running; a paused or interrupted one is resumed;
+  EXTERNAL_FAILED when this copy does not say where the map comes from). Stop with jobs.cancel_job. The job
+  (core/places/_world.py) writes maps/world.pmtiles.part, goes on from its size with an HTTP Range request
+  (starts again when the server cannot), checks SHA-256 and size, then moves it into place; a problem is kept in
+  world.pmtiles.problem.json (offline: details.offline, "This computer is not connected to the internet…").
+  Where from: PYPHOTO_WORLD_MAP (a manifest file), else maps/world_source.json, else core/places/world_map.json
+  (url, size_bytes, sha256). The shipped manifest has size 3.6 GB but **no url/sha256 yet: to be filled in at
+  release** (until then the map says this copy cannot download it). Under pytest the shipped manifest is never used.
+- Screens: map/WorldMapDownload.tsx on the map: asks once per run ("Download the map?", size, Download / Cancel),
+  progress bar, Stop download, Try again, plain offline words; after Cancel a "Download the map…" note.
+- Ctrl+Z: `useAskBeforeUndo()` (state/notices.tsx) in ImportWindow, UtilitiesWindow and AlbumsTab: Ctrl+Z asks in the
+  app "Undo the last change?" naming it (Undo / Keep it; Esc keeps it). Other screens and the top bar's Undo
+  button as before.
+- Dates: (2) a file date within 2 days of the import day is copy-like (IMPORT_DAY_DAYS, core/dates/_evidence.py
+  os_dates): the photo goes to No date, the day kept as "older than". (5) a burst keeps its time: 12+ files at one
+  clock time are not a stamped time when all are on one day from one camera (Make+Model) and each has its own
+  SubSecTimeOriginal (core/dates/_data.py `_burst`; SubSecTimeOriginal added to DATE_TAGS). (1) a stamped time stays
+  in the library copy: the date writer leaves the file's own date fields when the time was dropped only as
+  batch_stamped_time on the file's own day (core/filewriter/_fields.py `_stamped_same_day`). RULES_VERSION not
+  raised: photos already imported are not re-scored by this change.
+- Files: (3) a title or caption settled from a sidecar is queued for writing into the library copy after filing
+  (core/archive/_filing.py after_filing); the source and sidecar are only read.
+- Tests: tests/modules/places/test_world_map_download.py (6, fake opener, no network),
+  test_map_and_names.py::test_world_map_first_open_download_through_the_contract,
+  test_stamped_and_recheck.py (burst ×2, stamped time stays in the file), test_undated_filing.py::
+  test_a_file_date_near_the_import_day_is_no_date, test_imported_marks.py::
+  test_a_title_only_in_the_sidecar_is_written_into_the_library_copy_never_the_source; screens
+  worldMapDownload.test.tsx (4), state/askBeforeUndo.test.tsx (3); Import and album tests answer the question.
+- Status: built, waiting for review.

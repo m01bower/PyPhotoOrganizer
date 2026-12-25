@@ -109,6 +109,7 @@ class FolderInfo:
     os_copy_days: set[str] = field(default_factory=set)   # file dates most of the folder shares
     stamped_times: set[str] = field(default_factory=set)  # one time on many files: set by a tool
     files: int = 0
+    import_day: date | None = None                        # the day of the import, for file dates made by copying
 
     @property
     def reliability(self) -> float:
@@ -648,6 +649,10 @@ def _sidecars(cp: Copy, era: int, today: date) -> list[Cand]:
     return out
 
 
+IMPORT_DAY_DAYS = 2
+"""A file date within this many days of the import day is the copy's date (CC-098)."""
+
+
 def os_dates(cp: Copy, folder: FolderInfo, is_scan: bool) -> list[Cand]:
     dates = [d for d in (on_this_computer(p) for p in (parse(cp.os_created), parse(cp.os_modified)) if p)
              if d.year > 1980]
@@ -657,6 +662,11 @@ def os_dates(cp: Copy, folder: FolderInfo, is_scan: bool) -> list[Cand]:
     c = make("os", "File date (earliest of created and modified)", d, "day", writer=None)
     if is_scan or iso(d, "day") in folder.os_copy_days or folder.files < 3:
         c.flags.add("os_copy_like")
+    elif folder.import_day is not None and abs((d.date() - folder.import_day).days) <= IMPORT_DAY_DAYS:
+        # Owner's decision 24 Dec 2026 (CC-098): a file date this close to the import day is the copy, not the
+        # photo: the photo goes to No date, with that day kept only as "older than".
+        c.flags.add("os_copy_like")
+        c.note = "the file date is the day it was copied for this import, so the photo is older"
     return [c]
 
 

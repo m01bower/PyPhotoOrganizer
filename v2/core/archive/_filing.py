@@ -232,7 +232,12 @@ def after_filing(ctx: RequestContext, archived: list[int], queued: list[int]) ->
         marks = ",".join("?" * len(archived))
         sure = [r[0] for r in db.query(
             f"SELECT DISTINCT photo_id FROM UniquePhotos WHERE photo_id IN ({marks}) AND date_reliable = 1", archived)]
-        calls = [(archived, ["photo_id", "original_folder"]), (sure, ["date"])]
+        # A title or caption found only in a notes file (sidecar) goes into the library copy, never the source
+        # (audit decision 3, 24 Dec 2026): the sidecar is not copied into the archive, so its words would be lost.
+        noted = [r[0] for r in db.query(
+            f"SELECT DISTINCT photo_id FROM MetadataResolutions WHERE photo_id IN ({marks}) "
+            "AND field IN ('title', 'caption') AND source_kind = 'sidecar' AND value_taken IS NOT NULL", archived)]
+        calls = [(archived, ["photo_id", "original_folder"]), (sure, ["date"]), (noted, ["title", "caption"])]
         for ids, fields in calls:
             if ids:
                 try:

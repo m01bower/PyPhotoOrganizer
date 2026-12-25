@@ -10,7 +10,7 @@ import { AlertTriangle, Clock, HardDrive, Play, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, callAll } from "../api/client";
 import type { JobStatus, Schedule, SchedulerStatus, StorageRoot, Utility, UtilityGroup, UtilityKey } from "../api/types";
-import { useNotices } from "../state/notices";
+import { useAskBeforeUndo, useNotices } from "../state/notices";
 import { IMPORT_FINAL } from "../import/words";
 import { UTILITY_PANES, type Options } from "./panes";
 import { ScheduleDialog } from "./ScheduleDialog";
@@ -58,6 +58,7 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
 }) {
   const { fail } = useNotices();
   const [utilities, setUtilities] = useState<Utility[] | null>(null);
+  useAskBeforeUndo(); // CC-098: Ctrl+Z asks first here
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [jobs, setJobs] = useState<Record<number, JobStatus>>({});
   const [chosen, setChosen] = useState<Chosen | null>(start ?? null);
