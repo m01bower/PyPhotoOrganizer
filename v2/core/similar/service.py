@@ -43,9 +43,18 @@ GroupStatus = Literal["open", "settled", "kept_all"]
 Decision = Literal["keep", "reject", "linked_edit", "separate"]
 
 
+class SimilarFacts(TypedDict):
+    """What the Similar photos window shows under each photo (CC-100); the date and time are photo.taken."""
+    has_time: bool               # False: a date with no time of day
+    camera: str | None           # make and model, as the camera wrote them
+    place: str | None            # the approved place's name (city, region, country), else None
+
+
 class SimilarPhoto(TypedDict):
     photo: PhotoSummary
     closeness_bits: int          # Hamming distance to the photo searched from
+    facts: SimilarFacts
+    why_not_stacked: str | None  # plain words; None when it is in a stack with the photo searched from
 
 
 class SimilarGroup(TypedDict):
@@ -61,6 +70,7 @@ class SimilarMember(TypedDict):
     photo: PhotoSummary
     closeness_bits: int          # Hamming distance to the suggested pick
     decision: Decision | None    # set by the merge (C4); None while undecided
+    facts: SimilarFacts
 
 
 class SimilarGroupDetail(SimilarGroup):
@@ -93,13 +103,36 @@ def find_similar(ctx: RequestContext, photo_id: PhotoId,
     Outcome: photos within the threshold, closest first; the photo itself is
     left out. A photo with no perceptual hash yet gives an empty page. The time
     window also reaches the photos already stacked with it (a burst links shot
-    by shot, so a stack can be longer than one window). Photos in the delete
-    vault are left out.
+    by shot, so a stack can be longer than one window). A photo with a date but
+    no time of day finds, in the time window, the photos of the same day that
+    are near copies (min(threshold, 6) bits, CC-100), and a timed photo finds
+    the date-only near copies of its day. Photos in the delete vault are left
+    out. Each photo comes with its facts (time or not, camera, approved place)
+    and, when it is not stacked with the photo searched from, why not in plain
+    words (CC-100).
     Errors: NOT_FOUND (unknown photo), INVALID_INPUT (unknown scope, bad cursor
     or page size), NOT_AVAILABLE (similar_photos off).
     """
     _common.on()
     return _search.find(photo_id, scope, cursor, page_size)  # type: ignore[return-value]
+
+
+@contract
+def create_similar_stack(ctx: RequestContext, photo_ids: list[PhotoId]) -> SimilarGroup:
+    """Stack photos the person chose in Look-alikes ("Stack these", CC-100).
+
+    Why: the app missed them (no time of day, too far apart, less alike than
+    the setting) and the person can see they belong together.
+    Outcome: the photos join the open stack one of them is already in, or form
+    a new open stack; the suggested pick is the sharpest, closeness is to the
+    pick. Each photo added is written down as the person's correction
+    (SimilarCorrections, action add, measured against the pick). Returns the stack.
+    Errors: INVALID_INPUT (fewer than two photos, a photo with no perceptual
+    hash yet, in the delete vault or not in the archive), CONFLICT (the photos
+    are in two different open stacks), NOT_AVAILABLE (similar_photos off).
+    """
+    _common.on()
+    return _groups.stack_photos(ctx, photo_ids)  # type: ignore[return-value]
 
 
 @contract
@@ -171,7 +204,7 @@ def update_similar_settings(ctx: RequestContext, changes: SimilarSettingsChange)
     Outcome: the new values apply to the next grouping; existing groups are
     kept. Returns every setting.
     Errors: INVALID_INPUT (an unknown key, a time window other than 2, 10 or
-    60 seconds, a threshold outside 0..64, on_import not a bool),
+    60 seconds or 2 or 10 minutes (new libraries start at 2 minutes, CC-100), a threshold outside 0..64, on_import not a bool),
     NOT_AVAILABLE (similar_photos off).
     """
     _common.on()

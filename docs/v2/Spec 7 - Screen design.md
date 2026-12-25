@@ -305,6 +305,7 @@ One decision settles a whole group, not photo by photo. Photos are grouped by a 
 - **Nothing to choose:** one button settles every group where nothing differs. Each group shows the copy kept, the copies going to Trash and what is filled in. Any group can be unticked first, and one Undo brings everything back.
 - **Need you:** groups where something really differs (stars, date) open one at a time in compare.
 - Similar photos are never settled in bulk; only the operator picks the best shot.
+- **Similar photos window, details (CC-100):** under each photo in Stacks and Look-alikes: the date and time, or the date and "no time"; the camera (make and model, or "Camera not known"); the place, when approved; how alike in words and number ("Nearly identical · 2 of 64"). Look-alikes adds "Why not stacked?" in plain words, a Tick box on each photo, and two buttons: **Compare side by side** (the compare view on the ticked photos and the one searched from) and **Stack these** (one stack, written down as the person's correction). Pressed with nothing ticked, they say "Tick one or more photos first." on screen; no browser dialogs.
 - Nothing is settled at import or by itself; the operator presses the button.
 
 ### Duplicate rules
@@ -321,7 +322,7 @@ The **Rules** button on the Duplicates and Similar photos lists opens the rules.
 | If sizes are equal | Best file quality, then camera's date, most details, preferred folder | The order |
 | Stars or captions differ | Ask me | Keep highest stars, longest caption |
 | Dates or places differ | Ask me | No |
-| Similar photos | Taken within 10 seconds | 2 seconds, 10 seconds, 1 minute |
+| Similar photos | Taken within 2 minutes | 2 seconds, 10 seconds, 1 minute, 2 minutes, 10 minutes |
 
 Loose also finds small crops and colour changes, but those are always decided by the operator. The thresholds for each setting are to be tuned on real libraries.
 

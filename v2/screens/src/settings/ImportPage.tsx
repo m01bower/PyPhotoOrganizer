@@ -93,7 +93,7 @@ export function ImportPage() {
             name="similar-window"
             label="Shots taken within"
             value={similar.value?.time_window_seconds ?? null}
-            options={[[2, "2 seconds"], [10, "10 seconds (standard)"], [60, "1 minute"], [120, "2 minutes"], [600, "10 minutes"]]}
+            options={[[2, "2 seconds"], [10, "10 seconds"], [60, "1 minute"], [120, "2 minutes (standard)"], [600, "10 minutes"]]}
             onPick={(w) => void similar.save(() => call("similar/update_similar_settings", { changes: { time_window_seconds: w } }))}
           />
         </Row>

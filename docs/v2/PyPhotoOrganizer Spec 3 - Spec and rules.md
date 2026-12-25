@@ -1453,7 +1453,11 @@ Version 2 groups photos that look nearly the same, so the operator can pick the 
 
 - **Perceptual hash.** Each photo gets a perceptual hash (pHash from imagehash, already a dependency), computed from the thumbnail being made anyway and stored as a 64-bit number. It summarises what the picture looks like, so a HEIC photo and its JPEG conversion, or a resized or recompressed copy, get nearly the same value.
 
-- **Grouping.** Photos taken within a short time window of each other, whose hashes differ by no more than a set number of bits, form a similar group. Capture time and camera also link format conversions of the same shot. The time window and the closeness are settings.
+- **Grouping.** Photos taken within a short time window of each other, whose hashes differ by no more than a set number of bits, form a similar group. Capture time and camera also link format conversions of the same shot. The time window and the closeness are settings; the time window is 2 minutes as standard for a new library (2 seconds, 10 seconds, 1 minute, 2 minutes or 10 minutes; a library keeps the value it already has).
+
+- **A date with no time of day.** A photo with a date but no time of day (a scan, a copy that lost its time) cannot sit in any time window. It is compared, by look alone, with the photos of the same day, with and without a time, and goes with them only as a near copy: its hash differs by at most 6 bits, or by the How alike setting when that is stricter. It then joins or forms a stack as usual. It is never stacked with a photo of another day. **Why:** an owner's seven near-identical photos of one day, all without a time, were never stacked. **Outcome:** near copies of one day stack; different pictures of that day do not (CC-100).
+
+- **Look-alikes.** Searching from one photo shows, under each look-alike, when it was taken (or "no time"), the camera, the approved place and how alike in words and number ("Nearly identical · 2 of 64"), and a "Why not stacked?" line in plain words: no time of day, taken minutes apart over the time window setting, less alike than the How alike setting, already in another stack, or "you said these are not alike" (a stack correction). The person ticks look-alikes and presses Compare side by side (the compare view on those photos and the one searched from) or Stack these, which puts them in one stack and is written down as the person's correction (SimilarCorrections, add) (CC-100).
 
 - **Whole library.** Find similar also searches the whole library, whatever the dates, so the same photo under a different date (a WhatsApp copy, a print scan, a copy with a wrong date) is found. The time-window grouping finds bursts and format conversions; the whole-library search finds the rest. One "find similar" service function serves both, and the database stays the source of truth.
 
@@ -1558,7 +1562,7 @@ Version 2 groups photos that look nearly the same, so the operator can pick the 
 
 - **When details are different.** Stars: ask, or keep the highest. Captions: ask, or keep the longest. The standard is to ask. Dates and places that differ always need the operator.
 
-- **Similar photos.** Shots taken within 2 seconds, 10 seconds (standard) or 1 minute are grouped (similar_time_window). Similar photos are never settled together.
+- **Similar photos.** Shots taken within 2 seconds, 10 seconds, 1 minute, 2 minutes (standard) or 10 minutes are grouped (similar_time_window). Similar photos are never settled together.
 
 **Outcome.** Whichever copy survives carries the best of every copy's metadata, and the operator decides only the true conflicts.
 

@@ -81,6 +81,17 @@ export function closenessWords(bits: number): string {
   return "Alike";
 }
 
+/** The closeness in words and as the number the owner asked to see (CC-100): "Nearly identical · 2 of 64". */
+export function closenessDetail(bits: number): string {
+  return `${closenessWords(bits)} · ${bits} of 64`;
+}
+
+/** When a photo was taken, for the Similar photos window (CC-100): "5 May 2017, 15:20:00" or "5 May 2017 · no time". */
+export function takenWords(taken: { value: string } | null | undefined, hasTime: boolean): string {
+  if (!taken?.value) return "No date";
+  return hasTime ? dateTimeWords(taken.value) : `${dateTimeWords(taken.value.slice(0, 10))} · no time`;
+}
+
 /**
  * The "How alike" setting (Settings › Import and the Find similar utility) as a slider with plain stops, from
  * "Only near copies" to "Loosely alike"; each stop is the most distance a stack may hold (see closenessWords).

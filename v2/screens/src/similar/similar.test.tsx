@@ -219,9 +219,11 @@ describe("stacks in the grid", () => {
       status: "open",
       count: 3,
       first_taken: "2019-06-14T10:00:00",
-      members: [2, 1, 3].map((id, i) => ({ photo: photo(id), closeness_bits: i * 3, decision: null })),
+      members: [2, 1, 3].map((id, i) => ({ photo: photo(id), closeness_bits: i * 3, decision: null, facts: { has_time: true, camera: "Canon EOS 5D", place: null } })),
     }));
-    engine.on("similar/find_similar", (p) => page(p.scope === "whole_library" ? [{ photo: photo(3, { taken: null }), closeness_bits: 4 }] : []));
+    engine.on("similar/find_similar", (p) =>
+      page(p.scope === "whole_library" ? [{ photo: photo(3, { taken: null }), closeness_bits: 4, facts: { has_time: false, camera: null, place: null }, why_not_stacked: "One of them has no date." }] : []),
+    );
     const compare = vi.fn();
     render(
       <NoticeProvider>
@@ -235,10 +237,48 @@ describe("stacks in the grid", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
     expect(compare).toHaveBeenCalledWith(10);
     fireEvent.click(screen.getByRole("button", { name: "Look-alikes" }));
-    expect(await screen.findByText(/Nearly identical/)).toBeTruthy();
-    expect(screen.queryByText(/of 64/)).toBeNull();
+    expect(await screen.findByText("Nearly identical · 4 of 64")).toBeTruthy();
+    expect(screen.getByText("Why not stacked? One of them has no date.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Shots taken around the same time" }));
     expect(await screen.findByText(/Nothing looks like this photo/)).toBeTruthy();
+  });
+});
+
+describe("details, why not stacked, compare and stack look-alikes (CC-100)", () => {
+  const facts = (has_time: boolean) => ({ has_time, camera: has_time ? "Apple iPhone 7" : null, place: has_time ? "Boston, Massachusetts, United States" : null });
+  it("shows each photo's details and lets ticked look-alikes be compared or stacked", async () => {
+    engine.on("similar/list_similar_groups", () => page([]));
+    engine.on("similar/find_similar", () =>
+      page([
+        { photo: photo(2, { taken: { value: "2017-05-05", precision: "day", source: "camera" } }), closeness_bits: 2, facts: facts(false), why_not_stacked: "No time of day. Find similar photos (in Utilities) will stack these." },
+        { photo: photo(3, { taken: { value: "2017-05-05T15:23:00", precision: "time", source: "camera" } }), closeness_bits: 5, facts: facts(true), why_not_stacked: "Taken 3 minutes apart, over your 10-second setting." },
+      ]),
+    );
+    const stacked = vi.fn((p: Record<string, unknown>) => ({ group_id: 9, pick_photo_id: 1, status: "open", count: (p.photo_ids as number[]).length, first_taken: null }));
+    engine.on("similar/create_similar_stack", stacked);
+    const compareIds = vi.fn();
+    render(
+      <NoticeProvider>
+        <SimilarWindow photoId={1} start="lookalikes" onCompare={() => undefined} onCompareIds={compareIds} onOpenLarge={() => undefined} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText("5 May 2017 · no time")).toBeTruthy();
+    expect(screen.getByText("5 May 2017, 15:23:00")).toBeTruthy();
+    expect(screen.getByText("Apple iPhone 7")).toBeTruthy();
+    expect(screen.getByText("Boston, Massachusetts, United States")).toBeTruthy();
+    expect(screen.getByText("Nearly identical · 2 of 64")).toBeTruthy();
+    expect(screen.getByText("Why not stacked? Taken 3 minutes apart, over your 10-second setting.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
+    expect(compareIds).not.toHaveBeenCalled();
+    expect(await screen.findByText("Tick one or more photos first.")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Compare side by side" }));
+    expect(compareIds).toHaveBeenCalledWith([1, 2, 3]);
+    fireEvent.click(screen.getByRole("button", { name: "Stack these" }));
+    expect(await screen.findByText("Stacked: 3 photos are now in one stack.")).toBeTruthy();
+    expect(stacked.mock.calls[0][0].photo_ids).toEqual([1, 2, 3]);
   });
 });
 

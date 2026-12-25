@@ -852,7 +852,7 @@ export interface DuplicateRules {
   preferred_folder: string | null;
   stars: "ask" | "keep_highest";
   captions: "ask" | "keep_longest";
-  similar_seconds: 2 | 10 | 60;
+  similar_seconds: 2 | 10 | 60 | 120 | 600;
 }
 
 export interface DuplicateRulesSaved {
@@ -2327,6 +2327,13 @@ export interface SidecarSettled {
   left: string[];
 }
 
+/** What the Similar photos window shows under each photo (CC-100); the date and time are photo.taken. */
+export interface SimilarFacts {
+  has_time: boolean;
+  camera: string | null;
+  place: string | null;
+}
+
 /** One stack, as the grid's badge and the stack list show it. */
 export interface SimilarGroup {
   group_id: number;
@@ -2349,6 +2356,8 @@ export interface SimilarGroupDetail {
 export interface SimilarPhoto {
   photo: PhotoSummary;
   closeness_bits: number;
+  facts: SimilarFacts;
+  why_not_stacked: string | null;
 }
 
 export interface SimilarSettings {
@@ -2378,6 +2387,7 @@ export interface SimilarSimilarMember {
   photo: PhotoSummary;
   closeness_bits: number;
   decision: Decision | null;
+  facts: SimilarFacts;
 }
 
 export interface SortKey {
@@ -3536,6 +3546,8 @@ export interface ApiFunctions {
   "settings/update_person": { params: { person_id: number; name: string }; result: Person };
   /** Keep some of this computer's screen choices; None forgets one, names left out stay as they are. */
   "settings/update_screen_choices": { params: { changes: Record<string, string | null> }; result: Record<string, string> };
+  /** Stack photos the person chose in Look-alikes ("Stack these", CC-100). */
+  "similar/create_similar_stack": { params: { photo_ids: number[] }; result: SimilarGroup };
   /** Photos that look like one photo: shots taken within the time window, or the whole library. */
   "similar/find_similar": { params: { photo_id: number; scope?: "time_window" | "whole_library"; cursor?: string | null; page_size?: number | null }; result: Page<SimilarPhoto> };
   /** One stack with its members, each with its closeness and decision, and the suggested pick. */

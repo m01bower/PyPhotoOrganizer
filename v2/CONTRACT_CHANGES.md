@@ -2800,3 +2800,35 @@ the engine-only `run_set_review_status`. Owners to build:
   one of two parts, zoom 11 and 10, remove), ::test_country_list_is_natural_earth_with_parts; screens
   countryChooser.test.tsx (2).
 - Status: built, waiting for review.
+
+### CC-100 · Similar photos: a date with no time stacks with near copies of its day; 2 minutes standard; details, "Why not stacked?", compare and stack look-alikes
+- Asked by: the owner, 2026-12-25, from the real library (7 near-identical photos, pHash 0–2 of 64, dated 2017-05-05
+  with no time, never stacked). Built by the r17 builder, release-candidate bug fix.
+- Grouping (core/similar/_find.py clusters, _neighbours, _hash_scope): a photo with a date but no time of day is
+  compared, by look alone, with every photo of the same day (timed or not) and links only within
+  min(threshold, 6) bits (`_common.DATE_ONLY_BITS`); it joins or forms stacks as usual and never links with
+  another day. `Shot` gains `day`. find_similar's time window does the same (date-only ↔ same-day near copies).
+- Standard time window 2 minutes: schema.sql `similar_time_window DEFAULT 120` (was 10) for new libraries only;
+  no upgrade step, no schema version change, an existing library keeps its saved value. Settings › Import and the
+  Find similar utility say "2 minutes (standard)". merge `DuplicateRules.similar_seconds` now accepts 2, 10, 60,
+  120, 600 (it refused 120/600 although the similar settings allowed them since CC-093; standard 120).
+- Shapes: new `SimilarFacts` {has_time, camera (make + model), place (approved PhotoGPS city, region, country)};
+  `SimilarPhoto` gains `facts` and `why_not_stacked: str | None` (None when stacked with the photo searched
+  from; else in order: "You said these are not alike." (SimilarCorrections take_out/separate), "You already
+  looked at these together in a stack.", "It is already in another stack.", no date / no time of day
+  (another day, not a near copy, or not grouped yet), "Taken 3 minutes apart, over your 10-second setting.",
+  "Less alike than your How alike setting.", "Not compared yet…"); `SimilarMember` gains `facts`.
+- New `create_similar_stack(photo_ids) -> SimilarGroup`: the photos join the open stack one of them is in or form
+  one (pick the sharpest, closeness to the pick); each photo added is a SimilarCorrections row, action `add`,
+  measured against the pick. INVALID_INPUT (<2 photos, no hash, vault, not archived), CONFLICT (two open stacks).
+- Screens: SimilarWindow shows under each photo the date and time or "· no time", camera, place, "Nearly
+  identical · 2 of 64" (closenessDetail; this reverses CC-073's "never the numbers" on the owner's request).
+  Look-alikes: "Why not stacked? …", a Tick box per photo, Compare side by side (the compare view on a selection,
+  via new prop onCompareIds, wired in useSimilar) and Stack these; with nothing ticked they say "Tick one or
+  more photos first." as a notice. Undo decision (CC-091): final, "the stack stays; open it in Stacks and choose
+  Keep all to keep them apart." Facts default when an older engine sends none.
+- Tests: tests/modules/similar/test_date_only.py (7: the 7-photo day stacks with a timed shot of that day,
+  different pictures of one day do not, never another day, the 6-bit bound, 2-minute standard, facts and why
+  words, Stack these + corrections + CONFLICT); defaults updated in test_similar.py, contracts/test_similar.py,
+  merge/test_merge_actions.py; screens similar.test.tsx (+1, one updated).
+- Status: built, waiting for review.

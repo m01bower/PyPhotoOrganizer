@@ -71,6 +71,11 @@ def _bits(a: int, b: int) -> int:
     return bin(a ^ b).count("1")
 
 
+def _facts(p: fakes.FakePhoto) -> dict[str, Any]:
+    place = ", ".join(v for v in reversed(p.place) if v) if p.place else None
+    return {"has_time": bool(p.taken and len(p.taken) >= 19), "camera": p.camera or None, "place": place or None}
+
+
 def _day(p: fakes.FakePhoto) -> str | None:
     return p.taken[:10] if p.taken and len(p.taken) >= 10 else None
 
@@ -125,7 +130,11 @@ def find_similar(ctx: RequestContext, photo_id: PhotoId,
                 continue
             d = _bits(mine, h)
             if d <= threshold:
-                found.append({"photo": fakes.summary(p), "closeness_bits": d})
+                together = any(photo_id in g["members"] and pid in g["members"] and g["status"] == "open"
+                               for g in _state["groups"].values())
+                found.append({"photo": fakes.summary(p), "closeness_bits": d, "facts": _facts(p),  # type: ignore[typeddict-item]
+                              "why_not_stacked": None if together else "Not compared yet. Find similar photos "
+                                                                       "(in Utilities) will stack these."})
     found.sort(key=lambda s: (s["closeness_bits"], s["photo"]["photo_id"]))
     return _page(found, cursor, page_size)
 
@@ -158,9 +167,33 @@ def get_similar_group(ctx: RequestContext, group_id: int) -> SimilarGroupDetail:
     lib = fakes.library()
     pick_hash = _state["hashes"].get(g["pick"], 0)
     members = [{"photo": fakes.summary(lib.photos[pid]), "closeness_bits": _bits(pick_hash, _state["hashes"].get(pid, 0)),
-                "decision": decision} for pid, decision in g["members"].items() if pid in lib.photos]
+                "decision": decision, "facts": _facts(lib.photos[pid])} for pid, decision in g["members"].items() if pid in lib.photos]
     members.sort(key=lambda m: (m["closeness_bits"], m["photo"]["photo_id"]))
     return {**_group_shape(group_id, g), "members": members}  # type: ignore[typeddict-item]
+
+
+def create_similar_stack(ctx: RequestContext, photo_ids: list[PhotoId]) -> SimilarGroup:
+    _on()
+    ids = list(dict.fromkeys(photo_ids or []))
+    if len(ids) < 2:
+        raise invalid("photo_ids", "choose two or more photos to stack")
+    lib = fakes.library()
+    for pid in ids:
+        if pid not in lib.photos or pid not in _state["hashes"]:
+            raise invalid("photo_ids", f"photo {pid} is not in the archive or has not been compared yet")
+    hit = sorted(gid for gid, g in _state["groups"].items() if g["status"] == "open" and set(ids) & set(g["members"]))
+    if len(hit) > 1:
+        from core.contracts.errors import ErrorCode, ServiceError
+        raise ServiceError(ErrorCode.CONFLICT, "Some of these photos are already in another stack.")
+    if hit:
+        gid = hit[0]
+        for pid in ids:
+            _state["groups"][gid]["members"].setdefault(pid, None)
+    else:
+        gid = _state["next_group"]
+        _state["next_group"] += 1
+        _state["groups"][gid] = {"pick": ids[0], "status": "open", "members": dict.fromkeys(ids)}
+    return _group_shape(gid, _state["groups"][gid])
 
 
 def _check_date(field: str, value: Any) -> None:

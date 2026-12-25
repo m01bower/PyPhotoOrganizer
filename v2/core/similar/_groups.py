@@ -10,7 +10,7 @@ from core.contracts.errors import invalid, not_found
 from core.contracts.shapes import Page, PhotoId
 from core.shared import runtime
 from core.shared.audit_route import record_change
-from core.similar._common import MEMBER_VAULTED, STACKED, page, summary
+from core.similar._common import MEMBER_VAULTED, STACKED, facts, page, summary
 
 STATUSES = ("open", "settled", "kept_all")
 
@@ -53,7 +53,7 @@ def get_group(group_id: int) -> dict[str, Any]:
     members = conn.execute("SELECT photo_id, closeness_bits, decision FROM SimilarGroupMembers WHERE group_id = ? "
                            "ORDER BY closeness_bits, photo_id", (group_id,)).fetchall()
     return {**_shape(row), "members": [{"photo": summary(conn, m["photo_id"]), "closeness_bits": m["closeness_bits"],
-                                        "decision": m["decision"]} for m in members]}
+                                        "decision": m["decision"], "facts": facts(conn, m["photo_id"])} for m in members]}
 
 
 _VAULTED = MEMBER_VAULTED
@@ -117,3 +117,53 @@ def rejoin_restored(ctx: RequestContext) -> int:
         return opened
 
     return int(db.write(write))
+
+
+def stack_photos(ctx: RequestContext, photo_ids: list[PhotoId]) -> dict[str, Any]:
+    """CC-100 "Stack these": the chosen look-alikes join the open stack one of them is in, or form one.
+    Each photo added is the person's correction (SimilarCorrections 'add', measured against the pick)."""
+    from core.contracts.errors import ErrorCode, ServiceError
+    from core.shared import similar_log
+    from core.shared.image_hash import sharpness
+    from core.similar._common import library_shots
+    from core.similar._find import _path, _save, sync_issues
+
+    if not isinstance(photo_ids, list) or any(not isinstance(p, int) or isinstance(p, bool) for p in photo_ids):
+        raise invalid("photo_ids", "must be a list of photo IDs")
+    ids = list(dict.fromkeys(photo_ids))
+    if len(ids) < 2:
+        raise invalid("photo_ids", "choose two or more photos to stack")
+    db = runtime.db()
+    conn = db.connection()
+    marks = ",".join("?" * len(ids))
+    shots = {s.photo_id: s for s in library_shots(conn, f"AND u.photo_id IN ({marks})", tuple(ids))}
+    missing = [p for p in ids if p not in shots]
+    if missing:
+        raise invalid("photo_ids", f"photo {missing[0]} is not in the archive, is in the delete vault, "
+                                   "or has not been compared yet (run Find similar photos in Utilities)")
+    open_groups = {r[0] for r in conn.execute(
+        f"SELECT DISTINCT g.id FROM SimilarGroups g JOIN SimilarGroupMembers m ON m.group_id = g.id "
+        f"WHERE g.kind = 'similar' AND g.status = 'open' AND m.photo_id IN ({marks})", ids)}
+    if len(open_groups) > 1:
+        raise ServiceError(ErrorCode.CONFLICT, "Some of these photos are already in another stack. Open that "
+                                               "stack and take them out first.", {"group_ids": sorted(open_groups)})
+    before = {r[0] for r in conn.execute(f"SELECT photo_id FROM SimilarGroupMembers WHERE group_id = ?",
+                                         (next(iter(open_groups)),))} if open_groups else set()
+    sharp = {pid: sharpness(_path(db, s)) or -1.0 for pid, s in shots.items()}
+    cluster = [shots[p] for p in ids]
+
+    def write(c: Any) -> int:
+        _save(c, cluster, shots, sharp)
+        gid = int(c.execute(f"SELECT MIN(g.id) FROM SimilarGroups g JOIN SimilarGroupMembers m ON m.group_id = g.id "
+                            f"WHERE g.kind = 'similar' AND g.status = 'open' AND m.photo_id IN ({marks})", ids
+                            ).fetchone()[0])
+        pick = c.execute("SELECT pick_photo_id FROM SimilarGroups WHERE id = ?", (gid,)).fetchone()[0]
+        for pid in ids:
+            if pid not in before:
+                similar_log.record(c, ctx.request_id, gid, "add", pid, pick if pick != pid else None)
+        sync_issues(c)
+        return gid
+
+    gid = db.write(write)
+    row = db.query_one(_SQL + "AND g.id = ? GROUP BY g.id", (gid,))
+    return _shape(row)

@@ -77,7 +77,7 @@ CREATE TABLE DatabaseMetadata (
     filter_shortcuts TEXT NOT NULL DEFAULT '[]',       -- JSON list of pinned items: 'section:<key>', 'rule:<kind>', 'filter:<id>' (Spec 7) [D-33]
     colour_label_names TEXT NOT NULL DEFAULT '{}',     -- JSON {"Red": "To print", ...}
     similar_on_import INTEGER NOT NULL DEFAULT 1 CHECK (similar_on_import IN (0, 1)),
-    similar_time_window INTEGER NOT NULL DEFAULT 10 CHECK (similar_time_window > 0),  -- seconds: 2, 10, 60, 120 or 600
+    similar_time_window INTEGER NOT NULL DEFAULT 120 CHECK (similar_time_window > 0),  -- seconds: 2, 10, 60, 120 or 600
     similar_threshold INTEGER NOT NULL DEFAULT 10 CHECK (similar_threshold BETWEEN 0 AND 64),  -- bits; to be tuned on real libraries
     duplicate_rules TEXT NOT NULL DEFAULT '{}',        -- JSON: step (exact/normal/loose), keep order, preferred folder, stars, captions [D-22]
     enabled_features TEXT NOT NULL DEFAULT '["date_names","similar_photos","map_places","holidays","ratings_labels","tags","underwater_fix","write_into_files"]',  -- [D-16]

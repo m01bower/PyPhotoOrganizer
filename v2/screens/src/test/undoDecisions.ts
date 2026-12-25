@@ -85,6 +85,7 @@ export const UNDO_DECISIONS: Record<string, Partial<Record<Decision, string>>> =
   "setup/SetupScreen.tsx": { setting: "backup/set_backup_later storage/set_database_place storage/set_up_folders" },
   "setup/YourFolders.tsx": { setting: "storage/set_database_place" },
   "similar/CompareWindow.tsx": { undo: "merge/approve_merge ratings/delete_red_x_photos ratings/toggle_red_x x2 vault/restore_deleted_photos", undoes: "merge/undo_merge ratings/undo_last_apply x2" },
+  "similar/SimilarWindow.tsx": { final: "similar/create_similar_stack" },
   "similar/SimilarIssue.tsx": { undo: "merge/approve_merge", undoes: "merge/undo_merge" },
   "state/choices.ts": { view: "settings/update_screen_choices" },
   "state/useMarks.ts": { undo: "ratings/set_colour_label ratings/set_rating ratings/toggle_favourite x2 ratings/toggle_red_x x2", undoes: "ratings/undo_last_apply" },

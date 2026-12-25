@@ -14,11 +14,11 @@ import { photoStore } from "../state/photoStore";
 import { call } from "../api/client";
 import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
-import type { GroupStatus, PhotoSummary, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
+import type { GroupStatus, PhotoSummary, SimilarFacts, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
 import { Images } from "lucide-react";
 import { EmptyState, runMenu, useLibraryCount } from "../review/EmptyState";
 import { useNotices } from "../state/notices";
-import { closenessWords } from "./words";
+import { closenessDetail, takenWords } from "./words";
 import "./similar.css";
 import { BackToPhotos } from "../components/BackToPhotos";
 import { windowOver } from "../state/keyScope";
@@ -31,13 +31,30 @@ interface Props {
   photoId: number | null;
   start?: "stacks" | "lookalikes";
   onCompare: (groupId: number) => void;
+  /** Look-alikes: compare the ticked photos side by side (the compare view on a selection, CC-100). */
+  onCompareIds?: (photoIds: number[]) => void;
   onOpenLarge: (ids: number[], start: number) => void;
   onClose: () => void;
   /** Bumped by Photo Review after a stack is decided, to reload the list. */
   refreshToken?: number;
 }
 
-export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarge, onClose, refreshToken = 0 }: Props) {
+const NO_FACTS: SimilarFacts = { has_time: true, camera: null, place: null };
+
+/** The details under a photo (CC-100): when, which camera, the approved place, how alike. */
+function Facts({ photo, facts = NO_FACTS, bits, lead }: { photo: PhotoSummary; facts?: SimilarFacts; bits: number | null; lead?: ReactNode }) {
+  return (
+    <figcaption className="similar-facts">
+      {lead && <span>{lead}</span>}
+      <span>{takenWords(photo.taken, facts.has_time)}</span>
+      <span className="muted">{facts.camera ?? "Camera not known"}</span>
+      {facts.place && <span className="muted">{facts.place}</span>}
+      {bits !== null && <span>{closenessDetail(bits)}</span>}
+    </figcaption>
+  );
+}
+
+export function SimilarWindow({ photoId, start = "stacks", onCompare, onCompareIds, onOpenLarge, onClose, refreshToken = 0 }: Props) {
   const [tab, setTab] = useState(start);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -75,7 +92,7 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onOpenLarg
         {tab === "stacks" ? (
           <Stacks seg={seg} onCompare={onCompare} onOpenLarge={onOpenLarge} refreshToken={refreshToken} />
         ) : (
-          <LookAlikes seg={seg} photoId={photoId} onOpenLarge={onOpenLarge} />
+          <LookAlikes seg={seg} photoId={photoId} onOpenLarge={onOpenLarge} onCompareIds={onCompareIds} />
         )}
       </div>
     </div>
@@ -257,10 +274,17 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
                   <button className="thumb-btn" onClick={() => onOpenLarge(chosen.members.map((x) => x.photo.photo_id), m.photo.photo_id)}>
                     <Thumb photo={m.photo} size="small" alt={m.photo.file_name} />
                   </button>
-                  <figcaption>
-                    <strong>{String.fromCharCode(65 + i)}</strong> {m.photo.photo_id === chosen.pick_photo_id ? "Sharpest" : <span className="muted">{closenessWords(m.closeness_bits)}</span>}
-                    {m.decision && <span className="muted"> · {m.decision === "reject" ? "Trash" : m.decision.replace("_", " ")}</span>}
-                  </figcaption>
+                  <Facts
+                    photo={m.photo}
+                    facts={m.facts}
+                    bits={m.photo.photo_id === chosen.pick_photo_id ? null : m.closeness_bits}
+                    lead={
+                      <>
+                        <strong>{String.fromCharCode(65 + i)}</strong> {m.photo.photo_id === chosen.pick_photo_id && "Sharpest"}
+                        {m.decision && <span className="muted"> · {m.decision === "reject" ? "Trash" : m.decision.replace("_", " ")}</span>}
+                      </>
+                    }
+                  />
                 </figure>
               ))}
             </div>
@@ -271,11 +295,25 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
   );
 }
 
-function LookAlikes({ seg, photoId, onOpenLarge }: { seg: ReactNode; photoId: number | null; onOpenLarge: Props["onOpenLarge"] }) {
-  const { fail } = useNotices();
+function LookAlikes({ seg, photoId, onOpenLarge, onCompareIds }: { seg: ReactNode; photoId: number | null; onOpenLarge: Props["onOpenLarge"]; onCompareIds?: Props["onCompareIds"] }) {
+  const { fail, notify } = useNotices();
   const [scope, setScope] = useState<"time_window" | "whole_library">("whole_library");
   const [found, setFound] = useState<SimilarPhoto[] | null>(null);
   const [cursor, setCursor] = useState("");
+  const [ticked, setTicked] = useState<number[]>([]);
+  const tick = (id: number) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
+  const chosenIds = photoId === null ? [] : [photoId, ...ticked.filter((id) => id !== photoId)];
+  const stackThese = async () => {
+    try {
+      const g = await call("similar/create_similar_stack", { photo_ids: chosenIds });
+      notify(`Stacked: ${g.count} photos are now in one stack.`, "done", undefined, { final: "the stack stays; open it in Stacks and choose Keep all to keep them apart." });
+      setTicked([]);
+      setFound(null);
+      void load(null);
+    } catch (e) {
+      fail(e, "Stacking the photos");
+    }
+  };
 
   const load = useCallback(
     async (more: string | null) => {
@@ -294,6 +332,7 @@ function LookAlikes({ seg, photoId, onOpenLarge }: { seg: ReactNode; photoId: nu
 
   useEffect(() => {
     setFound(null);
+    setTicked([]);
     void load(null);
   }, [load]);
 
@@ -352,18 +391,34 @@ function LookAlikes({ seg, photoId, onOpenLarge }: { seg: ReactNode; photoId: nu
       ) : found.length === 0 ? (
         <p className="muted">Nothing looks like this photo{scope === "time_window" ? " among the shots taken around it" : ""}. A photo the app has not compared yet finds nothing until Find similar photos has run (Utilities).</p>
       ) : (
-        <div className="similar-strip wrap">
-          {found.map((s) => (
-            <figure key={s.photo.photo_id} className="similar-thumb">
-              <button className="thumb-btn" onClick={() => onOpenLarge(found.map((x) => x.photo.photo_id), s.photo.photo_id)}>
-                <Thumb photo={s.photo} size="small" alt={s.photo.file_name} />
-              </button>
-              <figcaption>
-                {s.photo.taken ? plainDate(s.photo.taken.value) : "No date"} <span className="muted">· {closenessWords(s.closeness_bits)}</span>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
+        <>
+          <div className="row-gap similar-tick-bar">
+            <span className="muted">
+              {ticked.length ? `${ticked.length} ticked, with the photo you started from.` : "Tick the photos that belong with the one you started from."}
+            </span>
+            <button className="btn" onClick={() => (ticked.length ? onCompareIds?.(chosenIds) : notify("Tick one or more photos first.", "info"))}>
+              Compare side by side
+            </button>
+            <button className="btn primary" onClick={() => (ticked.length ? void stackThese() : notify("Tick one or more photos first.", "info"))}>
+              Stack these
+            </button>
+          </div>
+          <div className="similar-strip wrap">
+            {found.map((s) => (
+              <figure key={s.photo.photo_id} className={`similar-thumb${ticked.includes(s.photo.photo_id) ? " ticked" : ""}`}>
+                <button className="thumb-btn" onClick={() => onOpenLarge(found.map((x) => x.photo.photo_id), s.photo.photo_id)}>
+                  <Thumb photo={s.photo} size="small" alt={s.photo.file_name} />
+                </button>
+                <label className="similar-tick">
+                  <input type="checkbox" checked={ticked.includes(s.photo.photo_id)} onChange={() => tick(s.photo.photo_id)} aria-label={`Tick ${s.photo.file_name}`} />
+                  Tick
+                </label>
+                <Facts photo={s.photo} facts={s.facts} bits={s.closeness_bits} />
+                <span className="similar-why">{s.why_not_stacked ? `Why not stacked? ${s.why_not_stacked}` : "In a stack with it already."}</span>
+              </figure>
+            ))}
+          </div>
+        </>
       )}
       {cursor && (
         <button className="btn" onClick={() => void load(cursor)}>

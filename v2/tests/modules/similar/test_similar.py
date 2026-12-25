@@ -72,6 +72,7 @@ def test_searches_time_window_and_whole_library(lib, ctx):
 def test_time_window_setting_and_stack_members(lib, ctx):
     a = lib.photo("A.jpg", T0, seed="dog", hashed=True)
     b = lib.photo("B.jpg", "2019-06-14T10:00:30", seed="dog", size=(380, 285), hashed=True)
+    similar.update_similar_settings(ctx, {"time_window_seconds": 10})      # new libraries start at 2 minutes (CC-100)
     assert _ids(similar.find_similar(ctx, a)) == []
     similar.update_similar_settings(ctx, {"time_window_seconds": 60})
     assert _ids(similar.find_similar(ctx, a)) == [b]
@@ -83,6 +84,7 @@ def test_time_window_setting_and_stack_members(lib, ctx):
 def test_two_and_ten_minute_windows_and_groups_remember_their_settings(lib, ctx):   # CC-093
     a = lib.photo("A.jpg", T0, seed="cat", hashed=True)
     b = lib.photo("B.jpg", "2019-06-14T10:01:30", seed="cat", size=(380, 285), hashed=True)
+    similar.update_similar_settings(ctx, {"time_window_seconds": 10})
     assert _ids(similar.find_similar(ctx, a)) == []
     assert similar.update_similar_settings(ctx, {"time_window_seconds": 120})["time_window_seconds"] == 120
     assert _ids(similar.find_similar(ctx, a)) == [b]
@@ -160,7 +162,7 @@ def test_settings_are_audited_and_unchanged_values_are_not(lib, ctx):
     similar.update_similar_settings(ctx, {"threshold_bits": 6, "on_import": True})
     rows = lib.db.query("SELECT field, old_value, new_value FROM ChangeLog WHERE target_type = 'setting'")
     assert [tuple(r) for r in rows] == [("threshold_bits", "10", "6")]
-    assert similar.get_similar_settings(ctx) == {"on_import": True, "time_window_seconds": 10, "threshold_bits": 6}
+    assert similar.get_similar_settings(ctx) == {"on_import": True, "time_window_seconds": 120, "threshold_bits": 6}
     with pytest.raises(ServiceError):
         similar.update_similar_settings(ctx, "threshold_bits")  # type: ignore[arg-type]
 

@@ -61,7 +61,7 @@ def test_groups_page(impl, ctx):
 
 def test_settings_defaults_and_rules(impl, ctx):
     s = similar.get_similar_settings(ctx)
-    assert s == {"on_import": True, "time_window_seconds": 10, "threshold_bits": 10}
+    assert s == {"on_import": True, "time_window_seconds": 120, "threshold_bits": 10}
     s = similar.update_similar_settings(ctx, {"time_window_seconds": 60})
     assert s["time_window_seconds"] == 60 and s["threshold_bits"] == 10
     for bad in ({"time_window_seconds": 30}, {"threshold_bits": 65}, {"on_import": 1}, {"colour": "red"}):

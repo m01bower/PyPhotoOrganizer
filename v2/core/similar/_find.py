@@ -7,7 +7,9 @@ photos, "Two ways to run it").
    cannot be decoded (a video, a damaged file) stays without one and is not a failure.
 2. Grouping. The scope's shots and the archive's shots taken within the time window of them
    are sorted by time; two shots link when they are within the window and their hashes differ
-   by at most the threshold, transitively (a burst chains). A cluster needs two photos and at
+   by at most the threshold, transitively (a burst chains). A shot with a date but no time of
+   day links with the shots of the same day by look alone, only as a near copy (at most
+   min(threshold, 6) bits apart, CC-100); it never links with another day. A cluster needs two photos and at
    least one of the scope. Two photos that already share a settled or kept-all group never
    link again, so a decided stack is not offered again.
 3. Each cluster extends the open group it touches (the oldest, when several) or forms a new
@@ -36,7 +38,7 @@ from core.contracts.shapes import JobId, PhotoId
 from core.db.connection import utc_now
 from core.shared import runtime, similar_log, storage
 from core.shared.jobs import JobHandle
-from core.similar._common import CURRENT, IN_VAULT, STACKED, Shot, library_shots, settings_row
+from core.similar._common import CURRENT, IN_VAULT, STACKED, Shot, date_only_bits, library_shots, settings_row
 from core.shared.image_hash import sharpness
 from core.similar._hashing import as_array, bits, distances, phash_file
 
@@ -97,7 +99,7 @@ def _hash_scope(where: str, params: tuple[Any, ...]) -> tuple[str, tuple[Any, ..
         return "", ()
     days = {r[0] for r in runtime.db().query(
         f"SELECT DISTINCT substr(u.create_datetime, 1, 10) FROM UniquePhotos u WHERE {CURRENT} {where} "
-        f"AND length(u.create_datetime) >= 19", params)}
+        f"AND length(u.create_datetime) >= 10", params)}
     near = sorted({(date.fromisoformat(d) + timedelta(days=k)).isoformat() for d in days if _is_day(d)
                    for k in (-1, 0, 1)})
     if not near:
@@ -155,12 +157,20 @@ def _decided_pairs(conn: sqlite3.Connection) -> set[tuple[int, int]]:
 
 
 def _neighbours(own: list[Shot], everyone: list[Shot], window: timedelta) -> list[Shot]:
-    """The scope's shots plus every other shot taken within the window of one of them."""
+    """The scope's shots plus every other shot taken within the window of one of them, and the shots
+    of the days a date-only shot of the scope was taken (date-only shots of those days too)."""
     ids = {s.photo_id for s in own}
     times = sorted(s.taken for s in own if s.taken is not None)
+    own_days = {s.day for s in own if s.day is not None}
+    loose_days = {s.day for s in own if s.date_only}
     extra = []
     for s in everyone:
-        if s.photo_id in ids or s.taken is None:
+        if s.photo_id in ids:
+            continue
+        if s.day is not None and (s.day in loose_days or (s.date_only and s.day in own_days)):
+            extra.append(s)
+            continue
+        if s.taken is None:
             continue
         i = bisect.bisect_left(times, s.taken - window)
         if i < len(times) and times[i] <= s.taken + window:
@@ -170,8 +180,12 @@ def _neighbours(own: list[Shot], everyone: list[Shot], window: timedelta) -> lis
 
 def clusters(shots: list[Shot], own: set[int], window: timedelta, threshold: int,
              decided: set[tuple[int, int]]) -> list[list[Shot]]:
-    shots = sorted((s for s in shots if s.taken is not None), key=lambda s: (s.taken, s.photo_id))
-    times = [s.taken for s in shots]
+    """Timed shots link within the window and the threshold; a date-only shot links with any shot of
+    the same day that is a near copy (date_only_bits), so it joins or forms stacks the usual way."""
+    timed = sorted((s for s in shots if s.taken is not None), key=lambda s: (s.taken, s.photo_id))
+    loose = sorted((s for s in shots if s.date_only), key=lambda s: s.photo_id)
+    shots = timed + loose
+    times = [s.taken for s in timed]
     hashes = as_array([s.phash for s in shots])
     parent = list(range(len(shots)))
 
@@ -181,14 +195,30 @@ def clusters(shots: list[Shot], own: set[int], window: timedelta, threshold: int
             i = parent[i]
         return i
 
-    for i, s in enumerate(shots):
+    def link(i: int, j: int) -> None:
+        pair = (min(shots[i].photo_id, shots[j].photo_id), max(shots[i].photo_id, shots[j].photo_id))
+        if pair not in decided:
+            parent[root(j)] = root(i)
+
+    for i, s in enumerate(timed):
         end = bisect.bisect_right(times, s.taken + window)  # type: ignore[operator]
         if end <= i + 1:
             continue
         for j in (i + 1 + np.nonzero(distances(s.phash, hashes[i + 1:end]) <= threshold)[0]).tolist():
-            pair = (min(s.photo_id, shots[j].photo_id), max(s.photo_id, shots[j].photo_id))
-            if pair not in decided:
-                parent[root(j)] = root(i)
+            link(i, j)
+    if loose:
+        strict = date_only_bits(threshold)
+        by_day: dict[str, list[int]] = {}
+        for i, s in enumerate(shots):
+            if s.day is not None:
+                by_day.setdefault(s.day, []).append(i)
+        for i in range(len(timed), len(shots)):
+            day = [j for j in by_day.get(shots[i].day or "", []) if j != i]
+            if not day:
+                continue
+            d = distances(shots[i].phash, hashes[day])
+            for k in np.nonzero(d <= strict)[0].tolist():
+                link(i, day[k])
     groups: dict[int, list[Shot]] = {}
     for i, s in enumerate(shots):
         groups.setdefault(root(i), []).append(s)

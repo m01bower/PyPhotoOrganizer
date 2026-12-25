@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Callable, get_args
 
 from core.contracts.errors import invalid
@@ -56,6 +56,27 @@ def when(text: object) -> datetime | None:
         return None
 
 
+# A photo with a date but no time of day is compared only with the photos of the same day, by look
+# alone, and only as a near copy: at most this many bits apart, or the How alike setting when that
+# is stricter (Spec 3, Similar photos; CC-100).
+DATE_ONLY_BITS = 6
+
+
+def date_only_bits(threshold: int) -> int:
+    return min(int(threshold), DATE_ONLY_BITS)
+
+
+def day_of(text: object) -> str | None:
+    """The day ('2017-05-05') of a taken date that has a day, with or without a time; None otherwise."""
+    s = str(text or "").strip()[:10].replace(":", "-")
+    if len(s) < 10:
+        return None
+    try:
+        return date.fromisoformat(s).isoformat()
+    except ValueError:
+        return None
+
+
 @dataclass
 class Shot:
     photo_id: int
@@ -63,6 +84,11 @@ class Shot:
     taken: datetime | None
     root_id: int | None
     relative_path: str | None
+    day: str | None = None       # the day it was taken; set for timed and date-only shots alike
+
+    @property
+    def date_only(self) -> bool:
+        return self.taken is None and self.day is not None
 
 
 def library_shots(conn: sqlite3.Connection, where: str = "", params: tuple[Any, ...] = ()) -> list[Shot]:
@@ -74,7 +100,7 @@ def library_shots(conn: sqlite3.Connection, where: str = "", params: tuple[Any, 
     out: dict[int, Shot] = {}
     for r in rows:
         if r[0] not in out:
-            out[r[0]] = Shot(r[0], r[1], when(r[2]), r[3], r[4])
+            out[r[0]] = Shot(r[0], r[1], when(r[2]), r[3], r[4], day_of(r[2]))
     return list(out.values())
 
 
@@ -142,3 +168,21 @@ def summary(conn: sqlite3.Connection, pid: PhotoId) -> PhotoSummary:
 
 def _precision(value: str) -> str:
     return "time" if "T" in value or " " in value else {4: "year", 7: "month"}.get(len(value), "day")
+
+
+def facts(conn: sqlite3.Connection, pid: PhotoId) -> dict[str, Any]:
+    """What the Similar photos window shows under a photo: a time of day or not, the camera, the approved place."""
+    f = conn.execute("SELECT taken_local, camera_make, camera_model FROM PhotoFields WHERE photo_id = ?",
+                     (pid,)).fetchone()
+    g = conn.execute("SELECT city, region, country FROM PhotoGPS WHERE photo_id = ? AND status = 'approved'",
+                     (pid,)).fetchone()
+    taken = f["taken_local"] if f is not None else None
+    if not taken:
+        u = conn.execute(f"SELECT create_datetime FROM UniquePhotos u WHERE u.photo_id = ? AND {CURRENT} "
+                         f"ORDER BY u.rowid DESC LIMIT 1", (pid,)).fetchone()
+        taken = u[0] if u is not None else None
+    make = ((f["camera_make"] if f is not None else None) or "").strip()
+    model = ((f["camera_model"] if f is not None else None) or "").strip()
+    camera = model if make and model.lower().startswith(make.lower()) else " ".join(v for v in (make, model) if v)
+    place = ", ".join(dict.fromkeys(v.strip() for v in (g if g is not None else ()) if v and v.strip())) or None
+    return {"has_time": when(taken) is not None, "camera": camera or None, "place": place}

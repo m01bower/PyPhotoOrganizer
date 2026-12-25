@@ -104,7 +104,7 @@ def test_keep_rules_settle_stars_and_change_counts(engine, ctx, tmp_path):
     crop = [_data.archived(tmp_path, archive, n) for n in ("C.jpg", "D.jpg")]
     _data.duplicate_group(crop, bits=20)
     rules = merge.get_duplicate_rules(ctx)
-    assert rules["same_picture"] == "normal" and rules["similar_seconds"] == 10
+    assert rules["same_picture"] == "normal" and rules["similar_seconds"] == 120
     assert merge.set_duplicate_rules(ctx, {**rules, "stars": "keep_highest"})["nothing_to_choose"] == 1
     loose = merge.set_duplicate_rules(ctx, {**rules, "same_picture": "loose"})
     assert loose["needs_operator"] == 2

@@ -223,7 +223,7 @@ class DuplicateRules(TypedDict):
     preferred_folder: str | None # one of the original folders
     stars: Literal["ask", "keep_highest"]
     captions: Literal["ask", "keep_longest"]
-    similar_seconds: Literal[2, 10, 60]
+    similar_seconds: Literal[2, 10, 60, 120, 600]
 
 
 class DuplicateRulesSaved(TypedDict):

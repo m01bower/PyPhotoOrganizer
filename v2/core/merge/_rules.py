@@ -19,7 +19,7 @@ from core.shared import audit_route, runtime
 STEPS = ("exact", "normal", "loose")
 TIE_RULES = ("best_quality", "camera_date", "most_details", "preferred_folder")
 STANDARD: dict[str, Any] = {"same_picture": "normal", "tie_order": list(TIE_RULES), "preferred_folder": None,
-                            "stars": "ask", "captions": "ask", "similar_seconds": 10}
+                            "stars": "ask", "captions": "ask", "similar_seconds": 120}
 _STORED = ("same_picture", "tie_order", "preferred_folder", "stars", "captions")
 
 
@@ -43,8 +43,8 @@ def check(rules: Any) -> dict[str, Any]:
         raise invalid("rules.stars", "ask or keep_highest")
     if rules["captions"] not in ("ask", "keep_longest"):
         raise invalid("rules.captions", "ask or keep_longest")
-    if rules["similar_seconds"] not in (2, 10, 60) or isinstance(rules["similar_seconds"], bool):
-        raise invalid("rules.similar_seconds", "2, 10 or 60")
+    if rules["similar_seconds"] not in (2, 10, 60, 120, 600) or isinstance(rules["similar_seconds"], bool):
+        raise invalid("rules.similar_seconds", "2, 10 or 60 seconds, or 2 or 10 minutes")
     folder = rules["preferred_folder"]
     if folder is not None and runtime.db().query_one("SELECT 1 FROM PhotoFolders WHERE folder_path = ? LIMIT 1",
                                                      (folder,)) is None:

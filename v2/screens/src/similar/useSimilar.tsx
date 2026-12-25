@@ -153,6 +153,10 @@ export function useSimilar({ focusId, selectedIds = [], gridVersion = 0, onChang
             fromList.current = true;
             setTarget({ groupId: id, settled: false });
           }}
+          onCompareIds={(ids) => {
+            fromList.current = false;
+            setTarget({ photoIds: ids });
+          }}
         />
       )}
       {target && "groupId" in target && (

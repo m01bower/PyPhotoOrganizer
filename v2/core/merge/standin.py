@@ -31,7 +31,7 @@ MAX_IDS = 10_000
 STEPS = ("exact", "normal", "loose")
 TIE_RULES = ("best_quality", "camera_date", "most_details", "preferred_folder")
 STANDARD_RULES: DuplicateRules = {"same_picture": "normal", "tie_order": list(TIE_RULES),  # type: ignore[typeddict-item]
-                                  "preferred_folder": None, "stars": "ask", "captions": "ask", "similar_seconds": 10}
+                                  "preferred_folder": None, "stars": "ask", "captions": "ask", "similar_seconds": 120}
 ROWS = (("taken", "Date taken"), ("place", "Place"), ("rating", "Stars"), ("favourite", "Favourite"),
         ("tags", "Tags"), ("caption", "Caption"), ("albums", "Albums"), ("camera", "Camera"), ("size", "Size"),
         ("folder", "Original folder"))
@@ -601,8 +601,8 @@ def set_duplicate_rules(ctx: RequestContext, rules: DuplicateRules) -> Duplicate
         raise invalid("rules.stars", "ask or keep_highest")
     if rules["captions"] not in ("ask", "keep_longest"):
         raise invalid("rules.captions", "ask or keep_longest")
-    if rules["similar_seconds"] not in (2, 10, 60):
-        raise invalid("rules.similar_seconds", "2, 10 or 60")
+    if rules["similar_seconds"] not in (2, 10, 60, 120, 600):
+        raise invalid("rules.similar_seconds", "2, 10 or 60 seconds, or 2 or 10 minutes")
     folders = {m["folder"] for m in _st["meta"].values()} | {p.folder for p in fakes.library().photos.values()}
     if rules["preferred_folder"] is not None and rules["preferred_folder"] not in folders:
         raise invalid("rules.preferred_folder", "choose one of the original folders")
