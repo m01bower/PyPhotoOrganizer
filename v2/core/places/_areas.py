@@ -80,18 +80,31 @@ def _shape(r: sqlite3.Row) -> MapArea:
     size = _size(_files.area_file(r["name"])) if status == "downloaded" else None
     return {"area_id": str(r["id"]), "name": r["name"], "status": status,  # type: ignore[typeddict-item]
             "size_bytes": size if size is not None else r["size_bytes"], "automatic": r["detail"] == "auto",
-            "job_id": r["job_id"] if status == "downloading" else None}
+            "job_id": r["job_id"] if status == "downloading" else None, "max_zoom": _max_zoom(r["name"])}
+
+
+def _max_zoom(name: str) -> int:
+    try:
+        return int(json.loads(_manifest(name).read_text(encoding="utf-8")).get("max_zoom") or _files.AREA_MAX_ZOOM)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return _files.AREA_MAX_ZOOM
 
 
 def listed(ctx: RequestContext, cursor: str | None, page_size: int | None) -> Page[MapArea]:
     _adopt(ctx)
     size = _size(_files.maps_folder() / _files.WORLD)
     world: MapArea = {"area_id": WORLD_ID, "name": WORLD_NAME, "status": "built_in" if size else "missing",
-                      "size_bytes": size or 0, "automatic": False, "job_id": None}
+                      "size_bytes": size or 0, "automatic": False, "job_id": None,
+                      "max_zoom": _world_zoom() if size else 0}
     rows = sorted(runtime.db().query("SELECT * FROM MapAreas"), key=lambda r: [r["name"].lower(), r["id"]])
     items = [world, *(_shape(r) for r in rows)]
     return _common.page(items, lambda a: [a["area_id"] != WORLD_ID, a["name"].lower(), a["area_id"]],
                         cursor, page_size)
+
+
+def _world_zoom() -> int:
+    from core.places import _world
+    return int(_world.info().get("max_zoom", _files.WORLD_MAX_ZOOM))
 
 
 def start(ctx: RequestContext, name: Any, bounds: Any) -> int:

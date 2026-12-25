@@ -14,6 +14,7 @@ import { useNotices } from "../state/notices";
 import type { MissingFolder } from "../api/types";
 import { FindFolders } from "./FindFolders";
 import { SetupScreen } from "./SetupScreen";
+import { COUNTRIES_TITLE, CountryChooser } from "../map/CountryChooser";
 
 const SetupContext = createContext<{ openSetup: () => void } | null>(null);
 
@@ -24,6 +25,8 @@ export function useSetupScreen(): { openSetup: () => void } | null {
 
 export function SetupGate({ children }: { children: ReactNode }) {
   const [showing, setShowing] = useState(false);
+  /** After the folders: "Which countries do you want in more detail?" (CC-099), asked once. */
+  const [countries, setCountries] = useState(false);
   const [missing, setMissing] = useState<MissingFolder[]>([]);
   const { notify } = useNotices();
   useEffect(() => {
@@ -42,11 +45,28 @@ export function SetupGate({ children }: { children: ReactNode }) {
   }, []);
   return (
     <SetupContext.Provider value={{ openSetup: () => setShowing(true) }}>
-      {showing ? (
+      {countries ? (
+        <main className="setup" aria-label="Choose the map">
+          <section className="setup-card">
+            <h1>{COUNTRIES_TITLE}</h1>
+            <p className="setup-lead">Your folders are ready. The map, to see where your photos were taken:</p>
+            <CountryChooser
+              onStarted={() => {
+                setCountries(false);
+                notify("The map downloads in the background. Import photos with the Import tab, or press Ctrl+I.", "done");
+              }}
+              onSkip={() => {
+                setCountries(false);
+                notify("Your folders are ready. Import photos with the Import tab, or press Ctrl+I.", "done");
+              }}
+            />
+          </section>
+        </main>
+      ) : showing ? (
         <SetupScreen
           onDone={() => {
             setShowing(false);
-            notify("Your folders are ready. Import photos with the Import tab, or press Ctrl+I.", "done");
+            setCountries(true);
           }}
           onLater={() => setShowing(false)}
         />

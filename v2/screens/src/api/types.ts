@@ -1521,6 +1521,7 @@ export interface MapArea {
   size_bytes: number;
   automatic: boolean;
   job_id: number | null;
+  max_zoom: number;
 }
 
 /** An area of the map in degrees. west may be greater than east across the date line. */
@@ -1539,6 +1540,29 @@ export interface MapBubble {
   photo_id: number | null;
   bounds: MapBounds;
   precision: PrecisionCounts;
+}
+
+/** A country that can be downloaded in more detail (CC-099). */
+export interface MapCountry {
+  code: string;
+  name: string;
+  size_bytes: number | null;
+  size_bytes_more: number | null;
+  chosen_zoom: number | null;
+  area_id: string | null;
+}
+
+export interface MapCountryChoices {
+  items: MapCountry[];
+  world_on_computer: boolean;
+  world_size_bytes: number;
+  offline: boolean;
+  build: string | null;
+}
+
+export interface MapCountryPick {
+  code: string;
+  max_zoom: number;
 }
 
 /** Which of the files the map needs are on this computer (CC-087). */
@@ -3380,6 +3404,8 @@ export interface ApiFunctions {
   "places/delete_saved_place": { params: { place_id: number }; result: null };
   /** Find place names as the operator types, from the offline lookup (GeoNames data). */
   "places/find_places": { params: { text: string; cursor?: string | null; page_size?: number | null }; result: Page<PlaceName> };
+  /** The countries that can be downloaded in more detail, with their sizes (about) (CC-099). */
+  "places/get_map_country_choices": { params: {  }; result: MapCountryChoices };
   /** Which of the map's files are on this computer, so the screens can say plainly what is missing. */
   "places/get_map_data": { params: {  }; result: MapData };
   /** The map file at an address below /maps/ (CC-004): world.pmtiles, area/<area_id>.pmtiles, or fonts/<font>/<range>.pbf. */
@@ -3414,6 +3440,8 @@ export interface ApiFunctions {
   "places/start_location_suggestions": { params: { photo_ids?: number[] | null }; result: number };
   /** Add an area: download street-level detail for a place to be visited or imported later. */
   "places/start_map_area_download": { params: { name: string; bounds: MapBounds }; result: number };
+  /** Download the world map (when it is not here) and the chosen countries, as one job (CC-099). */
+  "places/start_map_countries_download": { params: { countries: MapCountryPick[] }; result: number };
   /** Download the world map, after the person said yes (CC-098); more: add the next zoom level (CC-099). */
   "places/start_world_map_download": { params: { more?: boolean }; result: number };
   /** Rename, move or resize a saved place. Photos already placed there keep their position. */
@@ -3737,6 +3765,7 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "merge/list_upgrade_candidates",
   "migration/get_migration_report",
   "places/find_places",
+  "places/get_map_country_choices",
   "places/get_map_data",
   "places/get_world_map_offer",
   "places/list_location_groups",

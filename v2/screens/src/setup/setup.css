@@ -118,3 +118,17 @@
 /* "We can't find your folders" (CC-083): the place found, or where it was, inside the folder's line. */
 .setup .setup-path-inline { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .setup .setup-typed { margin-top: 12px; }
+
+/* "Which countries do you want in more detail?" (CC-099), at setup and in Map storage. */
+.countries { padding-bottom: 16px; }
+.countries-find { width: 100%; font-size: 16px; padding: 8px 12px; min-height: 40px; margin: 8px 0; }
+.countries-list { list-style: none; margin: 0; padding: 0; max-height: calc(var(--vh) * 46); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.countries-list li { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.countries-list li.on { background: var(--surface-2, rgba(0, 0, 0, 0.03)); }
+.countries-list label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.countries-name { flex: 1; }
+.countries-more { margin: 4px 0 2px 28px; font-size: 14px; }
+.countries-actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+.countries-actions .spacer { flex: 1; }
+.countries-note { color: var(--text-2); }
+.countries-credit { font-size: 12.5px; margin: 10px 0 0; }

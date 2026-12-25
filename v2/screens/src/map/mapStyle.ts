@@ -17,7 +17,8 @@ export const MAPS_BASE = "/maps";
 export const ATTRIBUTION =
   '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>' +
   ' · <a href="https://protomaps.com" target="_blank" rel="noreferrer">Protomaps</a>';
-export const AREA_FROM_ZOOM = 10;
+/** Areas draw from zoom 9: a country in more detail starts there, over the world map's zoom 0-8 (CC-099). */
+export const AREA_FROM_ZOOM = 9;
 const FONT = ["Noto Sans Regular"];
 /** Fill layers draw areas only: rivers and streams in the same source layer are lines. */
 const POLYGONS: FilterSpecification = ["==", ["geometry-type"], "Polygon"];

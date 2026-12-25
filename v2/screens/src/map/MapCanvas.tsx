@@ -8,21 +8,21 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { useEffect, useRef } from "react";
-import { call, callAll } from "../api/client";
+import { callAll } from "../api/client";
 import type { MapArea, MapBounds, MapBubble } from "../api/types";
 import { MAPS_BASE, mapStyle } from "./mapStyle";
 
-/** Street-level areas go down to this zoom. */
-export const AREA_MAX_ZOOM = 15;
-
-/** How close the map may zoom (CC-099): to what is downloaded, the world map's own max zoom; an area goes deeper. */
+/** How close the map may zoom (CC-099): to what is downloaded, the closest of the world map and the areas on this
+ * computer (a street-level area 15, a country 10 or 11). null: MapLibre's own limit (an engine that can't say). */
 export async function closestZoom(areas: string[]): Promise<number | null> {
-  if (areas.length) return AREA_MAX_ZOOM;
   try {
-    const o = await call("places/get_world_map_offer", {});
-    return o.max_zoom ?? null;
+    const listed = await callAll<"places/list_map_areas", MapArea>("places/list_map_areas", {});
+    const zooms = listed
+      .filter((a) => a.area_id === "world" ? a.status === "built_in" : areas.includes(a.area_id))
+      .map((a) => a.max_zoom ?? 0);
+    return zooms.length ? Math.max(...zooms) : null;
   } catch {
-    return null; // an engine that can't say: MapLibre's own limit
+    return null;
   }
 }
 

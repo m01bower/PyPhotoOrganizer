@@ -15,6 +15,8 @@ import { call, callAll } from "../api/client";
 import type { JobStatus, MapArea, MapBounds, PlaceName } from "../api/types";
 import { useNotices } from "../state/notices";
 import { CloseButton } from "../components/CloseButton";
+import { Modal } from "../components/Dialogs";
+import { COUNTRIES_TITLE, CountryChooser } from "./CountryChooser";
 
 /** Degrees around a found place that its area covers: a town, a region or a country. */
 const REACH: Record<PlaceName["level"], number> = { city: 0.25, region: 1.5, country: 4 };
@@ -70,6 +72,7 @@ export function MapStoragePanel({ visible, settings }: {
   const [areas, setAreas] = useState<MapArea[] | null>(null);
   const [jobs, setJobs] = useState<Record<number, JobStatus>>({});
   const [adding, setAdding] = useState(false);
+  const [countriesOpen, setCountriesOpen] = useState(false);
   const [name, setName] = useState("");
   const [found, setFound] = useState<PlaceName[] | null>(null);
 
@@ -148,6 +151,18 @@ export function MapStoragePanel({ visible, settings }: {
   const total = (areas ?? []).reduce((n, a) => n + a.size_bytes, 0);
   return (
     <div className="storage-panel">
+      {countriesOpen && (
+        <Modal title={COUNTRIES_TITLE} onClose={() => setCountriesOpen(false)} className="countries-dialog">
+          <CountryChooser
+            skipWords="Cancel"
+            onSkip={() => setCountriesOpen(false)}
+            onStarted={() => {
+              setCountriesOpen(false);
+              void load();
+            }}
+          />
+        </Modal>
+      )}
       <div className="storage-total">
         <Globe size={22} aria-hidden className="storage-globe" />
         <span>
@@ -158,6 +173,9 @@ export function MapStoragePanel({ visible, settings }: {
           </span>
         </span>
         <span className="spacer" />
+        <button className="btn storage-add-btn" onClick={() => setCountriesOpen(true)}>
+          <Plus size={14} aria-hidden /> Add countries…
+        </button>
         {canAdd && (
           <button className="btn storage-add-btn" onClick={() => setAdding(true)}>
             <Plus size={14} aria-hidden /> Add an area…

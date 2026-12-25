@@ -191,6 +191,7 @@ class MapArea(TypedDict):
     size_bytes: int
     automatic: bool              # downloaded because the operator's photos are there
     job_id: JobId | None         # the download job while downloading
+    max_zoom: int                # how close the map can zoom with this file (15 street level, 10 or 11 a country)
 
 
 class MapData(TypedDict):
@@ -550,6 +551,60 @@ def start_world_map_download(ctx: RequestContext, more: bool = False) -> JobId:
     _on()
     from core.places import _world
     return _world.start(ctx, more)
+
+
+class MapCountry(TypedDict):
+    """A country that can be downloaded in more detail (CC-099)."""
+    code: str                    # Natural Earth ADM0_A3, e.g. "USA", "SWE", "ESP"
+    name: str
+    size_bytes: int | None       # about, to zoom 10; None when it could not be measured (offline)
+    size_bytes_more: int | None  # about, to zoom 11 ("even more detail")
+    chosen_zoom: int | None      # 10 or 11 when on this computer (or downloading)
+    area_id: str | None          # its map area (Map storage) when chosen
+
+
+class MapCountryChoices(TypedDict):
+    items: list[MapCountry]
+    world_on_computer: bool
+    world_size_bytes: int        # added to the total when the world map is not here yet (zoom 0-8)
+    offline: bool                # the sizes could not be measured now
+    build: str | None            # the Protomaps build the sizes are for
+
+
+class MapCountryPick(TypedDict):
+    code: str
+    max_zoom: int                # 10, or 11 for even more detail
+
+
+@contract
+def get_map_country_choices(ctx: RequestContext) -> MapCountryChoices:
+    """The countries that can be downloaded in more detail, with their sizes (about) (CC-099).
+
+    Why: at the first start the person picks the countries they want in more detail, so the map
+    rarely has to ask later. Outcome: about 240 countries (Natural Earth), each with its size to
+    zoom 10 and 11, measured from the newest Protomaps build's directory (a few range reads,
+    kept for that build); offline gives the last sizes measured, or none.
+    Errors: NOT_AVAILABLE (map_places off).
+    """
+    _on()
+    from core.places import _countries
+    return _countries.choices()  # type: ignore[return-value]
+
+
+@contract
+def start_map_countries_download(ctx: RequestContext, countries: list[MapCountryPick]) -> JobId:
+    """Download the world map (when it is not here) and the chosen countries, as one job (CC-099).
+
+    Outcome: a job (type world_map_download) that cuts the world to zoom 8, then each country
+    from zoom 9 to its max_zoom (only the tiles touching its parts), each into a map area listed
+    in Map storage (removable there). Resumable; a country already here at that zoom is skipped.
+    An empty list downloads only the world map.
+    Errors: INVALID_INPUT (unknown code, max_zoom not 10 or 11, nothing to do), CONFLICT (a map
+    download is running, or all of them are here), NOT_AVAILABLE (map_places off).
+    """
+    _on()
+    from core.places import _countries
+    return _countries.start(ctx, countries)
 
 
 @contract

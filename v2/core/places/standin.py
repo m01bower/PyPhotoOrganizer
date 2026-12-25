@@ -18,7 +18,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import BatchResult, Failure, JobId, Page, PhotoId, PhotoSummary, SessionId
-from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapData, MapBubble, WorldMapOffer, MapSummary,
+from core.places.service import (LocationGroup, MapFile, LocationSuggestion, MapArea, MapBounds, MapData, MapBubble, WorldMapOffer, MapCountryChoices, MapCountryPick, MapSummary,
                                  Method, NewPlace, PlaceName, Precision, Reliability, SavedPlace, SavedPlaceSpec,
                                  SuggestionApproval, Track, TrackPoint)
 from core.shared import fakes, runtime
@@ -75,9 +75,9 @@ def _build() -> dict[str, Any]:
                              "radius_m": 100.0}},
         "next_place": 2, "tracks": {}, "track_points": [],
         "areas": {"world": {"area_id": "world", "name": "World (built in)", "status": "built_in",
-                            "size_bytes": 3_200_000_000, "automatic": False, "job_id": None},
+                            "size_bytes": 3_200_000_000, "automatic": False, "job_id": None, "max_zoom": 10},
                   "tuscany": {"area_id": "tuscany", "name": "Tuscany", "status": "downloaded",
-                              "size_bytes": 410_000_000, "automatic": True, "job_id": None}},
+                              "size_bytes": 410_000_000, "automatic": True, "job_id": None, "max_zoom": 15}},
     }
 
 
@@ -619,6 +619,16 @@ def get_world_map_offer(ctx: RequestContext) -> WorldMapOffer:
             "problem": None, "offline": False, "max_zoom": 10, "build": None, "more": None}
 
 
+def get_map_country_choices(ctx: RequestContext) -> MapCountryChoices:
+    _on()
+    return {"items": [], "world_on_computer": True, "world_size_bytes": 0, "offline": False, "build": None}
+
+
+def start_map_countries_download(ctx: RequestContext, countries: list[MapCountryPick]) -> JobId:
+    _on()
+    raise ServiceError(ErrorCode.CONFLICT, "those countries are already on this computer", {})
+
+
 def start_world_map_download(ctx: RequestContext, more: bool = False) -> JobId:
     _on()
     raise ServiceError(ErrorCode.CONFLICT, "the world map is already on this computer", {})
@@ -633,7 +643,7 @@ def start_map_area_download(ctx: RequestContext, name: str, bounds: MapBounds) -
         raise ServiceError(ErrorCode.CONFLICT, f"an area named {name} exists", {"name": name})
     area_id = name.strip().lower().replace(" ", "-")
     _state["areas"][area_id] = {"area_id": area_id, "name": name.strip(), "status": "downloading", "size_bytes": 0,
-                                "automatic": False, "job_id": None}
+                                "automatic": False, "job_id": None, "max_zoom": 15}
     runtime.jobs().register("map_download", _download)
     job_id = runtime.jobs().submit(ctx, "map_download", {"area_id": area_id, "bounds": dict(bounds)})
     if _state["areas"][area_id]["status"] == "downloading":

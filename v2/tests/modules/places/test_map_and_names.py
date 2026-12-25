@@ -168,3 +168,60 @@ def test_world_map_first_open_download_through_the_contract(lib, ctx, monkeypatc
     runtime.jobs().wait(job)
     assert runtime.jobs().get_job(ctx, job)["state"] == "succeeded"
     assert places.get_world_map_offer(ctx)["max_zoom"] == 9
+
+
+def test_countries_in_more_detail_at_setup(lib, ctx, monkeypatch, tmp_path):
+    """CC-099: the person picks countries with their sizes (about); one job downloads the world to zoom 8 and each
+    country from zoom 9 to 10 or 11, only the tiles of its parts, as map areas Map storage lists and removes."""
+    from core.places import _countries, _world
+    from core.places import _pmtiles as pm
+    from tests.modules.places.test_world_map_download import URL, make_source
+    src, tiles = make_source(tmp_path / "src.pmtiles", top=11)
+    raw = src.read_bytes()
+    _files.maps_folder().mkdir(parents=True, exist_ok=True)
+    for f in _files.maps_folder().glob("world*"):
+        f.unlink()
+    monkeypatch.setenv(_world.SOURCE_ENV, URL)
+    monkeypatch.setattr(_world, "http", lambda url, offset=None, length=None: raw[offset:offset + length])
+    west = {"code": "WST", "name": "Westland", "boxes": [[-180, -85, -90, 85], [0, 0, 10, 10]]}   # two parts
+    east = {"code": "EST", "name": "Eastland", "boxes": [[91, -85, 180, 85]]}
+    monkeypatch.setattr(_countries, "countries", lambda: {"WST": west, "EST": east})
+
+    c = places.get_map_country_choices(ctx)
+    assert not c["world_on_computer"] and c["world_size_bytes"] == _world.BASE_BYTES and not c["offline"]
+    w = next(i for i in c["items"] if i["code"] == "WST")
+    assert 0 < w["size_bytes"] < w["size_bytes_more"] and w["chosen_zoom"] is None
+    with pytest.raises(ServiceError) as e:
+        places.start_map_countries_download(ctx, [{"code": "XXX", "max_zoom": 10}])
+    assert e.value.code is ErrorCode.INVALID_INPUT
+    job = places.start_map_countries_download(ctx, [{"code": "WST", "max_zoom": 11}, {"code": "EST", "max_zoom": 10}])
+    runtime.jobs().wait(job)
+    assert runtime.jobs().get_job(ctx, job)["state"] == "succeeded", str(dict(runtime.db().query_one("SELECT result, message FROM Jobs WHERE id = ?", (job,))))
+    assert places.get_world_map_offer(ctx)["max_zoom"] == 8
+
+    areas = {a["name"]: a for a in places.list_map_areas(ctx)["items"]}
+    assert areas["Westland"]["status"] == "downloaded" and areas["Westland"]["max_zoom"] == 11
+    assert areas["Eastland"]["max_zoom"] == 10 and areas["World (built in)"]["max_zoom"] == 8
+    a = pm.Archive.open(pm.file_fetch(str(_files.area_file("Westland"))))
+    got = {pm.id_to_zxy(t) for e in a.entries() for t in range(e.tile_id, e.tile_id + e.run_length)}
+    want = set()
+    for (z, x, y) in tiles:
+        if 9 <= z <= 11 and any(x0 <= x <= x1 and y0 <= y <= y1
+                                for x0, y0, x1, y1 in (pm.bbox_tiles(z, tuple(b)) for b in west["boxes"])):
+            want.add((z, x, y))
+    assert got == want and want and all(z >= 9 for z, _, _ in got)
+    chosen = {i["code"]: i["chosen_zoom"] for i in places.get_map_country_choices(ctx)["items"]}
+    assert chosen == {"WST": 11, "EST": 10}
+    with pytest.raises(ServiceError) as e:
+        places.start_map_countries_download(ctx, [{"code": "EST", "max_zoom": 10}])
+    assert e.value.code is ErrorCode.CONFLICT                       # already here
+    places.delete_map_area(ctx, areas["Eastland"]["area_id"])       # removed in Settings › Map storage
+    assert not _files.area_file("Eastland").exists()
+    assert {i["code"]: i["chosen_zoom"] for i in places.get_map_country_choices(ctx)["items"]}["EST"] is None
+
+
+def test_country_list_is_natural_earth_with_parts(monkeypatch):
+    from core.places import _countries
+    c = _countries.countries()
+    assert len(c) > 200 and c["ESP"]["name"] == "Spain" and len(c["ESP"]["boxes"]) == 2        # and the Canaries
+    assert len(c["USA"]["boxes"]) >= 3 and c["SWE"]["boxes"]

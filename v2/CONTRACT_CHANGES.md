@@ -2779,4 +2779,24 @@ the engine-only `run_set_review_status`. Owners to build:
   no network), test_map_and_names.py::test_world_map_first_open_download_through_the_contract (first + more);
   screens worldMapDownload.test.tsx (+2). Checked by hand against the real build (directories only, and a z0-5
   extract plus a Spain z6-7 bbox extract, both passing `pmtiles verify`).
+- Countries in more detail (owner's request 25 Dec 2026, same CC): `get_map_country_choices()` →
+  `MapCountryChoices` {items: MapCountry {code (Natural Earth ADM0_A3), name, size_bytes (about, to 10),
+  size_bytes_more (to 11), chosen_zoom, area_id}, world_on_computer, world_size_bytes, offline, build};
+  `start_map_countries_download(countries: [MapCountryPick {code, max_zoom 10|11}])` → JobId: one
+  world_map_download job (params.countries) that cuts the world to zoom 8 when it is missing, then each country
+  zoom 9..max_zoom into a map area (areas/<slug>.pmtiles + .json with country, max_zoom, boxes, build; a MapAreas
+  row, removable in Map storage). Finished countries are skipped on resume; a stopped or failed job marks its
+  remaining countries failed, a new run marks them downloading. `MapArea` gains `max_zoom` (world: its own,
+  country 10/11, street-level 15). core/places/countries.json (242 countries, 20 KB) made by
+  core/places/make_countries.py from Natural Earth ne_50m_admin_0_countries: one bbox per group of land parts
+  (parts within 1° merged). Extracts take only the tiles touching those part boxes (not the polygon itself).
+  Sizes: zoom-9 bytes per country read from the build's directory (~4 s, kept in maps/country_sizes.json per
+  build) × the world's measured growth (z10 = 2.17 × z9, z11 = 1.92 × z10). Measured 25 Dec: USA ~366 MB to 10,
+  ~847 MB to 11; Sweden ~194/449 MB (its box takes in parts of Norway/Finland); Spain ~62/142 MB.
+- Screens: map/CountryChooser.tsx (search, sizes, zoom 11 tick, total, Download / Skip for now); shown by
+  SetupGate after the Setup screen's folders are done (once), and from Map storage › Add countries…. Areas
+  draw from zoom 9 (AREA_FROM_ZOOM 10 → 9). The map's maxZoom is the closest of world and ready areas.
+- Tests (countries): test_map_and_names.py::test_countries_in_more_detail_at_setup (fake HTTP, two countries,
+  one of two parts, zoom 11 and 10, remove), ::test_country_list_is_natural_earth_with_parts; screens
+  countryChooser.test.tsx (2).
 - Status: built, waiting for review.

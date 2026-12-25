@@ -7,6 +7,7 @@ to 15) with HTTP Range requests: the header and the directories are read, and on
     build's tile compression and metadata, max zoom 8.
   - "Download more map…" adds the next zoom level for the whole world, one at a time, up to zoom 10: the level is
     cut into world-z<A>-<B>.pmtiles, then merged with world.pmtiles into one file (the map reads one file).
+  - At setup (or in Map storage) countries can be chosen in more detail (zoom 10, or 11): see _countries.
   - The extract takes a bounding box and zoom range (core/places/_pmtiles.plan), so a by-country choice (e.g. USA,
     Sweden, Spain at zoom 10-11) can be added later as an area file.
 Checks: no single SHA-256 can be pinned (the build changes daily), so the header and every directory must read,
@@ -240,13 +241,13 @@ def _fail(message: str, offline: bool, more: bool, details: dict[str, Any] | Non
 
 
 def extract(job: JobHandle, url: str, out: Path, min_zoom: int, max_zoom: int,
-            bbox: tuple[float, float, float, float] | None = None, label: str = "Downloading the map") -> dict[str, Any]:
+            bbox: "pm.Box | list[pm.Box] | None" = None, label: str = "Downloading the map") -> dict[str, Any]:
     """Cut [min_zoom, max_zoom] (and bbox) of the archive at url into out, going on from a stopped run of the same.
 
     Raises _Offline, urllib.error.HTTPError, pm.Damaged, JobStopped (the .data.part and .progress.json are kept).
     """
     data, record = _work(out)
-    want = {"build": url, "min_zoom": min_zoom, "max_zoom": max_zoom, "bbox": list(bbox) if bbox else None}
+    want = {"build": url, "min_zoom": min_zoom, "max_zoom": max_zoom, "bbox": [list(b) for b in pm.boxes_of(bbox) or []] or None}
     rec = _read_json(record)
     if not rec or any(rec.get(k) != v for k, v in want.items()):
         rec = {**want, "pieces": 0, "bytes": 0}
@@ -309,7 +310,16 @@ def download(job: JobHandle) -> dict[str, Any]:
     """The job: the first download (zoom 0 to 8) or one more level (params.to_zoom), checked, then kept."""
     to_zoom = job.params.get("to_zoom")
     more = to_zoom is not None
+    picks = job.params.get("countries")
     try:
+        if picks is not None:
+            from core.places import _countries
+            try:
+                _countries.restart(job.params)
+                return _countries.download(job)
+            except BaseException:
+                _countries.failed(job.params)
+                raise
         return _add_level(job, int(to_zoom)) if more else _first(job)
     except _Offline as exc:
         raise _fail(OFFLINE, True, more, {"why": str(exc)}) from None

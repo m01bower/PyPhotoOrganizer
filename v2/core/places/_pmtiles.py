@@ -10,6 +10,7 @@ Spec: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md
 """
 from __future__ import annotations
 
+import bisect
 import gzip
 import json
 import struct
@@ -219,7 +220,7 @@ def encode_dir(entries: list[Entry], how: int) -> bytes:
 
 def build_dirs(entries: list[Entry], how: int) -> tuple[bytes, bytes]:
     """(root, leaves): the root alone when it fits in the first 16 KB, else a root of leaf directories."""
-    root = encode_dir(entries, how) if entries else encode_dir([Entry(0, 0, 0, 0)], how)
+    root = encode_dir(entries, how)
     if len(root) <= ROOT_MAX:
         return root, b""
     size = 4096
@@ -264,11 +265,13 @@ class Archive:
                 raise Damaged(f"the metadata does not read: {exc}") from None
         return cls(fetch, h, meta, root)
 
-    def entries(self, lo: int = 0, hi: int | None = None) -> Iterator[Entry]:
-        """Tile entries (run_length >= 1) overlapping tile ids [lo, hi), in order, reading only the leaves needed."""
-        yield from self._walk(self.root, lo, hi, 0)
+    def entries(self, lo: int = 0, hi: int | None = None, wanted: list[int] | None = None) -> Iterator[Entry]:
+        """Tile entries (run_length >= 1) overlapping tile ids [lo, hi), in order, reading only the leaves needed
+        (with wanted, a sorted list of tile ids, only leaves holding one of them)."""
+        yield from self._walk(self.root, lo, hi, 0, wanted)
 
-    def _walk(self, dirs: list[Entry], lo: int, hi: int | None, depth: int) -> Iterator[Entry]:
+    def _walk(self, dirs: list[Entry], lo: int, hi: int | None, depth: int,
+              wanted: list[int] | None = None) -> Iterator[Entry]:
         if depth > 3:
             raise Damaged("directories nest too deep")
         for i, e in enumerate(dirs):
@@ -281,9 +284,13 @@ class Archive:
             nxt = dirs[i + 1].tile_id if i + 1 < len(dirs) else None
             if nxt is not None and nxt <= lo:
                 continue
+            if wanted is not None:
+                k = bisect.bisect_left(wanted, e.tile_id)
+                if k == len(wanted) or (nxt is not None and wanted[k] >= nxt):
+                    continue
             raw = _exact(self.fetch, self.header.leaf_offset + e.offset, e.length)
             self.fetched_dirs += 1
-            yield from self._walk(decode_dir(raw, self.header.internal_compression), lo, hi, depth + 1)
+            yield from self._walk(decode_dir(raw, self.header.internal_compression), lo, hi, depth + 1, wanted)
 
     def tile(self, e: Entry) -> bytes:
         return _exact(self.fetch, self.header.data_offset + e.offset, e.length)
@@ -329,11 +336,39 @@ class Plan:
             i = j
 
 
-def plan(src: Archive, min_zoom: int, max_zoom: int,
-         bbox: tuple[float, float, float, float] | None = None) -> Plan:
-    """Which tiles of src an extract of [min_zoom, max_zoom] (and bbox, when given) holds."""
+Box = tuple[float, float, float, float]
+
+
+def boxes_of(bbox: "Box | list[Box] | None") -> list[Box] | None:
+    if bbox is None:
+        return None
+    if bbox and isinstance(bbox[0], (int, float)):
+        return [tuple(bbox)]  # type: ignore[list-item]
+    return [tuple(b) for b in bbox]  # type: ignore[union-attr]
+
+
+def union(boxes: list[Box]) -> Box:
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def wanted_ids(min_zoom: int, max_zoom: int, boxes: list[Box]) -> list[int]:
+    """The sorted tile ids touching any of the boxes (west, south, east, north) at each zoom."""
+    ids: set[int] = set()
+    for z in range(min_zoom, max_zoom + 1):
+        for box in boxes:
+            x0, y0, x1, y1 = bbox_tiles(z, box)
+            for x in range(x0, x1 + 1):
+                for y in range(y0, y1 + 1):
+                    ids.add(zxy_to_id(z, x, y))
+    return sorted(ids)
+
+
+def plan(src: Archive, min_zoom: int, max_zoom: int, bbox: "Box | list[Box] | None" = None) -> Plan:
+    """Which tiles of src an extract of [min_zoom, max_zoom] holds: the whole world, or only the tiles touching
+    bbox (one box, or several: a country's far-apart parts)."""
     lo, hi = first_id(min_zoom), first_id(max_zoom + 1)
-    boxes = {z: bbox_tiles(z, bbox) for z in range(min_zoom, max_zoom + 1)} if bbox else None
+    boxes = boxes_of(bbox)
+    wanted = wanted_ids(min_zoom, max_zoom, boxes) if boxes else None
     p = Plan()
     where: dict[int, int] = {}
 
@@ -350,24 +385,21 @@ def plan(src: Archive, min_zoom: int, max_zoom: int,
             p.entries.append(Entry(tid, dst, e.length, run))
         p.addressed += run
 
-    for e in src.entries(lo, hi):
+    for e in src.entries(lo, hi, wanted):
         a, b = max(lo, e.tile_id), min(hi, e.tile_id + e.run_length)
         if a >= b:
             continue
-        if boxes is None:
+        if wanted is None:
             add(a, b - a, e)
             continue
-        for tid in range(a, b):
-            z, x, y = id_to_zxy(tid)
-            x0, y0, x1, y1 = boxes[z]
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                add(tid, 1, e)
+        for k in range(bisect.bisect_left(wanted, a), bisect.bisect_left(wanted, b)):
+            add(wanted[k], 1, e)
     return p
 
 
 def write(out_path: str, like: Header, metadata: dict[str, Any], entries: list[Entry],
           data: Iterable[bytes], data_length: int, min_zoom: int, max_zoom: int,
-          bbox: tuple[float, float, float, float] | None = None, addressed: int | None = None) -> None:
+          bbox: "Box | list[Box] | None" = None, addressed: int | None = None) -> None:
     """Write a PMTiles v3 file: header, root, metadata, leaves, then the tile data (streamed, data_length bytes)."""
     how = GZIP
     root, leaves = build_dirs(entries, how)
@@ -381,6 +413,7 @@ def write(out_path: str, like: Header, metadata: dict[str, Any], entries: list[E
     h.min_zoom, h.max_zoom = min_zoom, max_zoom
     h.center_zoom = max(min_zoom, min(max_zoom, like.center_zoom))
     if bbox:
+        bbox = union(boxes_of(bbox) or [])
         h.min_lon_e7, h.min_lat_e7 = int(bbox[0] * 1e7), int(bbox[1] * 1e7)
         h.max_lon_e7, h.max_lat_e7 = int(bbox[2] * 1e7), int(bbox[3] * 1e7)
         h.center_lon_e7, h.center_lat_e7 = (h.min_lon_e7 + h.max_lon_e7) // 2, (h.min_lat_e7 + h.max_lat_e7) // 2

@@ -311,6 +311,7 @@ describe("map storage", () => {
         size_bytes: 3_800_000_000,
         automatic: false,
         job_id: null,
+        max_zoom: 8,
       },
       {
         area_id: "2",
@@ -319,6 +320,7 @@ describe("map storage", () => {
         size_bytes: 6_200_000,
         automatic: true,
         job_id: null,
+        max_zoom: 15,
       },
     ];
     engine.on("places/list_map_areas", () => page(areas));
