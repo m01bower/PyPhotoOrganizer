@@ -272,6 +272,35 @@ A small, quiet computer at home that holds the library, backs it up, and serves 
 
 ---
 
+## 13a TV displays (added 25 December 2026)
+
+From the owner's ideas file "finding photos and backup ideas" (updated 25 December 2026). Feature IDs TV-01 to TV-12.
+
+**What it is:** any TV in the house becomes a display of the library. The operator assigns a TV an album, event, person or saved search, and the server keeps it playing. Five TVs or ten is the same code: one playback loop per TV.
+
+**Why it is cheap to run:** the server never streams video. For each slide it gives the TV the web address of a TV-sized JPEG, and the TV fetches it. Ten TVs changing photo every 10 seconds is about one small image a second.
+
+| Part | What | Why | Outcome |
+|---|---|---|---|
+| Finding TVs (TV-01) | DLNA TVs by SSDP, Chromecast and Google TV by mDNS | Nobody types an address | TVs appear by their own names |
+| Displays table (TV-02) | Name, room, protocol, address, screen size, what it can do, last seen | TVs come and go, change address and get renamed | A stable list that survives restarts |
+| Drivers (TV-03, TV-04) | One small driver per kind of TV behind show / stop / status; DLNA first, then Google Cast | Each brand speaks differently | A new kind of TV is one new driver |
+| Display page (TV-05) | A full-screen page at /display/<id> for any TV browser, Fire TV stick, old tablet or Raspberry Pi | Some TVs' DLNA cannot show photos | No TV is left out |
+| Assignments (TV-06) | Display, source (album, event, person, saved search), order (date or shuffle), seconds per photo, optional on/off times | The core ask | Each TV plays its own collection on its own schedule |
+| Playback (TV-07) | One background loop per TV: next photo, retry when the TV drops, carry on where it stopped | TVs sleep, lose Wi-Fi, switch to Netflix | Displays recover by themselves |
+| TV-sized images (TV-08) | JPEG sized to the display (1080p or 4K), cached, never the original | TVs cannot show HEIC and choke on big files | Fast, reliable slides |
+| Displays screen (TV-09) | Desktop and phone: every TV, online or not, what it shows; assign, play, pause, next, stop; a test button | One place for every screen | Full control from anywhere in the house |
+| Privacy (TV-11) | Only what is marked shareable can be assigned to a TV | A TV is seen by visitors | Private photos never reach a TV |
+| TV browses (TV-12) | Also a read-only DLNA media server, so a TV can browse shared albums from its own menu | Some people prefer the TV remote | An extra to push, cheap once the server exists |
+
+**Build order:** 1. one TV by DLNA push (proves the owner's brands show photos); 2. many TVs (assignments, playback, Displays screen); 3. Google Cast and the display page; 4. polish: on/off times, transitions, AirPlay if worth it (TV-10), and TV-12.
+
+**Known limits:** brands differ (some TVs play only video or music over DLNA; the display page is the fallback, and the test button records what works); some TVs, Samsung especially, ask once on screen to allow the device; a switched-off TV cannot be woken over DLNA (Cast and the display page come back by themselves); everything works on the home network only, so another property needs its own server.
+
+**Open for the owner:** which TV brands and models are in the house; may a playlist mix photos and short videos (Live Photos), or stills only.
+
+---
+
 ## 14 A library for someone else, and handing it over
 
 A family member's large library (~90,000 photos) will be set up and processed as a **separate library** on the owner's computer, then handed over to her to keep on her own machine. The same path must make getting started easy for any new person.
