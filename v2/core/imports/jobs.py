@@ -12,3 +12,5 @@ def register(runner: JobRunner) -> None:
     runner.register("auto_import", _job.handle_watched, resumable=True)
     from core.imports import _absorb
     _absorb.absorb_at_start()
+    from core.imports import _damaged
+    _damaged.sync_at_start()        # damaged files asked about in Needs review, those imported before too (CC-103)

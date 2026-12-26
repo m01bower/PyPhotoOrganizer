@@ -279,7 +279,8 @@ CREATE TABLE PhotoIssues (
         'similar_stack', 'before_1900', 'places_disagree', 'midnight', 'lone_date',
         'batch_stamped_time', 'stale_sidecar', 'sidecar_date_from_modified', 'unset_clock',
         'impossible_date', 'outlier', 'metadata_conflict', 'underwater_check',
-        'iphone_edits')),                  -- iphone_edits: a question about edits made on an iPhone [CC-058]
+        'iphone_edits',                    -- iphone_edits: a question about edits made on an iPhone [CC-058]
+        'damaged_file')),                  -- damaged_file: copied as it is, part of the file damaged [CC-103]
     detail TEXT,
     created_timestamp TEXT NOT NULL,
     PRIMARY KEY (photo_id, issue)

@@ -134,6 +134,12 @@ _TO_CHECK = (f"photo_id IN ({date_queue.WAITING_IDS}) AND photo_id NOT IN ({_IN_
              "AND photo_id IN (SELECT u.photo_id FROM UniquePhotos u)")
 
 
+def problem_count(session_id: str) -> int:
+    """The import's Problems, as its totals count them (failed) (CC-103: "Last time: 5 problems")."""
+    return int(runtime.db().query_one(f"SELECT COUNT(*) FROM ImportStaging s WHERE s.session_id = ? AND {PROBLEM}",
+                                      (session_id,))[0])
+
+
 def totals(session_id: str) -> ImportTotals:
     """Files (found, filtered, skipped, unpaired, failed) are counted as files; photos (added, waiting,
     already in the archive, copies, rejected, dates to check) as the grid shows them, a Live Photo once."""
@@ -174,8 +180,21 @@ def _iphone(session_id: str) -> dict[str, int]:
         f"SELECT SUM(e.waiting IS NULL AND EXISTS (SELECT 1 FROM ImportStaging s WHERE s.session_id = e.session_id "
         f"AND s.photo_id = e.photo_id AND s.status = 'NotKept' AND NOT {_KEPT_HERE})) AS updated, "
         f"SUM(e.waiting IS NOT NULL) AS asked FROM IPhoneEdits e WHERE e.session_id = ?", (session_id,))
+    kept = db.query_one(
+        f"SELECT COUNT(DISTINCT c.source_path) FROM Sidecars c WHERE c.session_id = ? AND ({_KEPT_AS_VERSION})",
+        (session_id, f"%{sidecar_rules.EDITED_NOTE}%"))[0]
     return {"iphone_edited_copies": copies or 0, "iphone_edits_updated": r["updated"] or 0,
-            "iphone_edits_to_check": r["asked"] or 0}
+            "iphone_edits_to_check": r["asked"] or 0, "iphone_edited_kept": kept or 0}
+
+
+_KEPT_AS_VERSION = (
+    "(c.kind = 'iphone_render' AND EXISTS (SELECT 1 FROM UniquePhotos u WHERE u.file_hash = c.sha256)) "
+    "OR (c.kind = 'myb' AND c.dropped LIKE ? AND EXISTS (SELECT 1 FROM UniquePhotos u WHERE "
+    "u.revision_reason = 'edited_version' AND u.photo_id = COALESCE(c.photo_id, "
+    "(SELECT s.photo_id FROM ImportStaging s WHERE s.id = c.staging_id))))")
+"""The Sidecars row (c) is an edited picture the import's last step kept as its photo's edited version (CC-093): an
+IMG_E1234 copy by its own SHA-256; Mylio's edited picture inside a .myb when its photo has an edited version. ?:
+the EDITED_NOTE pattern."""
 
 
 def _favourites(session_id: str) -> int:
@@ -433,13 +452,15 @@ def list_sidecars(ctx: RequestContext, photo_id: int) -> list[SidecarInfo]:
     _check_photo(photo_id)
     rows = runtime.db().query(
         f"SELECT id, kind, source_path, link_strength, is_stale, version_kind, size, sha256, session_id, "
-        f"read_timestamp, dropped FROM Sidecars WHERE photo_id = ? OR staging_id IN {_PHOTO_FILES} ORDER BY id",
-        (photo_id, photo_id))
+        f"read_timestamp, dropped, ({_KEPT_AS_VERSION}) AS kept FROM Sidecars c "
+        f"WHERE photo_id = ? OR staging_id IN {_PHOTO_FILES} ORDER BY id",
+        (f"%{sidecar_rules.EDITED_NOTE}%", photo_id, photo_id))
     return [{"sidecar_id": r["id"], "kind": r["kind"],
              "file_name": r["source_path"].replace("\\", "/").rsplit("/", 1)[-1],
              "link_strength": r["link_strength"], "is_stale": bool(r["is_stale"]), "version_kind": r["version_kind"],
              "size": r["size"], "sha256": r["sha256"], "session_id": r["session_id"], "read": r["read_timestamp"],
-             "not_kept": r["dropped"]}
+             "not_kept": None if r["kept"] and r["kind"] == "iphone_render" else r["dropped"],
+             "kept_as_version": bool(r["kept"])}
             for r in rows]
 
 

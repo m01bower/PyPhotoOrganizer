@@ -38,9 +38,12 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
             if isinstance(fp, OSError):
                 failures.append(fail_file(conn, file_id, damage.why(fp)))
             else:
+                # A cut-off picture is worse news than details that could not be read (CC-103): its words win.
                 conn.execute("UPDATE ImportStaging SET file_hash = ?, content_hash = ?, perceptual_hash = ?, "
-                             "read_error = COALESCE(read_error, ?), step = 'hashed' WHERE id = ?",
-                             (fp.file_hash, fp.content_hash, fp.perceptual_hash, fp.damage, file_id))
+                             "read_error = CASE WHEN read_error IS NULL OR (read_error = ? AND ? IS NOT NULL) "
+                             "THEN ? ELSE read_error END, step = 'hashed' WHERE id = ?",
+                             (fp.file_hash, fp.content_hash, fp.perceptual_hash, damage.WEAKER, fp.damage, fp.damage,
+                              file_id))
         return failures
 
     failures = db.write(write) if rows else []

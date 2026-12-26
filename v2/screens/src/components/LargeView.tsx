@@ -411,6 +411,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
               {p && <Thumb photo={p} size="small" />}
               {p?.red_x && <RedX />}
               {p && (lvl || p.has_issue) && <span className={`strip-dot ${lvl ? `level-${lvl}` : "issue"}`} title={lvl ? `Date level ${lvl}` : "Has an issue"} />}
+              {p?.damaged && <span className="strip-damaged" title="Damaged file" aria-label="Damaged file" />}
             </button>
           );
         })}

@@ -356,8 +356,9 @@ def _insert_sidecar(conn: sqlite3.Connection, session_id: str, staging_id: int, 
 
 def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]) -> int:
     """Record every file found (ImportStaging, with its place in the source root) and every pairing
-    (Sidecars) in batches. Files the session already has (a resumed scan) are skipped. Returns how many
-    rows were added."""
+    (Sidecars) in batches. Files the session already has (a resumed scan) are skipped, and so is a file the last
+    import of this source left out or could not import, unchanged since (CC-103). Returns how many rows were
+    added."""
     db = runtime.db()
     seen = {r[0] for r in db.query("SELECT source_path FROM ImportStaging WHERE session_id = ?", (session_id,))}
 
@@ -379,4 +380,12 @@ def write_plan(session_id: str, root_id: int, root: Path, files: Iterator[Found]
             for s in f.sidecars:
                 _insert_sidecar(conn, session_id, staging_id, s.path, s.kind, s.strength, now, where(s.path), cache)
 
-    return db.write_batches((f for f in files if str(f.path) not in seen), write, size=BATCH_SIZE)
+    from core.imports._sources import left_as_before, not_imported_before
+    before = not_imported_before(root_id)     # not imported last time and unchanged: passed by (CC-103)
+
+    def passed_by(f: Found) -> bool:
+        if f.folder or not before:
+            return False
+        rel = "" if f.path == root else f.path.relative_to(root).as_posix()
+        return left_as_before(rel, f.path, before) or left_as_before(str(f.path), f.path, before)
+    return db.write_batches((f for f in files if str(f.path) not in seen and not passed_by(f)), write, size=BATCH_SIZE)

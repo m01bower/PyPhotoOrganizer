@@ -567,6 +567,15 @@ export function PhotoReview() {
     ),
   });
   const deleteScreens = useDeleteScreens({ onChanged: changed });
+
+  // The Issues box's Move to Trash (a damaged file, CC-103): Trash at Marked to delete, offering those photos.
+  const openDeleteRef = useRef(deleteScreens.openDeleteMarked);
+  openDeleteRef.current = deleteScreens.openDeleteMarked;
+  useEffect(() => {
+    const onTrash = (e: Event) => openDeleteRef.current((e as CustomEvent<number[]>).detail ?? []);
+    window.addEventListener("pyphoto:trash", onTrash);
+    return () => window.removeEventListener("pyphoto:trash", onTrash);
+  }, []);
   // C11/C4 Needs review, Duplicates and Duplicate rules… (src/review).
   const reviewScreens = useReviewScreens({ refreshToken: sideToken, onChanged: changed, onOpenLarge: (ids, start) => setLarge({ ids, start }), onOpenSimilar: similar.openList, onLocationReview: () => setMapScreen("review"), sidebarShown: showSidebar });
   // Help: the ? at the top right, F1 in any window (src/help).

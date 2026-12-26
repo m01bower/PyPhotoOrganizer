@@ -10,6 +10,7 @@ never called damaged: RAW and TIFF files are checked for data their own index sa
 from __future__ import annotations
 
 import errno
+import re
 import struct
 from pathlib import Path
 from typing import BinaryIO
@@ -21,8 +22,44 @@ NOT_A_PICTURE = "This file could not be opened as a picture, so it was not impor
 CANNOT_SHOW = "This photo is damaged: it cannot be shown. It was copied as it is."
 CUT_OFF_PHOTO = "This photo is damaged or cut off: only part of the picture can be shown. It was copied as it is."
 CUT_OFF_VIDEO = "This video is damaged or cut off: part of it is missing. It was copied as it is."
+DETAILS_UNREAD = ("This photo's details (date, camera) could not be read; the picture itself is fine. It was copied as "
+                  "it is.")
 GONE = "The file is no longer there. Was the card or disk taken out?"
 NO_PERMISSION = "This computer has no permission to read the file."
+
+FILE_DAMAGE = (CANNOT_SHOW, CUT_OFF_PHOTO, CUT_OFF_VIDEO, DETAILS_UNREAD)
+"""The words of a photo or video copied as it is although part of the file is damaged (CC-103): shown on the photo
+itself (Details, the thumbnail's warning mark) and asked about in Needs review › Damaged files."""
+ISSUE = "damaged_file"
+"""The PhotoIssues kind of a damaged file (CC-103); core.imports adds and clears it."""
+WEAKER = DETAILS_UNREAD
+"""The words a picture found damaged replaces (copies._hash): a cut-off picture is the worse news."""
+
+
+def file_damage_sql(pid: str) -> str:
+    """SQL: the damage words of the photo's kept file (pid an SQL expression), or NULL when the file is whole.
+    Read from the import that brought the kept file in, so photos imported before CC-103 show it too."""
+    marks = ", ".join("'" + w.replace("'", "''") + "'" for w in FILE_DAMAGE)
+    return (f"(SELECT s.read_error FROM ImportStaging s WHERE s.photo_id = {pid} AND s.is_kept = 1 "
+            f"AND s.read_error IN ({marks}) ORDER BY s.id DESC LIMIT 1)")
+
+
+def details_damage(tags: dict[str, object]) -> bool:
+    """ExifTool said the file's details block is broken (a warning or error of its own, not a [minor] one)."""
+    for key, value in tags.items():
+        name = key.rsplit(":", 1)[-1]
+        if name not in ("Warning", "Error") or not isinstance(value, str):
+            continue
+        if value.startswith("[minor]") or value == "not read":
+            continue
+        if _BROKEN_WORDS.search(value):
+            return True
+    return False
+
+
+_BROKEN_WORDS = re.compile(r"malformed|corrupt|truncated|bad |invalid|error|missing|unexpected|can't read|"
+                           r"not valid|damaged|unreadable", re.IGNORECASE)
+
 
 _PICTURES = frozenset({".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".webp", ".heic", ".heif"})
 """Pictures the app always can open when they are whole."""

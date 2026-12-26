@@ -49,7 +49,9 @@ Upgrade notes, one step each, every step one transaction that leaves the databas
 - 9 to 10 (CC-077): WatchedFolders, the folders chosen under Utilities › Watched folders (upgrade_v10.py). No
   row is added: sources imported before stay Import sources and are not watched.
 - 10 to 11 (CC-093): SimilarGroups.made_with (the settings a group was made with) and SimilarCorrections, the
-  owner's corrections to similar groups kept for 4.0 learning (upgrade_v11.py). Old groups keep made_with NULL."""
+  owner's corrections to similar groups kept for 4.0 learning (upgrade_v11.py). Old groups keep made_with NULL.
+After the steps, every open: a PhotoIssues kind schema.sql lists that the database's table lacks (CC-103:
+'damaged_file') is let in by rebuilding that one table, rows kept (issue_kinds.py); no version change."""
 OPERATOR_NAME = "Me"
 """People row 1, written by create_database; the operator can rename it (settings.update_person)."""
 
@@ -307,6 +309,11 @@ def open_database(path: str | os.PathLike[str], *, copy_for_new_version: bool = 
         raise ServiceError(ErrorCode.PRECONDITION_FAILED,
                            "this database is not a version 2 database; run the migration tool first",
                            {"found_version": version, "expected_version": SCHEMA_VERSION})
+    from core.db import issue_kinds
+    try:                                                 # new Needs review kinds, no new version (CC-103)
+        issue_kinds.widen(db.connection(), _schema_sql())
+    except sqlite3.OperationalError:                     # a read-only copy: opened as it is; nothing adds the kind
+        pass
     if copy_for_new_version and before_upgrade:
         from core.db import safety_copy
         safety_copy.note_build(db.connection())            # the copy made before the upgrade is this build's

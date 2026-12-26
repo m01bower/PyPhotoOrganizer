@@ -67,7 +67,7 @@ from __future__ import annotations
 from typing import Literal, NotRequired, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import JobId, MediaKind, Page, PersonId, PhotoId, RootId, SessionId, StepProgress
+from core.contracts.shapes import BatchResult, JobId, MediaKind, Page, PersonId, PhotoId, RootId, SessionId, StepProgress
 from core.shared.runtime import contract
 
 FileId = int
@@ -105,6 +105,15 @@ class ImportSource(TypedDict):
     owner_id: PersonId             # whose photos it holds (CC-004); 1, the operator, by default
     make_album: bool               # "Make an album from its folders", as chosen at its last import; off until the
                                    # operator ticks it (CC-064)
+    not_imported_count: NotRequired[int | None]  # files its last import left out or could not import, and no import
+                                   # brought in: never counted in new_photo_count (CC-103); None when not reachable
+    last_problems: NotRequired[LastProblems | None]  # its newest ended import's problems; None when it had none
+
+
+class LastProblems(TypedDict):
+    """A source's newest ended import and how many problems it had (CC-103): "Last time: 5 problems · Show them"."""
+    session_id: SessionId
+    count: int
 
 
 class SourceChoice(TypedDict):
@@ -135,7 +144,9 @@ class SourcePreview(TypedDict):
     sidecars: int
     unpaired_sidecars: int
     skipped: int                   # not photos or videos (documents, Thumbs.db, RAW), and videos with Skip videos
-    already_imported: int          # seen at this place before; an estimate until the files are hashed
+    already_imported: int          # brought in from this place before; an estimate until the files are hashed
+    not_imported_before: NotRequired[int]  # files its last import left out or could not import (CC-103): not in
+                                   # photos, videos or to_import; the import looks at them again all the same
     straight_to_archive: int
     waiting_for_approval: int
     new_album: str | None          # the folder-tree album the import will make; None when make_album is off (CC-064)
@@ -211,6 +222,7 @@ class ImportPreview(TypedDict):
     straight_to_archive: int
     waiting_for_approval: int
     already_imported: int
+    not_imported_before: NotRequired[int]   # CC-103: the sources' not_imported_before
     skipped: int
     to_import: int                 # the number on the button: "Import 272 photos"
     bytes: int                     # the size of everything to import, for "about 3.2 GB needed" (CC-008)
@@ -243,6 +255,8 @@ class ImportTotals(TypedDict):
                                    # their own, used for the edits (CC-058)
     iphone_edits_updated: int      # photos already in the archive whose iPhone edits this import updated
     iphone_edits_to_check: int     # photos whose iPhone edits wait for a question in Needs review
+    iphone_edited_kept: NotRequired[int]  # of iphone_edited_copies: kept as their photo's edited version by the
+                                   # import's last step (Keeping edited versions, CC-093) (CC-103)
 
 
 class LeftOut(TypedDict):
@@ -356,7 +370,9 @@ class SidecarInfo(TypedDict):
     sha256: str
     session_id: SessionId | None
     read: str
-    not_kept: str | None            # what was not kept of a large sidecar: "3 pictures, 8.8 MB, not kept" (CC-058)
+    not_kept: str | None            # what was not kept of a large sidecar: "3 pictures, 8.8 MB, not kept" (CC-058);
+                                    # None for Apple's edited copy kept as the photo's edited version (CC-103)
+    kept_as_version: NotRequired[bool]  # its edited picture is kept as the photo's edited version (CC-093, CC-103)
 
 
 class EventClue(TypedDict):
@@ -541,6 +557,23 @@ def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) 
     """
     from core.imports import _sources
     return _sources.set_owner(ctx, root_id, person_id)
+
+
+@contract
+def set_damaged_files_kept(ctx: RequestContext, photo_ids: list[PhotoId], kept: bool = True) -> BatchResult:
+    """Needs review › Damaged files: Keep it as it is (stop asking), or with kept false ask again (its Undo) (CC-103).
+
+    Why: a photo or video copied as it is although part of its file is damaged is asked about once; the owner
+    keeps it or moves it to Trash (the vault's own flow). Its Details line and thumbnail mark stay: the file is
+    still damaged.
+    Outcome: the photos' 'damaged_file' question goes (or comes back), recorded through the audit route; a photo
+    already answered that way counts as neither changed nor failed. Engine start never asks again about a photo
+    the owner answered.
+    Errors: INVALID_INPUT (no list of photo IDs, kept not true or false); per photo in failed: NOT_FOUND (its file
+    is not damaged).
+    """
+    from core.imports import _damaged
+    return _damaged.keep(ctx, photo_ids, kept)
 
 
 @contract

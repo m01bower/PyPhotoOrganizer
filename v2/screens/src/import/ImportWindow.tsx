@@ -50,6 +50,8 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
   const [archive, setArchive] = useState<StorageRoot | null | undefined>(undefined);
   const [photos, setPhotos] = useState<number | null>(null);
   const [historyPick, setHistoryPick] = useState<string | null>(null);
+  /** The list Import history opens on: Problems from New import's "Last time: … · Show them" (CC-103). */
+  const [historyShow, setHistoryShow] = useState<"all" | "problems">("all");
 
   // The photos waiting for approval, and those filed in the archive: the sidebar's All photos holds both, the
   // filed ones that still need a look at their date too, so what waits is taken off it.
@@ -151,7 +153,10 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
             key={n.key}
             className={`iw-nav-item${view === n.key ? " on" : ""}`}
             aria-current={view === n.key ? "page" : undefined}
-            onClick={() => setView(n.key)}
+            onClick={() => {
+              setHistoryShow("all");
+              setView(n.key);
+            }}
           >
             <span className="iw-icon" aria-hidden="true">
               {n.icon}
@@ -200,6 +205,11 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
             onStarted={started}
             onShowRunning={() => setView("running")}
             onOpenDisks={onOpenSettings && (() => onOpenSettings("disks"))}
+            onShowProblems={(sid) => {
+              setHistoryPick(sid);
+              setHistoryShow("problems");
+              setView("history");
+            }}
           />
         )}
         {view === "running" && (
@@ -210,6 +220,7 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
             onWaiting={() => setView("waiting")}
             onHistory={(sid) => {
               setHistoryPick(sid);
+              setHistoryShow("all");
               setView("history");
             }}
             onShowPhotos={onShowPhotos}
@@ -218,7 +229,9 @@ export function ImportWindow({ initial = "start", onClose, onShowPhotos, onOpenU
         {view === "waiting" && <Waiting onNewImport={() => setView("start")} />}
         {view === "history" && (
           <History
+            key={`${historyPick ?? ""}|${historyShow}`}
             pick={historyPick}
+            pickShow={historyShow}
             onWaiting={() => setView("waiting")}
             onShowPhotos={onShowPhotos}
             onStarted={(s) => setJob(s)}

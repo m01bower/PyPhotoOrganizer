@@ -16,7 +16,7 @@ from core.filters import _query as q
 from core.filters._foldertree import album_tree_groups, folder_tree_groups
 from core.filters._check import check_filter, check_levels, check_sort
 from core.filters.service import Filter, FilterPreview, PhotoGroup, PhotoGroups, LeftOutForReview, SortKey
-from core.shared import date_queue, date_unknown, live, runtime
+from core.shared import damage, date_queue, date_unknown, live, runtime
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
@@ -34,7 +34,7 @@ ISSUE_NAMES = {"no_date": "No date", "partial_date": "Partial date", "dates_disa
                "sidecar_date_from_modified": "Notes-file date from file modified time",
                "unset_clock": "Date/time never set", "impossible_date": "Impossible date", "outlier": "Outlier",
                "metadata_conflict": "Metadata conflict", "underwater_check": "Underwater check",
-               "iphone_edits": "iPhone edits to check"}
+               "iphone_edits": "iPhone edits to check", "damaged_file": "Damaged file"}
 DATE_SOURCES = frozenset(get_args(DateSource))
 TAKEN_NULL, TAKEN = "taken_null", "taken"
 UNKNOWN_FIRST = (f"(CASE WHEN {q.T} = '{date_unknown.ERA_YEAR}' THEN (CASE {q.DATE_SOURCE} "
@@ -63,7 +63,8 @@ _SUMMARY = (f"SELECT p.photo_id, p.media_kind, p.taken_local, p.taken_utc_offset
             "EXISTS (SELECT 1 FROM PhotoEdits e WHERE e.photo_id = p.photo_id AND e.state = 'active') AS is_edited, "
             "EXISTS (SELECT 1 FROM ChangeLog c WHERE c.target_type = 'photo' AND c.target_id = CAST(p.photo_id AS TEXT) "
             "AND c.field IN ('orientation', 'applied_rotation')) AS turned, "
-            f"{STACK} AS stack_id, p.title AS title, p.caption AS caption "
+            f"{STACK} AS stack_id, p.title AS title, p.caption AS caption, "
+            f"{damage.file_damage_sql('p.photo_id')} AS damage "
             "FROM PhotoFields p WHERE p.photo_id IN ({ids})")
 
 
@@ -124,7 +125,8 @@ def _summary(r: Any, edited: bool) -> PhotoSummary:
             "red_x": bool(r["red_x"]), "review_status": r["review"], "date_level": r["date_level"],
             "stage": "archived" if r["archived"] else "queued", "thumbnail_version": r["thumbnail_version"] or 1,
             "file_hash": r["file_hash"], "has_issue": bool(r["has_issue"]), "is_edited": edited,
-            "stack_id": r["stack_id"], "title": r["title"], "caption": r["caption"], "date_unknown": unknown}
+            "stack_id": r["stack_id"], "title": r["title"], "caption": r["caption"], "date_unknown": unknown,
+            "damaged": r["damage"] is not None}
 
 
 def find_next_issue(ctx: RequestContext, after_photo_id: Any) -> PhotoSummary | None:
@@ -515,6 +517,7 @@ def get_photo(ctx: RequestContext, photo_id: PhotoId) -> PhotoDetail:
             "edits": [r[0] for r in db.query("SELECT kind FROM PhotoEdits WHERE photo_id = ? AND state = 'active' "
                                              "ORDER BY position", (photo_id,))],
             "copies": copies,
+            "damage": db.query_one(f"SELECT {damage.file_damage_sql('?')}", (photo_id,))[0],
             "issues": [r[0] for r in db.query(
                 "SELECT i.issue FROM PhotoIssues i WHERE i.photo_id = ? AND "
                 f"{date_queue.open_issue('i.issue', 'i.photo_id')} ORDER BY i.issue", (photo_id,))]}
