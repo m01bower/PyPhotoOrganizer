@@ -33,7 +33,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.shapes import JobId
 from core.dates import _check
-from core.shared import date_queue, exiftool, features, runtime, storage
+from core.shared import automount, date_queue, exiftool, features, runtime, storage
 from core.shared.jobs import ACTIVE_STATES, JobHandle
 
 JOB_TYPE = _check.JOB_TYPE
@@ -77,7 +77,7 @@ def disks(db: Any) -> dict[int, dict[str, Any]]:
         d: dict[str, Any] = {"name": r["name"], "kind": r["kind"], "path": None}
         try:
             d["path"] = storage.root_location(db, r["id"])
-            d["state"] = "ok" if d["path"].is_dir() else "away"
+            d["state"] = "ok" if automount.ensure(d["path"]) else "away"   # a drive not open yet is opened (CC-102)
         except ServiceError:
             d["state"] = "unknown"
         except OSError:

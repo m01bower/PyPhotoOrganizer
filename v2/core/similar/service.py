@@ -37,7 +37,8 @@ from typing import Literal, TypedDict
 from core.contracts.context import RequestContext
 from core.contracts.shapes import JobId, Page, PhotoId, PhotoSummary
 from core.shared.runtime import contract
-from core.similar import _common, _find, _groups, _search, _settings
+from core.filters.service import Filter
+from core.similar import _common, _filter, _find, _groups, _search, _settings
 
 GroupStatus = Literal["open", "settled", "kept_all"]
 Decision = Literal["keep", "reject", "linked_edit", "separate"]
@@ -94,7 +95,8 @@ class SimilarSettingsChange(TypedDict, total=False):
 @contract
 def find_similar(ctx: RequestContext, photo_id: PhotoId,
                  scope: Literal["time_window", "whole_library"] = "time_window",
-                 cursor: str | None = None, page_size: int | None = None) -> Page[SimilarPhoto]:
+                 cursor: str | None = None, page_size: int | None = None,
+                 filter: Filter | None = None) -> Page[SimilarPhoto]:
     """Photos that look like one photo: shots taken within the time window, or the whole library.
 
     Why: the time window finds bursts and format conversions; the whole
@@ -109,12 +111,15 @@ def find_similar(ctx: RequestContext, photo_id: PhotoId,
     the date-only near copies of its day. Photos in the delete vault are left
     out. Each photo comes with its facts (time or not, camera, approved place)
     and, when it is not stacked with the photo searched from, why not in plain
-    words (CC-100).
+    words (CC-100). With a filter (the window's filter bar, CC-102) only the
+    photos it finds are listed; the photo searched from need not match it.
     Errors: NOT_FOUND (unknown photo), INVALID_INPUT (unknown scope, bad cursor
-    or page size), NOT_AVAILABLE (similar_photos off).
+    or page size, a bad filter), NOT_AVAILABLE (similar_photos off, a rule of a
+    switched-off feature).
     """
     _common.on()
-    return _search.find(photo_id, scope, cursor, page_size)  # type: ignore[return-value]
+    keep = None if _filter.is_empty(filter) else (lambda ids: _filter.matching(ctx, filter, ids))
+    return _search.find(photo_id, scope, cursor, page_size, keep)  # type: ignore[return-value]
 
 
 @contract
@@ -157,18 +162,23 @@ def start_find_similar(ctx: RequestContext, scope: Literal["archive", "date_rang
 
 @contract
 def list_similar_groups(ctx: RequestContext, status: GroupStatus | None = None, photo_id: PhotoId | None = None,
-                        cursor: str | None = None, page_size: int | None = None) -> Page[SimilarGroup]:
+                        cursor: str | None = None, page_size: int | None = None,
+                        filter: Filter | None = None) -> Page[SimilarGroup]:
     """The similar groups (stacks), oldest first; only one status, or only the group a photo is in.
     A photo a stack decision sent to the delete vault and that was brought back rejoins its stack
     undecided, and the stack is open again (CC-043). count is the stack's photos still in the
     archive (members in the delete vault are not counted), and the grid's stack flag (issue
     similar_stack) is put in step first: the photos of open stacks that still hold two (CC-046).
+    With a filter (the window's filter bar, CC-102) only the stacks with at least one photo it finds;
+    total counts those.
 
-    Errors: INVALID_INPUT (bad cursor or page size), NOT_AVAILABLE (similar_photos off).
+    Errors: INVALID_INPUT (bad cursor or page size, a bad filter), NOT_AVAILABLE (similar_photos off, a
+    rule of a switched-off feature).
     """
     _common.on()
     _groups.keep_in_step(ctx)
-    return _groups.list_groups(status, photo_id, cursor, page_size)  # type: ignore[return-value]
+    keep = None if _filter.is_empty(filter) else (lambda ids: _filter.matching(ctx, filter, ids))
+    return _groups.list_groups(status, photo_id, cursor, page_size, keep)  # type: ignore[return-value]
 
 
 @contract

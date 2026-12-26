@@ -6,7 +6,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { HIDDEN_WORDS, SHOWN_WORDS, TOOL_BAR_KEY } from "../components/ToolBar";
+import { HIDDEN_WORDS, NOT_HERE_WORDS, SHOWN_WORDS, TOOL_BAR_KEY } from "../components/ToolBar";
 import { CHANGEABLE } from "../help/keys";
 import { readShowToolBar } from "../settings/appearance";
 import { NoticeProvider } from "../state/notices";
@@ -90,6 +90,16 @@ describe("the tool bar under the photos", () => {
     expect(CHANGEABLE.find((k) => k.id === "tool_bar")?.std).toBe(TOOL_BAR_KEY);
     // no other action has the same key
     expect(CHANGEABLE.filter((k) => k.std === TOOL_BAR_KEY)).toHaveLength(1);
+  });
+
+  it("Ctrl+E in the large view says where the tool bar is and leaves it as it was (26 Dec 2026)", async () => {
+    await start();
+    fireEvent.doubleClick(cell(1));
+    await screen.findByRole("dialog", { name: "Large photo view" });
+    ctrlE();
+    expect(await screen.findByText(NOT_HERE_WORDS)).toBeInTheDocument();
+    expect(NOT_HERE_WORDS).toBe("The tool bar is on the photo grid. Go back to the photos to use it.");
+    expect(readShowToolBar()).toBe(true);
   });
 
   it("the View choices have Show tools", async () => {

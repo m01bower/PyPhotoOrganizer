@@ -30,6 +30,8 @@ export interface UndoEntry {
   /** The windows that were open when the change was made (none: on the screen itself). Ctrl+Z pressed in a
    * window takes back only a change made in it. */
   madeIn: readonly Element[];
+  /** Ctrl+Z asks first, naming the change, wherever it is pressed (settings changes, CC-102). */
+  askFirst?: boolean;
 }
 
 /** The newest change has no undo: nothing was changed. */
@@ -56,8 +58,8 @@ export class UndoHistory {
     return this.list[this.list.length - 1];
   }
 
-  push(text: string, run: () => unknown, key?: string, madeIn: readonly Element[] = []): UndoEntry {
-    const entry: UndoEntry = { id: this.next++, text, run, key, madeIn };
+  push(text: string, run: () => unknown, key?: string, madeIn: readonly Element[] = [], askFirst = false): UndoEntry {
+    const entry: UndoEntry = { id: this.next++, text, run, key, madeIn, askFirst };
     const rest = key ? this.list.filter((e) => e.key !== key) : this.list;
     this.list = [...rest, entry].slice(-this.limit);
     this.changed();

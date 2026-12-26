@@ -9,6 +9,7 @@ shots through each other, so a long burst reaches past one window). 8 bytes a ph
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -22,7 +23,8 @@ from core.similar._hashing import as_array, distances
 SCOPES = ("time_window", "whole_library")
 
 
-def find(photo_id: PhotoId, scope: str, cursor: str | None, page_size: int | None) -> Page:  # type: ignore[type-arg]
+def find(photo_id: PhotoId, scope: str, cursor: str | None, page_size: int | None,
+         keep: Callable[[list[int]], set[int]] | None = None) -> Page:  # type: ignore[type-arg]
     if scope not in SCOPES:
         raise invalid("scope", "must be time_window or whole_library")
     conn = runtime.db().connection()
@@ -57,6 +59,9 @@ def find(photo_id: PhotoId, scope: str, cursor: str | None, page_size: int | Non
                         continue
                 found.append((bits_, s.photo_id))
             found.sort()
+            if keep is not None and found:          # the filter bar (CC-102)
+                matched = keep([pid for _, pid in found])
+                found = [f for f in found if f[1] in matched]
     items = [{"closeness_bits": bits_, "photo_id": pid} for bits_, pid in found]
     got = page(items, lambda it: [it["closeness_bits"], it["photo_id"]], cursor, page_size)
     why = _Why(conn, photo_id, taken, my_day, window_s, threshold)

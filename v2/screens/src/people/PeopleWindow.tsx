@@ -25,7 +25,7 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
 
   const add = async () => {
     if (!newName.trim()) {
-      notify("Type the person's name first.");
+      notify("Type the owner's name first.");
       return;
     }
     try {
@@ -34,14 +34,14 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
       await reload();
       notify(`${p.name} is added. Choose them as the owner of an import source, or in Whose photos.`, "done");
     } catch (e) {
-      fail(e, "Adding a person");
+      fail(e, "Adding an owner");
     }
   };
 
   const rename = async (p: Person) => {
     if (!renaming) return;
     if (!renaming.name.trim()) {
-      notify("A person needs a name.");
+      notify("An owner needs a name.");
       return;
     }
     try {
@@ -102,12 +102,12 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
   const others = removing ? people.filter((x) => x.person_id !== removing.person.person_id && !x.is_operator) : [];
 
   return (
-    <Modal title="Settings › People" onClose={onClose} className="people-window" back overTop backLabel={fromSettings ? "Back to Settings" : undefined}>
+    <Modal title="Settings › Owners" onClose={onClose} className="people-window" back overTop backLabel={fromSettings ? "Back to Settings" : undefined}>
       <p className="muted small">
         Whose photos the archive keeps. Each import source has an owner, and its photos are theirs from the moment they are filed. A later version lets
-        each person sign in and see their own photos or shared albums.
+        each owner sign in and see their own photos or shared albums.
       </p>
-      <ul className="people-list" aria-label="People">
+      <ul className="people-list" aria-label="Owners">
         {people.map((p) => (
           <li key={p.person_id} className="people-row">
             {renaming?.id === p.person_id ? (
@@ -200,7 +200,7 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
         <input
           className="input"
           placeholder="Name, such as Anna"
-          aria-label="New person's name"
+          aria-label="New owner's name"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           onKeyDown={(e) => {
@@ -209,7 +209,7 @@ export function PeopleWindow({ onClose }: { onClose: () => void }) {
           }}
         />
         <button className="btn" onClick={() => void add()}>
-          Add person
+          Add owner
         </button>
       </div>
     </Modal>

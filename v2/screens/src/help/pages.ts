@@ -24,7 +24,7 @@ import largeView from "./pages/large-view.md?raw";
 import map from "./pages/map.md?raw";
 import migration from "./pages/migration.md?raw";
 import needsReview from "./pages/needs-review.md?raw";
-import people from "./pages/people.md?raw";
+import owners from "./pages/owners.md?raw";
 import photoReview from "./pages/photo-review.md?raw";
 import settings from "./pages/settings.md?raw";
 import utilities from "./pages/utilities.md?raw";
@@ -53,7 +53,7 @@ const keysText = [
 export const PAGES: HelpPage[] = [
   { id: "getting-started", title: "Getting started", topic: "Getting started", text: gettingStarted, related: ["copy-or-move", "archive-disks", "photo-review"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "migration", title: "Moving from PyPhotoOrganizer 2.x", topic: "Getting started", text: migration, related: ["getting-started", "where-kept"], opens: { label: "Open Move over from PyPhotoOrganizer 2.x", command: "file.migrate" } },
-  { id: "settings", title: "Settings", topic: "Getting started", text: settings, related: ["archive-disks", "people"], opens: { label: "Open the Settings window", command: "file.settings" } },
+  { id: "settings", title: "Settings", topic: "Getting started", text: settings, related: ["archive-disks", "owners"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "archive-disks", title: "Settings › Archive and disks", topic: "Getting started", text: archiveDisks, related: ["getting-started", "utilities", "deleting"], opens: { label: "Open the Settings window", command: "file.settings" } },
   { id: "importing", title: "Importing", topic: "Importing", text: importing, related: ["copy-or-move", "import-waiting", "import-history"], opens: { label: "Open the Import window", command: "file.import" } },
   { id: "copy-or-move", title: "Copy or Move: your originals", topic: "Importing", text: copyOrMove, related: ["importing", "import-history", "getting-started"], opens: { label: "Open the Import window", command: "file.import" } },
@@ -64,7 +64,7 @@ export const PAGES: HelpPage[] = [
   { id: "large-view", title: "The large view", topic: "Finding photos", text: largeView, related: ["photo-review", "keys"] },
   { id: "finding", title: "Finding and filtering", topic: "Finding photos", text: finding, related: ["photo-review", "albums"], opens: { label: "Open the filter window", command: "filter.window" } },
   { id: "voice-typing", title: "Voice typing: speak instead of type", topic: "Finding photos", text: voiceTyping, related: ["finding", "settings", "keys"], opens: { label: "Open the Settings window", command: "file.settings" } },
-  { id: "people", title: "People and whose photos", topic: "Finding photos", text: people, related: ["importing", "finding"], opens: { label: "Open People", command: "settings.people" } },
+  { id: "owners", title: "Owners: whose photos", topic: "Finding photos", text: owners, related: ["importing", "finding"], opens: { label: "Open Owners", command: "settings.people" } },
   { id: "needs-review", title: "Needs review and dates", topic: "Dates and Needs review", text: needsReview, related: ["import-waiting", "copies"], opens: { label: "Open Needs review", command: "actions.needs-review" } },
   { id: "copies", title: "Copies, duplicates and similar shots", topic: "Copies and similar photos", text: copies, related: ["compare", "import-waiting", "deleting"], opens: { label: "Open Duplicates", command: "actions.duplicates" } },
   { id: "compare", title: "Compare side by side", topic: "Copies and similar photos", text: compare, related: ["copies", "deleting"] },

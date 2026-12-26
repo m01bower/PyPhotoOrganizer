@@ -30,7 +30,7 @@ import { chooseFolder, confirmFolder, hasFolderPicker, type Chosen } from "../co
 import { ENDED } from "../import/engine";
 import { BACKUP_FOLDER_OPTIONS } from "./BackupWhere";
 import { useNotices } from "../state/notices";
-import { Page, Radios, Row, SaveOnBlur, Section, SwitchLine } from "./parts";
+import { offerSettingUndo, Page, plainValue, Radios, Row, SaveOnBlur, Section, SwitchLine, type SettingUndo } from "./parts";
 import { BACKUP_POLL_MS, bytesWords, dayWords, durationWords } from "./backupWords";
 import { RestorePicker } from "./RestorePicker";
 import { BackupWhereWindow } from "./BackupWhere";
@@ -113,6 +113,13 @@ const LIMITS: Record<Exclude<keyof BackupSettingsChanges, "automatic" | "speed">
   deleted_grace_days: [1, 3650, "Days deleted photos stay"],
   full_check_days: [1, 365, "Days between whole-backup checks"],
   remind_after_days: [1, 365, "Days before the reminder"],
+};
+
+/** Backup settings in the app's undo history (CC-102): "Hours between backups 12 → 24". */
+const BACKUP_UNDO: SettingUndo<BackupSettings> = {
+  name: (k) => (k === "automatic" ? "Back up whenever the folder can be reached" : k === "speed" ? "Backup speed" : LIMITS[k as keyof typeof LIMITS]?.[2]),
+  words: (k, v) => (k in LIMITS ? String(v) : plainValue(v)),
+  restore: (old) => call("backup/set_backup_settings", { changes: old as BackupSettingsChanges }),
 };
 
 export function BackupPage() {
@@ -200,7 +207,12 @@ export function BackupPage() {
       }
     }
     try {
-      setSettings(await call("backup/set_backup_settings", { changes }));
+      const after = await call("backup/set_backup_settings", { changes });
+      if (settings) offerSettingUndo(notify, BACKUP_UNDO, settings, after, (v) => {
+        setSettings(v);
+        void load();
+      });
+      setSettings(after);
       void load();
     } catch (e) {
       fail(e, "Saving the backup setting");
@@ -228,8 +240,21 @@ export function BackupPage() {
     if (status.state === "running")
       return notify("A backup, check or restore is running now; its progress is shown at the top. Back up now again when it has finished.", "warn");
     if (status.state === "refused") return notify("Backups into this folder are stopped; the red box says why and what to do.", "warn");
-    if (status.state === "unreachable")
-      return notify("The backup folder cannot be reached now. Connect to your home network (or the VPN), then click Back up now again.", "warn");
+    if (status.state === "unreachable") {
+      // Asked again first (CC-102): the engine opens a drive of this computer that is not open yet, then looks again.
+      let fresh: BackupStatus;
+      try {
+        fresh = await call("backup/get_backup_status", {});
+        setStatus(fresh);
+      } catch (e) {
+        return fail(e, "Looking for the backup folder");
+      }
+      if (fresh.state === "unreachable")
+        return notify(driveWords(fresh) ?? "The backup folder cannot be reached now. Connect to your home network (or the VPN), then click Back up now again.", "warn");
+      if (fresh.state !== "ok" && fresh.state !== "never_run" && fresh.state !== "problem") return void load();
+      await startNow(!fresh.first_backup_done);
+      return;
+    }
     if (estimate && typeof estimate === "object" && !estimate.fits)
       notify("The backup folder looks too small; the backup starts anyway and stops cleanly if it fills up.", "warn");
     await startNow(!status.first_backup_done);
@@ -442,8 +467,14 @@ export function BackupPage() {
 const NOTE =
   "A copy of the whole library, the database and every photo file, in one folder on your home server or a disk. It only goes one way: from this computer to the backup. Every file is read back and checked, and older backups are kept, so a mistake can always be undone.";
 
+/** The engine's words for a backup folder on a drive of this computer that is not open yet (CC-102). */
+export function driveWords(status: Pick<BackupStatus, "state" | "words">): string | null {
+  if (status.state !== "unreachable" || !status.words.startsWith("The drive '")) return null;
+  return status.words.replace(/ (Last backup|No backup yet)[^]*$/, "");
+}
+
 function StatusBox({ status, job, onBackUp }: { status: BackupStatus; job: JobStatus | null; onBackUp: () => void }) {
-  const look = STATE_LOOK[status.state];
+  const look = driveWords(status) ? { ...STATE_LOOK.unreachable, title: "The backup drive is not open yet" } : STATE_LOOK[status.state];
   const total = job?.progress_total ?? null;
   const pct = total ? Math.min(100, Math.round(((job?.progress_done ?? 0) / total) * 100)) : null;
   return (

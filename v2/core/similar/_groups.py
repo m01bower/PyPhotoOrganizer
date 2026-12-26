@@ -3,6 +3,7 @@ import with review on, through core.copies, or the Find similar photos job). Sam
 duplicate groups share the table (D-18) and are never shown here."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from core.contracts.context import RequestContext
@@ -26,7 +27,8 @@ def _shape(r: Any) -> dict[str, Any]:
             "first_taken": r["first_taken"]}
 
 
-def list_groups(status: str | None, photo_id: PhotoId | None, cursor: str | None, page_size: int | None) -> Page:  # type: ignore[type-arg]
+def list_groups(status: str | None, photo_id: PhotoId | None, cursor: str | None, page_size: int | None,
+                keep: Callable[[list[int]], set[int]] | None = None) -> Page:  # type: ignore[type-arg]
     if status is not None and status not in STATUSES:
         raise invalid("status", "must be open, settled or kept_all")
     sql, params = _SQL, []
@@ -37,6 +39,13 @@ def list_groups(status: str | None, photo_id: PhotoId | None, cursor: str | None
         sql += "AND g.id IN (SELECT group_id FROM SimilarGroupMembers WHERE photo_id = ?) "
         params.append(photo_id)
     rows = [_shape(r) for r in runtime.db().query(sql + "GROUP BY g.id", params)]
+    if keep is not None and rows:
+        # The filter bar (CC-102): a stack stays when one of its photos still in the archive matches.
+        members: dict[int, list[int]] = {}
+        for gid, pid in runtime.db().query(f"SELECT m.group_id, m.photo_id FROM SimilarGroupMembers m WHERE NOT ({_VAULTED})"):
+            members.setdefault(gid, []).append(pid)
+        found = keep([pid for r in rows for pid in members.get(r["group_id"], [])])
+        rows = [r for r in rows if any(pid in found for pid in members.get(r["group_id"], []))]
 
     def key(g: dict[str, Any]) -> list[Any]:
         return [g["first_taken"] or "9999", g["group_id"]]

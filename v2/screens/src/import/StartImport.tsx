@@ -555,7 +555,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                           value={s.owner_id}
                           onChange={(e) => (e.target.value === "new" ? setNewOwnerFor(s.root_id) : void setOwner(s, Number(e.target.value)))}
                         >
-                          {(people.some((p) => p.person_id === s.owner_id) ? people : [...people, { person_id: s.owner_id, name: `Person ${s.owner_id}` }]).map((p) => (
+                          {(people.some((p) => p.person_id === s.owner_id) ? people : [...people, { person_id: s.owner_id, name: `Owner ${s.owner_id}` }]).map((p) => (
                             <option key={p.person_id} value={p.person_id}>
                               {p.name}
                             </option>

@@ -23,7 +23,7 @@ export async function loadPeople(): Promise<Person[]> {
 
 /** A person's name, as last loaded; "Me" stays the operator's own name until renamed. */
 export function personName(id: number): string {
-  return known.find((p) => p.person_id === id)?.name ?? `Person ${id}`;
+  return known.find((p) => p.person_id === id)?.name ?? `Owner ${id}`;
 }
 
 /** The people, loaded once per screen and refreshed whenever any screen reloads them. */

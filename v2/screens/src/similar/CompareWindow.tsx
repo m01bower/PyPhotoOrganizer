@@ -22,6 +22,10 @@
  * CC-046: a stack already decided opens again on the photos kept ("You kept these"), and a change of
  * mind is applied the same way. Compare on a selection (photoIds) shows any photos, in a stack or
  * not; nothing is merged there, and Apply moves the ones marked to delete to the delete vault.
+ *
+ * CC-102: compare on a selection has "Stack these" (the photos into one similar stack). Opened from Look-alikes'
+ * ticks (askStack), leaving without stacking or applying asks on screen: "Stack these N photos?" Stack, or Leave
+ * them apart.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { call, photoImage } from "../api/client";
@@ -57,6 +61,7 @@ import "./similar.css";
 import { useFitOnScreen } from "../components/useFitOnScreen";
 import { windowOver } from "../state/keyScope";
 import { CloseButton } from "../components/CloseButton";
+import { stackThese } from "./stacks";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 
@@ -77,6 +82,8 @@ interface Props {
    * how to undo it, or null when the caller offers its own Undo. Default: the Delete flow.
    */
   onDeleteAll?: (photos: PhotoSummary[]) => Promise<(() => Promise<void>) | null>;
+  /** Opened from Look-alikes' ticks (CC-102): leaving without stacking or applying asks "Stack these N photos?". */
+  askStack?: boolean;
 }
 
 /**
@@ -109,7 +116,7 @@ function xOffWords(n: number): string {
   return n ? `; the Red X is off ${n} photo${n === 1 ? "" : "s"}` : "";
 }
 
-export function CompareWindow({ kind = "similar_group", targetId, photoIds, settled = false, subtitle, onClose, onFinished, onOpenLarge, onDeleteAll }: Props) {
+export function CompareWindow({ kind = "similar_group", targetId, photoIds, settled = false, subtitle, onClose, onFinished, onOpenLarge, onDeleteAll, askStack = false }: Props) {
   const selection = photoIds !== undefined;
   const photoKey = photoIds?.join(",") ?? "";
   const { notify, fail } = useNotices();
@@ -119,6 +126,9 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   /** The marks compare opened with (each Red X marked to delete): what "changed" is measured against. */
   const [start, setStart] = useState<Record<number, Decision>>({});
   const [leaving, setLeaving] = useState(false);
+  /** Stack these was done here (CC-102), and the ask on leaving is showing. */
+  const [stacked, setStacked] = useState(false);
+  const [askingStack, setAskingStack] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const history = useRef<Record<number, Decision>[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -387,11 +397,31 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
     }
   }, [kept, counts, off, confirmAll, deleteAll, finishSelection, selection, preview, busy, kind, targetId, choices, linkAsEdit, keptLetters, notify, fail, onFinished, onClose]);
 
+  /** Stack these (CC-102): the selection's photos into one similar stack. */
+  const stackHere = useCallback(async () => {
+    const ids = photoKey ? photoKey.split(",").map(Number) : [];
+    const made = await stackThese(ids, notify, fail);
+    if (made !== null) setStacked(true);
+    return made !== null;
+  }, [photoKey, notify, fail]);
+
+  /** Leave without applying: opened from Look-alikes and not stacked, ask first (CC-102). */
+  const closeOrAsk = useCallback(() => {
+    setLeaving(false);
+    if (askStack && selection && !stacked) setAskingStack(true);
+    else onClose();
+  }, [askStack, selection, stacked, onClose]);
+
+  const stackAndLeave = useCallback(() => {
+    setAskingStack(false);
+    void stackHere().then((ok) => ok && onFinished(false));
+  }, [stackHere, onFinished]);
+
   /** Esc or Back: with marks not applied, ask on screen first; else leave at once. */
   const leave = useCallback(() => {
     if (changed) setLeaving(true);
-    else onClose();
-  }, [changed, onClose]);
+    else closeOrAsk();
+  }, [changed, closeOrAsk]);
 
   const applyFromBar = useCallback(() => {
     setLeaving(false);
@@ -426,8 +456,8 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
   );
 
   // Keys: captured so Photo Review's own keys wait while compare is open.
-  const keyState = useRef({ focus, columns, perRow, layout, menu, confirmAll, leaving, decide, finish, undoMark, onClose, leave, applyFromBar, openLarge, pickLayout });
-  keyState.current = { focus, columns, perRow, layout, menu, confirmAll, leaving, decide, finish, undoMark, onClose, leave, applyFromBar, openLarge, pickLayout };
+  const keyState = useRef({ focus, columns, perRow, layout, menu, confirmAll, leaving, decide, finish, undoMark, onClose, leave, applyFromBar, openLarge, pickLayout, askingStack, stackAndLeave, closeOrAsk });
+  keyState.current = { focus, columns, perRow, layout, menu, confirmAll, leaving, decide, finish, undoMark, onClose, leave, applyFromBar, openLarge, pickLayout, askingStack, stackAndLeave, closeOrAsk };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -438,6 +468,13 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       const k = e.key.toLowerCase();
       const last = st.columns.length - 1;
       let handled = true;
+      if (st.askingStack && !ctrl && (e.key === "Escape" || e.key === "Enter")) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === "Enter") st.stackAndLeave();
+        else st.onClose();                     // Esc: leave them apart
+        return;
+      }
       if (ctrl && (e.key === "+" || e.key === "=")) zoomStep(1);
       else if (ctrl && (e.key === "-" || e.key === "_")) zoomStep(-1);
       else if (ctrl && e.key === "0") zoomStep(0);
@@ -446,7 +483,7 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
       else if (ctrl) handled = false;
       else if (e.key === "Escape") {
         if (st.menu) setMenu(null);
-        else if (st.leaving) st.onClose(); // Esc again: leave without changes
+        else if (st.leaving) st.closeOrAsk(); // Esc again: leave without changes
         else if (st.confirmAll) setConfirmAll(false);
         else st.leave();
       } else if (st.leaving && e.key === "Enter") st.applyFromBar();
@@ -523,6 +560,11 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
         <button className={`btn${details ? " on" : ""}`} aria-pressed={details} onClick={() => setDetailsChoice(!details)}>
           <Info size={14} aria-hidden="true" /> Details <span className="kbd">I</span>
         </button>
+        {selection && (
+          <button className="btn compare-stack" onClick={() => (stacked ? notify("These photos are in one stack now.", "info") : void stackHere())}>
+            Stack these
+          </button>
+        )}
         <button className="btn primary compare-apply" title="Apply (Ctrl+Enter)" onClick={() => void finish()}>
           <Check size={18} aria-hidden="true" /> {applyLabel}
         </button>
@@ -741,11 +783,24 @@ export function CompareWindow({ kind = "similar_group", targetId, photoIds, sett
           <button className="btn primary big" onClick={applyFromBar}>
             Apply <span className="kbd">Enter</span>
           </button>
-          <button className="btn big" onClick={onClose}>
+          <button className="btn big" onClick={closeOrAsk}>
             Leave without changes <span className="kbd">Esc</span>
           </button>
           <button className="btn big" onClick={() => setLeaving(false)}>
             Stay
+          </button>
+        </div>
+      )}
+      {askingStack && (
+        <div className="compare-bar leave" role="alertdialog" aria-label="Stack these photos?">
+          <strong>Stack these {columns.length} photos?</strong>
+          <span className="muted">You ticked them in Look-alikes. Stacked, they show as one stack, so you can keep the best.</span>
+          <span className="spacer" />
+          <button className="btn primary big" autoFocus onClick={stackAndLeave}>
+            Stack <span className="kbd">Enter</span>
+          </button>
+          <button className="btn big" onClick={onClose}>
+            Leave them apart <span className="kbd">Esc</span>
           </button>
         </div>
       )}

@@ -26,7 +26,8 @@ export async function waitForJob(jobId: number, every = 500, onTick?: (s: JobSta
 
 /** Failures in a finished job's BatchResult, in plain words. */
 export function jobFailures(s: JobStatus): string[] {
-  const failed = (s.result?.failed as { id: number; reason: string }[] | undefined) ?? [];
+  const raw = s.result?.failed;          // a list as every job writes it; an older job wrote a count
+  const failed = Array.isArray(raw) ? (raw as { id: number; reason: string }[]) : [];
   return [...failed.map((f) => f.reason), ...s.errors.map((e) => e.reason)];
 }
 

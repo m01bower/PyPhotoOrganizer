@@ -12,7 +12,7 @@ import "./people.css";
 import { loadPeople, usePeople } from "./people";
 
 /** The words of the choice at the end of each list of people. */
-export const NEW_PERSON = "New person…";
+export const NEW_PERSON = "New owner…";
 
 function sameName(people: Person[], name: string): Person | undefined {
   const n = name.toLowerCase();
@@ -41,7 +41,7 @@ export function NewPersonField({ onAdded, onCancel }: { onAdded: (p: Person) => 
 
   const add = async () => {
     const clean = name.trim();
-    if (!clean) return say("Type the person's name first.");
+    if (!clean) return say("Type the owner's name first.");
     const known = sameName(people, clean);
     if (known) return say(`${known.name} is already on the list.`, known);
     try {
@@ -59,13 +59,13 @@ export function NewPersonField({ onAdded, onCancel }: { onAdded: (p: Person) => 
   };
 
   return (
-    <div className="new-person" role="group" aria-label="New person">
+    <div className="new-person" role="group" aria-label="New owner">
       <div className="row-gap">
         <input
           className="input"
           autoFocus
           placeholder="Name, such as Anna"
-          aria-label="New person's name"
+          aria-label="New owner's name"
           value={name}
           onChange={(e) => {
             setName(e.target.value);

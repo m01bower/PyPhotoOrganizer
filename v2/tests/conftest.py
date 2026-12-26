@@ -25,6 +25,7 @@ from core.shared import fakes, runtime  # noqa: E402
 def _machine_id(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPHOTO_MACHINE_ID_FILE", str(tmp_path / "machine_id"))
     monkeypatch.setenv("PYPHOTO_THUMB_CACHE", str(tmp_path / "thumbnails"))   # never the operator's cache
+    monkeypatch.setenv("PYPHOTO_NO_AUTOMOUNT", "1")   # never opens a real drive (core/shared/automount.py, CC-102)
 
 
 @pytest.fixture

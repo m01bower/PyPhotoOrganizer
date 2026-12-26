@@ -187,13 +187,22 @@ describe("Ctrl+Z", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("leaves the key to Settings, Help and the keys window", async () => {
-    show(<div className="st-window" />);
+  it("leaves the key to Help and the keys window", async () => {
+    show(<div className="hp-window" />);
     const run = vi.fn();
     say("Stars cleared: 1 photo", "done", { label: "Undo", run });
     ctrlZ();
     await flush();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("in Settings takes back a change made there (CC-102)", async () => {
+    show(<div className="st-window" />);
+    const run = vi.fn();
+    say("Spot check: now one in 50 (was one in 20).", "done", { label: "Undo", run });
+    ctrlZ();
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("reaches past a window that keeps every other key from the grid (Needs review, Duplicates)", async () => {

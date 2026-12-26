@@ -151,6 +151,25 @@ class VersionCopy(TypedDict):
     folder: str                    # where the copies are: beside the database
 
 
+class AboutDisk(TypedDict):
+    """One of the library's folders for Help › About (CC-102)."""
+    name: str
+    kind: RootKind
+    location: str | None           # where it is on this computer; None: this computer does not know yet
+    there: bool                    # the folder can be opened now
+
+
+class AboutInfo(TypedDict):
+    """Help › About PyPhotoOrganizer (CC-102): what to give when reporting a problem; no photo data."""
+    version: str                   # the app's version, e.g. 3.0.0-rc.1
+    build_date: str | None         # YYYY-MM-DD the app was built; None: run from source
+    database: str                  # the library's database file
+    disks: list[AboutDisk]         # archive, video, revisions, delete vault and backup folders, in fill order
+    settings_folder: str           # this computer's settings folder for the app
+    log_folder: str | None         # where the app's log is (given by the desktop app)
+    system: str                    # e.g. "Linux 6.17.0; Python 3.12.3"
+
+
 class DatabaseCheck(TypedDict):
     """A folder chosen for the database, looked at without changing anything (CC-059)."""
     folder: str
@@ -366,6 +385,19 @@ def get_version_copy(ctx: RequestContext) -> VersionCopy:
     from core.shared import runtime
     db = runtime.db()
     return {"problem": db.version_copy_problem, "folder": str(db.path.parent)}
+
+
+@contract
+def get_about(ctx: RequestContext) -> AboutInfo:
+    """Help › About PyPhotoOrganizer (CC-102): the version, build date and where the library is.
+
+    Why: the owner reports problems; the Copy details button copies this as plain text. Nothing about the photos.
+    Outcome: the version and build date the desktop app gave the engine (else the engine package's own), the
+    database file, each archive, video, revisions, delete vault and backup folder with where it is on this
+    computer and whether it can be opened now, the settings and log folders and the system.
+    """
+    from core.storage import _about
+    return _about.about()  # type: ignore[return-value]
 
 
 @contract

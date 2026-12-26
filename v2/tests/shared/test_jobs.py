@@ -121,3 +121,23 @@ def test_jobs_service_lists_with_paging(impl, ctx):
     assert [j["job_id"] for j in page["items"]] == ids[::-1][:3] and page["next_cursor"]
     rest = jobs_service.list_jobs(ctx, cursor=page["next_cursor"], page_size=3)
     assert [j["job_id"] for j in rest["items"]] == ids[::-1][3:] and rest["next_cursor"] == ""
+
+
+def test_list_jobs_reads_a_result_that_stored_a_count(impl, ctx, db):
+    """26 Dec 2026: the date recheck job stored "failed": 0 and every jobs/list_jobs call failed with
+    "'int' object is not iterable"; the job list (and the import's progress) never showed."""
+    runtime.jobs().register("test", lambda h: {"sent_to_review": 1, "kept": 2, "failed": 0, "errors": 3})
+    jid = runtime.jobs().submit(ctx, "test", {})
+    assert runtime.jobs().wait(jid) == "succeeded"
+    page = jobs_service.list_jobs(ctx, page_size=10)
+    job = next(j for j in page["items"] if j["job_id"] == jid)
+    assert job["errors"] == [] and job["result"]["failed"] == 0
+    assert runtime.jobs().get_job(ctx, jid)["errors"] == []
+
+
+def test_list_jobs_keeps_listed_failures(impl, ctx):
+    fail = {"id": 7, "code": "NOT_FOUND", "reason": "gone"}
+    runtime.jobs().register("test", lambda h: {"changed": 0, "failed": [fail, 5]})
+    jid = runtime.jobs().submit(ctx, "test", {})
+    runtime.jobs().wait(jid)
+    assert runtime.jobs().get_job(ctx, jid)["errors"] == [fail]

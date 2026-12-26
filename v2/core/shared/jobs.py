@@ -423,11 +423,19 @@ class JobRunner:
                 self._unfinished.pop(job_id, None)
 
 
+def _failure_list(value: Any) -> list[Failure]:
+    """A job result's "errors"/"failed": a list of Failure as every job writes it. A count (an older job wrote
+    "failed": 0) or anything else gives no failures, never an error for the whole job list."""
+    if not isinstance(value, list):
+        return []
+    return [f for f in value if isinstance(f, dict)]
+
+
 def _status(row: Any) -> JobStatus:
     result = json.loads(row["result"]) if row["result"] else None
     errors: list[Failure] = []
     if isinstance(result, dict):
-        errors = list(result.get("errors", [])) + list(result.get("failed", []))
+        errors = _failure_list(result.get("errors")) + _failure_list(result.get("failed"))
     return {
         "job_id": row["id"], "type": row["type"], "state": row["state"],
         "progress_done": row["progress_done"], "progress_total": row["progress_total"],

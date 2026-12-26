@@ -44,3 +44,10 @@
 .hp-cards .hp-card { flex: 1 1 0; min-width: 200px; }
 .hp-page-link.on { font-weight: 600; }
 .hp-card .link { text-decoration: none; color: var(--accent); }
+/* Help › About PyPhotoOrganizer (CC-102): at the top of the contents. */
+.hp-about-link { font-weight: 600; color: var(--text); margin: 6px 0 4px; }
+.hp-about-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 16px; }
+.hp-about-list dt { color: var(--text-2); }
+.hp-about-list dd { margin: 0; }
+.hp-path { overflow-wrap: anywhere; font-family: var(--mono, monospace); font-size: 0.95em; }
+@media (max-width: 560px) { .hp-about-list { grid-template-columns: 1fr; } }

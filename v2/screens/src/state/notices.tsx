@@ -48,6 +48,11 @@ export interface NotifyOptions {
   attention?: boolean;
   /** The change has no undo, and why, as the end of "... cannot be undone: ". Undo then says this and changes nothing. */
   final?: string;
+  /** Ctrl+Z asks before taking this change back, naming it (settings changes, CC-102). */
+  askFirst?: boolean;
+  /** The undo history's name for the change when it differs from the message: "Shots taken within 20 minutes → 10
+   * minutes" (what Undo will do), where the message said "Shots taken within: now 20 minutes (was 10 minutes)." */
+  undoText?: string;
 }
 
 /** The status line: about 4 s. */
@@ -63,6 +68,16 @@ export function noticeTime(n: Pick<Notice, "tone" | "action">): number | null {
  * was about the change made, not about taking it back. */
 function changeWords(text: string): string {
   return text.replace(/\.(\s[^]*)?$/, "");
+}
+
+/** The Settings window: Ctrl+Z there takes back its own changes, asking first (CC-102). */
+const SETTINGS_WINDOW = ".st-window";
+
+/** Typing in a text box keeps Ctrl+Z for the box; a switch, radio button or slider does not. */
+function typingText(target: EventTarget | null): boolean {
+  if (!isTyping(target)) return false;
+  const el = target as HTMLInputElement;
+  return !(el.tagName === "INPUT" && ["radio", "checkbox", "range", "button", "submit"].includes(el.type));
 }
 
 /** What the Undo button says when there is nothing to take back. */
@@ -157,7 +172,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   const notify = useCallback(
     (text: string, tone: Tone = "info", action?: Notice["action"], options?: NotifyOptions) => {
       const undoable = action?.label === "Undo";
-      if (undoable) history.push(text, action.run, options?.key, openWindows());
+      if (undoable) history.push(options?.undoText ?? text, action.run, options?.key, openWindows(), options?.askFirst);
       const why = options?.final;
       if (!undoable && why) {
         history.push(text, () => { throw new NoUndo(why); }, options?.key, openWindows());
@@ -218,7 +233,9 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "z") return;
-      if (isTyping(e.target) || keepsOwnKeys(e) || topWindowOpen() || ownsUndo()) return;
+      // Settings (CC-102) takes the key for its own changes; Help and the keys window still leave it alone.
+      const inSettings = frontWindow()?.matches(SETTINGS_WINDOW) ?? false;
+      if (typingText(e.target) || keepsOwnKeys(e) || (topWindowOpen() && !inSettings) || ownsUndo()) return;
       e.preventDefault();
       e.stopPropagation();
       if (menuOpen()) return; // an open menu has the keyboard: the photos behind it stay as they are
@@ -231,7 +248,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
           notifyRef.current(newest ? notHere(changeWords(newest.text)) : "There is nothing to undo in this window.", "info");
           return;
         }
-        if (askBeforeUndo > 0 && newest) {
+        if (newest && (askBeforeUndo > 0 || newest.askFirst)) {
           setAsking(changeWords(newest.text));
           return;
         }

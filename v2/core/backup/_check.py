@@ -20,6 +20,7 @@ from typing import Any
 from core.backup import _identity, _layout, _run, _scan
 from core.backup._lock import Lock
 from core.backup._safe import RateLimit, TargetError, hash_local, put_bytes, target_error
+from core.shared import automount
 from core.backup._target import Candidate, Target
 from core.db.connection import utc_now
 
@@ -34,6 +35,7 @@ def _check(env: _run.Env, result: dict[str, Any]) -> str:
     folder = env.settings.get("folder")
     if not folder:
         return "unreachable"
+    automount.ensure(str(folder))      # a labelled drive not open yet is opened first (CC-102)
     chosen = Path(folder)
     try:
         if not stat_mod.S_ISDIR(env.fs.stat(chosen).st_mode):

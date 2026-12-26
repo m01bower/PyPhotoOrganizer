@@ -10,6 +10,7 @@ import type { ImportSettings, ImportSpeed, PhotoFilterChanges, PhotoFilterSettin
 import { listWords, parseList, Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
 import { HowAlikeSlider } from "../similar/HowAlike";
 import "../similar/similar.css";
+import { IMPORT_UNDO, PHOTO_FILTER_UNDO, SIMILAR_UNDO, SPOT_UNDO } from "./settingUndo";
 
 const SPEEDS: [ImportSpeed, string][] = [
   ["background", "In the background (slow, the computer stays quick)"],
@@ -18,10 +19,10 @@ const SPEEDS: [ImportSpeed, string][] = [
 ];
 
 export function ImportPage() {
-  const imp = useSetting<ImportSettings>(() => call("imports/get_import_settings", {}), "Reading the import settings");
-  const filter = useSetting<PhotoFilterSettings>(() => call("copies/get_photo_filter_settings", {}), "Reading the photo filter");
-  const similar = useSetting<SimilarSettings>(() => call("similar/get_similar_settings", {}), "Reading the similar-photo settings");
-  const spot = useSetting<number>(() => call("review/get_spot_check_rate", {}), "Reading the spot check");
+  const imp = useSetting<ImportSettings>(() => call("imports/get_import_settings", {}), "Reading the import settings", IMPORT_UNDO);
+  const filter = useSetting<PhotoFilterSettings>(() => call("copies/get_photo_filter_settings", {}), "Reading the photo filter", PHOTO_FILTER_UNDO);
+  const similar = useSetting<SimilarSettings>(() => call("similar/get_similar_settings", {}), "Reading the similar-photo settings", SIMILAR_UNDO);
+  const spot = useSetting<number>(() => call("review/get_spot_check_rate", {}), "Reading the spot check", SPOT_UNDO);
   const s = imp.value;
   const setList = (key: keyof ImportSettings, fn: "imports/set_file_endings" | "imports/set_sidecar_extensions" | "imports/set_skipped_folder_names", text: string) =>
     void imp.save(async () => {

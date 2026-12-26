@@ -62,15 +62,79 @@ export function Radios<T extends string | number>({ name, value, options, onPick
   );
 }
 
+/**
+ * How a setting's change is put in the app's undo history (CC-102, owner 26 Dec 2026: Ctrl+Z skipped a change of
+ * "Shots taken within" and took back the change before it). The hook compares the value before and after each
+ * save; each part that changed and has a name here becomes one Undo step: "Shots taken within 20 minutes → 10
+ * minutes", asked first wherever Ctrl+Z is pressed. restore sends the old values back.
+ */
+export interface SettingUndo<T> {
+  /** The part's name as the page shows it; a part with no name is not described (and not undone alone). For a
+   * value that is not an object, the key is "". */
+  name: (key: string) => string | undefined;
+  /** A value in words: "10 minutes", "on". */
+  words?: (key: string, value: unknown) => string;
+  /** Send these old values back; resolves to the setting as it is then. */
+  restore: (old: Partial<T> | T, keys: string[]) => Promise<T>;
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The parts of a setting that changed, by key ("" for a plain value). */
+export function changedParts(before: unknown, after: unknown): string[] {
+  if (isObject(before) && isObject(after)) {
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [""];
+}
+
+/** The standard words for a value: on/off, lists joined, numbers as they are. */
+export function plainValue(v: unknown): string {
+  if (v === true) return "on";
+  if (v === false) return "off";
+  if (v === null || v === undefined || v === "") return "none";
+  if (Array.isArray(v)) return v.length ? v.join(", ") : "none";
+  return String(v);
+}
+
+type Notify = ReturnType<typeof useNotices>["notify"];
+
+/** Say a setting's change and put it in the undo history, when a named part of it changed (CC-102). `kept` gets
+ * the setting as it is after the undo. */
+export function offerSettingUndo<T>(notify: Notify, u: SettingUndo<T>, before: T, after: T, kept: (v: T) => void): boolean {
+  const keys = changedParts(before, after).filter((k) => u.name(k));
+  if (!keys.length) return false;
+  const say = (k: string, v: unknown) => (u.words ? u.words(k, v) : plainValue(v));
+  const part = (k: string) => (k === "" ? before : (before as Record<string, unknown>)[k]);
+  const now = (k: string) => (k === "" ? after : (after as Record<string, unknown>)[k]);
+  const changeText = keys.map((k) => `${u.name(k)}: now ${say(k, now(k))} (was ${say(k, part(k))})`).join("; ");
+  const undoText = keys.map((k) => `${u.name(k)} ${say(k, now(k))} → ${say(k, part(k))}`).join("; ");
+  const old = keys[0] === "" ? before : (Object.fromEntries(keys.map((k) => [k, part(k)])) as Partial<T>);
+  notify(`${changeText}.`, "done", {
+    label: "Undo",
+    run: async () => {
+      kept(await u.restore(old, keys));
+      return `${keys.map((k) => `${u.name(k)} is back to ${say(k, part(k))}`).join("; ")}.`;
+    },
+  }, { askFirst: true, undoText });
+  return true;
+}
+
 /** Read a value from the engine, and again when a setting changes anywhere; `save` sends a change and keeps the
- * answer. Errors are told in plain words. */
-export function useSetting<T>(load: () => Promise<T>, what: string): {
+ * answer. Errors are told in plain words. With `undo`, each change is a step in the app's undo history (CC-102). */
+export function useSetting<T>(load: () => Promise<T>, what: string, undo?: SettingUndo<T>): {
   value: T | null;
   save: (send: () => Promise<T>, doing?: string) => Promise<boolean>;
   reload: () => void;
 } {
-  const { fail } = useNotices();
+  const { fail, notify } = useNotices();
   const [value, setValue] = useState<T | null>(null);
+  const current = useRef<T | null>(null);
+  current.current = value;
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
   /** Counts the saves: what was read before one was sent is older than its answer. */
   const saves = useRef(0);
   const reload = useCallback(() => {
@@ -82,19 +146,33 @@ export function useSetting<T>(load: () => Promise<T>, what: string): {
   }, [fail, what]);
   const version = useLibraryVersion("settings");
   useEffect(reload, [reload, version]);
+  const keep = useCallback((v: T) => {
+    current.current = v;
+    setValue(v);
+  }, []);
   const save = useCallback(
     async (send: () => Promise<T>, doing = "Saving the setting") => {
+      const before = current.current;
       saves.current++;
       try {
-        setValue(await send());
+        const after = await send();
+        keep(after);
         saves.current++;
+        const u = undoRef.current;
+        if (u && before !== null) {
+          offerSettingUndo(notify, u, before, after, (v) => {
+            saves.current++;
+            keep(v);
+            saves.current++;
+          });
+        }
         return true;
       } catch (e) {
         fail(e, doing);
         return false;
       }
     },
-    [fail],
+    [fail, notify, keep],
   );
   return { value, save, reload };
 }

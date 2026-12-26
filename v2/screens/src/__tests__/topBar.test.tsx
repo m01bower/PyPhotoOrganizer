@@ -229,12 +229,12 @@ const REACH: Record<string, [() => unknown, () => Promise<unknown>, ((e: FakeEng
     () => screen.findByRole("dialog", { name: "Checked-out photos" }),
   ],
   "Settings › (each page)": [() => fireEvent.click(within(tools()).getByRole("button", { name: "Settings" })), () => screen.findByRole("navigation", { name: "Settings pages" })],
-  "Settings › People…": [
+  "Settings › Owners…": [
     async () => {
       fireEvent.click(within(tools()).getByRole("button", { name: "Settings" }));
-      fireEvent.click(await screen.findByRole("button", { name: "People…" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Owners…" }));
     },
-    () => screen.findByRole("dialog", { name: /People/ }),
+    () => screen.findByRole("dialog", { name: /Owners/ }),
   ],
   "Help › Help": [() => fireEvent.click(within(tools()).getByRole("button", { name: "Help" })), () => screen.findByRole("dialog", { name: "Help" })],
   "Help › Keyboard shortcuts": [() => key("?"), () => screen.findByRole("dialog", { name: "Keyboard shortcuts" })],

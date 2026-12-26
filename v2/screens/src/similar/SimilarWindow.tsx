@@ -8,13 +8,19 @@
  * It opens in Photo Review's own layout, as Needs review and Duplicates do (ReviewPane's frame): the
  * sidebar stays on the left, "Similar photos" sits where the tabs are, the stacks take the middle and
  * the chosen stack takes the details column. Back to photos, × and Esc go back to the photos.
+ *
+ * The filter bar (CC-102, owner 26 Dec 2026: every photo window has it) narrows both tabs by date, folder, owner,
+ * camera or any rule: the stacks with at least one photo it finds, and the look-alikes it finds.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { photoStore } from "../state/photoStore";
 import { call } from "../api/client";
 import { Thumb } from "../components/Thumb";
 import { plainDate } from "../api/filters";
-import type { GroupStatus, PhotoSummary, SimilarFacts, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
+import type { Filter, GroupStatus, PhotoSummary, SimilarFacts, SimilarGroup, SimilarGroupDetail, SimilarPhoto } from "../api/types";
+import { FilterBar } from "../components/FilterBar";
+import { FilterWindow } from "../components/FilterWindow";
+import { isEmptyFilter } from "../api/filters";
 import { Images } from "lucide-react";
 import { EmptyState, runMenu, useLibraryCount } from "../review/EmptyState";
 import { useNotices } from "../state/notices";
@@ -56,6 +62,9 @@ function Facts({ photo, facts = NO_FACTS, bits, lead }: { photo: PhotoSummary; f
 
 export function SimilarWindow({ photoId, start = "stacks", onCompare, onCompareIds, onOpenLarge, onClose, refreshToken = 0 }: Props) {
   const [tab, setTab] = useState(start);
+  const [filter, setFilter] = useState<Filter | null>(null);
+  const [filterWindow, setFilterWindow] = useState(false);
+  const used = isEmptyFilter(filter) ? null : filter;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (windowOver(".similar-pane")) return;
@@ -88,18 +97,34 @@ export function SimilarWindow({ photoId, start = "stacks", onCompare, onCompareI
         <span className="spacer" />
         <CloseButton onClose={onClose} className="rv-close" />
       </div>
+      <div className="similar-filter-bar">
+        <FilterBar filter={used} onChange={setFilter} onOpenWindow={() => setFilterWindow(true)} />
+      </div>
       <div className="rv-body similar-body">
         {tab === "stacks" ? (
-          <Stacks seg={seg} onCompare={onCompare} onOpenLarge={onOpenLarge} refreshToken={refreshToken} />
+          <Stacks seg={seg} filter={used} onCompare={onCompare} onOpenLarge={onOpenLarge} refreshToken={refreshToken} />
         ) : (
-          <LookAlikes seg={seg} photoId={photoId} onOpenLarge={onOpenLarge} onCompareIds={onCompareIds} />
+          <LookAlikes seg={seg} filter={used} photoId={photoId} onOpenLarge={onOpenLarge} onCompareIds={onCompareIds} />
         )}
       </div>
+      {filterWindow && (
+        <FilterWindow
+          initial={used}
+          base={null}
+          canSave={false}
+          showWords="Use these rules"
+          onClose={() => setFilterWindow(false)}
+          onShow={(f) => {
+            setFilter(f);
+            setFilterWindow(false);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode; onCompare: (id: number) => void; onOpenLarge: Props["onOpenLarge"]; refreshToken: number }) {
+function Stacks({ seg, filter, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode; filter: Filter | null; onCompare: (id: number) => void; onOpenLarge: Props["onOpenLarge"]; refreshToken: number }) {
   const { fail } = useNotices();
   const [status, setStatus] = useState<GroupStatus>("open");
   const [groups, setGroups] = useState<SimilarGroup[] | null>(null);
@@ -112,7 +137,7 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
   const load = useCallback(
     async (more: string | null) => {
       try {
-        const page = await call("similar/list_similar_groups", { status, cursor: more, page_size: 100 });
+        const page = await call("similar/list_similar_groups", { status, cursor: more, page_size: 100, ...(filter ? { filter } : {}) });
         setGroups((g) => (more ? [...(g ?? []), ...page.items] : page.items));
         setCursor(page.next_cursor);
         setTotal(page.total ?? null);
@@ -121,7 +146,7 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
         fail(e, "Listing the stacks");
       }
     },
-    [status, fail],
+    [status, filter, fail],
   );
 
   const listed = useRef<unknown>(null);
@@ -194,7 +219,11 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
         {groups === null ? (
           <p className="muted">Loading…</p>
         ) : groups.length === 0 ? (
-          <p className="muted small">{status === "open" ? "No stacks to look at." : status === "kept_all" ? "No stack kept whole yet." : "No stack settled yet."}</p>
+          <p className="muted small">
+            {filter
+              ? "No stack here has a photo the filter finds. Take a rule off the filter bar to see more."
+              : status === "open" ? "No stacks to look at." : status === "kept_all" ? "No stack kept whole yet." : "No stack settled yet."}
+          </p>
         ) : (
           <ul className="stack-rows">
             {groups.map((g) => (
@@ -221,7 +250,9 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
         )}
       </section>
       <aside className="rv-panel similar-detail" aria-label="The stack">
-        {groups !== null && groups.length === 0 ? (
+        {groups !== null && groups.length === 0 && filter ? (
+          <p className="muted">Nothing matches the filter.</p>
+        ) : groups !== null && groups.length === 0 ? (
           library === 0 ? (
             <EmptyState
               icon={<Images size={30} strokeWidth={1.6} aria-hidden="true" />}
@@ -295,7 +326,7 @@ function Stacks({ seg, onCompare, onOpenLarge, refreshToken }: { seg: ReactNode;
   );
 }
 
-function LookAlikes({ seg, photoId, onOpenLarge, onCompareIds }: { seg: ReactNode; photoId: number | null; onOpenLarge: Props["onOpenLarge"]; onCompareIds?: Props["onCompareIds"] }) {
+function LookAlikes({ seg, filter, photoId, onOpenLarge, onCompareIds }: { seg: ReactNode; filter: Filter | null; photoId: number | null; onOpenLarge: Props["onOpenLarge"]; onCompareIds?: Props["onCompareIds"] }) {
   const { fail, notify } = useNotices();
   const [scope, setScope] = useState<"time_window" | "whole_library">("whole_library");
   const [found, setFound] = useState<SimilarPhoto[] | null>(null);
@@ -319,7 +350,7 @@ function LookAlikes({ seg, photoId, onOpenLarge, onCompareIds }: { seg: ReactNod
     async (more: string | null) => {
       if (photoId === null) return;
       try {
-        const page = await call("similar/find_similar", { photo_id: photoId, scope, cursor: more, page_size: 100 });
+        const page = await call("similar/find_similar", { photo_id: photoId, scope, cursor: more, page_size: 100, ...(filter ? { filter } : {}) });
         setFound((f) => (more ? [...(f ?? []), ...page.items] : page.items));
         setCursor(page.next_cursor);
       } catch (e) {
@@ -327,7 +358,7 @@ function LookAlikes({ seg, photoId, onOpenLarge, onCompareIds }: { seg: ReactNod
         fail(e, "Finding look-alikes");
       }
     },
-    [photoId, scope, fail],
+    [photoId, scope, filter, fail],
   );
 
   useEffect(() => {
@@ -389,7 +420,11 @@ function LookAlikes({ seg, photoId, onOpenLarge, onCompareIds }: { seg: ReactNod
       {found === null ? (
         <p className="muted">Searching…</p>
       ) : found.length === 0 ? (
+        filter ? (
+          <p className="muted">Nothing the filter finds looks like this photo. Take a rule off the filter bar to see more.</p>
+        ) : (
         <p className="muted">Nothing looks like this photo{scope === "time_window" ? " among the shots taken around it" : ""}. A photo the app has not compared yet finds nothing until Find similar photos has run (Utilities).</p>
+        )
       ) : (
         <>
           <div className="row-gap similar-tick-bar">

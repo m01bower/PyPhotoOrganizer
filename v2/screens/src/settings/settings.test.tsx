@@ -219,11 +219,11 @@ describe("the Import window offers the page", () => {
     win = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(win).getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
     // People… is at the foot of the pages; it opens over Settings, and closing it comes back to Settings
-    fireEvent.click(within(win).getByRole("button", { name: "People…" }));
-    const people = await screen.findByRole("dialog", { name: /People/ });
+    fireEvent.click(within(win).getByRole("button", { name: "Owners…" }));
+    const people = await screen.findByRole("dialog", { name: /Owners/ });
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
     fireEvent.click(within(people).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog", { name: /People/ })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /Owners/ })).toBeNull();
     win = screen.getByRole("dialog", { name: "Settings" });
     fireEvent.click(within(win).getByRole("button", { name: "Close Settings" }));
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();

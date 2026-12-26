@@ -103,3 +103,25 @@ def test_hidden_when_feature_off(impl, ctx):
         with pytest.raises(ServiceError) as e:
             call()
         assert e.value.code is ErrorCode.NOT_AVAILABLE
+
+
+def _only(*ids: int) -> dict:
+    return {"version": 1, "include_in_review": False,
+            "root": {"type": "group", "negate": False,
+                     "items": [{"join": "and", "node": {"type": "rule", "kind": "photo_ids", "photo_ids": list(ids)}}]}}
+
+
+def test_the_filter_bar_narrows_stacks_and_look_alikes(impl, ctx):      # CC-102
+    everything = similar.list_similar_groups(ctx)["items"]
+    burst = similar.list_similar_groups(ctx, photo_id=1)["items"][0]
+    narrowed = similar.list_similar_groups(ctx, filter=_only(3))
+    assert [g["group_id"] for g in narrowed["items"]] == [burst["group_id"]]   # one matching photo keeps the stack
+    assert len(everything) > 1
+    empty = {"version": 1, "include_in_review": False, "root": {"type": "group", "negate": False, "items": []}}
+    assert len(similar.list_similar_groups(ctx, filter=empty)["items"]) == len(everything)
+    assert similar.list_similar_groups(ctx, filter=_only(999_999))["items"] == []
+    found = [s["photo"]["photo_id"] for s in similar.find_similar(ctx, 1, filter=_only(3))["items"]]
+    assert found == [3]                                                    # the photo searched from need not match
+    with pytest.raises(ServiceError) as e:
+        similar.find_similar(ctx, 1, filter={"version": 1, "root": {"type": "rule", "kind": "nonsense"}})
+    assert e.value.code is ErrorCode.INVALID_INPUT

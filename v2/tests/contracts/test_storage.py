@@ -222,3 +222,22 @@ def test_missing_folders_are_found_again_below_one_folder(impl, ctx, tmp_path):
 def test_the_safety_copy_for_a_new_version_says_when_it_failed(impl, ctx):      # CC-091
     said = storage.get_version_copy(ctx)
     assert said["problem"] is None and said["folder"]
+
+
+def test_about_says_version_build_date_and_where_things_are(impl, ctx, monkeypatch):   # CC-102
+    monkeypatch.setenv("PYPHOTO_APP_VERSION", "3.0.0-rc.9")
+    monkeypatch.setenv("PYPHOTO_BUILD_DATE", "2026-12-26T01:02:03Z")
+    monkeypatch.setenv("PYPHOTO_LOG_FOLDER", "/logs/here")
+    a = storage.get_about(ctx)
+    assert a["version"] == "3.0.0-rc.9" and a["build_date"] == "2026-12-26" and a["log_folder"] == "/logs/here"
+    assert a["database"] and a["system"] and a["settings_folder"]
+    kinds = [d["kind"] for d in a["disks"]]
+    assert "archive" in kinds and set(kinds) <= {"archive", "video", "prior_revision", "delete_vault", "backup"}
+    assert kinds == sorted(kinds, key=["archive", "video", "prior_revision", "delete_vault", "backup"].index)
+    for d in a["disks"]:
+        assert d["there"] is False or d["location"]
+    monkeypatch.delenv("PYPHOTO_APP_VERSION")
+    monkeypatch.delenv("PYPHOTO_BUILD_DATE")
+    monkeypatch.delenv("PYPHOTO_LOG_FOLDER")
+    plain = storage.get_about(ctx)
+    assert plain["version"] and plain["build_date"] is None and plain["log_folder"] is None

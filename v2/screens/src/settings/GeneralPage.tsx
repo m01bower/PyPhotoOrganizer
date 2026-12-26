@@ -11,6 +11,7 @@ import { usePeople } from "../people/people";
 import { NAME_TEMPLATES } from "../utilities/panes";
 import { ConverterHelp, converterWords, useVideoConverter } from "../components/VideoConverterHelp";
 import { Radios, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
+import { ARCHIVE_UNDO } from "./settingUndo";
 import { VoiceTypingSection } from "../voice/VoiceSettings";
 
 export const FOLDER_TEMPLATES: [string, string][] = [
@@ -72,7 +73,7 @@ function Choice({ words, example }: { words: string; example: string }) {
 }
 
 export function useArchiveSettings() {
-  const s = useSetting<ArchiveSettings>(() => call("settings/get_archive_settings", {}), "Reading the settings");
+  const s = useSetting<ArchiveSettings>(() => call("settings/get_archive_settings", {}), "Reading the settings", ARCHIVE_UNDO);
   const change = (changes: ArchiveSettingsChange) => s.save(() => call("settings/update_archive_settings", { changes }));
   return { settings: s.value, change };
 }
@@ -150,7 +151,7 @@ export function GeneralPage() {
           <ConverterHelp converter={video.converter} onRecheck={() => void video.recheck()} />
         </Row>
       </Section>
-      <Section title="People" note="Whose photos the archive keeps. Each import source says whose photos it holds, and filters can pick by person.">
+      <Section title="Owners" note="Whose photos the archive keeps. Each import source says whose photos it holds, and filters can pick by owner.">
         <Row label={people.map((p) => p.name).join(", ") || "Loading…"}>
           <button className="btn" onClick={() => setPeopleOpen(true)}>
             Change…

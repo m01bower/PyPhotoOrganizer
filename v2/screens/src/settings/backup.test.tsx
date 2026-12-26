@@ -8,6 +8,7 @@ import { BackupReminder, REMINDER_POLL_MS } from "./BackupReminder";
 import { lineWords } from "./backupWords";
 import { BackupWhereAtStart } from "./BackupWhere";
 import { SettingsWindow } from "./SettingsWindow";
+import { driveWords } from "./BackupPage";
 import { yesThisFolder } from "../test/folderConfirm";
 
 let engine: FakeEngine;
@@ -654,5 +655,14 @@ describe("asked once at start (CC-077)", () => {
     render(<BackupWhereAtStart />);
     await waitFor(() => expect(engine.callsTo("storage/list_storage_roots")).toHaveLength(1));
     expect(screen.queryByRole("dialog", { name: "Where should your backup go?" })).toBeNull();
+  });
+});
+
+describe("a backup folder on a drive that is not open yet (CC-102)", () => {
+  it("shows the engine's words naming the drive, without the last-backup line", () => {
+    expect(driveWords({ state: "unreachable", words: "The drive 'Windows-SSD' is not open yet. Open it in Files, then click Back up now again. Last backup: yesterday." }))
+      .toBe("The drive 'Windows-SSD' is not open yet. Open it in Files, then click Back up now again.");
+    expect(driveWords({ state: "unreachable", words: "The backup folder cannot be reached now. No backup yet." })).toBeNull();
+    expect(driveWords({ state: "ok", words: "The drive 'X' is not open yet." })).toBeNull();
   });
 });

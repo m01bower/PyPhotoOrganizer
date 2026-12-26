@@ -12,7 +12,7 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
 
 - **Copy or Move:** what happens to the files you import from. See [Copy or Move: your originals](#copy-or-move).
 - **Speed:** **Background** uses about a quarter of the computer's cores, **Normal** about half, **Full** every core but one.
-- **Whose photos:** the person the source's photos belong to. See [People and whose photos](#people).
+- **Whose photos:** the owner the source's photos belong to. See [Owners: whose photos](#owners).
 - **Wait for my approval:** that source's photos are kept aside until you approve them. Turn it on once in **Settings › Features**; then tick it for each source you want to look over. See [Waiting for approval](#import-waiting).
 - **Becomes an album:** tick **Make an album from its folders** when the source is a folder tree you use to find things, such as My Homes › Spain, NH, Boston or Xmas › 2025, 2024, 2023. On disk, every photo still goes into the date folders; the tree lives on as an album and as tags.
   - The source becomes one album with its name. Open it on the Albums tab and its folders are there as a tree, just as on your drive: open and close each folder with its arrow, and click a folder to see its photos.
