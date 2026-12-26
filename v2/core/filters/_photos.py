@@ -34,7 +34,7 @@ ISSUE_NAMES = {"no_date": "No date", "partial_date": "Partial date", "dates_disa
                "sidecar_date_from_modified": "Notes-file date from file modified time",
                "unset_clock": "Date/time never set", "impossible_date": "Impossible date", "outlier": "Outlier",
                "metadata_conflict": "Metadata conflict", "underwater_check": "Underwater check",
-               "iphone_edits": "iPhone edits to check"}
+               "iphone_edits": "iPhone edits to check", "small_picture": "Small picture"}
 DATE_SOURCES = frozenset(get_args(DateSource))
 TAKEN_NULL, TAKEN = "taken_null", "taken"
 UNKNOWN_FIRST = (f"(CASE WHEN {q.T} = '{date_unknown.ERA_YEAR}' THEN (CASE {q.DATE_SOURCE} "

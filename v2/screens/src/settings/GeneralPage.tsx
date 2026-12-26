@@ -23,22 +23,33 @@ export const FOLDER_TEMPLATES: [string, string][] = [
 /** What the codes of "Your own pattern" stand for, in plain words with an example (a photo of 4 July 2018). */
 export const OWN_PATTERN_NOTE =
   "Write / between folders. Each word in { } is swapped for part of the photo's date: {YYYY} the year (2018), {MM} the month as a number (07), " +
-  "{DD} the day (04), {month_name} the month's name (July), {month_sname} its short name (Jul), {day_name} the day of the week (Wednesday). " +
-  "For example, {YYYY}/{MM} puts a photo of 4 July 2018 in 2018 / 07.";
+  "{DD} the day (04), {month_name} the month's name (July), {month_sname} its short name (Jul), {day_name} the day of the week (Wednesday), {day_sname} its short name (Wed). " +
+  "For example, {YYYY}/{MM} puts a photo of 4 July 2018 in 2018 / 07. A part the photo's date does not have becomes 00: " +
+  "a photo known only by its year goes in 2018 / 00, and one with no date in 0000 / 00.";
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** The folders a photo taken on `day` goes into: "2026 / 12 / 19". */
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The folders a photo taken on `day` goes into: "2026 / 12 / 19". The same words the engine files under
+ * (core.shared.folder_pattern): English names, placeholders in any case, / or \ between folders. */
 export function folderExample(template: string, day: Date): string {
+  const month = MONTHS[day.getMonth()];
+  const weekday = DAYS[day.getDay()];
   const part: Record<string, string> = {
-    YYYY: String(day.getFullYear()),
-    MM: two(day.getMonth() + 1),
-    DD: two(day.getDate()),
-    month_name: day.toLocaleDateString("en-GB", { month: "long" }),
-    month_sname: day.toLocaleDateString("en-GB", { month: "short" }),
-    day_name: day.toLocaleDateString("en-GB", { weekday: "long" }),
+    yyyy: String(day.getFullYear()), year: String(day.getFullYear()),
+    mm: two(day.getMonth() + 1), month: two(day.getMonth() + 1),
+    dd: two(day.getDate()), day: two(day.getDate()),
+    month_name: month, month_sname: month.slice(0, 3),
+    day_name: weekday, day_sname: weekday.slice(0, 3),
   };
-  return template.replace(/\{(\w+)\}/g, (all, k: string) => part[k] ?? all).split("/").join(" / ");
+  return template
+    .replace(/\{([^{}]*)\}/g, (all, k: string) => part[k.toLowerCase()] ?? all)
+    .split(/[\\/]/)
+    .map((f) => f.trim())
+    .filter((f) => f)
+    .join(" / ");
 }
 
 /** A photo's file name under one of the offered choices: "2026-12-19-154501.jpg". */

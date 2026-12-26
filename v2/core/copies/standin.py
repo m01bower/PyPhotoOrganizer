@@ -13,7 +13,7 @@ from typing import Any
 from core.contracts.context import RequestContext
 from core.contracts.errors import invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import JobId, Page, PhotoId, SessionId
+from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, SessionId
 from core.copies.service import (CopyGroup, CopyMember, ExportedCopy, PhotoFilterChanges, PhotoFilterSettings,
                                  SimilarShotGroup)
 import core.imports.service as imports
@@ -24,12 +24,12 @@ from core.contracts.shapes import StepProgress  # CC-001
 LAPTOP = "2024-03-02T12:00:00-laptop"   # the sample import made with review on
 
 DEFAULT_FILTER: PhotoFilterSettings = {
-    "enabled": True, "min_file_size": 51_200, "min_width": 800, "min_height": 600, "max_width": 50_000,
+    "enabled": True, "min_file_size": 20_480, "min_long_side": 400, "ask_long_side": 800, "max_width": 50_000,
     "max_height": 50_000, "smallest_square": 400, "require_exif": False,
     "excluded_name_patterns": ["favicon", "icon", "logo", "thumb", "button", "badge", "sprite"],
     "camera_overrides_size": True,
 }
-_INTS = ("min_file_size", "min_width", "min_height", "max_width", "max_height", "smallest_square")
+_INTS = ("min_file_size", "min_long_side", "ask_long_side", "max_width", "max_height", "smallest_square")
 _BOOLS = ("enabled", "require_exif", "camera_overrides_size")
 
 _state: dict[str, Any] = {}
@@ -87,10 +87,18 @@ def update_photo_filter_settings(ctx: RequestContext, changes: PhotoFilterChange
         else:
             raise invalid("changes", f"unknown setting {key}")
         new[key] = value  # type: ignore[literal-required]
-    if new["min_width"] > new["max_width"] or new["min_height"] > new["max_height"]:
+    if new["min_long_side"] > max(new["max_width"], new["max_height"]):
         raise invalid("changes", "a minimum cannot be above its maximum")
     _state["filter"] = new
     return copy.deepcopy(new)
+
+
+def set_small_pictures_kept(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    if not isinstance(photo_ids, list) or not photo_ids:
+        raise invalid("photo_ids", "at least one photo is needed")
+    return {"changed": 0, "failed": [{"id": pid, "code": "NOT_FOUND",
+                                      "reason": "this photo has no question about being small"}
+                                     for pid in dict.fromkeys(photo_ids)]}
 
 
 # -- copy groups ------------------------------------------------------------------------

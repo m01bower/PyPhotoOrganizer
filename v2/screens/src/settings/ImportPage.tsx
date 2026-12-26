@@ -58,14 +58,19 @@ export function ImportPage() {
       </Section>
       <Section title="Photo filter" note="Keeps icons, thumbnails and web graphics out of the archive. Videos are never filtered.">
         <SwitchLine on={f?.enabled ?? true} label="Leave out small pictures" onToggle={() => f && setFilter({ enabled: !f.enabled })} />
-        <Row label="Smallest file (KB)">
+        <Row label="Smallest file (KB)" note="Smaller files are empty or broken, so they are left out.">
           <SaveOnBlur type="number" label="Smallest file in KB" value={f ? String(Math.round(f.min_file_size / 1024)) : ""} onSave={(v) => setFilter({ min_file_size: num(v) * 1024 })} />
         </Row>
-        <Row label="Smallest picture (pixels)">
+        <Row label="Leave out pictures smaller than" note="Pixels along the picture's long side, so a tall and a wide picture are treated alike. Smaller ones are thumbnails and icons.">
           <span className="st-pair">
-            <SaveOnBlur type="number" label="Smallest width" value={f ? String(f.min_width) : ""} onSave={(v) => setFilter({ min_width: num(v) })} />
-            ×
-            <SaveOnBlur type="number" label="Smallest height" value={f ? String(f.min_height) : ""} onSave={(v) => setFilter({ min_height: num(v) })} />
+            <SaveOnBlur type="number" label="Leave out pictures smaller than" value={f ? String(f.min_long_side) : ""} onSave={(v) => setFilter({ min_long_side: num(v) })} />
+            pixels
+          </span>
+        </Row>
+        <Row label="Ask about pictures smaller than" note="Pixels along the long side. These are imported, and Needs review › Small pictures asks whether to keep each one or delete it.">
+          <span className="st-pair">
+            <SaveOnBlur type="number" label="Ask about pictures smaller than" value={f ? String(f.ask_long_side) : ""} onSave={(v) => setFilter({ ask_long_side: num(v) })} />
+            pixels
           </span>
         </Row>
         <Row label="Squares smaller than (pixels)" note="Small square pictures are usually icons.">
@@ -77,7 +82,7 @@ export function ImportPage() {
         <SwitchLine
           on={f?.camera_overrides_size ?? true}
           label="A camera's photo is always imported"
-          note="A photo with a camera make or model is kept even when it is small."
+          note="A photo with a camera make or model is kept even when it is small, and is not asked about."
           onToggle={() => f && setFilter({ camera_overrides_size: !f.camera_overrides_size })}
         />
         <SwitchLine on={f?.require_exif ?? false} label="Only photos with camera details" onToggle={() => f && setFilter({ require_exif: !f.require_exif })} />

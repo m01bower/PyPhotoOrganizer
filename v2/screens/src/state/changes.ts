@@ -74,6 +74,7 @@ const BY_CALL: Record<string, readonly Topic[]> = {
   "places/delete_saved_place": ["settings"],
   "places/delete_map_area": ["storage"],
   "copies/update_photo_filter_settings": ["settings"],
+  "copies/set_small_pictures_kept": ["photos"],
   "checkout/approve_check_in": ["photos", "copies"],
   "checkout/reject_check_in": ["photos", "copies"],
   "checkout/approve_new_version": ["photos", "copies"],

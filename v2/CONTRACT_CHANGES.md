@@ -2832,3 +2832,49 @@ the engine-only `run_set_review_status`. Owners to build:
   words, Stack these + corrections + CONFLICT); defaults updated in test_similar.py, contracts/test_similar.py,
   merge/test_merge_actions.py; screens similar.test.tsx (+1, one updated).
 - Status: built, waiting for review.
+
+### CC-101 · Archive folders follow the chosen pattern; month names, decades and screenshot times are read; small pictures are measured by their long side and asked about
+- Asked by: the owner, 2026-12-26 (release-candidate fixes "fix all the issues"; found by the owner and by the trial
+  import of 25 Dec 2026, PyPhoto-walkthrough/2026-12-25-test-files). Built by r18 builder A.
+- Archive folders (no shape change): new core/shared/folder_pattern.py `date_folder(value, layout)` fills every
+  placeholder Settings › General offers ({YYYY} {MM} {DD}, {year} {month} {day}, {month_name} {month_sname}
+  {day_name} {day_sname}, any case, / or \ between folders, English names, each folder made safe). Unknown parts
+  are 00, names included (no month: {month_name} 00; no day: {day_name} 00); no date 0000/00/00 (0000/00-00/00,
+  0000/00, 0000). archive._naming.date_folder (filing, waiting list, refile, rename) and storage._layout (Move into
+  standard layout: preview and job; `number_folder` takes the pattern instead of a month-layout flag) use it;
+  `is_month_layout` is gone. The disk a photo goes on follows its year (`_naming.layout_year`), not the folder text.
+  The setting still applies to photos filed from then on. GeneralPage `folderExample` gives the same words.
+- Date reading (no shape change, core/dates/_evidence.py): month folders under a year folder may be names (2009/May,
+  2009/05-May/14, Jun/June/Sept, any case; a number and a name that disagree give no month) and day folders may carry
+  their weekday ("14 Saturday"): every folder the pattern writes is read back to the same date. Two-digit years stay
+  unread. A decade (1890s, 1970's) is a FolderDate like a year range (key folder_year_range, start..start+10, "Folder
+  name (decade)"). File names YYYY-MM-DD[ _-](at )HH[-.]MM[-.]SS read the time, with AM/PM
+  (Screenshot_2018-01-20-10-15-30, "Screenshot 2018-01-20 at 10.15.30", "Screen Shot … 10.15.30 PM").
+- Photo filter (shape change): `PhotoFilterSettings` / `PhotoFilterChanges` lose `min_width`, `min_height` and gain
+  `min_long_side` (400: a picture whose long side is shorter is left out) and `ask_long_side` (800: shorter, it is
+  imported and asked about); `min_file_size` default 20,480 (was 51,200; stored values only hold differences from the
+  defaults, so a library that never changed it gets 20 KB; old min_width/min_height values are no longer read). The
+  maximum check compares the long and short sides with the larger and smaller maximum. INVALID_INPUT when
+  min_long_side is above the maximum. Camera override unchanged (and such a photo is never asked about).
+- New issue kind `small_picture` (IssueKind; C2's own): the filter step logs FileProcessingLog operation `kept_small`
+  (filter_reason small_picture, details W:…xH:…); the group step raises PhotoIssues 'small_picture' (detail with the
+  size) when the file gets a NEW photo ID (never for a copy of an archived photo or an exported copy). Schema 12
+  (core/db/upgrade_v12.py): PhotoIssues rebuilt so its CHECK allows the kind, rows kept, one transaction, safety copy
+  first. System filter "Small pictures" (added to existing libraries at next start, ADDED_LATER).
+- New `copies.set_small_pictures_kept(photo_ids) -> BatchResult`: clears the question, ChangeLog target photo, field
+  issue:small_picture, "asked" → "kept"; per photo NOT_FOUND without the question; INVALID_INPUT for no/empty list or
+  more than 10,000. Deleting uses the existing flow (ratings.toggle_red_x + delete_red_x_photos).
+- Screens: Settings › Import › Photo filter rows "Leave out pictures smaller than [400] pixels" and "Ask about pictures
+  smaller than [800] pixels" (long side) replace "Smallest picture width × height"; Smallest file note; Start import's
+  "Skip files smaller than" falls back to 20 KB. Issues box "This is a small picture" with Keep it / Delete it
+  (SmallPictureIssue.tsx; Keep is final, Delete has Undo). Help › Importing words updated.
+- A smaller copy of an archived photo: not a copy (hashes differ); found only as a look-alike when Similar photos is
+  on and both are dated (import with review on, or Find similar photos). Not changed: making it a copy is not simple.
+- Tests: tests/modules/archive/test_folder_patterns.py (each choice and two own patterns: folders, read-back of every
+  layout, real imports for all six, the waiting list and Move into standard layout to a new pattern);
+  tests/modules/dates/test_folder_and_name_words.py (month names, two-digit years, screenshot times, decades, a real
+  import); tests/modules/copies/test_small_pictures.py (7: tall/wide, 300 px left out, 640×480 and 450×799 asked,
+  keep, camera override on/off, under 20 KB, old settings); tests/db/test_upgrade_v12.py (2); updated
+  test_storage, test_steps, test_counts_and_smallest_size, contracts test_copies/test_filters, test_upgrade_v11;
+  screens smallPictures.test.tsx (6).
+- Status: built, waiting for review.

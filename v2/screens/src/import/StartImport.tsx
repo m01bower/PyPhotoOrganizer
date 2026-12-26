@@ -113,7 +113,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
   const settingsVersion = useLibraryVersion("settings");
   const minBox = useRef<HTMLInputElement>(null);
   /** The smallest size as saved, in KB. */
-  const savedKb = useRef("50");
+  const savedKb = useRef("20");
   useEffect(() => {
     call("imports/get_import_settings", {})
       .then((s) => {
@@ -126,7 +126,7 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
         savedKb.current = String(Math.round(f.min_file_size / 1024));
         if (document.activeElement !== minBox.current) setMinKb(savedKb.current);
       })
-      .catch(() => !settingsVersion && setMinKb("50"));
+      .catch(() => !settingsVersion && setMinKb("20"));
     call("settings/get_features", {})
       .then((fs) => {
         const on = fs.find((f) => f.feature === "review_before_archive")?.on ?? false;

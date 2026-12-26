@@ -29,17 +29,24 @@ def _sid(ctx, source_name):  # type: ignore[no-untyped-def]
 
 def test_photo_filter_settings(impl, ctx):
     s = copies.get_photo_filter_settings(ctx)
-    assert s["camera_overrides_size"] is True and s["min_file_size"] > 0 and s["max_width"] >= s["min_width"]
-    after = copies.update_photo_filter_settings(ctx, {"camera_overrides_size": False, "min_width": 640})
-    assert after["camera_overrides_size"] is False and after["min_width"] == 640
-    assert after["min_height"] == s["min_height"]                       # keys left out keep their value
+    assert s["camera_overrides_size"] is True and s["min_file_size"] == 20_480 and s["max_width"] >= s["min_long_side"]
+    assert (s["min_long_side"], s["ask_long_side"]) == (400, 800)       # CC-101: the long side decides
+    after = copies.update_photo_filter_settings(ctx, {"camera_overrides_size": False, "min_long_side": 300})
+    assert after["camera_overrides_size"] is False and after["min_long_side"] == 300
+    assert after["ask_long_side"] == s["ask_long_side"]                 # keys left out keep their value
     assert copies.get_photo_filter_settings(ctx) == after
 
 
 def test_photo_filter_settings_are_checked(impl, ctx):
-    for bad in ({"min_file_size": -1}, {"min_width": 60_000}, {"colour": True}, {"excluded_name_patterns": [""]},
+    for bad in ({"min_file_size": -1}, {"min_long_side": 60_000}, {"min_width": 640}, {"colour": True}, {"excluded_name_patterns": [""]},
                 {"require_exif": "yes"}):
         assert _code(copies.update_photo_filter_settings, ctx, bad) is ErrorCode.INVALID_INPUT
+
+
+def test_set_small_pictures_kept_checks_its_photos(impl, ctx):
+    assert _code(copies.set_small_pictures_kept, ctx, []) is ErrorCode.INVALID_INPUT
+    r = copies.set_small_pictures_kept(ctx, [999_999])
+    assert r["changed"] == 0 and [f["code"] for f in r["failed"]] == ["NOT_FOUND"]
 
 
 def test_copy_groups_of_an_import(impl, ctx):

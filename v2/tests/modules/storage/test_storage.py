@@ -194,9 +194,15 @@ def test_preview_lists_files_outside_their_number_folder(old_archive, ctx):
 
 
 def test_month_layout_uses_year_month_folders():
-    assert _layout.number_folder("2019:06:14 10:00:00", None, True) == "2019/06"
-    assert _layout.number_folder("2019-06-14", "year", False) == "2019/00/00"
-    assert _layout.number_folder(None, None, False) == "0000/00/00"
+    assert _layout.number_folder("2019:06:14 10:00:00", None, "{YYYY}/{MM}") == "2019/06"
+    assert _layout.number_folder("2019-06-14", "year", None) == "2019/00/00"
+    assert _layout.number_folder(None, None, "{YYYY}/{MM}/{DD}") == "0000/00/00"
+    # CC-101: every layout Settings › General offers, and own patterns, as filing gives them
+    assert _layout.number_folder("2015-03-14 09:26:53", "time", "{YYYY}/{MM}-{month_sname}/{DD}") == "2015/03-Mar/14"
+    assert _layout.number_folder("2015-03-14 09:26:53", "time", "{YYYY}") == "2015"
+    assert _layout.number_folder("2015-03-14 09:26:53", "time", "{YYYY}/{month_name}") == "2015/March"
+    assert _layout.number_folder("2015-03-14", "month", "{YYYY}/{month_name}") == "2015/March"
+    assert _layout.number_folder("2015-03-14", "year", "{YYYY}/{month_name}") == "2015/00"
 
 
 def test_move_moves_within_the_disk_never_overwriting(old_archive, ctx, db):

@@ -72,11 +72,11 @@ def test_the_smallest_size_asked_for_is_the_one_used(db, ctx, tmp_path):
         im = Image.new("RGB", (1000, 800), (60 * i, 90, 120))
         ImageDraw.Draw(im).rectangle((90 * i, 60, 500, 400), fill=(200, 40 * i, 10))
         im.save(folder / f"old{i}.jpg", quality=60)
-        assert (folder / f"old{i}.jpg").stat().st_size < 50 * 1024
-    assert copies.get_photo_filter_settings(ctx)["min_file_size"] == 50 * 1024
+        assert (folder / f"old{i}.jpg").stat().st_size < 20 * 1024
+    assert copies.get_photo_filter_settings(ctx)["min_file_size"] == 20 * 1024
     assert _import(ctx, folder)["totals"]["filtered"] == 3                              # the setting, when not asked
     again = tmp_path / "old scans again"
     shutil.copytree(folder, again)
     totals = _import(ctx, again, min_file_size=0)["totals"]
     assert (totals["filtered"], totals["added"]) == (0, 3)                              # 0: none is too small
-    assert copies.get_photo_filter_settings(ctx)["min_file_size"] == 50 * 1024          # only this import
+    assert copies.get_photo_filter_settings(ctx)["min_file_size"] == 20 * 1024          # only this import
