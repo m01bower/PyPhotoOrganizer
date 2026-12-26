@@ -47,7 +47,7 @@ IssueKind = Literal[
     "no_date", "partial_date", "dates_disagree", "sidecar_conflict", "likely_duplicate", "similar_stack",
     "before_1900", "places_disagree", "midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
     "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "metadata_conflict",
-    "underwater_check", "iphone_edits"]
+    "underwater_check", "iphone_edits", "small_picture"]
 """The PhotoIssues kinds (D-05). Each module adds and clears only its own."""
 ImageSize = Literal["phone", "small", "medium", "large", "screen", "full"]
 """Thumbnail sizes (phone is the ~10 KB WebP for phones, SD-13), the screen-size

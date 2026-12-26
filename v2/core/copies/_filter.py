@@ -1,7 +1,10 @@
 """Step 3: the photo filter (Spec 3, Step 3), with today's checks in today's order.
 
 Checks: name pattern, minimum file size, dimensions (minimum, then maximum),
-small square, require EXIF. Width, height and camera come from the evidence read
+small square, require EXIF. A picture is turned before it is measured (CC-101): its long side is compared
+with min_long_side (shorter: left out, a thumbnail or an icon) and ask_long_side (shorter: kept, logged
+'kept_small' and asked about in Needs review once it has its photo ID, see _group), so 738x1600 and
+1600x738 are treated alike. Width, height and camera come from the evidence read
 at step 2 (MetadataEvidence); Pillow opens the file only when ExifTool gave no size.
 The import's own smallest file size ("Skip files smaller than", ImportSession.notes) is used in
 place of the setting; 0 skips no file for its size. Camera override: with camera_overrides_size on and an EXIF Make or Model, the
@@ -25,6 +28,8 @@ from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, fail_file, log_fil
 from core.db.connection import Database, utc_now
 from core.shared import damage
 
+SMALL_OPERATION = "kept_small"
+"""The FileProcessingLog operation of a small picture kept to be asked about (CC-101)."""
 _EXIF_GROUPS = ("IFD0", "ExifIFD", "IFD1", "GPS", "InteropIFD")
 _WANTED = ("Make", "Model", "ImageSize", "ImageWidth", "ImageHeight")
 
@@ -96,10 +101,11 @@ def _check(f: _Facts, s: dict[str, Any], skip_overridable: bool) -> tuple[str, s
             return "file_size_too_small", f"File size {f.size:,} bytes is below {s['min_file_size']:,} bytes"
     if f.width is None or f.height is None:
         return None
-    if not skip_overridable and (f.width < s["min_width"] or f.height < s["min_height"]):
+    long, short = max(f.width, f.height), min(f.width, f.height)
+    if not skip_overridable and long < s["min_long_side"]:
         return ("dimensions_out_of_range",
-                f"Dimensions {f.width}x{f.height} are below {s['min_width']}x{s['min_height']}")
-    if f.width > s["max_width"] or f.height > s["max_height"]:
+                f"The picture is {f.width}x{f.height}: its long side is under {s['min_long_side']} pixels")
+    if long > max(s["max_width"], s["max_height"]) or short > min(s["max_width"], s["max_height"]):
         return ("dimensions_out_of_range",
                 f"Dimensions {f.width}x{f.height} are above {s['max_width']}x{s['max_height']}")
     if not skip_overridable and f.width == f.height and f.width < s["smallest_square"]:
@@ -107,6 +113,11 @@ def _check(f: _Facts, s: dict[str, Any], skip_overridable: bool) -> tuple[str, s
     if s["require_exif"] and not f.has_exif:
         return "missing_exif_data", "No EXIF camera data, and EXIF is required"
     return None
+
+
+def is_small(f: _Facts, s: dict[str, Any]) -> bool:
+    """A picture kept, but small enough to ask about: its long side under ask_long_side (CC-101)."""
+    return f.width is not None and f.height is not None and max(f.width, f.height) < s["ask_long_side"]
 
 
 def _settings_for(db: Database, session_id: SessionId) -> dict[str, Any]:
@@ -142,7 +153,8 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
         override = settings["camera_overrides_size"] and f.has_camera
         failed = _check(f, settings, override)
         saved = override and failed is None and _check(f, settings, False) is not None
-        outcomes.append((r, (f, failed, saved)))
+        small = failed is None and not override and is_small(f, settings)
+        outcomes.append((r, (f, failed, saved, small)))
 
     def write(conn: sqlite3.Connection) -> list[Failure]:
         failures: list[Failure] = []
@@ -151,7 +163,7 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
                 failures.append(fail_file(conn, r["id"], damage.why(outcome)))
                 continue
             if outcome is not None:
-                f, failed, saved = outcome
+                f, failed, saved, small = outcome
                 details = f"W:{f.width or 0}xH:{f.height or 0}"
                 if failed:
                     conn.execute("UPDATE ImportStaging SET status = 'Filtered', status_timestamp = ?, "
@@ -162,6 +174,9 @@ def run(ctx: RequestContext, db: Database, session_id: SessionId, limit: int) ->
                 elif saved:
                     log_file(conn, session_id, r["source_path"], "kept_by_camera", "success", file_size=f.size,
                              filter_details=details)
+                elif small:
+                    log_file(conn, session_id, r["source_path"], SMALL_OPERATION, "success", file_size=f.size,
+                             filter_reason="small_picture", filter_details=details)
             conn.execute("UPDATE ImportStaging SET step = 'filtered' WHERE id = ?", (r["id"],))
         return failures
 

@@ -16,7 +16,7 @@ File name and folder patterns carry over today's date_extraction.py patterns
 (IMG_/VID_/PXL_ camera names, WhatsApp IMG-YYYYMMDD-WA, screenshots,
 YYYY-MM-DD, YYYYMMDD, /YYYY/MM/DD/ paths; YYYY-MM-DD-HHMMSS and YYYYMMDDHHMMSS too, CC-081), widened as Spec 3 asks: any year in
 a folder name counts (before 1900 too), year-month folders give month
-precision, year ranges and holidays are read, and an app's date-plus-sequence
+precision, year ranges, decades (1890s) and holidays are read, and an app's date-plus-sequence
 name is only the import date.
 """
 from __future__ import annotations
@@ -291,7 +291,10 @@ _FILENAME = [   # (pattern, precision, writer, label, flag)
      "day", "tool", "Date in the file name (app sequence)", "app_renamed"),
     (re.compile(r"(?<!\d)" + _Y + r"(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})(?!\d)"),
      "time", "camera", "Date in the file name", None),
-    (re.compile(r"(?<!\d)" + _Y + r"-(\d{2})-(\d{2})[ _](?:at )?(\d{2})[-.](\d{2})[-.](\d{2})(?!\d)"),
+    # Screenshot_2018-01-20-10-15-30 (Android), "Screenshot 2018-01-20 at 10.15.30" and "Screen Shot ... at
+    # 10.15.30 PM" (Mac), 2018-01-20_10-15-30
+    (re.compile(r"(?<!\d)" + _Y + r"-(\d{2})-(\d{2})[ _-](?:at )?(\d{1,2})[-.](\d{2})[-.](\d{2})(?!\d)"
+                r"(?:\s?(?P<ampm>[ap])\.?m\b\.?)?", re.I),
      "time", "tool", "Date in the file name", None),
     (re.compile(r"(?<!\d)" + _Y + r"-(\d{2})-(\d{2})[-_ ](\d{2})(\d{2})(\d{2})(?!\d)"),
      "time", "tool", "Date in the file name", None),
@@ -351,9 +354,13 @@ def filename_dates(name: str, today: date) -> list[Cand]:
         m = rx.search(stem)
         if not m:
             continue
-        d = _ymd(m.groups(), today)
+        groups = list(m.groups())
+        ampm = groups.pop(rx.groupindex["ampm"] - 1) if "ampm" in rx.groupindex else None
+        d = _ymd(tuple(groups), today)
         if d is None:
             continue
+        if ampm and 1 <= d.hour <= 12:          # a 12-hour clock: 12.05.00 AM is just after midnight
+            d = d.replace(hour=d.hour % 12 + (12 if ampm.lower() == "p" else 0))
         key = "filename_year_month" if precision == "month" else "filename_full"
         c = make("filename", label, d, precision, key=key, writer=writer)
         if flag:
@@ -367,6 +374,8 @@ _MONTHS = {m: i + 1 for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "j
                                             "nov", "dec"])}
 _F_DAY = re.compile(r"(?<!\d)" + _Y + r"[-_. ](\d{1,2})[-_. ](\d{1,2})(?!\d)|(?<!\d)" + _Y + r"(\d{2})(\d{2})(?!\d)")
 _F_RANGE = re.compile(r"(?<!\d)(\d{4})\s*[-–]\s*(\d{4})(?!\d)")
+_F_DECADE = re.compile(r"(?<![\d'])(\d{3}0)['’]?s\b", re.I)
+"""A decade: 1890s, 1970's (a year range of ten years, like 1990-1995)."""
 _F_MONTH = re.compile(r"(?<!\d)(\d{4})[-_. ](\d{1,2})(?!\d)")
 _F_MONTH_NAME = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ ,_-]+(\d{4})(?!\d)|"
                            r"(?<!\d)(\d{4})[ ,_-]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
@@ -392,6 +401,11 @@ def _folder_name_date(name: str, today: date) -> FolderDate | None:
         if a and b and a < b:
             return FolderDate(f"{a:04d}", "year", datetime(a, 1, 1), datetime(b + 1, 1, 1), "folder_year_range",
                               "Folder name (year range)", f"the folder spans {a} to {b}")
+    m = _F_DECADE.search(name)
+    if m and _year(m.group(1), today):
+        a = int(m.group(1))
+        return FolderDate(f"{a:04d}", "year", datetime(a, 1, 1), datetime(min(a + 10, today.year + 1), 1, 1),
+                          "folder_year_range", "Folder name (decade)", f"the folder spans the {a}s")
     m = _F_MONTH.search(name)
     if m and _year(m.group(1), today) and 1 <= int(m.group(2)) <= 12:
         d = datetime(int(m.group(1)), int(m.group(2)), 1)
@@ -410,16 +424,51 @@ def _folder_name_date(name: str, today: date) -> FolderDate | None:
     return None
 
 
-def _nested_numeric(parts: list[str], i: int, today: date) -> FolderDate | None:
-    """/2005/07/14/ and /2005/07/: numeric folders under a year folder."""
-    if not re.fullmatch(r"\d{1,2}", parts[i]):
+_MONTH_WORDS = {name: i + 1 for i, full in enumerate(["january", "february", "march", "april", "may", "june", "july",
+                                                      "august", "september", "october", "november", "december"])
+                for name in (full, full[:3])} | {"sept": 9}
+_DAY_WORDS = "|".join(sorted({w for d in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+                              for w in (d, d[:3])} | {"tues", "thur", "thurs"}, key=len, reverse=True))
+_MONTH_WORD = "|".join(sorted(_MONTH_WORDS, key=len, reverse=True))
+_F_MONTH_PART = re.compile(r"(?:(\d{1,2})[-_. ]*)?(" + _MONTH_WORD + r")\.?|(\d{1,2})", re.I)
+"""A month folder: 07, 7, May, june, Jun, Sept., 05-May (the app's own "month with its name" layout)."""
+_F_DAY_PART = re.compile(r"(\d{1,2})(?:[-_. ]+(?:" + _DAY_WORDS + r")\.?)?|(?:" + _DAY_WORDS + r")\.?[-_. ]+(\d{1,2})", re.I)
+"""A day folder: 14, 4, "14 Saturday", "14-Sat", "Sat 14" (the day folders an own folder pattern can write)."""
+
+
+def _month_of(text: str) -> int | None:
+    """The month a month folder names, or None; a number and a name that disagree ("05-June") name none."""
+    m = _F_MONTH_PART.fullmatch(text.strip())
+    if not m:
         return None
-    if i >= 2 and re.fullmatch(r"\d{1,2}", parts[i - 1]) and re.fullmatch(r"\d{4}", parts[i - 2]):
-        d = _ymd((parts[i - 2], parts[i - 1], parts[i]), today)
-        if d:
-            return FolderDate(iso(d, "day"), "day", *span(d, "day"), "folder_day", "Folder path")
-    if i >= 1 and re.fullmatch(r"\d{4}", parts[i - 1]) and 1 <= int(parts[i]) <= 12 and _year(parts[i - 1], today):
-        d = datetime(int(parts[i - 1]), int(parts[i]), 1)
+    if m.group(3) is not None:
+        n = int(m.group(3))
+    else:
+        n = _MONTH_WORDS[m.group(2).lower()]
+        if m.group(1) is not None and int(m.group(1)) != n:
+            return None
+    return n if 1 <= n <= 12 else None
+
+
+def _day_of(text: str) -> int | None:
+    m = _F_DAY_PART.fullmatch(text.strip())
+    return int(m.group(1) or m.group(2)) if m else None
+
+
+def _nested_numeric(parts: list[str], i: int, today: date) -> FolderDate | None:
+    """/2005/07/14/ and /2005/07/ under a year folder, with the month as a number or a name (2009/May,
+    2009/05-May/14) and the day perhaps with its weekday ("14 Saturday"): every layout the archive folder
+    pattern can write is read back to its date. A two-digit year (09/Jun/12) is never read."""
+    day = _day_of(parts[i])
+    if day is not None and i >= 2 and re.fullmatch(r"\d{4}", parts[i - 2].strip()):
+        month = _month_of(parts[i - 1])
+        if month is not None:
+            d = _ymd((parts[i - 2].strip(), str(month), str(day)), today)
+            if d:
+                return FolderDate(iso(d, "day"), "day", *span(d, "day"), "folder_day", "Folder path")
+    month = _month_of(parts[i])
+    if month is not None and i >= 1 and re.fullmatch(r"\d{4}", parts[i - 1].strip()) and _year(parts[i - 1], today):
+        d = datetime(int(parts[i - 1]), month, 1)
         return FolderDate(iso(d, "month"), "month", *span(d, "month"), "folder_year_month", "Folder path")
     return None
 

@@ -23,11 +23,11 @@ def test_schema_10_is_upgraded_with_rows_kept(tmp_path):
     _as_schema_10(path)
     db = open_database(path)
     try:
-        assert SCHEMA_VERSION == 11 and db.query_one("PRAGMA user_version")[0] == 11
-        assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == 11
+        assert SCHEMA_VERSION >= 11 and db.query_one("PRAGMA user_version")[0] == SCHEMA_VERSION
+        assert db.query_one("SELECT schema_version FROM DatabaseMetadata")[0] == SCHEMA_VERSION
         assert [tuple(r) for r in db.query("SELECT kind, made_with FROM SimilarGroups")] == [("similar", None)]
         assert db.query("SELECT * FROM SimilarCorrections") == []
         assert db.query_one("SELECT 1 FROM sqlite_master WHERE name = 'idx_similar_corrections_group'") is not None
     finally:
         db.close()
-    assert len(list(tmp_path.glob("lib.before-schema-11-*.db"))) == 1
+    assert len(list(tmp_path.glob(f"lib.before-schema-{SCHEMA_VERSION}-*.db"))) == 1

@@ -126,10 +126,10 @@ def test_camera_override_off_and_filter_settings(engine, ctx, tmp_path):
     audited = engine.query_one("SELECT COUNT(*) FROM ChangeLog WHERE target_type = 'setting'")[0]
     copies.update_photo_filter_settings(ctx, {"min_file_size": 0})            # no change, no record
     assert engine.query_one("SELECT COUNT(*) FROM ChangeLog WHERE target_type = 'setting'")[0] == audited == 3
-    small = make_photo(tmp_path / "card/IMG2.jpg", size=(640, 480))
-    ids = _import(engine, [small])
+    tiny = make_photo(tmp_path / "card/IMG2.jpg", size=(300, 200))       # a camera's, but the override is off
+    ids = _import(engine, [tiny])
     _run_steps(ctx)
-    row = engine.query_one("SELECT filter_reason FROM FileProcessingLog WHERE source_path = ?", (str(small),))
+    row = engine.query_one("SELECT filter_reason FROM FileProcessingLog WHERE source_path = ?", (str(tiny),))
     assert _row(engine, ids["IMG2.jpg"])["status"] == "Filtered" and row[0] == "dimensions_out_of_range"
 
 

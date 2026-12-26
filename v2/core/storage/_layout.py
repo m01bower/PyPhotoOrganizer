@@ -1,7 +1,8 @@
 """Move into standard layout (Spec 3: Migrated archives and Move into standard layout).
 
-What: find the archive files that are not in their number folder (year/month/day,
-or year/month when organization_template has no day), preview them, and move
+What: find the archive files that are not in the folder the archive folder
+pattern gives them (organization_template: year/month/day by default, or the
+chosen layout or own pattern, as filing uses), preview them, and move
 them as a pausable job.
 Why: a migrated archive keeps its old folder tree (month names and so on) until
 the operator chooses to move it.
@@ -30,7 +31,7 @@ import core.archive.service as archive
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError
 from core.contracts.shapes import JobId
-from core.shared import runtime, storage
+from core.shared import folder_pattern, runtime, storage
 from core.shared.jobs import ACTIVE_STATES, JobHandle
 
 if TYPE_CHECKING:
@@ -50,31 +51,28 @@ _CURRENT = ("SELECT u.photo_id, u.file_name, u.root_id, u.relative_path, u.creat
             "AND COALESCE(d.is_restored, 0) = 0) ORDER BY u.root_id, u.relative_path")
 
 
-def _month_layout() -> bool:
+def _layout() -> str | None:
+    """The archive folder pattern (Settings › General › Archive folders)."""
     row = runtime.db().query_one("SELECT organization_template FROM DatabaseMetadata WHERE id = 1")
-    t = (row[0] if row else "") or ""
-    t = t.lower()
-    return not ("{dd}" in t or "{day}" in t) and ("{mm}" in t or "{month}" in t)
+    return (row[0] if row else None) or None
 
 
-def number_folder(create_datetime: str | None, precision: str | None, month_layout: bool) -> str:
-    """The number folder of a date at its precision: 2019/06/14, 1987/08/00, 0000/00/00 (or year/month)."""
+def number_folder(create_datetime: str | None, precision: str | None, layout: str | None) -> str:
+    """The folder of a date at its precision under the folder pattern: 2019/06/14, 1987/08/00, 0000/00/00,
+    2019/06-Jun/14, 2019 ... (the same folder filing gives)."""
     raw = (create_datetime or "").strip()
-    date = raw.replace(" ", "T").partition("T")[0].replace(":", "-")
+    date, _, time = raw.replace(" ", "T").partition("T")
+    date = date.replace(":", "-")
     n = _PRECISION_LEN.get(precision or "")
-    if n:
-        date = date[:n]
-    ymd = [p for p in date.split("-") if p]
-    y, m, d = (ymd + ["00", "00"])[:3] if ymd else ["0000", "00", "00"]
-    parts = [y.zfill(4), m.zfill(2)] + ([] if month_layout else [d.zfill(2)])
-    return "/".join(parts)
+    value = date[:n] if n else (f"{date}T{time}" if time else date)
+    return folder_pattern.date_folder(value or None, layout)
 
 
 def _to_move() -> Iterator[tuple[Any, str]]:
     """Each archive file outside its number folder, with the folder it belongs in."""
-    month = _month_layout()
+    layout = _layout()
     for r in runtime.db().query(_CURRENT):
-        folder = number_folder(r["create_datetime"], r["date_precision"], month)
+        folder = number_folder(r["create_datetime"], r["date_precision"], layout)
         if r["relative_path"].rpartition("/")[0] != folder:
             yield r, folder
 

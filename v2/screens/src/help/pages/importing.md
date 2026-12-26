@@ -25,7 +25,7 @@ The **Import** tab at the top (or `Ctrl+I`) has four parts down the left: **New 
   - In Photos, click the album in the sidebar and its folders open under it; click a folder to see its photos, or drag photos from the grid onto it.
   - Importing the same source again adds the new photos to the same album, and keeps the photos you moved where you put them.
   - Your choice is remembered for the source's next import.
-- **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. The size is kept for next time; type 0 to skip no file for its size. Very small pictures (under 800 × 600) and icons are still left out unless a camera took them: change that in **Settings › Import**. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
+- **What to skip:** folders with certain names (such as thumb*), videos, and files smaller than a size you choose. The size is kept for next time; type 0 to skip no file for its size. Tiny pictures (under 400 pixels along the long side) and icons are still left out unless a camera took them. Small pictures (under 800 pixels along the long side) are imported, and **Needs review › Small pictures** asks whether to keep each one or delete it. Change these sizes in **Settings › Import**. Files that are not photos or videos are always skipped, and so are RAW files for now. Each skipped file is listed in Import history.
 
 ## Photos already in the archive
 

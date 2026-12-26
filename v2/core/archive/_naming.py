@@ -7,8 +7,12 @@ previews and the Rename archive files utility always agree.
 Outcome: pure functions over a date value, its precision and the original name.
 
 Rules:
-- Folders are numbers only: year/month/day (default) or year/month. Unknown
-  parts are 00; no date at all is 0000/00/00 (or 0000/00).
+- Folders follow the archive folder pattern (organization_template, Settings ›
+  General › Archive folders): {YYYY} {MM} {DD} (also {year} {month} {day}),
+  {month_name} {month_sname} {day_name} {day_sname}; the default is
+  {YYYY}/{MM}/{DD}. Unknown parts are 00, names included: a photo with no
+  month gets 00 for {month_name}, one with no day gets 00 for {day_name}; no
+  date at all is 0000/00/00 (or 0000/00, 0000 ...). Names are English.
 - Template names fill unknown parts with 00, keep the extension in lower
   case and never hold a character a file name cannot have.
 """
@@ -18,6 +22,7 @@ import re
 from collections.abc import Iterable
 
 from core.contracts.errors import invalid
+from core.shared import folder_pattern
 from core.shared.storage import safe_name
 
 PLACEHOLDERS = ["year", "month", "day", "hour", "minute", "second", "original_name"]
@@ -61,16 +66,13 @@ def date_parts(value: str | None) -> dict[str, str]:
 
 
 def date_folder(value: str | None, layout: str | None) -> str:
-    """The number folder for a date: "2019/06/14", "1987/08/00", "0000/00/00" (or year/month)."""
-    p = date_parts(value)
-    parts = [p["year"], p["month"]] if is_month_layout(layout) else [p["year"], p["month"], p["day"]]
-    return "/".join(parts)
+    """The folder a date is filed in under the archive folder pattern (core.shared.folder_pattern)."""
+    return folder_pattern.date_folder(value, layout)
 
 
-def is_month_layout(layout: str | None) -> bool:
-    """organization_template holds only year/month/day (default) or year/month."""
-    t = (layout or "").lower()
-    return not ("{dd}" in t or "{day}" in t) and ("{mm}" in t or "{month}" in t)
+def layout_year(value: str | None) -> str:
+    """The year that decides which disk a photo goes on ("0000" when it has none), whatever the folder pattern."""
+    return date_parts(value)["year"]
 
 
 def split_name(file_name: str) -> tuple[str, str]:

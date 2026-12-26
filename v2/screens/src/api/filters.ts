@@ -90,6 +90,7 @@ export const ISSUE_WORDS: Record<IssueKind, string> = {
   metadata_conflict: "Details disagree",
   underwater_check: "Underwater colours to check",
   iphone_edits: "iPhone edits to check",
+  small_picture: "Small picture",
 };
 
 /** Worst first: red, then orange, then yellow (Spec 7, Issues box). */

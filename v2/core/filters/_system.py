@@ -50,9 +50,10 @@ SYSTEM_FILTERS: list[tuple[str, str, Filter]] = [
     ("Similar photos", "Similar-photo stacks", _issues("similar_stack")),
     ("Underwater check", "Underwater photos to check", _issues("underwater_check")),
     ("iPhone edits", "Edited on the iPhone and here: which to keep", _issues("iphone_edits")),
+    ("Small pictures", "Small pictures: keep them or delete them", _issues("small_picture")),
 ]
-ADDED_LATER = ("iPhone edits",)
-"""System filters a library made before them gets at its next start (CC-058)."""
+ADDED_LATER = ("iPhone edits", "Small pictures")
+"""System filters a library made before them gets at its next start (CC-058, CC-101)."""
 REDEFINED = ("Needs a date", "Before 1900", "Problems")
 """System filters whose shipped rules changed: a library that has an older copy gets the new rules and words at its
 next start (CC-068: Needs a date is the photos waiting with nothing that says when, not every month-only date;

@@ -40,6 +40,7 @@ export const UNDO_DECISIONS: Record<string, Partial<Record<Decision, string>>> =
   "components/FilterWindow.tsx": { undo: "albums/create_album_from_filter" },
   "components/IPhoneIssue.tsx": { final: "edits/set_iphone_edits_choice" },
   "components/IssuesBox.tsx": { undo: "review/set_date_unknown review/set_no_date review/set_taken_date x4", undoes: "review/undo_last_decision x3" },
+  "components/SmallPictureIssue.tsx": { final: "copies/set_small_pictures_kept" },
   "components/SidecarIssue.tsx": { undo: "merge/set_sidecar_choice", undoes: "merge/undo_merge" },
   "components/TagDialog.tsx": { undo: "ratings/add_tags", undoes: "ratings/undo_last_apply" },
   "components/TitleCaption.tsx": { undo: "ratings/set_photo_text", undoes: "ratings/undo_last_apply" },

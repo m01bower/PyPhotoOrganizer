@@ -3,6 +3,8 @@
 Stored in DatabaseMetadata.photo_filter as JSON holding only the values that
 differ from the shipped defaults ({} = defaults, D-33); the camera override has
 its own column, camera_overrides_size. Every change is audited as a setting.
+A picture is measured by its long side (min_long_side: left out below it; ask_long_side: kept below it, but
+asked about in Needs review, CC-101).
 """
 from __future__ import annotations
 
@@ -19,11 +21,14 @@ if TYPE_CHECKING:
     from core.copies.service import PhotoFilterChanges, PhotoFilterSettings
 
 DEFAULTS: dict[str, Any] = {
-    "enabled": True, "min_file_size": 51_200, "min_width": 800, "min_height": 600, "max_width": 50_000,
+    "enabled": True, "min_file_size": 20_480, "min_long_side": 400, "ask_long_side": 800, "max_width": 50_000,
     "max_height": 50_000, "smallest_square": 400, "require_exif": False,
     "excluded_name_patterns": ["favicon", "icon", "logo", "thumb", "button", "badge", "sprite"],
 }
-_INTS = ("min_file_size", "min_width", "min_height", "max_width", "max_height", "smallest_square")
+"""CC-101: the long side of a picture decides (a tall and a wide picture are measured alike); 20 KB smallest file.
+A library that never changed a value has the default, so it gets these at once; values stored under the old
+names (min_width, min_height) are no longer read."""
+_INTS = ("min_file_size", "min_long_side", "ask_long_side", "max_width", "max_height", "smallest_square")
 _BOOLS = ("enabled", "require_exif", "camera_overrides_size")
 
 
@@ -66,7 +71,7 @@ def update_settings(ctx: RequestContext, db: Database, changes: PhotoFilterChang
     def write(conn: sqlite3.Connection) -> PhotoFilterSettings:
         old = _read(conn)
         new = {**old, **clean}
-        if new["min_width"] > new["max_width"] or new["min_height"] > new["max_height"]:
+        if new["min_long_side"] > max(new["max_width"], new["max_height"]):
             raise invalid("changes", "a minimum cannot be above its maximum")
         for key in clean:
             record_change(ctx, conn, "setting", "photo_filter", key, old[key], new[key])  # type: ignore[literal-required]

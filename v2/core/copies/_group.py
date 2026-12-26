@@ -26,7 +26,7 @@ import numpy as np
 from core.contracts.context import RequestContext
 from core.contracts.errors import ServiceError
 from core.contracts.shapes import SessionId, StepProgress
-from core.copies import _exported
+from core.copies import _exported, _small
 from core.copies._common import INACTIVE_SQL, SOURCE_COLUMNS, log_file, require_session, source_file
 from core.shared.image_hash import sharpness, to_unsigned
 from core.db.connection import Database, utc_now
@@ -105,6 +105,7 @@ def _group_file(conn: sqlite3.Connection, session_id: str, row: sqlite3.Row, lib
             (session_id, row["content_hash"], row["id"])).fetchone()
         key = row["content_hash"] if shared else row["file_hash"]
         photo_id = _photo_id(conn, row)
+        _small.flag(conn, session_id, row, photo_id)          # a small picture kept: asked about (CC-101)
     conn.execute("UPDATE ImportStaging SET group_key = ?, photo_id = ?, step = 'grouped' WHERE id = ?",
                  (key, photo_id, row["id"]))
 

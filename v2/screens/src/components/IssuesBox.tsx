@@ -16,6 +16,7 @@ import { DatePicker, type DatePrecision } from "./DatePicker";
 import { openCopies } from "../review/copies";
 import { SimilarIssue } from "../similar/SimilarIssue";
 import { IPhoneIssue } from "./IPhoneIssue";
+import { SmallPictureIssue } from "./SmallPictureIssue";
 import { SidecarIssue } from "./SidecarIssue";
 import { openStack } from "../similar/stacks";
 import { waitingLevel } from "./PhotoCell";
@@ -92,6 +93,7 @@ const ISSUE_TITLES: Record<string, string> = {
   places_disagree: "The places disagree",
   underwater_check: "The underwater colours need a check",
   iphone_edits: "Edited on the iPhone and here",
+  small_picture: "This is a small picture",
 };
 
 const ISSUE_WHY: Record<string, string> = {
@@ -102,6 +104,7 @@ const ISSUE_WHY: Record<string, string> = {
   places_disagree: "The positions found for this photo are far apart.",
   underwater_check: "This photo was taken under water; its colours may need the underwater fix.",
   iphone_edits: "Its iPhone edits changed since it was imported, and you changed the same thing here. Nothing was changed yet.",
+  small_picture: "It was imported because it may be a real photo. Pictures this small are often thumbnails or copies sent by a messaging app.",
 };
 
 const FLAG_WORDS: Partial<Record<DateFlag, string>> = {
@@ -389,6 +392,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
         <SimilarIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : worst === "iphone_edits" ? (
         <IPhoneIssue photoId={id} onChanged={() => onChanged([id])} />
+      ) : worst === "small_picture" ? (
+        <SmallPictureIssue photo={detail.summary} width={detail.width} height={detail.height} onChanged={() => onChanged([id])} />
       ) : worst === "sidecar_conflict" ? (
         <SidecarIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : (

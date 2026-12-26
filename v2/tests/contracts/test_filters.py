@@ -153,7 +153,7 @@ def test_saved_filters_system_locked_and_in_use(impl, ctx):
     from core.albums import service as albums
     listed = filters.list_saved_filters(ctx)["items"]
     system = [s["is_system"] for s in listed]
-    assert system == sorted(system, reverse=True) and system.count(True) == 13    # the shipped system filters first
+    assert system == sorted(system, reverse=True) and system.count(True) == 14    # the shipped system filters first
     assert all(s["is_system"] for s in listed)                     # the sample has no operator filters (CC-020)
     venice = filters.create_saved_filter(ctx, "Venice", flt(group(VENICE)))
     albums.update_album(ctx, 2, {"suggest_filter_id": venice["filter_id"]})

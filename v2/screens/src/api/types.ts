@@ -51,7 +51,7 @@ export type IPhoneAnswer = "iphone" | "mine";
 export type IPhoneHow = "record" | "compared" | "none";
 export type ImageSize = "phone" | "small" | "medium" | "large" | "screen" | "full";
 export type ImportSpeed = "background" | "normal" | "full";
-export type IssueKind = "no_date" | "partial_date" | "dates_disagree" | "sidecar_conflict" | "likely_duplicate" | "similar_stack" | "before_1900" | "places_disagree" | "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier" | "metadata_conflict" | "underwater_check" | "iphone_edits";
+export type IssueKind = "no_date" | "partial_date" | "dates_disagree" | "sidecar_conflict" | "likely_duplicate" | "similar_stack" | "before_1900" | "places_disagree" | "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier" | "metadata_conflict" | "underwater_check" | "iphone_edits" | "small_picture";
 export type JobState = "queued" | "running" | "paused" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
 export type JoinWord = "and" | "or";
 export type KeepReason = "best_own_date" | "most_metadata" | "only_copy" | "operator";
@@ -1848,8 +1848,8 @@ export interface PhotoFiles {
 export interface PhotoFilterChanges {
   enabled?: boolean;
   min_file_size?: number;
-  min_width?: number;
-  min_height?: number;
+  min_long_side?: number;
+  ask_long_side?: number;
   max_width?: number;
   max_height?: number;
   smallest_square?: number;
@@ -1862,8 +1862,8 @@ export interface PhotoFilterChanges {
 export interface PhotoFilterSettings {
   enabled: boolean;
   min_file_size: number;
-  min_width: number;
-  min_height: number;
+  min_long_side: number;
+  ask_long_side: number;
   max_width: number;
   max_height: number;
   smallest_square: number;
@@ -3134,6 +3134,8 @@ export interface ApiFunctions {
   "copies/list_copy_groups": { params: { session_id?: string | null; already_in_archive?: boolean | null; cursor?: string | null; page_size?: number | null }; result: Page<CopyGroup> };
   /** Similar shots found in an import with review on, including photos that look like one already in the archive (Waiting for approval, Similar shots). */
   "copies/list_import_similar_groups": { params: { session_id: string; cursor?: string | null; page_size?: number | null }; result: Page<SimilarShotGroup> };
+  /** Keep small pictures the import asked about (CC-101): their Needs review question "Small picture" goes. */
+  "copies/set_small_pictures_kept": { params: { photo_ids: number[] }; result: BatchResult };
   /** Import files the photo filter left out (Import anyway; today's override skip). */
   "copies/start_import_anyway": { params: { session_id: string; file_ids: number[] }; result: number };
   /** Change some of the photo filter's settings; they apply to the next import. */

@@ -109,7 +109,7 @@ def _plan(row: Any, review: bool, s: dict[str, Any], roots: dict[tuple[str, str]
     value = _records.filed_date(row)
     folder = _naming.date_folder(value, s["layout"])
     kind = _store.root_kind(row["media_kind"], s)
-    year = folder[:4]
+    year = _naming.layout_year(value)
     root_id = roots.get((kind, year)) or _store.choose_root(db, kind, year, row["file_size"] or source.stat().st_size)
     if year != "0000":
         roots[(kind, year)] = root_id

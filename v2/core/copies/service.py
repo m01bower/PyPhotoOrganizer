@@ -29,8 +29,13 @@ Rules every function here follows:
   on, and need the similar_photos feature (NOT_AVAILABLE when off).
 - Camera override: with camera_overrides_size on, a file with an EXIF Make or
   Model skips the name-pattern, minimum size, minimum dimension and
-  small-square checks; the maximum dimension and require-EXIF checks still
-  apply. Videos never go through the filter.
+  small-square checks (and is never asked about as small); the maximum
+  dimension and require-EXIF checks still apply. Videos never go through the
+  filter.
+- Sizes (CC-101): a picture is turned before it is measured, so its long side
+  decides: under min_long_side (400) it is left out; under ask_long_side (800)
+  it is imported and asked about in Needs review (PhotoIssues 'small_picture',
+  C2's own kind; set_small_pictures_kept answers "keep").
 - Settings: setting a value it already has is not a change.
 
 Phase 1 contract, frozen by the operator. Builders replace the bodies;
@@ -41,9 +46,9 @@ from __future__ import annotations
 from typing import Literal, TypedDict
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import JobId, Page, PhotoId, SessionId
+from core.contracts.shapes import BatchResult, JobId, Page, PhotoId, SessionId
 from core.imports.service import ExportedKind, FileId, FileStatus
-from core.copies import _anyway, _exported, _filter, _group, _hash, _query, _settings
+from core.copies import _anyway, _exported, _filter, _group, _hash, _query, _settings, _small
 from core.shared import runtime
 from core.shared.runtime import contract
 from core.contracts.shapes import StepProgress  # CC-001
@@ -54,9 +59,9 @@ KeepReason = Literal["best_own_date", "most_metadata", "only_copy", "operator"]
 class PhotoFilterSettings(TypedDict):
     """The photo filter that leaves out icons, web graphics and thumbnails (step 3)."""
     enabled: bool
-    min_file_size: int               # bytes (50 KB)
-    min_width: int                   # pixels (800)
-    min_height: int                  # pixels (600)
+    min_file_size: int               # bytes (20 KB, CC-101): smaller files are empty or broken
+    min_long_side: int               # pixels (400, CC-101): a picture whose long side is shorter is left out
+    ask_long_side: int               # pixels (800, CC-101): shorter, it is kept and asked about in Needs review
     max_width: int                   # pixels (50,000)
     max_height: int
     smallest_square: int             # squares smaller than this are taken for icons (400)
@@ -69,8 +74,8 @@ class PhotoFilterChanges(TypedDict, total=False):
     """Any of the filter settings to change; keys left out keep their value."""
     enabled: bool
     min_file_size: int
-    min_width: int
-    min_height: int
+    min_long_side: int
+    ask_long_side: int
     max_width: int
     max_height: int
     smallest_square: int
@@ -204,6 +209,19 @@ def start_import_anyway(ctx: RequestContext, session_id: SessionId, file_ids: li
     (the session's import is still running).
     """
     return _anyway.start(ctx, runtime.db(), session_id, file_ids)
+
+
+@contract
+def set_small_pictures_kept(ctx: RequestContext, photo_ids: list[PhotoId]) -> BatchResult:
+    """Keep small pictures the import asked about (CC-101): their Needs review question "Small picture" goes.
+
+    Why: a picture whose long side is under the filter's ask_long_side (800 pixels) is imported and asked
+    about (PhotoIssues 'small_picture'); to delete one instead, the usual delete flow is used.
+    Outcome: each photo's question is cleared and the answer recorded (ChangeLog, field
+    issue:small_picture). Per photo NOT_FOUND when it has no such question.
+    Errors: INVALID_INPUT (no list, an empty list, more than 10,000 photos).
+    """
+    return _small.keep(ctx, runtime.db(), photo_ids)
 
 
 # --- Engine-only functions (CC-001) -----------------------------------------
