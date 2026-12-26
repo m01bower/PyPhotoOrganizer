@@ -1299,6 +1299,7 @@ export interface ImportPreview {
   waiting_for_approval: number;
   already_imported: number;
   not_imported_before?: number;
+  skipped_before?: number;
   skipped: number;
   to_import: number;
   bytes: number;
@@ -1357,6 +1358,7 @@ export interface ImportSource {
   owner_id: number;
   make_album: boolean;
   not_imported_count?: number | null;
+  skipped_last_time_count?: number | null;
   last_problems?: LastProblems | null;
 }
 
@@ -2425,6 +2427,7 @@ export interface SourcePreview {
   skipped: number;
   already_imported: number;
   not_imported_before?: number;
+  skipped_before?: number;
   straight_to_archive: number;
   waiting_for_approval: number;
   new_album: string | null;

@@ -8,7 +8,7 @@ import { NoticeArea, NoticeProvider } from "../../state/notices";
 import { detail, fakeEngine, photo, type FakeEngine } from "../../test/fakeEngine";
 import { ImportWindow } from "../ImportWindow";
 import { iphoneWords } from "../result";
-import { notImportedWords } from "../StartImport";
+import { notImportedWords, skippedBeforeWords } from "../StartImport";
 import { IssuesBox } from "../../components/IssuesBox";
 import { PhotoCell } from "../../components/PhotoCell";
 
@@ -55,7 +55,7 @@ afterEach(() => engine.restore());
 
 describe("New import: last time's problems (CC-103)", () => {
   it("shows them in red and opens that import's record on its Problems list; failed files are not new photos", async () => {
-    engine.on("imports/list_import_sources", () => page([source({ not_imported_count: 1, last_problems: { session_id: "s9", count: 5 } })]));
+    engine.on("imports/list_import_sources", () => page([source({ not_imported_count: 1, skipped_last_time_count: 49, last_problems: { session_id: "s9", count: 5 } })]));
     engine.on("imports/preview_import", () => ({ sources: [], straight_to_archive: 0, waiting_for_approval: 0, already_imported: 44, skipped: 0, to_import: 0 }));
     render(
       <NoticeProvider>
@@ -65,6 +65,7 @@ describe("New import: last time's problems (CC-103)", () => {
     );
     expect(await screen.findByText("Nothing new")).toBeInTheDocument();
     expect(screen.getByText("1 file not imported last time")).toBeInTheDocument();
+    expect(screen.getByText("49 skipped last time; checked again with your current settings")).toBeInTheDocument();
     expect(screen.getByText(/Last time: 5 problems/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
     expect(await screen.findByText(CUT)).toBeInTheDocument();
@@ -81,6 +82,8 @@ describe("New import: last time's problems (CC-103)", () => {
     expect(notImportedWords(null)).toBe("");
     expect(notImportedWords(1)).toBe("1 file not imported last time");
     expect(notImportedWords(3)).toBe("3 files not imported last time");
+    expect(skippedBeforeWords(0)).toBe("");
+    expect(skippedBeforeWords(2)).toBe("2 skipped last time; checked again with your current settings");
   });
 });
 

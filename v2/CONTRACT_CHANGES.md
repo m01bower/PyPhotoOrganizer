@@ -2858,14 +2858,18 @@ the engine-only `run_set_review_status`. Owners to build:
   CHECK lacks a kind schema.sql lists. A read-only database opens as it is. (Another builder adding a kind only
   adds it to schema.sql's CHECK; this step lets it in too.)
 - New import (core/imports/_sources.py): `seen_places` tells "in" (brought in: NotKept, Queued, Approved, Archived,
-  Rejected) from "not_imported" (no import brought it in and its last was Filtered or failed). `ImportSource` gains
-  `not_imported_count?: int | None` and `last_problems?: LastProblems | None` (new `LastProblems` {session_id,
-  count}: the newest ended session of the source, counted as its totals.failed, None when it had none).
-  `SourcePreview` and `ImportPreview` gain `not_imported_before?: int`; those files are no longer in photos,
-  videos, to_import or already_imported (Filtered files were counted as "already in the archive"). The import job
-  agrees with the count: _scan.write_plan passes such a file by while its size is unchanged
-  (`_sources.left_as_before`); a file that changed since is looked at as new. Try again / Import anyway in
-  Import history still bring one in.
+  Rejected) from "not_imported" (no import brought it in and its last failed: step failed, or Filtered as not a
+  picture) and "skipped" (its last was Filtered by the photo filter's rules). `ImportSource` gains
+  `not_imported_count?`, `skipped_last_time_count?` (int | None, None when not reachable) and
+  `last_problems?: LastProblems | None` (new `LastProblems` {session_id, count}: the newest ended session of the
+  source, counted as its totals.failed, None when it had none). `SourcePreview` and `ImportPreview` gain
+  `not_imported_before?` and `skipped_before?: int`; neither is in photos, videos, to_import or already_imported
+  (Filtered files were counted as "already in the archive"). The job: _scan.write_plan passes a failed file by
+  while its size is unchanged (`_sources.left_as_before`); a changed one is looked at as new; Try again brings
+  one in. A skipped (filtered) file is scanned and checked against the current filter settings on every import
+  and imported when it passes (coordinator's change, 26 Dec: Builder A's new size rules must bring in the owner's
+  49 pictures filtered last time). Screens: "N files not imported last time" and "N skipped last time; checked
+  again with your current settings".
 - Edited copies (C5): `ImportTotals.iphone_edited_kept?: int` (IMG_E copies whose SHA-256 is a UniquePhotos file,
   and a .myb's edited picture when its photo has an edited_version revision); `SidecarInfo.kept_as_version?: bool`,
   and `not_kept` is None for an IMG_E copy kept as the version. Import history never listed them as left out
@@ -2879,7 +2883,8 @@ the engine-only `run_set_review_status`. Owners to build:
   result.ts `iphoneWords`.
 - Tests: tests/modules/imports/test_damaged_files.py (9: the owner's damaged folder end to end incl. Keep/Undo and
   start-up, backfill of older imports, New import counts and last problems, a clean source, the next import
-  passes unchanged ones by and takes a changed one, edited copy kept and not kept, the minor-warning rule, an older
+  passes unchanged failed ones by, takes a changed one and a skipped one
+  the new filter settings let through, edited copy kept and not kept, the minor-warning rule, an older
   library's PhotoIssues widened without a version change); tests/contracts/test_filters.py counts
   len(SYSTEM_FILTERS); screens
   import/__tests__/damaged.test.tsx (5).

@@ -27,7 +27,7 @@ from core.contracts.shapes import Page
 from core.db.connection import utc_now
 from core.imports import _scan
 from core.imports.service import ImportPreview, ImportRequest, ImportSource, SourcePreview
-from core.shared import audit_route, exiftool, features, runtime, storage
+from core.shared import audit_route, damage, exiftool, features, runtime, storage
 from core.shared.places import system_folder_reason
 
 REQUEST_KEYS = frozenset({"sources", "originals", "skip_videos", "include_subfolders", "skip_folder_names",
@@ -42,14 +42,16 @@ BROUGHT_IN = ("NotKept", "Queued", "Approved", "Archived", "Rejected")
 
 def seen_places(root_id: int) -> dict[str, str]:
     """Files found in this source before (an estimate for preview and new counts), each by its place in the source
-    root, or by the path as read for rows from before that column (CC-002): "in" when an import brought it in,
-    "not_imported" when none did and its last import left it out (the photo filter) or could not import it (CC-103:
-    not a new photo, and not one already in the archive either)."""
+    root, or by the path as read for rows from before that column (CC-002): "in" when an import brought it in;
+    when none did (CC-103: not a new photo, and not one already in the archive either), "not_imported" when its last
+    import could not import it (it failed, or it could not be opened as a picture) and "skipped" when the photo
+    filter left it out (What to skip, the size rules): that one is checked again with the settings of each import."""
     return {place: kind for place, (kind, _) in _seen(root_id).items()}
 
 
 def not_imported_before(root_id: int) -> dict[str, int | None]:
-    """The files of seen_places that are "not_imported", with their size then (CC-103)."""
+    """The files of seen_places that are "not_imported" (failed), with their size then (CC-103). A file the photo
+    filter left out is not among them: every import checks it again with its own settings."""
     return {place: size for place, (kind, size) in _seen(root_id).items() if kind == "not_imported"}
 
 
@@ -66,7 +68,7 @@ def left_as_before(place: str, path: Path, before: dict[str, int | None]) -> boo
 
 def _seen(root_id: int) -> dict[str, tuple[str, int | None]]:
     rows = runtime.db().query(
-        "SELECT s.source_relative_path, s.source_path, s.status, s.file_size FROM ImportStaging s "
+        "SELECT s.source_relative_path, s.source_path, s.status, s.file_size, s.read_error FROM ImportStaging s "
         "JOIN ImportSession i ON i.session_id = s.session_id "
         "WHERE COALESCE(s.source_root_id, json_extract(i.source_directories, '$[0]')) = ? "
         "AND (s.status IN ('Filtered', 'NotKept', 'Queued', 'Approved', 'Archived', 'Rejected') "
@@ -77,7 +79,8 @@ def _seen(root_id: int) -> dict[str, tuple[str, int | None]]:
         if r[2] in BROUGHT_IN:
             out[place] = ("in", r[3])
         elif out.get(place, ("",))[0] != "in":
-            out[place] = ("not_imported", r[3])
+            left_out = r[2] == "Filtered" and r[4] != damage.NOT_A_PICTURE     # not a picture: it failed
+            out[place] = ("skipped" if left_out else "not_imported", r[3])
     return out
 
 
@@ -139,14 +142,16 @@ def last_problems(root_id: int) -> dict[str, Any] | None:
 def _source_shape(row: sqlite3.Row) -> ImportSource:
     rid = row["root_id"]
     reachable = is_reachable(rid)
-    new = not_imported = None
+    new = not_imported = skipped_before = None
     if reachable:
         counts = count_source(rid, _scan.WalkOptions.make(False, True, None))
         new, not_imported = counts["photos"] + counts["videos"], counts["not_imported"]
+        skipped_before = counts["skipped_before"]
     return {"root_id": rid, "name": row["name"], "kind": _kind(rid), "is_reachable": reachable,  # type: ignore[typeddict-item]
             "last_imported": row["last_scanned"], "new_photo_count": new, "review_first": review_default(),
             "owner_id": row["owner_id"], "make_album": bool(row["enable_sub_albums"] == 1),
-            "not_imported_count": not_imported, "last_problems": last_problems(rid)}
+            "not_imported_count": not_imported, "skipped_last_time_count": skipped_before,
+            "last_problems": last_problems(rid)}
 
 
 def _source_row(root_id: int) -> sqlite3.Row | None:
@@ -432,6 +437,7 @@ def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
     seen = seen_places(root_id)
     before = not_imported_before(root_id)
     c = {"photos": 0, "videos": 0, "sidecars": 0, "unpaired": 0, "skipped": 0, "already": 0, "not_imported": 0,
+         "skipped_before": 0,
          "bytes": 0}
     folders: set[Path] = set()
     photos: dict[tuple[Path, str], str] = {}
@@ -452,8 +458,8 @@ def count_source(root_id: int, opts: _scan.WalkOptions) -> dict[str, Any]:
                                               left_as_before(str(f.path), f.path, before)):
                 was = None                       # changed since: looked at as a new file
             old = was is not None
-            kind = ("already" if was == "in" else "not_imported" if was else
-                    "photos" if f.media_kind == "photo" else "videos")
+            kind = ("already" if was == "in" else "not_imported" if was == "not_imported" else
+                    "skipped_before" if was == "skipped" else "photos" if f.media_kind == "photo" else "videos")
             c[kind] += 1
             place = (f.path.parent, f.path.stem.lower())
             if f.media_kind == "photo":
@@ -495,6 +501,7 @@ def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
         per.append({"root_id": rid, "name": row["name"], "photos": c["photos"], "videos": c["videos"],
                     "sidecars": c["sidecars"], "unpaired_sidecars": c["unpaired"], "skipped": c["skipped"],
                     "already_imported": c["already"], "not_imported_before": c["not_imported"],
+                    "skipped_before": c["skipped_before"],
                     "straight_to_archive": 0 if choice["review_first"] else to_import,
                     "waiting_for_approval": to_import if choice["review_first"] else 0,
                     "new_album": album["name"] if c["tree"] and choice["make_album"] else None,
@@ -505,6 +512,7 @@ def preview(ctx: RequestContext, request: ImportRequest) -> ImportPreview:
             "waiting_for_approval": sum(s["waiting_for_approval"] for s in per),
             "already_imported": sum(s["already_imported"] for s in per),
             "not_imported_before": sum(s["not_imported_before"] for s in per),
+            "skipped_before": sum(s["skipped_before"] for s in per),
             "skipped": sum(s["skipped"] for s in per),
             "to_import": sum(s["photos"] + s["videos"] for s in per),
             "bytes": sum(s["bytes"] for s in per)}

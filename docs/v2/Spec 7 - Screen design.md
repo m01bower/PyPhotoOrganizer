@@ -372,7 +372,7 @@ Replaces today's seven tabs with four views down the left: Start an import, Runn
 
 ### Start an import
 
-- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Wait for my approval** tick box. A file its last import left out or could not import is never a new photo: the row says "1 file not imported last time" instead, and the Import count leaves it out. When the source's last import had problems, a red line says "Last time: 5 problems · Show them", which opens that import in Import history on its Problems list (CC-103).
+- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Wait for my approval** tick box. A file its last import could not import, or that the photo filter skipped, is never a new photo: the row says "1 file not imported last time" or "49 skipped last time; checked again with your current settings" instead, and the Import count leaves them out (the skipped ones are checked again with the current settings and come in if they pass). When the source's last import had problems, a red line says "Last time: 5 problems · Show them", which opens that import in Import history on its Problems list (CC-103).
 - **What to skip,** in one box that folds away: folder names, the smallest file size, sub-folders, and **Skip videos** (unticked by default). A fixed line says files that are not photos or videos are always skipped and listed in Import history. RAW files are in that line until RAW support arrives.
 - **Originals: Copy or Move.** Copy is the default.
   - Copy: originals stay where they are; the operator deletes them when ready.

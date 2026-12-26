@@ -199,15 +199,30 @@ def test_an_older_library_lets_the_new_kind_in_without_a_new_version(tmp_path):
     again.close()
 
 
-def test_the_next_import_passes_them_by_unless_they_changed(lib, ctx):
+def test_the_next_import_passes_failed_ones_by_and_checks_skipped_ones_again(lib, ctx):
+    """Failed last time (empty, not a picture) and unchanged: passed by. Left out by the photo filter: checked again
+    with the current settings, so a changed size rule brings it in (the owner's 49 pictures, 26 Dec 2026)."""
+    import core.copies.service as copies
     card = _damaged_folder(lib / "card")
+    make_photo(card / "small.jpg", taken="2014-06-01 12:10:00", camera=None, size=(700, 500))   # under 800 x 600
     real_import.run(ctx, card)
-    rid = imports.list_import_sources(ctx)["items"][0]["root_id"]
+    first = imports.list_import_sessions(ctx)["items"][0]
+    statuses = {f["file_name"]: f["status"] for f in
+                imports.list_import_files(ctx, first["session_id"], page_size=100)["items"]}
+    assert statuses["small.jpg"] == "Filtered"
+    src = imports.list_import_sources(ctx)["items"][0]
+    assert (src["new_photo_count"], src["not_imported_count"], src["skipped_last_time_count"]) == (0, 2, 1)
+    p = imports.preview_import(ctx, {"sources": [{"root_id": src["root_id"]}]})
+    assert (p["to_import"], p["not_imported_before"], p["skipped_before"]) == (0, 2, 1)
+
     make_photo(card / "05 empty file.jpg", taken="2014-06-01 12:09:00", size=BIG)     # the card was copied again
-    assert imports.preview_import(ctx, {"sources": [{"root_id": rid}]})["to_import"] == 1
-    job = imports.start_import(ctx, {"sources": [{"root_id": rid}]})
+    copies.update_photo_filter_settings(ctx, {"min_width": 600, "min_height": 400, "min_file_size": 1024})    # the size rules changed
+    assert imports.preview_import(ctx, {"sources": [{"root_id": src["root_id"]}]})["to_import"] == 1
+    job = imports.start_import(ctx, {"sources": [{"root_id": src["root_id"]}]})
     assert runtime.jobs().wait(job, timeout=120) == "succeeded"
     s = imports.list_import_sessions(ctx)["items"][0]
     names = {f["file_name"]: f["status"] for f in imports.list_import_files(ctx, s["session_id"], page_size=100)["items"]}
-    assert "04 not a photo at all.jpg" not in names and names["05 empty file.jpg"] == "Archived"
-    assert s["totals"]["added"] == 1
+    assert "04 not a photo at all.jpg" not in names                  # failed and unchanged: passed by
+    assert names["05 empty file.jpg"] == "Archived"                   # changed since: imported
+    assert names["small.jpg"] == "Archived"                           # checked again with the new rules
+    assert s["totals"]["added"] == 2

@@ -21,10 +21,16 @@ import { dayWords, plural, sizeWords } from "./words";
 import { windowOver } from "../state/keyScope";
 import { useSetupScreen } from "../setup/SetupGate";
 
-/** Files the last import left out or could not import, never counted as new (CC-103): "1 file not imported last time". */
+/** Files the last import could not import, never counted as new (CC-103): "1 file not imported last time". */
 export function notImportedWords(n: number | null | undefined): string {
   if (!n) return "";
   return `${n.toLocaleString()} ${n === 1 ? "file" : "files"} not imported last time`;
+}
+
+/** Files the photo filter left out last time, checked again with today's settings (CC-103). */
+export function skippedBeforeWords(n: number | null | undefined): string {
+  if (!n) return "";
+  return `${n.toLocaleString()} skipped last time; checked again with your current settings`;
 }
 
 export const ALBUM_HELP =
@@ -529,6 +535,9 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                         {pv && pv.already_imported > 0 && <div className="muted small">{pv.already_imported.toLocaleString()} already in the archive</div>}
                         {notImportedWords(pv?.not_imported_before ?? s.not_imported_count) && (
                           <div className="muted small">{notImportedWords(pv?.not_imported_before ?? s.not_imported_count)}</div>
+                        )}
+                        {skippedBeforeWords(pv?.skipped_before ?? s.skipped_last_time_count) && (
+                          <div className="muted small">{skippedBeforeWords(pv?.skipped_before ?? s.skipped_last_time_count)}</div>
                         )}
                         {s.last_problems && s.last_problems.count > 0 && (
                           <div className="small red">

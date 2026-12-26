@@ -105,8 +105,11 @@ class ImportSource(TypedDict):
     owner_id: PersonId             # whose photos it holds (CC-004); 1, the operator, by default
     make_album: bool               # "Make an album from its folders", as chosen at its last import; off until the
                                    # operator ticks it (CC-064)
-    not_imported_count: NotRequired[int | None]  # files its last import left out or could not import, and no import
-                                   # brought in: never counted in new_photo_count (CC-103); None when not reachable
+    not_imported_count: NotRequired[int | None]  # files its last import could not import (failed, or not a picture)
+                                   # and no import brought in: never counted in new_photo_count (CC-103); None when
+                                   # not reachable
+    skipped_last_time_count: NotRequired[int | None]  # files the photo filter left out last time (What to skip, size
+                                   # rules): not in new_photo_count; each import checks them again (CC-103)
     last_problems: NotRequired[LastProblems | None]  # its newest ended import's problems; None when it had none
 
 
@@ -145,8 +148,10 @@ class SourcePreview(TypedDict):
     unpaired_sidecars: int
     skipped: int                   # not photos or videos (documents, Thumbs.db, RAW), and videos with Skip videos
     already_imported: int          # brought in from this place before; an estimate until the files are hashed
-    not_imported_before: NotRequired[int]  # files its last import left out or could not import (CC-103): not in
-                                   # photos, videos or to_import; the import looks at them again all the same
+    not_imported_before: NotRequired[int]  # files its last import could not import (CC-103): not in photos, videos
+                                   # or to_import; passed by while unchanged (Try again in Import history)
+    skipped_before: NotRequired[int]  # files the photo filter left out last time: not in photos, videos or
+                                   # to_import; checked again with this import's settings, imported if they pass
     straight_to_archive: int
     waiting_for_approval: int
     new_album: str | None          # the folder-tree album the import will make; None when make_album is off (CC-064)
@@ -223,6 +228,7 @@ class ImportPreview(TypedDict):
     waiting_for_approval: int
     already_imported: int
     not_imported_before: NotRequired[int]   # CC-103: the sources' not_imported_before
+    skipped_before: NotRequired[int]        # CC-103: the sources' skipped_before
     skipped: int
     to_import: int                 # the number on the button: "Import 272 photos"
     bytes: int                     # the size of everything to import, for "about 3.2 GB needed" (CC-008)
