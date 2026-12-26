@@ -173,6 +173,7 @@ def test_an_older_library_lets_the_new_kind_in_without_a_new_version(tmp_path):
     conn = db.connection()
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'PhotoIssues'").fetchone()[0]
     old = "\n".join(line for line in sql.splitlines() if "'damaged_file'" not in line)
+    old = old.replace(" 'small_picture',", "", 1)                         # schema 12's kind (CC-101) out too
     old = old.replace("'iphone_edits',", "'iphone_edits')),", 1)          # the table as schema 11 made it
     assert "damaged_file" not in issue_kinds.kinds(old) and "iphone_edits" in issue_kinds.kinds(old)
     conn.execute("INSERT INTO PhotoIds (photo_id, first_hash, created_timestamp) VALUES (1, 'h', '2020-01-01T00:00:00Z')")
@@ -204,7 +205,7 @@ def test_the_next_import_passes_failed_ones_by_and_checks_skipped_ones_again(lib
     with the current settings, so a changed size rule brings it in (the owner's 49 pictures, 26 Dec 2026)."""
     import core.copies.service as copies
     card = _damaged_folder(lib / "card")
-    make_photo(card / "small.jpg", taken="2014-06-01 12:10:00", camera=None, size=(700, 500))   # under 800 x 600
+    make_photo(card / "small.jpg", taken="2014-06-01 12:10:00", camera=None, size=(700, 500))   # left out by the size rules of the time
     real_import.run(ctx, card)
     first = imports.list_import_sessions(ctx)["items"][0]
     statuses = {f["file_name"]: f["status"] for f in
@@ -216,7 +217,7 @@ def test_the_next_import_passes_failed_ones_by_and_checks_skipped_ones_again(lib
     assert (p["to_import"], p["not_imported_before"], p["skipped_before"]) == (0, 2, 1)
 
     make_photo(card / "05 empty file.jpg", taken="2014-06-01 12:09:00", size=BIG)     # the card was copied again
-    copies.update_photo_filter_settings(ctx, {"min_width": 600, "min_height": 400, "min_file_size": 1024})    # the size rules changed
+    copies.update_photo_filter_settings(ctx, {"min_long_side": 300, "min_file_size": 1024})    # the size rules changed
     assert imports.preview_import(ctx, {"sources": [{"root_id": src["root_id"]}]})["to_import"] == 1
     job = imports.start_import(ctx, {"sources": [{"root_id": src["root_id"]}]})
     assert runtime.jobs().wait(job, timeout=120) == "succeeded"
