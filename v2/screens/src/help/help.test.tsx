@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { KEYS } from "../components/Dialogs";
@@ -50,8 +50,8 @@ describe("F1 finds the page for the window in front", () => {
     ["Delete marked photos", "deleting"],
     ["Delete vault", "deleting"],
     ["Trash", "deleting"],
-    ["Settings › People", "people"],
-    ["Set owner", "people"],
+    ["Settings › Owners", "owners"],
+    ["Set owner", "owners"],
     ["Move over from PyPhotoOrganizer 2.x", "migration"],
     ["Export 4 photos", "export"],
     ["Checked-out photos in Lightroom in", "export"],
@@ -174,6 +174,38 @@ describe("Help in Photo Review", () => {
   // The top bar's ? opens Help; the rest is inside the Help window.
   const openHelp = () => fireEvent.click(within(screen.getByRole("navigation", { name: "Tools" })).getByRole("button", { name: "Help" }));
   const inHelp = (name: RegExp) => fireEvent.click(within(screen.getByRole("dialog", { name: "Help" })).getAllByRole("button", { name })[0]);
+
+  it("About PyPhotoOrganizer is at the top: version, build date, places, licence, map credit, and Copy details (CC-102)", async () => {
+    engine.on("storage/get_about", () => ({
+      version: "3.0.0-rc.1", build_date: "2026-12-26", database: "/home/me/Photos-DB/library.pyphoto.db",
+      disks: [{ name: "Windows-SSD", kind: "archive", location: "/media/me/Windows-SSD/PhotoVault", there: true },
+              { name: "Backup", kind: "backup", location: null, there: false }],
+      settings_folder: "/home/me/.config/PyPhotoOrganizer", log_folder: "/home/me/.config/PyPhotoOrganizer/logs",
+      system: "Linux 6.17; Python 3.12.3",
+    }));
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    await start();
+    openHelp();
+    const help = screen.getByRole("dialog", { name: "Help" });
+    const nav = within(help).getByRole("navigation", { name: "Help contents" });
+    const first = nav.querySelector("button.hp-page-link");
+    expect(first).toHaveTextContent("About PyPhotoOrganizer");
+    fireEvent.click(first!);
+    expect(within(help).getByRole("heading", { level: 1, name: "About PyPhotoOrganizer" })).toBeInTheDocument();
+    expect(await within(help).findByText("3.0.0-rc.1")).toBeInTheDocument();
+    expect(within(help).getByText("2026-12-26")).toBeInTheDocument();
+    expect(within(help).getByText("/home/me/Photos-DB/library.pyphoto.db")).toBeInTheDocument();
+    expect(within(help).getByText(/Archive disk “Windows-SSD”/)).toBeInTheDocument();
+    expect(within(help).getByText(/© OpenStreetMap contributors · Protomaps/)).toBeInTheDocument();
+    expect(within(help).getByText(/^Licence:/)).toBeInTheDocument();
+    fireEvent.click(within(help).getByRole("button", { name: /Copy details/ }));
+    await waitFor(() => expect(written).toHaveLength(1));
+    expect(written[0]).toContain("PyPhotoOrganizer 3.0.0-rc.1");
+    expect(written[0]).toContain("Library database: /home/me/Photos-DB/library.pyphoto.db");
+    expect(written[0]).toContain("Backup folder “Backup”: this computer does not know where it is yet");
+    expect(await screen.findByText(/Copied the details/)).toBeInTheDocument();
+  });
 
   it("F1 on the grid opens Photo Review's page; Esc closes Help, and keys never reach the grid", async () => {
     await start();

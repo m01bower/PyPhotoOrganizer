@@ -114,7 +114,7 @@ export const COMMAND_HOMES: Record<string, string> = {
   "settings.disks": "the Settings gear › Archive and disks",
   "settings.holidays": "the Settings gear › Holidays",
   "settings.backup": "the Settings gear › Backup",
-  "settings.people": "the Settings gear › People…",
+  "settings.people": "the Settings gear › Owners…",
   "help.open": "the ? (Help) at the top right",
   "filter.window": "the filter bar's Filter button (Ctrl+F)",
   "filters.saved": "the Albums tab: saved searches are smart albums now",
@@ -167,7 +167,7 @@ export const OLD_MENU_HOMES: [string, string, string][] = [
   ["Albums", "Export…", "right-click a photo › Export…"],
   ["Albums", "Checked-out photos", "the Import tab › Checked-out photos"],
   ["Settings", "(each page)", "the Settings gear, then the page on the left (Ctrl+, for Appearance)"],
-  ["Settings", "People…", "the Settings gear › People…"],
+  ["Settings", "Owners…", "the Settings gear › Owners…"],
   ["Help", "Help", "the ? at the top right (F1)"],
   ["Help", "Keyboard shortcuts", "? on the keyboard, or Help › Keyboard shortcuts"],
   ["Help", "Copy or Move: your originals", "Help › Importing › Copy or Move: your originals"],
@@ -517,7 +517,7 @@ export function PhotoReview() {
   const utilitiesScreens = useUtilitiesScreens(targetIds(selection), () => setImportView("history"), (id) => setLarge({ ids: [id], start: id }));
   // L9 Migration: the Import tab's "Move over from PyPhotoOrganizer 2.x…" (src/migration).
   const migrationScreen = useMigrationScreen();
-  // CC-004 People: the Settings gear's People… and right-click › Set owner… (src/people).
+  // CC-004 Owners (named People until CC-102): the Settings gear's Owners… and right-click › Set owner… (src/people).
   const peopleScreens = usePeopleScreens(targetIds(act), changed);
   // The Settings window: the gear, Ctrl+, and links from other windows (src/settings).
   const settingsScreens = useSettingsScreens(theme, { on: showMarks, set: setShowMarks }, peopleScreens.openPeople);

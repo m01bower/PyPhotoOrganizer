@@ -167,6 +167,11 @@ export function UtilitiesWindow({ selectedIds = [], start, onOpenImportHistory, 
               <span>Schedules</span>
               <span className="ut-mark muted">{schedules.length || ""}</span>
             </button>
+            {/* Owners… (26 Dec 2026): whose photos the archive keeps, easy to find here too (it opens over this window). */}
+            <button className="ut-item ut-owners" onClick={() => window.dispatchEvent(new CustomEvent("pyphoto:menu", { detail: "settings.people" }))}>
+              <span>Owners…</span>
+              <span className="ut-mark muted">whose photos</span>
+            </button>
           </div>
         </nav>
         <main className="ut-main">

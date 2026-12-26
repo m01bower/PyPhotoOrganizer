@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MergeView } from "../api/types";
 import { PhotoCell } from "../components/PhotoCell";
@@ -279,6 +279,32 @@ describe("details, why not stacked, compare and stack look-alikes (CC-100)", () 
     fireEvent.click(screen.getByRole("button", { name: "Stack these" }));
     expect(await screen.findByText("Stacked: 3 photos are now in one stack.")).toBeTruthy();
     expect(stacked.mock.calls[0][0].photo_ids).toEqual([1, 2, 3]);
+  });
+});
+
+describe("the filter bar in Similar photos (CC-102)", () => {
+  it("narrows the stacks and the look-alikes with the same filter as the grid", async () => {
+    engine.on("similar/list_similar_groups", () => page([{ group_id: 10, pick_photo_id: 2, status: "open", count: 3, first_taken: "2019-06-14T10:00:00" }]));
+    engine.on("similar/get_similar_group", () => ({
+      group_id: 10, pick_photo_id: 2, status: "open", count: 3, first_taken: "2019-06-14T10:00:00",
+      members: [2, 1, 3].map((id) => ({ photo: photo(id), closeness_bits: 2, decision: null, facts: { has_time: true, camera: null, place: null } })),
+    }));
+    engine.on("similar/find_similar", () => page([]));
+    render(
+      <NoticeProvider>
+        <SimilarWindow photoId={1} onCompare={() => undefined} onOpenLarge={() => undefined} onClose={() => undefined} />
+        <NoticeArea />
+      </NoticeProvider>,
+    );
+    expect(await screen.findByText(/Sharpest/)).toBeTruthy();
+    expect(engine.callsTo("similar/list_similar_groups")[0]).not.toHaveProperty("filter");
+    fireEvent.click(screen.getByRole("button", { name: /^Favourite$/ }));
+    const pop = await screen.findByRole("dialog", { name: "Favourite" });
+    fireEvent.click(within(pop).getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(engine.callsTo("similar/list_similar_groups").some((c) => JSON.stringify(c.filter ?? null).includes('"kind":"favourite"'))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Look-alikes" }));
+    await waitFor(() => expect(engine.callsTo("similar/find_similar").some((c) => JSON.stringify(c.filter ?? null).includes('"kind":"favourite"'))).toBe(true));
+    expect(await screen.findByText(/Nothing the filter finds looks like this photo/)).toBeTruthy();
   });
 });
 

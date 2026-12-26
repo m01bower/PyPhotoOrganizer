@@ -19,4 +19,4 @@ Your holiday calendar: the holidays the **Holidays** rule in the Filter window a
 
 The Filter window's Holidays rule has **Edit holiday calendar…**, which opens this page.
 
-**People…**, at the foot of the Settings pages, lists who the archive keeps photos for. See [People and whose photos](#people).
+**Owners…**, at the foot of the Settings pages (and in the Utilities list), lists whose photos the archive keeps. See [Owners: whose photos](#owners).

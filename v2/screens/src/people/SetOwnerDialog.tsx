@@ -37,7 +37,7 @@ export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone
       return;
     }
     if (owner === "new") {
-      notify("Type the new person's name and choose Add.");
+      notify("Type the new owner's name and choose Add.");
       return;
     }
     try {
@@ -92,7 +92,7 @@ export function SetOwnerDialog({ ids, onDone, onClose }: { ids: number[]; onDone
         </label>
       </div>
       {chosen === "new" && <NewPersonField onCancel={() => setChosen(null)} onAdded={(p) => apply(p.person_id, p.name)} />}
-      <p className="muted small">People are added and renamed in Settings › People.</p>
+      <p className="muted small">Owners are added and renamed in Settings › Owners.</p>
     </Modal>
   );
 }

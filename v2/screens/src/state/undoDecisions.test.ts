@@ -47,7 +47,8 @@ describe("every changing call has a decision about Undo", () => {
   it("a file that says undo or final has such a step", () => {
     for (const [f, d] of Object.entries(UNDO_DECISIONS)) {
       const source = read(f);
-      if (d.undo) expect(source, f).toMatch(/label: "Undo"/);
+      // A Settings page's step is given by useSetting or offerSettingUndo with an undo spec (settings/parts.tsx, CC-102).
+      if (d.undo) expect(source, f).toMatch(/label: "Undo"|offerSettingUndo\(|useSetting<[^>]+>\([^\n]*_UNDO\)/);
       if (d.final) expect(source, f).toMatch(/\bfinal:/);
       if (d.elsewhere) expect(read(ELSEWHERE[f]), f).toMatch(/\bfinal:/);
     }

@@ -19,7 +19,7 @@ from core.contracts.shapes import JobId, Page, RootId
 from core.db.connection import utc_now
 from core.jobs.service import get_job
 from core.shared import fakes, runtime
-from core.storage.service import (DatabaseCheck, DatabaseMove, EnsuredRoot, FolderSearch, MissingFolder, LayoutPreview, RootKind, SetupFolder, SetupFolderCheck, SetupKind,
+from core.storage.service import (AboutDisk, AboutInfo, DatabaseCheck, DatabaseMove, EnsuredRoot, FolderSearch, MissingFolder, LayoutPreview, RootKind, SetupFolder, SetupFolderCheck, SetupKind,
                                   SetupState, SpecialKind, StorageRoot, StorageRootChanges, StorageRootSpec,
                                   TidyPreview, VersionCopy)
 
@@ -304,6 +304,17 @@ SETUP_KINDS = ("archive", "video", "prior_revision", "delete_vault")
 
 def get_version_copy(ctx: RequestContext) -> VersionCopy:
     return {"problem": None, "folder": os.path.dirname(STANDIN_DB)}
+
+
+def get_about(ctx: RequestContext) -> AboutInfo:
+    from core.storage import _about
+    disks: list[AboutDisk] = [
+        {"name": r["name"], "kind": r["kind"], "location": _locations.get(r["root_id"]),
+         "there": bool(_locations.get(r["root_id"])) and os.path.isdir(_locations[r["root_id"]])}
+        for r in _ordered() if r["kind"] in _about.ABOUT_KINDS and r["status"] != "retired"]
+    return {"version": _about.version(), "build_date": _about.build_date(), "database": STANDIN_DB,
+            "disks": disks, "settings_folder": "(stand-in)", "log_folder": _about.log_folder(),
+            "system": _about.system()}
 
 
 def get_setup(ctx: RequestContext, base: str | None = None) -> SetupState:

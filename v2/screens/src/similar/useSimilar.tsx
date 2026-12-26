@@ -28,7 +28,7 @@ interface Options {
   onOpenLarge: (ids: number[], start: number) => void;
 }
 
-type Target = { groupId: number; settled: boolean } | { photoIds: number[] };
+type Target = { groupId: number; settled: boolean } | { photoIds: number[]; fromLookAlikes?: boolean };
 
 /** The stack a photo belongs to that compare can open: open first, else one decided before; null if none. */
 export async function stackOf(photoId: number): Promise<{ group: SimilarGroup | null; left: number }> {
@@ -155,7 +155,7 @@ export function useSimilar({ focusId, selectedIds = [], gridVersion = 0, onChang
           }}
           onCompareIds={(ids) => {
             fromList.current = false;
-            setTarget({ photoIds: ids });
+            setTarget({ photoIds: ids, fromLookAlikes: true });
           }}
         />
       )}
@@ -174,6 +174,7 @@ export function useSimilar({ focusId, selectedIds = [], gridVersion = 0, onChang
           key={`p${target.photoIds.join(",")}`}
           targetId={0}
           photoIds={target.photoIds}
+          askStack={target.fromLookAlikes}
           onClose={() => setTarget(null)}
           onFinished={(n) => void finished(n)}
           onOpenLarge={onOpenLarge}

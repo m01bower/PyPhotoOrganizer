@@ -1459,6 +1459,8 @@ Version 2 groups photos that look nearly the same, so the operator can pick the 
 
 - **Look-alikes.** Searching from one photo shows, under each look-alike, when it was taken (or "no time"), the camera, the approved place and how alike in words and number ("Nearly identical · 2 of 64"), and a "Why not stacked?" line in plain words: no time of day, taken minutes apart over the time window setting, less alike than the How alike setting, already in another stack, or "you said these are not alike" (a stack correction). The person ticks look-alikes and presses Compare side by side (the compare view on those photos and the one searched from) or Stack these, which puts them in one stack and is written down as the person's correction (SimilarCorrections, add) (CC-100).
 
+- **Stack these anywhere, and the filter bar (CC-102).** Stack these is also on the right-click menu of any grid for two or more photos, and in Compare side by side on a selection; opened from Look-alikes' ticks, leaving that compare without stacking or applying asks "Stack these N photos?" (Stack / Leave them apart). Photos in two different open stacks are refused (CONFLICT) in plain words. The Similar photos window has the filter bar: the stacks listed are those with at least one photo (still in the archive) that the filter finds, and Look-alikes lists only the photos it finds; the photo searched from need not match. A rule means the same as on the grid (the filter engine decides).
+
 - **Whole library.** Find similar also searches the whole library, whatever the dates, so the same photo under a different date (a WhatsApp copy, a print scan, a copy with a wrong date) is found. The time-window grouping finds bursts and format conversions; the whole-library search finds the rest. One "find similar" service function serves both, and the database stays the source of truth.
 
 - **Never automatic.** Exact duplicates are still handled as today. Similar groups are never merged or deleted; they show as stacks, with each photo's closeness and a suggested pick (the sharpest, a plain calculation with no AI).
@@ -1771,6 +1773,8 @@ Decided by the operator from 18 to 20 December 2026 and built in 3.0. Where this
 
 - **Safety copy for each new version (CC-091):** the first time a new build opens the library, the database is copied beside it (newest two kept).
 
+- **A drive of this computer not open yet (CC-102):** a backup folder, or an archive disk being located or checked, under /media/<user>/<label> or /run/media/<user>/<label> that is missing is first opened by its label (lsblk, then udisksctl mount -b <device>, as the person, with no root and no password prompt), then looked at again after a short wait; one try per drive a minute; nothing is ever unmounted. Only then is it reported, naming the drive: "The drive 'Windows-SSD' is not open yet. Open it in Files, then click Back up now again." **Why:** the owner's backup folder on the laptop's Windows partition was reported unreachable, then backed up fine once the partition had been opened. **Outcome:** a local drive no longer looks missing just because nothing has opened it yet.
+
 - **200-change limit at first start:** when more than 200 changes wait to be written into files at the first start, nothing is written until you press Run now (or the schedule runs). Built; not yet covered by a test.
 
 ## Check my library, export and rotations
@@ -1784,6 +1788,14 @@ Decided by the operator from 18 to 20 December 2026 and built in 3.0. Where this
 ## Albums and other
 
 - Set as album cover (CC-062), Checked out badge (CC-060), last export folder (CC-061), choices kept on this computer (CC-087), Undo for every change (CC-088, CC-090, CC-091).
+
+- **Settings changes are undone like any other change (CC-102):** a change on the Settings pages (General, Import, Map storage, Backup, Advanced) is a step in the app's undo history, named "Shots taken within 10 minutes → 2 minutes"; Ctrl+Z asks first, naming it, and Undo sends the old value back (recorded again in the ChangeLog as a setting change). **Why:** Ctrl+Z skipped the owner's change of "Shots taken within" and took back the change before it. Not yet undoable this way: the file-name pattern, Features, Keys and Holidays.
+
+- **Owners, not People (CC-102):** in 3.0 the people whose photos the archive keeps are called Owners on every screen and in Help (Settings › Owners…, also in the Utilities list); the API keeps its people/person names. "People" is kept for the 4.0 face feature.
+
+- **About PyPhotoOrganizer (CC-102):** Help starts with the version, build date, the library's database and folders on this computer, the licence line and the map credit, and Copy details for reporting a problem (no photo data).
+
+- **Job results (CC-102):** every job's result lists its failures as a list of {id, code, reason} under "failed"; a stored count (the date recheck job wrote "failed": 0) is read as no failures, and never stops the job list. **Why:** that count made every jobs/list_jobs call fail, so the import's progress could not be seen.
 
 ## Still open
 

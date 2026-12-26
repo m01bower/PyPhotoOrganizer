@@ -10,6 +10,7 @@ import { PAGES, TOPICS, pageById, type HelpPage } from "./pages";
 import { searchHelp } from "./search";
 import "./help.css";
 import { BackToPhotos } from "../components/BackToPhotos";
+import { ABOUT_ID, ABOUT_TITLE, About } from "./About";
 import { CloseButton } from "../components/CloseButton";
 
 interface Props {
@@ -39,6 +40,11 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter, onShowLo
   const pageTop = useRef<HTMLElement>(null);
 
   const go = (id: string | null) => {
+    if (id === ABOUT_ID) {
+      setQuery("");
+      onPage(ABOUT_ID);
+      return;
+    }
     const p = id ? pageById(id) : undefined;
     if (p) setOpenTopics((s) => new Set(s).add(p.topic));
     setQuery("");
@@ -107,6 +113,10 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter, onShowLo
               ))}
             </ul>
           ) : (
+            <>
+            <button className={`hp-page-link hp-about-link${page === ABOUT_ID ? " on" : ""}`} aria-current={page === ABOUT_ID ? "page" : undefined} onClick={() => go(ABOUT_ID)}>
+              {ABOUT_TITLE}
+            </button>
             <ul className="hp-topics">
               {TOPICS.map((topic) => {
                 const isOpen = openTopics.has(topic);
@@ -130,10 +140,11 @@ export function HelpWindow({ page, onPage, onClose, onCommand, onEnter, onShowLo
                 );
               })}
             </ul>
+            </>
           )}
         </nav>
         <main className="hp-page" ref={pageTop}>
-          {current ? <Article page={current} go={go} onCommand={onCommand} /> : <Start go={go} />}
+          {page === ABOUT_ID ? <About /> : current ? <Article page={current} go={go} onCommand={onCommand} /> : <Start go={go} />}
         </main>
       </div>
     </div>

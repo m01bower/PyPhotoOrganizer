@@ -711,6 +711,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .large-arrow.right { right: 12px; }
 .large-strip { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 0 10px; border-top: 1px solid var(--line); background: var(--surface); overflow: hidden; }
 .strip-cell { position: relative; width: 84px; height: 54px; padding: 0; border: 2px solid transparent; border-radius: 3px; background: var(--photo-backdrop); overflow: hidden; flex-shrink: 0; }
+.strip-loading { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; font-size: 15px; }
+.large-loading { font-size: 20px; padding: 24px; }
 .strip-dot { position: absolute; top: 3px; left: 3px; width: 9px; height: 9px; border-radius: 50%; background: #e8a04a; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55); }
 .strip-dot.level-2 { background: #e3c45a; }
 .strip-dot.level-4 { background: #e5705a; }

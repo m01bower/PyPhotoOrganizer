@@ -160,6 +160,8 @@ def test_accepted_photos_are_checked_again_once_without_touching_files_or_decisi
     assert set(_recheck.accepted_older(runtime.db())) == set(others)     # the person's date is never asked
     job = _recheck.recheck_at_start()
     assert job is not None and runtime.jobs().wait(job) == "succeeded"
+    done = runtime.jobs().get_job(ctx, job)
+    assert done["result"]["failed"] == [] and done["errors"] == []       # a list like every job (26 Dec 2026)
 
     for pid in others:
         ud = runtime.db().query_one("SELECT review_status, suggested_date, suggested_precision FROM UnreliableDates "

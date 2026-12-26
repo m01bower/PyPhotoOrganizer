@@ -18,6 +18,7 @@ import { useNotices } from "../state/notices";
 import { when } from "../utilities/words";
 import { useArchiveSettings } from "./GeneralPage";
 import { Page, Row, SaveOnBlur, Section, SwitchLine, useSetting } from "./parts";
+import { CACHE_UNDO, DIVE_UNDO, FORMATS_UNDO, REMINDER_UNDO } from "./settingUndo";
 import type { SettingsPage } from "./SettingsWindow";
 
 /** Another Settings page, for a page that points to one. */
@@ -145,10 +146,10 @@ export function reminderWords(r: AuditReminder): string {
 
 export function AdvancedPage() {
   const { notify } = useNotices();
-  const cache = useSetting<ThumbnailCacheInfo>(() => call("images/get_thumbnail_cache", {}), "Reading the thumbnail cache");
-  const reminder = useSetting<AuditReminder>(() => call("audit/get_audit_reminder", {}), "Reading the change history reminder");
-  const dive = useSetting<number>(() => call("underwater/get_dive_gap", {}).catch(() => -1), "Reading the dive gap");
-  const formats = useSetting<string[]>(() => call("checkout/get_sidecar_formats", {}), "Reading the companion files");
+  const cache = useSetting<ThumbnailCacheInfo>(() => call("images/get_thumbnail_cache", {}), "Reading the thumbnail cache", CACHE_UNDO);
+  const reminder = useSetting<AuditReminder>(() => call("audit/get_audit_reminder", {}), "Reading the change history reminder", REMINDER_UNDO);
+  const dive = useSetting<number>(() => call("underwater/get_dive_gap", {}).catch(() => -1), "Reading the dive gap", DIVE_UNDO);
+  const formats = useSetting<string[]>(() => call("checkout/get_sidecar_formats", {}), "Reading the companion files", FORMATS_UNDO);
   const { settings, change } = useArchiveSettings();
   const toggleFormat = (f: string) => {
     const now = formats.value ?? [];

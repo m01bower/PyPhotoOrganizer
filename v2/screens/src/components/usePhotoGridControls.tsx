@@ -36,6 +36,7 @@ import { FileInfoWindow } from "./FileInfoWindow";
 import { PrintWindow } from "./PrintWindow";
 import { PhotoToolBar } from "./ToolBar";
 import { useQuickEdits } from "./DetailsPanel";
+import { stackThese } from "../similar/stacks";
 
 /** Every issue a photo can have: N goes to the next photo with one. */
 export const ALL_ISSUES = [
@@ -336,6 +337,7 @@ export function usePhotoGridControls({ actions, selection, setSelection, order, 
         edit: () => actions.openEdit(),
         underwater: actions.openUnderwater,
         compare: actions.compare,
+        stack: () => void stackThese(ctxIds, notify, fail).then((made) => made !== null && actions.refresh(ctxIds)),
         rotate: () => actions.rotate(ctxIds),
         tag: () => setTagging(ctxIds),
         titleCaption: () => title(ctxIds),

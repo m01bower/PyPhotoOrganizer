@@ -46,15 +46,15 @@ beforeEach(() => {
 });
 afterEach(() => engine.restore());
 
-describe("Settings › People", () => {
+describe("Settings › Owners", () => {
   it("lists, adds and renames people", async () => {
     shown(<PeopleWindow onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "People" });
+    const list = await screen.findByRole("list", { name: "Owners" });
     await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
     expect(within(list).getByText("you")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("New person's name"), { target: { value: "Ben" } });
-    fireEvent.click(screen.getByText("Add person"));
+    fireEvent.change(screen.getByLabelText("New owner's name"), { target: { value: "Ben" } });
+    fireEvent.click(screen.getByText("Add owner"));
     await waitFor(() => expect(within(list).getByText("Ben")).toBeTruthy());
     expect(engine.callsTo("settings/add_person")).toEqual([{ name: "Ben" }]);
 
@@ -67,15 +67,15 @@ describe("Settings › People", () => {
 
   it("says why a name cannot be added", async () => {
     shown(<PeopleWindow onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByText("Add person"));
-    expect(await screen.findByText(/Type the person's name first/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("New person's name"), { target: { value: "anna" } });
-    fireEvent.click(screen.getByText("Add person"));
+    fireEvent.click(await screen.findByText("Add owner"));
+    expect(await screen.findByText(/Type the owner's name first/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("New owner's name"), { target: { value: "anna" } });
+    fireEvent.click(screen.getByText("Add owner"));
     expect(await screen.findByText(/someone already has that name/i)).toBeTruthy();
   });
 });
 
-describe("Settings › People: Remove (CC-097)", () => {
+describe("Settings › Owners: Remove (CC-097)", () => {
   let owned: Record<number, number>;
   beforeEach(() => {
     owned = { 1: 10, 2: 3 };
@@ -94,7 +94,7 @@ describe("Settings › People: Remove (CC-097)", () => {
 
   it("never offers to remove you", async () => {
     shown(<PeopleWindow onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "People" });
+    const list = await screen.findByRole("list", { name: "Owners" });
     await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
     expect(within(list).getAllByText("Remove")).toHaveLength(1);
   });
@@ -102,7 +102,7 @@ describe("Settings › People: Remove (CC-097)", () => {
   it("asks who gets the photos, asks twice, removes, and Undo puts the person back", async () => {
     people = [person(1, "Me"), person(2, "Anna"), person(3, "Ben")];
     shown(<PeopleWindow onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "People" });
+    const list = await screen.findByRole("list", { name: "Owners" });
     await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
     fireEvent.click(within(list).getAllByText("Remove")[0]);
     expect(await screen.findByText(/Anna owns 3 photos\. No photo is deleted/)).toBeTruthy();
@@ -120,7 +120,7 @@ describe("Settings › People: Remove (CC-097)", () => {
   it("someone who owns nothing, such as a person added in Set owner when it then failed, is removed after one Yes", async () => {
     people = [person(1, "Me"), person(2, "Anna"), person(4, "Anan")];
     shown(<PeopleWindow onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "People" });
+    const list = await screen.findByRole("list", { name: "Owners" });
     await waitFor(() => expect(within(list).getByText("Anan")).toBeTruthy());
     fireEvent.click(within(list).getAllByText("Remove")[1]);
     expect(await screen.findByText(/Remove Anan\? They own no photos/)).toBeTruthy();
@@ -130,7 +130,7 @@ describe("Settings › People: Remove (CC-097)", () => {
 
   it("a rename can be undone", async () => {
     shown(<PeopleWindow onClose={vi.fn()} />);
-    const list = await screen.findByRole("list", { name: "People" });
+    const list = await screen.findByRole("list", { name: "Owners" });
     await waitFor(() => expect(within(list).getByText("Anna")).toBeTruthy());
     fireEvent.click(within(list).getAllByText("Rename")[1]);
     fireEvent.change(screen.getByLabelText("New name for Anna"), { target: { value: "Ana" } });
@@ -238,21 +238,21 @@ describe("New person… where an owner is picked", () => {
   };
   const picker = async () => (await screen.findByLabelText("Whose photos Anna's phone holds")) as HTMLSelectElement;
   const typeName = (name: string) => {
-    fireEvent.change(screen.getByLabelText("New person's name"), { target: { value: name } });
-    fireEvent.click(within(screen.getByRole("group", { name: "New person" })).getByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getByLabelText("New owner's name"), { target: { value: name } });
+    fireEvent.click(within(screen.getByRole("group", { name: "New owner" })).getByRole("button", { name: "Add" }));
   };
 
   it("Import: adds the person and makes them the source's owner, everywhere at once", async () => {
     importScreen();
     const p = await picker();
-    await waitFor(() => expect(within(p).getByText("New person…")).toBeTruthy());
+    await waitFor(() => expect(within(p).getByText("New owner…")).toBeTruthy());
     fireEvent.change(p, { target: { value: "new" } });
     expect(p.value).toBe("1");
     typeName("  Ben ");
     await waitFor(() => expect(engine.callsTo("imports/set_source_owner")).toEqual([{ root_id: 9, person_id: 3 }]));
     expect(engine.callsTo("settings/add_person")).toEqual([{ name: "Ben" }]);
     expect(await screen.findByText(/from now on belong to Ben/)).toBeTruthy();
-    expect(screen.queryByLabelText("New person's name")).toBeNull();
+    expect(screen.queryByLabelText("New owner's name")).toBeNull();
     await waitFor(async () => expect((await picker()).value).toBe("3"));
     // the filter rule, opened after, lists Ben without reloading anything
     shown(<RuleEditor kind="owner" rule={undefined} onChange={vi.fn()} />);
@@ -262,9 +262,9 @@ describe("New person… where an owner is picked", () => {
   it("Import: Cancel leaves the owner as it was", async () => {
     importScreen();
     fireEvent.change(await picker(), { target: { value: "new" } });
-    fireEvent.change(screen.getByLabelText("New person's name"), { target: { value: "Ben" } });
+    fireEvent.change(screen.getByLabelText("New owner's name"), { target: { value: "Ben" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByLabelText("New person's name")).toBeNull();
+    expect(screen.queryByLabelText("New owner's name")).toBeNull();
     expect(engine.callsTo("settings/add_person")).toEqual([]);
     expect(engine.callsTo("imports/set_source_owner")).toEqual([]);
     expect((await picker()).value).toBe("1");
@@ -276,7 +276,7 @@ describe("New person… where an owner is picked", () => {
     await waitFor(() => expect(within(p).getByText("Anna")).toBeTruthy());
     fireEvent.change(p, { target: { value: "new" } });
     typeName("");
-    expect(await screen.findByText("Type the person's name first.")).toBeTruthy();
+    expect(await screen.findByText("Type the owner's name first.")).toBeTruthy();
     typeName("ANNA");
     expect(await screen.findByText("Anna is already on the list.")).toBeTruthy();
     expect(engine.callsTo("settings/add_person")).toEqual([]);
@@ -299,7 +299,7 @@ describe("New person… where an owner is picked", () => {
     engine.on("archive/set_photo_owner", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
     const onDone = vi.fn();
     shown(<SetOwnerDialog ids={[4, 5]} onDone={onDone} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByLabelText("New person…"));
+    fireEvent.click(await screen.findByLabelText("New owner…"));
     typeName("Ben");
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(engine.callsTo("settings/add_person")).toEqual([{ name: "Ben" }]);
@@ -310,9 +310,9 @@ describe("New person… where an owner is picked", () => {
   it("Set owner…: Cancel adds no one and changes nothing", async () => {
     const onDone = vi.fn();
     shown(<SetOwnerDialog ids={[4]} onDone={onDone} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByLabelText("New person…"));
-    fireEvent.click(within(screen.getByRole("group", { name: "New person" })).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByLabelText("New person's name")).toBeNull();
+    fireEvent.click(await screen.findByLabelText("New owner…"));
+    fireEvent.click(within(screen.getByRole("group", { name: "New owner" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("New owner's name")).toBeNull();
     expect(engine.callsTo("settings/add_person")).toEqual([]);
     expect(engine.callsTo("archive/set_photo_owner")).toEqual([]);
     expect(onDone).not.toHaveBeenCalled();
@@ -321,7 +321,7 @@ describe("New person… where an owner is picked", () => {
   it("Set owner…: a name taken meanwhile is caught from the engine and offered", async () => {
     engine.on("archive/set_photo_owner", (p) => ({ changed: (p.photo_ids as number[]).length, failed: [] }));
     shown(<SetOwnerDialog ids={[4]} onDone={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByLabelText("New person…"));
+    fireEvent.click(await screen.findByLabelText("New owner…"));
     people = [...people, person(3, "Ben")]; // someone else added Ben; this screen has not reloaded yet
     typeName("ben");
     expect(await screen.findByText("Ben is already on the list.")).toBeTruthy();
@@ -333,7 +333,7 @@ describe("New person… where an owner is picked", () => {
     await loadPeople();
     const onChange = vi.fn();
     shown(<RuleEditor kind="owner" rule={{ type: "rule", kind: "owner", person_ids: [2] }} onChange={onChange} />);
-    fireEvent.click(await screen.findByRole("button", { name: "New person…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New owner…" }));
     typeName("Ben");
     expect(await screen.findByRole("button", { name: "Ben" })).toBeTruthy();
     expect(onChange).toHaveBeenCalledWith({ type: "rule", kind: "owner", person_ids: [2, 3] });
@@ -343,10 +343,10 @@ describe("New person… where an owner is picked", () => {
     await loadPeople();
     const onChange = vi.fn();
     shown(<RuleEditor kind="owner" rule={undefined} onChange={onChange} />);
-    fireEvent.click(await screen.findByRole("button", { name: "New person…" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "New person" })).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByLabelText("New person's name")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "New person…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New owner…" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "New owner" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("New owner's name")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New owner…" }));
     typeName("anna");
     expect(await screen.findByText("Anna is already on the list.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use Anna" }));

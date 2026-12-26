@@ -268,9 +268,22 @@ function checkDatabaseFile(found, file, timeoutMs = 60_000) {
  * (0 = free), timeoutMs (restarted by each progress line), onLog(line) for engine output.
  * Resolves to { ready, child, stop(), exited } where exited is a promise of { code, signal }.
  */
+/**
+ * Help › About (CC-102): the app's version, the date its files were made and its log folder, for the engine to
+ * show. about: { version, buildDate, logFolder }, any left out.
+ */
+function aboutEnv(about) {
+  const env = {};
+  if (!about) return env;
+  if (about.version) env.PYPHOTO_APP_VERSION = String(about.version);
+  if (about.buildDate) env.PYPHOTO_BUILD_DATE = String(about.buildDate);
+  if (about.logFolder) env.PYPHOTO_LOG_FOLDER = String(about.logFolder);
+  return env;
+}
+
 function startEngine(opts) {
   const { python, exe, engineDir, dbPath, dbSource = null, createDb = false, standins, screensDir, exiftoolDir = null,
-          port = 0, timeoutMs = READY_TIMEOUT_MS, onLog = () => {} } = opts;
+          port = 0, timeoutMs = READY_TIMEOUT_MS, onLog = () => {}, about = null } = opts;
   const engineArgs = ['--db', dbPath, '--port', String(port)];
   if (standins) engineArgs.push('--standins', standins);
   if (screensDir) engineArgs.push('--screens', screensDir);
@@ -289,6 +302,7 @@ function startEngine(opts) {
     for (const k of ['PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONUSERBASE']) delete env[k];
   }
   if (exiftoolDir) env.PATH = [exiftoolDir, env.PATH].filter(Boolean).join(path.delimiter);
+  Object.assign(env, aboutEnv(about));
   const child = spawn(command, args, { cwd: exe ? path.dirname(exe) : engineDir, env,
                                        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   // Closing stdin of an engine that already died raises EPIPE on the stream; unhandled, that
@@ -428,6 +442,6 @@ function restartApp({ env, argv, pid, spawn, relaunch }) {
   return 'electron';
 }
 
-module.exports = { checkDatabaseFile, relaunchOptions, appImageRestartCommand, restartApp, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
+module.exports = { aboutEnv, checkDatabaseFile, relaunchOptions, appImageRestartCommand, restartApp, startupError, errorDetail, EXIT_ALREADY_OPEN, EXIT_RESTART, POINTER_NAME, RELAUNCHED_ENV, afterExit, parseReadyLine, isProgressLine, argValue, resolveEngineDir, resolvePython, resolveDbPath, resolveDb, readPointer,
                    resolveScreensDir, resolveEngine, checkExiftool, startEngine, DEFAULT_DB_NAME,
                    ENGINE_EXE_NAME, LAUNCHER };

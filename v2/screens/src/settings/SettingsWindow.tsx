@@ -95,7 +95,7 @@ export function SettingsWindow({ page, onPage, theme, marks, onPeople, onClose }
           ))}
           {onPeople && (
             <button className="st-nav-item st-nav-people" onClick={onPeople}>
-              People…
+              Owners…
             </button>
           )}
         </nav>

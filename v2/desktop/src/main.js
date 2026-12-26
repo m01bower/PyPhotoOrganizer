@@ -237,6 +237,7 @@ async function start() {
   engine = await engineLauncher.startEngine({
     python: found.python, exe: found.kind === 'frozen' ? found.exe : undefined, engineDir: found.engineDir,
     dbPath, dbSource: decision.source, createDb: decision.createDb, standins, screensDir, exiftoolDir: exiftool.use ? found.exiftoolDir : null,
+    about: { version: app.getVersion(), buildDate: appBuildDate(), logFolder: logDir },
     onLog: (line) => {
       log.write('engine', line);
       if (isDev) printLine(`[engine] ${line}`);
@@ -562,6 +563,17 @@ function findExiftoolServers() {
 }
 
 /** Help › Show log folder: open the log folder in the file manager, or say why it cannot. */
+/** Help › About (CC-102): the date the app's own files were made (the packaged app.asar), YYYY-MM-DD; null in
+ * development, where the engine says "from source". */
+function appBuildDate() {
+  if (!app.isPackaged) return null;
+  try {
+    return fs.statSync(app.getAppPath()).mtime.toISOString().slice(0, 10);
+  } catch {
+    return null;
+  }
+}
+
 function showLogFolder() {
   return shell.openPath(logDir).then((problem) => {
     if (problem) dialog.showErrorBox('Show log folder', `${logDir}\n\n${problem}`);

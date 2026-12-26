@@ -100,6 +100,25 @@ export type WatchedWhen = "schedule" | "manual";
 export type WaterType = "blue_ocean" | "green_lake";
 export type WriteKind = "tags" | "rating" | "colour_label" | "date" | "orientation" | "favourite" | "albums" | "original_folder" | "photo_id" | "edits" | "gps" | "title_caption";
 
+/** One of the library's folders for Help › About (CC-102). */
+export interface AboutDisk {
+  name: string;
+  kind: RootKind;
+  location: string | null;
+  there: boolean;
+}
+
+/** Help › About PyPhotoOrganizer (CC-102): what to give when reporting a problem; no photo data. */
+export interface AboutInfo {
+  version: string;
+  build_date: string | null;
+  database: string;
+  disks: AboutDisk[];
+  settings_folder: string;
+  log_folder: string | null;
+  system: string;
+}
+
 /** Settings update_album changes; keys not given are kept. Parent, membership, Protect, Pin and who can see it have their own calls. */
 export interface AlbumChange {
   name?: string;
@@ -3549,19 +3568,21 @@ export interface ApiFunctions {
   /** Stack photos the person chose in Look-alikes ("Stack these", CC-100). */
   "similar/create_similar_stack": { params: { photo_ids: number[] }; result: SimilarGroup };
   /** Photos that look like one photo: shots taken within the time window, or the whole library. */
-  "similar/find_similar": { params: { photo_id: number; scope?: "time_window" | "whole_library"; cursor?: string | null; page_size?: number | null }; result: Page<SimilarPhoto> };
+  "similar/find_similar": { params: { photo_id: number; scope?: "time_window" | "whole_library"; cursor?: string | null; page_size?: number | null; filter?: Filter | null }; result: Page<SimilarPhoto> };
   /** One stack with its members, each with its closeness and decision, and the suggested pick. */
   "similar/get_similar_group": { params: { group_id: number }; result: SimilarGroupDetail };
   /** The similar-photo settings: after import, time window and threshold. */
   "similar/get_similar_settings": { params: {  }; result: SimilarSettings };
-  /** The similar groups (stacks), oldest first; only one status, or only the group a photo is in. A photo a stack decision sent to the delete vault and that was brought back rejoins its stack undecided, and the stack is open again (CC-043). count is the stack's photos still in the archive (members in the delete vault are not counted), and the grid's stack flag (issue similar_stack) is put in step first: the photos of open stacks that still hold two (CC-046). */
-  "similar/list_similar_groups": { params: { status?: GroupStatus | null; photo_id?: number | null; cursor?: string | null; page_size?: number | null }; result: Page<SimilarGroup> };
+  /** The similar groups (stacks), oldest first; only one status, or only the group a photo is in. A photo a stack decision sent to the delete vault and that was brought back rejoins its stack undecided, and the stack is open again (CC-043). count is the stack's photos still in the archive (members in the delete vault are not counted), and the grid's stack flag (issue similar_stack) is put in step first: the photos of open stacks that still hold two (CC-046). With a filter (the window's filter bar, CC-102) only the stacks with at least one photo it finds; total counts those. */
+  "similar/list_similar_groups": { params: { status?: GroupStatus | null; photo_id?: number | null; cursor?: string | null; page_size?: number | null; filter?: Filter | null }; result: Page<SimilarGroup> };
   /** Group similar photos over the whole archive, a date range or a selection (the Find similar photos utility). */
   "similar/start_find_similar": { params: { scope?: "archive" | "date_range" | "photos"; date_from?: string | null; date_to?: string | null; photo_ids?: number[] | null }; result: number };
   /** Change some of the similar-photo settings; keys left out stay as they are. */
   "similar/update_similar_settings": { params: { changes: SimilarSettingsChange }; result: SimilarSettings };
   /** Add a storage root, such as another archive disk. */
   "storage/create_storage_root": { params: { spec: StorageRootSpec }; result: StorageRoot };
+  /** Help › About PyPhotoOrganizer (CC-102): the version, build date and where the library is. */
+  "storage/get_about": { params: {  }; result: AboutInfo };
   /** The delete vault or prior revisions root in use on this machine, made when there is none (CC-026). */
   "storage/get_root_in_use": { params: { kind: SpecialKind }; result: EnsuredRoot };
   /** Whether this library still needs its folders, and the four folders (CC-059). */
@@ -3803,10 +3824,9 @@ export const GET_ALLOWED: readonly ApiKey[] = [
   "settings/get_person_use",
   "settings/get_screen_choices",
   "settings/list_people",
-  "similar/find_similar",
   "similar/get_similar_group",
   "similar/get_similar_settings",
-  "similar/list_similar_groups",
+  "storage/get_about",
   "storage/get_root_in_use",
   "storage/get_setup",
   "storage/get_storage_root",

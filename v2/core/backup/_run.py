@@ -43,6 +43,7 @@ from core.backup._lock import Lock, LockBusy, LockLost
 from core.backup._safe import RateLimit, TargetError, Unsafe, hash_local, put_bytes, put_file, target_error
 from core.backup._target import Candidate, Refused, Target
 from core.db.connection import Database, utc_now
+from core.shared import automount
 
 BACKGROUND_RATE = 40 * 1000 * 1000
 SPOT_MIN, SPOT_SHARE, SPOT_MAX_BYTES = 20, 100, 1 << 30
@@ -453,6 +454,7 @@ def _run(env: Env, result: dict[str, Any]) -> str:
     folder = env.settings.get("folder")
     if not folder:
         return "unreachable"
+    automount.ensure(str(folder))      # a labelled drive not open yet is opened first (CC-102)
     chosen = Path(folder)
     try:
         if not stat_mod.S_ISDIR(env.fs.stat(chosen).st_mode):

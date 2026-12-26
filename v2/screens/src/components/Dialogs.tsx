@@ -104,6 +104,8 @@ export interface ContextActions {
   edit?: () => void;
   underwater?: () => void;
   compare?: () => void;
+  /** Stack these (CC-102): two or more photos into one similar stack. */
+  stack?: () => void;
   /** Rotate (R) a quarter turn. */
   rotate: () => void;
   /** Tag… (T): add tags to these photos (TagDialog). */
@@ -182,6 +184,7 @@ export function PhotoMenu({ x, y, count, actions, onClose, photoId }: { x: numbe
         {item("Open large", actions.openLarge, "Space")}
         {actions.edit && item("Edit", actions.edit, "E")}
         {actions.compare && item("Compare side by side", actions.compare, "C")}
+        {count > 1 && actions.stack && item("Stack these", actions.stack)}
         {actions.underwater && item("Underwater fix", actions.underwater, "U")}
         <li className="sep" role="separator" />
         {item("Favourite", actions.favourite, "F")}

@@ -18,7 +18,7 @@ import sqlite3
 from typing import Any
 
 from core.contracts.context import RequestContext
-from core.contracts.shapes import JobId
+from core.contracts.shapes import Failure, JobId
 from core.db.connection import utc_now
 from core.dates import _weights
 from core.dates._data import Loader, Scored, write_folders, write_scored
@@ -101,13 +101,20 @@ def _write(ctx: RequestContext, conn: sqlite3.Connection, s: Scored) -> bool:
     return True
 
 
+def _failures(saved: Any) -> list[Failure]:
+    """A checkpoint from before 26 Dec 2026 kept only a count; it becomes an empty list (the count is lost, the
+    photos are checked again at the next start)."""
+    return [f for f in saved if isinstance(f, dict)] if isinstance(saved, list) else []
+
+
 def handler(handle: JobHandle) -> dict[str, Any]:
     db = runtime.db()
     ctx = handle.ctx
     targets: list[int] = list(handle.params.get("photo_ids") or [])
     cp = handle.checkpoint or {}
     start = int(cp.get("next", 0))
-    sent, kept, failed = int(cp.get("sent", 0)), int(cp.get("kept", 0)), int(cp.get("failed", 0))
+    sent, kept = int(cp.get("sent", 0)), int(cp.get("kept", 0))
+    failed: list[Failure] = _failures(cp.get("failed"))
     loader = Loader(db, _weights.current())
     handle.progress(start, len(targets))
     for i in range(start, len(targets), CHECKPOINT_EVERY):
@@ -117,8 +124,8 @@ def handler(handle: JobHandle) -> dict[str, Any]:
         for pid in batch:
             try:
                 results.append(loader.score(pid, rows.get(pid, [])))
-            except Exception:  # noqa: BLE001 - one photo's evidence never stops the check
-                failed += 1
+            except Exception as exc:  # noqa: BLE001 - one photo's evidence never stops the check
+                failed.append(Failure(id=pid, code="INTERNAL", reason=str(exc) or type(exc).__name__))
 
         def write(conn: sqlite3.Connection) -> list[bool]:
             out = [_write(ctx, conn, s) for s in results]

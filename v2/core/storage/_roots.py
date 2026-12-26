@@ -33,7 +33,7 @@ from core.contracts.errors import ErrorCode, ServiceError, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import Page, RootId
 from core.db.connection import utc_now
-from core.shared import audit_route, runtime, storage
+from core.shared import audit_route, automount, runtime, storage
 from core.shared.places import system_folder_reason
 
 if TYPE_CHECKING:
@@ -305,8 +305,10 @@ def set_location(ctx: RequestContext, root_id: RootId, location: str) -> Storage
         raise invalid("location", why)
     if path.exists() and not path.is_dir():
         raise invalid("location", "that is a file, not a folder")
+    automount.ensure(str(path))        # a labelled drive of this computer not open yet is opened first (CC-102)
     if not path.is_dir() or not os.access(path, os.R_OK | os.X_OK):
-        raise ServiceError(ErrorCode.EXTERNAL_FAILED, "that folder cannot be found or read on this computer",
+        drive = automount.drive_words(str(path), then="choose the folder again")
+        raise ServiceError(ErrorCode.EXTERNAL_FAILED, drive or "that folder cannot be found or read on this computer",
                            {"root_id": root_id})
     label, serial = volume_of(path)
     if not _same_volume(row, label, serial):

@@ -70,6 +70,17 @@ function show(extra: { start?: Utility["utility"]; onOpenImportHistory?: () => v
 }
 
 describe("Utilities window", () => {
+  it("lists Owners… at the foot, which opens Settings › Owners (26 Dec 2026)", async () => {
+    const sent: string[] = [];
+    const onMenu = (e: Event) => sent.push((e as CustomEvent<string>).detail);
+    window.addEventListener("pyphoto:menu", onMenu);
+    show();
+    const list = await screen.findByRole("navigation", { name: "Utilities list" });
+    fireEvent.click(within(list).getByRole("button", { name: /Owners…/ }));
+    window.removeEventListener("pyphoto:menu", onMenu);
+    expect(sent).toEqual(["settings.people"]);
+  });
+
   it("lists the utilities in their groups, with the warning mark and the last run's problems", async () => {
     show({ start: "rebuild_thumbnails" });
     const list = await screen.findByRole("navigation", { name: "Utilities list" });

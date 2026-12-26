@@ -80,3 +80,29 @@ export function useInStack(photoId: number): boolean {
 export function openStack(photoId: number): void {
   window.dispatchEvent(new CustomEvent<number>(OPEN_STACK_EVENT, { detail: photoId }));
 }
+
+/** What Undo says after Stack these (CC-091, CC-100): a stack made by hand stays. */
+export const STACKED_FINAL = "the stack stays; open it in Stacks and choose Keep all to keep them apart.";
+
+type Say = (text: string, tone?: "info" | "done" | "warn" | "error", action?: undefined, options?: { final?: string }) => void;
+
+/**
+ * "Stack these" (CC-100, and from CC-102 also the grid's right-click and Compare side by side): the photos join the
+ * open stack one of them is in, or form a new one. The engine's refusal (two open stacks: CONFLICT) is said in its
+ * own plain words. Resolves to the stack, or null when it was refused.
+ */
+export async function stackThese(ids: number[], notify: Say, fail: (e: unknown, doing?: string) => void): Promise<number | null> {
+  if (ids.length < 2) {
+    notify("Choose two or more photos to stack.", "info");
+    return null;
+  }
+  try {
+    const g = await call("similar/create_similar_stack", { photo_ids: ids });
+    notify(`Stacked: ${g.count} photos are now in one stack.`, "done", undefined, { final: STACKED_FINAL });
+    reloadStacks().catch(() => undefined);
+    return g.group_id;
+  } catch (e) {
+    fail(e, "Stacking the photos");
+    return null;
+  }
+}

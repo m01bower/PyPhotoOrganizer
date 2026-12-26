@@ -2832,3 +2832,43 @@ the engine-only `run_set_review_status`. Owners to build:
   words, Stack these + corrections + CONFLICT); defaults updated in test_similar.py, contracts/test_similar.py,
   merge/test_merge_actions.py; screens similar.test.tsx (+1, one updated).
 - Status: built, waiting for review.
+
+### CC-102 · Release-candidate fixes: About, drive not open yet, filter in Similar photos, Stack these, Owners, settings undo, large view, job results
+- Asked by: the owner, 2026-12-26, testing the release candidate. Built by r18 builder B.
+- About (Help): new `storage.get_about() -> AboutInfo` {version, build_date, database, disks: AboutDisk[]
+  {name, kind, location, there}, settings_folder, log_folder, system}. Version and build date come from the desktop
+  (engine env PYPHOTO_APP_VERSION, PYPHOTO_BUILD_DATE, PYPHOTO_LOG_FOLDER; desktop/src/engine.js aboutEnv). Help
+  starts with "About PyPhotoOrganizer" (help/About.tsx): those, the licence line, the map credit and Copy details
+  (plain text, no photo data).
+- Drive not open yet (backup, archive disks): new core/shared/automount.py. A missing folder under
+  /media/<user>/<label> or /run/media/<user>/<label> is opened by label (lsblk -J, then `udisksctl mount -b <dev>
+  --no-user-interaction`, as the person, no root), looked at again after a short wait, one try per drive a minute,
+  never unmounted. Used by backup get_status, list_snapshots/restore target, the backup and check jobs, Check my
+  library's disk states and storage set_root_location. When still missing: BackupStatus.words "The drive 'X' is not open
+  yet. Open it in Files, then click Back up now again. <last line>" (no shape change; state stays unreachable) and
+  set_root_location's EXTERNAL_FAILED message names the drive. BackupPage asks for the status again before saying
+  so, and its title says "The backup drive is not open yet". Tests: PYPHOTO_NO_AUTOMOUNT=1 in tests/conftest.py,
+  and fakes for every command.
+- Similar photos filter bar: `find_similar(..., filter: Filter | None = None)` and `list_similar_groups(...,
+  filter: Filter | None = None)` (new optional parameter; None or an empty group = everything). Stacks with at least
+  one non-vaulted member the filter finds; look-alikes the filter finds. INVALID_INPUT for a bad filter.
+- Stack these: right-click on 2+ photos in any grid (ContextActions.stack), a button in CompareWindow on a
+  selection, and the on-screen ask "Stack these N photos?" (Stack / Leave them apart) on leaving a compare opened
+  from Look-alikes' ticks. Uses CC-100's create_similar_stack (no new shape); final, like CC-100.
+- Owners: "People" → "Owners" on every 3.0 screen and Help page (help page id owners; API names people/* kept),
+  Owners… in the Utilities list.
+- Ctrl+E in the large view or Compare: "The tool bar is on the photo grid. Go back to the photos to use it."
+- Settings undo: settings changes on General, Import, Map storage, Backup and Advanced pages are app undo steps
+  (settings/parts.tsx offerSettingUndo / useSetting undo arg, settings/settingUndo.ts), named "X A → B", asked
+  first on Ctrl+Z (UndoEntry.askFirst), Ctrl+Z works inside the Settings window. Not yet: file-name pattern,
+  Features, Keys, Holidays.
+- Large view: fetches photos not loaded in the photo store (state/loadPhotos.ts), "Loading…" or "This photo could
+  not be found…", never a white stage.
+- Job results: jobs/list_jobs read `failed` as a list of Failure dicts only (a stored count is no failures;
+  it raised TypeError, 500). dates recheck job now writes `failed: Failure[]` (old int checkpoints read as []).
+- Tests: tests/shared/test_automount.py (6), tests/shared/test_jobs.py (+2), tests/contracts/test_storage.py (+1
+  about), tests/contracts/test_similar.py (+1 filter), dates recheck asserts; desktop engine.test.js (+1 aboutEnv);
+  screens: similar/stackThese.test.tsx (5), settings/settingUndo.test.tsx (3), __tests__/largeViewLoads.test.tsx (2),
+  toolBar (+1), help (+1 About), similar (+1 filter), utilities (+1 Owners…), notices (+1, one changed), backup (+1
+  driveWords); wording updates for Owners.
+- Status: built, waiting for review.

@@ -220,3 +220,11 @@ test('an engine that dies with a move pending is started again once, never in a 
   assert.strictEqual(engine.afterExit({ code: null, signal: 'SIGABRT' }, null, {}), null);
   assert.strictEqual(engine.afterExit({ code: 0, signal: null }, pending, {}), null);
 });
+
+test('aboutEnv gives the engine the app version, build date and log folder for Help › About (CC-102)', () => {
+  const { aboutEnv } = require('../src/engine');
+  assert.deepEqual(aboutEnv(null), {});
+  assert.deepEqual(aboutEnv({ version: '3.0.0-rc.1', buildDate: '2026-12-26', logFolder: '/l' }),
+    { PYPHOTO_APP_VERSION: '3.0.0-rc.1', PYPHOTO_BUILD_DATE: '2026-12-26', PYPHOTO_LOG_FOLDER: '/l' });
+  assert.deepEqual(aboutEnv({ version: '3.0.0', buildDate: null }), { PYPHOTO_APP_VERSION: '3.0.0' });
+});

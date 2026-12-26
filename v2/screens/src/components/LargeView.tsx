@@ -33,6 +33,7 @@ import { openOwnWindow } from "../viewer/ownWindow";
 import { FitGhost, MoreMenu, useFitBar } from "./fitBar";
 import { useNotices } from "../state/notices";
 import { pageZoom } from "../state/pageZoom";
+import { useLoadPhotos } from "../state/loadPhotos";
 
 const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 const STRIP_EACH_SIDE = 8;
@@ -79,6 +80,9 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const at = Math.max(0, ids.indexOf(current));
+  // Photos not on the grid's page (opened from Compare, Look-alikes, a stack) are fetched: never a white stage.
+  const near = ids.slice(Math.max(0, at - 2 * STRIP_EACH_SIDE), at + 2 * STRIP_EACH_SIDE + 1);
+  const loaded = useLoadPhotos(near.includes(current) ? near : [current, ...near]);
   const photo = photoStore.get(current);
   const issues = detail && detail.summary.photo_id === current ? sortIssues(detail.issues) : [];
   const quickEdit = useQuickEdits(onChanged);
@@ -332,6 +336,11 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
           <button className="large-arrow left" aria-label="Previous photo" onClick={() => go(-1)}>
             <ChevronLeft size={22} aria-hidden="true" />
           </button>
+          {!photo && (
+            <div className="large-loading muted" role="status">
+              {loaded(current) === "missing" ? "This photo could not be found. It may have been deleted." : "Loading…"}
+            </div>
+          )}
           {photo && (
             <div
               className={`large-photo${photo.rating ? " rated" : ""}${isVideo ? " video" : ""}`}
@@ -408,7 +417,7 @@ export function LargeView({ ids, startId, marks, onClose, onChanged, onDelete, o
           const lvl = p ? waitingLevel(p) : null;
           return (
             <button key={id} className={`strip-cell${id === current ? " on" : ""}`} onClick={() => setCurrent(id)} aria-label={p?.file_name ?? `Photo ${id}`}>
-              {p && <Thumb photo={p} size="small" />}
+              {p ? <Thumb photo={p} size="small" /> : <span className="strip-loading muted">{loaded(id) === "missing" ? "?" : "…"}</span>}
               {p?.red_x && <RedX />}
               {p && (lvl || p.has_issue) && <span className={`strip-dot ${lvl ? `level-${lvl}` : "issue"}`} title={lvl ? `Date level ${lvl}` : "Has an issue"} />}
             </button>

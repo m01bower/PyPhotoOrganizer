@@ -22,7 +22,7 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, invalid
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.db.connection import utc_now
-from core.shared import runtime, storage
+from core.shared import automount, runtime, storage
 from core.shared.jobs import JobHandle
 from core.shared.places import is_whole_disk, system_folder_reason
 
@@ -209,7 +209,7 @@ def get_status(ctx: RequestContext) -> dict[str, Any]:
     pub = (j.get("published") or {}).get(target_id) if target_id else None
     last = j.last_run("backup")
     refusal = j.get("refusal")
-    reachable = bool(folder) and os.path.isdir(str(folder))
+    reachable = bool(folder) and automount.ensure(str(folder))     # opens a labelled drive first (CC-102)
     full = j.get(f"full_check:{target_id}") if target_id else None
     days = _days(pub["made"]) if pub else None
     since_chosen = _days(j.get("folder_set_at"))
@@ -241,7 +241,8 @@ def get_status(ctx: RequestContext) -> dict[str, Any]:
     elif refusal:
         state, words = "refused", refusal["words"]
     elif not reachable:
-        state, words = "unreachable", f"The backup folder cannot be reached now. {last_line}."
+        drive = automount.drive_words(folder)
+        state, words = "unreachable", (f"{drive} {last_line}." if drive else f"The backup folder cannot be reached now. {last_line}.")
     elif pub is None:
         state, words = "never_run", "No backup yet: the first backup runs in the background and can be interrupted."
     elif serious:
@@ -357,7 +358,7 @@ def job_check(handle: JobHandle) -> dict[str, Any]:
 def _target_root() -> Path:
     folder = Path(_need_folder())
     fs = FS_FACTORY()
-    if not folder.is_dir():
+    if not automount.ensure(str(folder)):
         raise ServiceError(ErrorCode.EXTERNAL_FAILED, "the backup folder cannot be reached now", {"reason": "unreachable"})
     return Target.find_root(fs, folder)
 

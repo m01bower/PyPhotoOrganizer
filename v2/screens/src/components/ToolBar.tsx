@@ -17,7 +17,7 @@ import { CalendarDays, Eye, FolderPlus, Pencil, RotateCw, Ruler, Tag, Type, Wand
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { readShowToolBar, saveShowToolBar, subscribeShowToolBar } from "../settings/appearance";
 import { isTyping } from "../import/words";
-import { gridCovered, windowOver } from "../state/keyScope";
+import { frontWindow, gridCovered, menuOpen, windowOver } from "../state/keyScope";
 import { useNotices, type Tone } from "../state/notices";
 import { CloseButton } from "./CloseButton";
 import { FitGhost, MoreMenu, useFitBar } from "./fitBar";
@@ -29,6 +29,10 @@ const KEY_LETTER = "e";
 export const HIDDEN_WORDS = `Tool bar hidden. Turn it back on in Settings, or press ${TOOL_BAR_KEY}.`;
 export const BACK_WORDS = "The tool bar is back under the photos.";
 export const SHOWN_WORDS = "Tool bar shown under the photos.";
+/** The key pressed in the large view or Compare side by side, where there is no tool bar (26 Dec 2026). */
+export const NOT_HERE_WORDS = "The tool bar is on the photo grid. Go back to the photos to use it.";
+/** Windows in front of the grid that have no tool bar but where the key should still answer. */
+const NO_TOOL_BAR_HERE = ".large-view, .compare-view";
 
 export function useShowToolBar(): boolean {
   return useSyncExternalStore(subscribeShowToolBar, readShowToolBar, readShowToolBar);
@@ -57,13 +61,21 @@ export function toggleToolBar(notify: Notify): void {
   }
 }
 
-/** The key that shows and hides the bar, from any grid (not while typing or with a window over the screen). */
+/** The key that shows and hides the bar, from any grid (not while typing or with a window over the screen). In the
+ * large view and Compare side by side it says where the tool bar is instead of doing nothing. */
 export function useToolBarKey(): void {
   const { notify } = useNotices();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented || e.key.toLowerCase() !== KEY_LETTER) return;
-      if (isTyping(e.target) || windowOver(null) || gridCovered()) return;
+      if (isTyping(e.target)) return;
+      const front = frontWindow();
+      if (front?.matches(NO_TOOL_BAR_HERE) && !menuOpen()) {
+        e.preventDefault();
+        notify(NOT_HERE_WORDS, "info");
+        return;
+      }
+      if (windowOver(null) || gridCovered()) return;
       e.preventDefault();
       toggleToolBar(notify);
     };

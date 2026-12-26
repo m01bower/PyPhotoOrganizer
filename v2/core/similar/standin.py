@@ -15,7 +15,9 @@ from core.contracts.context import RequestContext
 from core.contracts.errors import invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
 from core.contracts.shapes import JobId, Page, PhotoId
+from core.filters.service import Filter
 from core.shared import fakes, runtime
+from core.similar import _filter
 from core.shared.features import require_feature
 from core.similar.service import (GroupStatus, SimilarGroup, SimilarGroupDetail, SimilarPhoto, SimilarSettings,
                                   SimilarSettingsChange)
@@ -113,7 +115,8 @@ def update_similar_settings(ctx: RequestContext, changes: SimilarSettingsChange)
 
 def find_similar(ctx: RequestContext, photo_id: PhotoId,
                  scope: Literal["time_window", "whole_library"] = "time_window",
-                 cursor: str | None = None, page_size: int | None = None) -> Page[SimilarPhoto]:
+                 cursor: str | None = None, page_size: int | None = None,
+                 filter: Filter | None = None) -> Page[SimilarPhoto]:
     _on()
     if scope not in ("time_window", "whole_library"):
         raise invalid("scope", "must be time_window or whole_library")
@@ -136,6 +139,9 @@ def find_similar(ctx: RequestContext, photo_id: PhotoId,
                               "why_not_stacked": None if together else "Not compared yet. Find similar photos "
                                                                        "(in Utilities) will stack these."})
     found.sort(key=lambda s: (s["closeness_bits"], s["photo"]["photo_id"]))
+    if not _filter.is_empty(filter):
+        matched = _filter.matching(ctx, filter, [s["photo"]["photo_id"] for s in found])
+        found = [s for s in found if s["photo"]["photo_id"] in matched]
     return _page(found, cursor, page_size)
 
 
@@ -148,13 +154,19 @@ def _group_shape(gid: int, g: dict[str, Any]) -> SimilarGroup:
 
 
 def list_similar_groups(ctx: RequestContext, status: GroupStatus | None = None, photo_id: PhotoId | None = None,
-                        cursor: str | None = None, page_size: int | None = None) -> Page[SimilarGroup]:
+                        cursor: str | None = None, page_size: int | None = None,
+                        filter: Filter | None = None) -> Page[SimilarGroup]:
     _on()
     if status is not None and status not in ("open", "settled", "kept_all"):
         raise invalid("status", "must be open, settled or kept_all")
     rows = [_group_shape(gid, g) for gid, g in _state["groups"].items()
             if (status is None or g["status"] == status) and (photo_id is None or photo_id in g["members"])]
     rows = [r for r in rows if r["count"]]
+    if not _filter.is_empty(filter):
+        lib = fakes.library()
+        members = {r["group_id"]: [p for p in _state["groups"][r["group_id"]]["members"] if p in lib.photos] for r in rows}
+        matched = _filter.matching(ctx, filter, [p for m in members.values() for p in m])
+        rows = [r for r in rows if any(p in matched for p in members[r["group_id"]])]
     rows.sort(key=lambda r: (r["first_taken"] or "9999", r["group_id"]))
     return _page(rows, cursor, page_size)
 

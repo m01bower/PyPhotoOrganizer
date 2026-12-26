@@ -177,7 +177,7 @@ Boxed, folding sections that follow the selected photo. **Changed on 19 December
 - On by default, for new and existing users. Kept on this device (Settings › Appearance › Photo grid: "Show the tool bar under the photos").
 - Its × hides it and says "Tool bar hidden. Turn it back on in Settings, or press Ctrl+E." with Undo.
 - View (above the grid): "Tool bar: Show tools / Hidden". Ctrl+E shows and hides it (Ctrl+B is the sidebar's); Settings › Keys can change it.
-- Not in the large view, which keeps its own buttons.
+- Not in the large view, which keeps its own buttons. Ctrl+E in the large view or in Compare side by side says "The tool bar is on the photo grid. Go back to the photos to use it." (CC-102)
 
 ### Issues box
 
@@ -231,6 +231,7 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 - A Live Photo has a **LIVE** button in the top bar: it plays the movement over the photo at full size, once.
 - A video plays with its own controls. One the app's Chromium cannot play as it is (HEVC from newer iPhones, AVI, WMV) plays from a copy the engine converts while it plays (H.264, kept in the engine's memory only, never on disk; the original is never changed), using the computer's own ffmpeg (never bundled). In a browser such as Safari the original plays when the browser says it can. Without a usable ffmpeg it says "This video can't be played inside the app" with **Open in my video player**, and a **Play it inside the app** note: ffmpeg is a free video tool, how to get it on this computer (Linux, Windows or Mac words), and **Check again** (found without a restart). Settings › General has a Videos section: "Video converter: found" or "not found", with the same note.
 - With several photos selected, the view steps only through those photos; marks apply to the photo shown, and the selection is still there on return.
+- **Never a white stage (CC-102):** opened from Compare side by side, Look-alikes or a stack, the view fetches any photo the grid has not loaded (its picture and the strip around it), showing a light "Loading…" meanwhile; a photo that cannot be found says "This photo could not be found. It may have been deleted."
 
 ![Large view, details open, with issues](screens/LargePhotoIssue.jpg)
 
@@ -276,6 +277,8 @@ Added on 19 December 2026 (CC-073). Print is for a photo or a few to put on the 
   - **N other details checked** summarises every other field, with Show all.
 - Stars and captions that differ are set to **Ask me** in the duplicate rules (the standard). Tags and albums from all copies are added together. Photos taken seconds apart keep their own date and time.
 - Nothing changes until Finish, and one Undo reverses it. The field-by-field merge rules are in Spec 3 (Metadata merge).
+- **Stack these (CC-102):** Compare side by side on a selection has a **Stack these** button (the photos into one similar stack). Opened from ticks in Look-alikes, leaving without stacking or applying asks at the foot of the window "Stack these N photos?" with **Stack** (Enter) and **Leave them apart** (Esc). The right-click menu of any grid has **Stack these** when two or more photos are chosen. Photos in two different open stacks are refused, in the engine's plain words.
+- **Similar photos has the filter bar (CC-102):** the same bar as the grid, above the stacks and Look-alikes; the stacks shown are those with at least one photo the filter finds, and Look-alikes lists only the photos it finds.
 
 ![One kept, blanks filled in](screens/CompareKeep.jpg)
 
@@ -485,6 +488,7 @@ Choices made during design (approved):
 - **Watched folders** (CC-077): at the top of the utility, the list of watched folders and **Add a watched folder…**; per folder its Album (none, an album picked, or a folder-tree album where new subfolders become folders with path tags), Originals (Copy, or Move with "Files dropped here will be moved into your library and removed from this folder after they're checked."), Owner, New photos (wait for approval or go straight in), When (on the schedule or only when run) and On/Paused. Below the list **Run now** and the last run in plain words ("12 new photos from 'Xmas/2026' added to Old Bower Pictures › Xmas › 2026"); runs are also in Import history. Import itself is one-time: a source is never looked at again by itself.
 - **Choosing a folder** (CC-078): every folder choice (Setup's base and four folders, the database, backup, watched folders, import sources, exports, restore, archive disks) goes through one chooser (src/components/FolderChooser.tsx): after the desktop picker, "Is this the right folder?" shows the exact full path in large text with Yes, use this folder / Up one level / Choose again / Cancel; nothing is made or saved before Yes. Hidden and system folders ($…, .…, System Volume Information, Windows, Program Files…, /usr…) are refused with a plain reason and Up one level. The folder confirmed is the place itself; only a whole disk (a drive's top or the home folder) gets one folder made, by its own button ("Make the folder PyPhotoOrganizer-Backup here"). Never two levels.
 - **Back up with no backup folder yet** (CC-077): any Back up action opens **Where should your backup go?** there, suggesting a PyPhotoOrganizer-Backup folder on another disk than the library; the library's own disk is allowed after a warning; once chosen, the backup starts. Setup ends with the same question and a **Later** button; Later keeps a reminder in the main window until a folder is chosen, and the first backup runs after the first import.
+- **Owners…** (CC-102) at the foot of the list, under Schedules: opens Settings › Owners (whose photos the archive keeps) over the window.
 - **Archive maintenance:** Check my library, Find similar photos, Rename archive files, Rebuild thumbnails, Purge audit history.
 - **Dates and places:** Write changes to files, Location suggestions.
 - **Export and backup:** Back up the database, Refresh all exports.
@@ -540,6 +544,9 @@ One Settings window (File › Settings…, Ctrl+,) with its pages down the left:
 - **Zoom stops at what is downloaded (CC-099):** the map zooms no closer than the world map on this computer goes (zoom 8 at first; a country to 10 or 11; an area added in Map storage goes to street level). At the closest zoom a small line at the foot of the map says “For more detail: **Download more map…**”; it asks first, “Download more map?” with the size of the next level for the whole world (level 9 about 1.0 GB, level 10 about 2.2 GB), with **Download** and **Cancel**, and shows progress, Stop download and Try again as the first download. One level is added at a time, up to zoom 10; then the line is not shown. The map shows “© OpenStreetMap contributors · Protomaps”.
 - **Map storage:** what the map uses on disk and where; Download detail for places in my photos (on); Load detail online for other places (on); a list of areas with status, size and Remove (the built-in world map is always kept); a region downloading shows its progress; **Add an area…** for a place to be visited or imported later.
 - The other pages (General, Archive and disks, Import, Keys, Accounts, Backup, Advanced) hold the settings already described in Spec 3; they are not drawn.
+- **Owners… (CC-102, was People…):** at the foot of the pages, the list of whose photos the archive keeps (Settings › Owners, **Add owner**, rename, remove). "People" is kept for the 4.0 face feature; in 3.0 the word is Owners everywhere (Set owner…, the Whose photos filter, Help).
+- **Undo of a setting (CC-102):** every change on the General, Import, Map storage, Backup and Advanced pages is a step in the app's undo history, said as it is made ("Shots taken within: now 10 minutes (was 2 minutes).") and named by Undo ("Undo: Shots taken within 10 minutes → 2 minutes"). Ctrl+Z, in Settings or after closing it, first asks on screen "Undo the last change?" naming the change; **Undo** puts the old value back and says so ("Shots taken within is back to 2 minutes."). The top bar's Undo button names the change in its tip and does not ask. Not yet in the history: the file-name pattern, Features, Keys, Holidays and Archive and disks (which has its own Undo).
+- **Backup folder on a drive of this computer (CC-102):** a backup folder under /media/<user>/<drive> that Linux has not opened yet is opened by the app before it says the folder cannot be reached; when it still cannot be opened the page says "The backup drive is not open yet" and "The drive 'Windows-SSD' is not open yet. Open it in Files, then click Back up now again." Back up now asks again first.
 
 ![Settings, Features](screens/SettingsFeatures.jpg)
 
@@ -555,6 +562,7 @@ One Settings window (File › Settings…, Ctrl+,) with its pages down the left:
 - **Search** matches page titles and text and shows where each result sits.
 - Help is part of the app: it works offline, and the same pages are in the web and phone apps.
 - **Keyboard shortcuts** (press ?) lists every key by task. Every key can be changed in Settings › Keys.
+- **About PyPhotoOrganizer (CC-102)** is the first line of the contents: the version and build date, the library database and each archive, video, revisions, delete vault and backup folder with where it is on this computer, the settings and log folders, the system, the licence line (not chosen yet, waiting for the original author's OK) and the map credit "© OpenStreetMap contributors · Protomaps". **Copy details** copies the same as plain text for reporting a problem; nothing about the photos.
 
 ![A Help page](screens/HelpArticle.jpg)
 

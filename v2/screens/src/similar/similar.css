@@ -205,3 +205,5 @@
 .similar-tick input { width: 18px; height: 18px; }
 .similar-thumb.ticked .thumb-btn { outline: 2px solid var(--accent, #2f6fde); }
 .similar-tick-bar { margin: 6px 0; }
+/* The filter bar in Similar photos (CC-102). */
+.similar-filter-bar { flex-shrink: 0; padding: 4px 12px; border-bottom: 1px solid var(--line); }

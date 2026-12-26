@@ -152,12 +152,12 @@ describe("windows opened from Settings", () => {
     const albums = await screen.findByRole("region", { name: "Albums" });
     fireEvent.click(gear());
     const win = await screen.findByRole("dialog", { name: "Settings" });
-    fireEvent.click(within(win).getByRole("button", { name: "People…" }));
-    const people = await screen.findByRole("dialog", { name: /People/ });
+    fireEvent.click(within(win).getByRole("button", { name: "Owners…" }));
+    const people = await screen.findByRole("dialog", { name: /Owners/ });
     expect(front()).toBe(people.closest(".modal-back"));
     expect(within(people).getByRole("button", { name: /Back to Settings/ })).toBeInTheDocument();
     esc(); // Esc closes People only
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: /People/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Owners/ })).toBeNull());
     expect(front()).toBe(screen.getByRole("dialog", { name: "Settings" }));
     esc();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());

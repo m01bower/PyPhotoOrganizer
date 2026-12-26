@@ -37,7 +37,7 @@ const RULES: Rule[] = [
   [/^Filter$|^Saved filters$/, "finding"],
   [/^Map$|^Location review$|^Map storage$|^Set place$/, "map"],
   [/^Utilities$|^Schedule /, "utilities"],
-  [/^Settings › People$|^Set owner$/, "people"],
+  [/^Settings › Owners$|^Set owner$/, "owners"],
   [/^Settings$/, (el) => SETTINGS_PARTS[current(el, ".st-nav-item")] ?? "settings"],
   [/^Move over from/, "migration"],
   [/^Trash$|^Delete marked photos|^Delete vault/, "deleting"],
