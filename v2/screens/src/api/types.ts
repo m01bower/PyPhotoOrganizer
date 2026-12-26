@@ -51,7 +51,7 @@ export type IPhoneAnswer = "iphone" | "mine";
 export type IPhoneHow = "record" | "compared" | "none";
 export type ImageSize = "phone" | "small" | "medium" | "large" | "screen" | "full";
 export type ImportSpeed = "background" | "normal" | "full";
-export type IssueKind = "no_date" | "partial_date" | "dates_disagree" | "sidecar_conflict" | "likely_duplicate" | "similar_stack" | "before_1900" | "places_disagree" | "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier" | "metadata_conflict" | "underwater_check" | "iphone_edits" | "small_picture";
+export type IssueKind = "no_date" | "partial_date" | "dates_disagree" | "sidecar_conflict" | "likely_duplicate" | "similar_stack" | "before_1900" | "places_disagree" | "midnight" | "lone_date" | "batch_stamped_time" | "stale_sidecar" | "sidecar_date_from_modified" | "unset_clock" | "impossible_date" | "outlier" | "metadata_conflict" | "underwater_check" | "iphone_edits" | "small_picture" | "damaged_file";
 export type JobState = "queued" | "running" | "paused" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
 export type JoinWord = "and" | "or";
 export type KeepReason = "best_own_date" | "most_metadata" | "only_copy" | "operator";
@@ -1298,6 +1298,8 @@ export interface ImportPreview {
   straight_to_archive: number;
   waiting_for_approval: number;
   already_imported: number;
+  not_imported_before?: number;
+  skipped_before?: number;
   skipped: number;
   to_import: number;
   bytes: number;
@@ -1355,6 +1357,9 @@ export interface ImportSource {
   review_first: boolean;
   owner_id: number;
   make_album: boolean;
+  not_imported_count?: number | null;
+  skipped_last_time_count?: number | null;
+  last_problems?: LastProblems | null;
 }
 
 /** The totals of an import, as Running and Import history show them. */
@@ -1378,6 +1383,7 @@ export interface ImportTotals {
   iphone_edited_copies: number;
   iphone_edits_updated: number;
   iphone_edits_to_check: number;
+  iphone_edited_kept?: number;
 }
 
 export interface JobStatus {
@@ -1400,6 +1406,12 @@ export interface LastExport {
   photos: number;
   folder: string | null;
   exists: boolean;
+}
+
+/** A source's newest ended import and how many problems it had (CC-103): "Last time: 5 problems · Show them". */
+export interface LastProblems {
+  session_id: string;
+  count: number;
 }
 
 /** One sample file Move into standard layout would move. Folders are shown as text, relative to the disk. */
@@ -1825,6 +1837,7 @@ export interface PhotoDetail {
   edits: string[];
   copies: CopyInfo[];
   issues: IssueKind[];
+  damage?: string | null;
 }
 
 /** One file of a photo on this computer, for opening it in the system viewer (CC-056). */
@@ -1911,6 +1924,7 @@ export interface PhotoSummary {
   live_motion_id?: number | null;
   duration_seconds?: number | null;
   motion_without_photo?: boolean;
+  damaged?: boolean;
 }
 
 export interface PhotoTag {
@@ -2311,6 +2325,7 @@ export interface SidecarInfo {
   session_id: string | null;
   read: string;
   not_kept: string | null;
+  kept_as_version?: boolean;
 }
 
 export interface SidecarLink {
@@ -2411,6 +2426,8 @@ export interface SourcePreview {
   unpaired_sidecars: number;
   skipped: number;
   already_imported: number;
+  not_imported_before?: number;
+  skipped_before?: number;
   straight_to_archive: number;
   waiting_for_approval: number;
   new_album: string | null;
@@ -3334,6 +3351,8 @@ export interface ApiFunctions {
   "imports/remove_import_source": { params: { root_id: number }; result: null };
   /** Stop watching a folder. Its import source, past imports and history stay. */
   "imports/remove_watched_folder": { params: { watch_id: number }; result: null };
+  /** Needs review › Damaged files: Keep it as it is (stop asking), or with kept false ask again (its Undo) (CC-103). */
+  "imports/set_damaged_files_kept": { params: { photo_ids: number[]; kept?: boolean }; result: BatchResult };
   /** Which file endings are media (D-21). Endings are stored lower case with the dot. */
   "imports/set_file_endings": { params: { endings: string[] }; result: string[] };
   /** The default speed: Background, Normal or Full. */

@@ -4,7 +4,7 @@
  * favourite top right, ★N bottom left, edited, stack and colour label bottom right. The red X sits over the
  * photo and fades in the grid when pointed at. Badges keep a dark backing in both themes.
  */
-import { Check, Heart, Star, TriangleAlert } from "lucide-react";
+import { Check, FileWarning, Heart, Star, TriangleAlert } from "lucide-react";
 import { memo, useEffect, useSyncExternalStore, type MouseEvent } from "react";
 import { readShowTitles, subscribeShowTitles } from "../settings/appearance";
 import { photoImage } from "../api/client";
@@ -87,6 +87,15 @@ export function IssueBadge({ big = false }: { big?: boolean }) {
   );
 }
 
+/** The red mark of a file copied as it is, part of it damaged (CC-103): stays after Keep, as the file is still damaged. */
+export function DamagedBadge() {
+  return (
+    <span className="badge damaged" title="Damaged file: part of it is missing or cannot be read" aria-label="Damaged file">
+      <FileWarning size={12} strokeWidth={2.2} aria-hidden="true" />
+    </span>
+  );
+}
+
 /**
  * The review list a photo's date waits in (2 Quick review to 5 No idea), or null when its date is settled.
  * The engine's one definition (CC-068): an archived photo whose review is Pending, at level 2 to 5 (the
@@ -119,7 +128,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
     return <div className="cell loading" aria-label="Loading photo" />;
   }
   const title = showTitles && photo.title ? photo.title : null;
-  const label = `${photo.title ? `${photo.title}, ` : ""}${photo.file_name}${clip ? ", Live Photo" : ""}${photo.motion_without_photo ? `, ${MOTION_WITHOUT_PHOTO}` : ""}${photo.rating ? `, ${photo.rating} stars` : ""}${photo.favourite ? ", favourite" : ""}${photo.red_x ? ", red X" : ""}`;
+  const label = `${photo.title ? `${photo.title}, ` : ""}${photo.file_name}${clip ? ", Live Photo" : ""}${photo.motion_without_photo ? `, ${MOTION_WITHOUT_PHOTO}` : ""}${photo.rating ? `, ${photo.rating} stars` : ""}${photo.favourite ? ", favourite" : ""}${photo.red_x ? ", red X" : ""}${photo.damaged ? ", damaged file" : ""}`;
   return (
     <div
       className={`cell${selected ? " selected" : ""}${focused ? " focused" : ""}${photo.red_x ? " crossed" : ""}${title ? " titled" : ""}`}
@@ -151,6 +160,7 @@ function PhotoCellImpl({ photo, photoId, size, selected, focused, showMarks = tr
               </span>
             )}
             {photo.has_issue ? <IssueBadge /> : <LevelBadge level={waitingLevel(photo)} />}
+            {photo.damaged && <DamagedBadge />}
             {photo.media_kind === "video" && <VideoBadge seconds={photo.duration_seconds} />}
             {clip !== null && <LiveBadge />}
           </div>

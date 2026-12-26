@@ -47,7 +47,8 @@ IssueKind = Literal[
     "no_date", "partial_date", "dates_disagree", "sidecar_conflict", "likely_duplicate", "similar_stack",
     "before_1900", "places_disagree", "midnight", "lone_date", "batch_stamped_time", "stale_sidecar",
     "sidecar_date_from_modified", "unset_clock", "impossible_date", "outlier", "metadata_conflict",
-    "underwater_check", "iphone_edits", "small_picture"]
+    "underwater_check", "iphone_edits", "small_picture",
+    "damaged_file"]                # CC-103: a photo or video copied as it is, part of its file damaged
 """The PhotoIssues kinds (D-05). Each module adds and clears only its own."""
 ImageSize = Literal["phone", "small", "medium", "large", "screen", "full"]
 """Thumbnail sizes (phone is the ~10 KB WebP for phones, SD-13), the screen-size
@@ -114,6 +115,8 @@ class PhotoSummary(TypedDict):
                                       # (videoPlayPath); the grid's LIVE badge (CC-075)
     duration_seconds: NotRequired[float | None]  # a video's length, "▶ 0:42" on its thumbnail (CC-075)
     motion_without_photo: NotRequired[bool]  # a Live Photo's motion whose photo was never found (CC-075)
+    damaged: NotRequired[bool]     # its file was copied as it is, part of it damaged: the thumbnail's warning mark
+                                   # (CC-103); stays after Keep, as the file is still damaged
 
 
 class DateFound(TypedDict):
@@ -166,6 +169,8 @@ class PhotoDetail(TypedDict):
     edits: list[str]               # names of the active edit instructions, in order
     copies: list[CopyInfo]
     issues: list[IssueKind]        # PhotoIssues kinds (CC-004)
+    damage: NotRequired[str | None]  # Details' "Damaged file" line: what is wrong with its file, in plain words, as
+                                     # the import said it (core.shared.damage); None when whole (CC-103)
 
 
 class Album(TypedDict):

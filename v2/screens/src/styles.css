@@ -413,6 +413,11 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .badge.warn.red { background: #e5705a; }
 .badge.warn.yellow { background: #e3c45a; }
 .badge.check { padding: 2px 3px; }
+/* A damaged file (CC-103): red, beside the issue sign; the strip's small red corner; Details' line. */
+.badge.damaged { background: #e5705a; color: #1a1a1a; padding: 2px 4px; }
+.strip-damaged { position: absolute; bottom: 3px; left: 3px; width: 9px; height: 9px; border-radius: 2px; background: #e5705a; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55); }
+.damaged-line { display: flex; gap: 8px; align-items: flex-start; margin: 8px 12px; padding: 8px 10px; border-radius: 6px; background: rgba(229, 112, 90, 0.14); border: 1px solid rgba(229, 112, 90, 0.5); line-height: 1.4; }
+.damaged-line svg { flex: none; margin-top: 2px; color: #e5705a; }
 /* Live Photos and videos (CC-075): the LIVE badge, a video's length, and the motion playing in place. */
 .badge.live { gap: 3px; letter-spacing: 0.04em; font-size: 10px; }
 .badge.live.big { font-size: 13px; padding: 3px 8px; }

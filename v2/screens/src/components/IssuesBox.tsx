@@ -17,6 +17,7 @@ import { openCopies } from "../review/copies";
 import { SimilarIssue } from "../similar/SimilarIssue";
 import { IPhoneIssue } from "./IPhoneIssue";
 import { SmallPictureIssue } from "./SmallPictureIssue";
+import { DAMAGED_WHY, DamagedIssue } from "./DamagedIssue";
 import { SidecarIssue } from "./SidecarIssue";
 import { openStack } from "../similar/stacks";
 import { waitingLevel } from "./PhotoCell";
@@ -94,6 +95,7 @@ const ISSUE_TITLES: Record<string, string> = {
   underwater_check: "The underwater colours need a check",
   iphone_edits: "Edited on the iPhone and here",
   small_picture: "This is a small picture",
+  damaged_file: "This file is damaged",
 };
 
 const ISSUE_WHY: Record<string, string> = {
@@ -105,6 +107,7 @@ const ISSUE_WHY: Record<string, string> = {
   underwater_check: "This photo was taken under water; its colours may need the underwater fix.",
   iphone_edits: "Its iPhone edits changed since it was imported, and you changed the same thing here. Nothing was changed yet.",
   small_picture: "It was imported because it may be a real photo. Pictures this small are often thumbnails or copies sent by a messaging app.",
+  damaged_file: DAMAGED_WHY,
 };
 
 const FLAG_WORDS: Partial<Record<DateFlag, string>> = {
@@ -294,7 +297,7 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
   };
 
   const title = isDate ? (review ? REVIEW_TITLES[review.issue] ?? issueWords(worst) : issueWords(worst)) : ISSUE_TITLES[worst] ?? issueWords(worst);
-  const why = isDate ? review?.why : ISSUE_WHY[worst];
+  const why = isDate ? review?.why : worst === "damaged_file" && detail.damage ? `${detail.damage} Keep it as it is, or move it to Trash.` : ISSUE_WHY[worst];
   const question = isDate ? (nothingSays ? "Do you know the date?" : review?.question) : null;
 
   return (
@@ -390,6 +393,8 @@ export function IssuesBox({ detail, onChanged, onNext, nav, otherToken = 0 }: Si
         </>
       ) : worst === "similar_stack" ? (
         <SimilarIssue photoId={id} onChanged={() => onChanged([id])} />
+      ) : worst === "damaged_file" ? (
+        <DamagedIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : worst === "iphone_edits" ? (
         <IPhoneIssue photoId={id} onChanged={() => onChanged([id])} />
       ) : worst === "small_picture" ? (

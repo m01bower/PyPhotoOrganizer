@@ -17,7 +17,7 @@ import { useLibraryVersion } from "../state/changes";
 import { TitleFields } from "./TitleCaption";
 import { FileInfoWindow } from "./FileInfoWindow";
 import { tagPathOf, tagShown } from "./TagDialog";
-import { Check, ExternalLink, Info, Heart, Maximize2, MousePointerClick, Plus, Star, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, ExternalLink, FileWarning, Info, Heart, Maximize2, MousePointerClick, Plus, Star, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call, photoImage } from "../api/client";
 import { placeWords } from "../api/placeWords";
@@ -558,6 +558,15 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
       )}
       {!inLarge && <MarksBar ids={ids1} marks={marks} />}
       <TitleFields ids={ids1} onChanged={changed} focusToken={titleAsk?.token} onFocused={titleAsk?.taken} />
+      {detail.damage && (
+        // CC-103: the import's words on the photo itself, also after Keep (the file is still damaged)
+        <div className="damaged-line" role="note" aria-label="Damaged file">
+          <FileWarning size={15} aria-hidden="true" />
+          <span>
+            <strong>Damaged file</strong> {detail.damage}
+          </span>
+        </div>
+      )}
       <Section id="d2.dates" title="Date" open={dateOpen} summary={dateSummary}>
         <div className="big">{summary.date_unknown ? UNKNOWN_WORDS[summary.date_unknown] : takenWords(summary.taken)}</div>
         <div className="muted">
@@ -719,6 +728,12 @@ export function DetailsPanel({ ids, focus, marks, onOpenLarge, onNextIssue, onCh
             <>
               <dt>Lens</dt>
               <dd>{detail.lens}</dd>
+            </>
+          )}
+          {detail.damage && (
+            <>
+              <dt>Damaged file</dt>
+              <dd>{detail.damage}</dd>
             </>
           )}
           {detail.original_folder && (

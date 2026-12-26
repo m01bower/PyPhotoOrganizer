@@ -141,7 +141,7 @@ Change to Spec 3: filters used to combine only with "and". They now combine with
 ![Several photos selected](screens/PhotoReviewMany.jpg)
 
 - **Sizes:** small, medium (the default) and large, by the three size buttons, Ctrl + and Ctrl −, or right-click in the grid.
-- **Marks on photos:** a rating shows as one star and a number (★4); favourite, colour label, edited, stack and review level are small corner badges. A photo with a problem other than its date shows an orange warning sign. Marks can be hidden from the View menu.
+- **Marks on photos:** a rating shows as one star and a number (★4); favourite, colour label, edited, stack and review level are small corner badges. A photo with a problem other than its date shows an orange warning sign. A damaged file (cut off, or details that could not be read) also has a small red file mark, in the grid and in the large view's strip, which stays after Keep; its Details show a "Damaged file" line with the import's words (CC-103). Marks can be hidden from the View menu.
 - **Live Photos and videos (CC-075):** a Live Photo (an iPhone still and its few seconds of movement) is one photo with a small **LIVE** badge top left; its movie is never a video of its own in a grid, a count, Duplicates or Needs a date. Pressing and holding the mouse on it (about 0.3 s), or holding Space on it, plays the movement in place, at 720 pixels, until let go; a quick Space still opens the large view. A video shows **▶ 0:42** (its length) top left. A Live Photo's movie whose photo was never imported stays a short video, noted "Live Photo motion, photo not found". Whatever is done to a Live Photo (delete and restore, albums and album folders, tags, title, owner) is done to its movie in the same step and Undo.
 - **The red X crosses the whole photo,** everywhere it is shown. It fades when pointed at, so the picture can still be checked.
 - **Groups:** a shaded heading per group. Click it to fold the group; tick its box to select the whole group.
@@ -197,6 +197,7 @@ When a photo has a problem, an Issues box comes first in the details panel and s
 | Date/time never set | The stand-in date in words under it, such as "The camera wrote 1 January 2005, 00:01 — a stand-in, not the real date." (CC-081) |
 | Looks like a duplicate | Keep the larger, or keep both? |
 | Several almost the same | See all of them (A, B, C), keep all, keep only one, or compare side by side |
+| This file is damaged | What is wrong, in the import's own words ("This video is damaged or cut off: part of it is missing. It was copied as it is."); **Keep it as it is** (stop asking, with Undo) or **Move to Trash…** (CC-103) |
 
 - The worst issue comes first; the box is red, orange or yellow by seriousness, with any other issues listed below.
 - When the app has a good suggestion it is already picked, and the button says exactly what it will do.
@@ -292,8 +293,8 @@ One decision settles a whole group, not photo by photo. Photos are grouped by a 
 - **No date anywhere:** type a day, a month or a year, or say there is no date.
 - Untick a photo and it stays in the list for its own decision.
 - Keys: up and down change group, Enter accepts, L leaves it for later.
-- Sidebar lists: the date levels, before 1900, Problems, Places disagree, Notes files disagree, Duplicates, Similar photos, iPhone edits, Small pictures (CC-101) and location review.
-- **Small picture (CC-101):** the Issues box says "This is a small picture", why ("It was imported because it may be a real photo. Pictures this small are often thumbnails or copies sent by a messaging app."), the question with the picture's size, and two buttons: **Keep it** (the question goes; it cannot be undone there, a Red X deletes it later) and **Delete it** (Red X and the delete vault, with Undo). A Spot-check list in the sidebar is **Open**: it was designed but is not in the app (see Open items).
+- Sidebar lists: the date levels, before 1900, Problems, Places disagree, Notes files disagree, Duplicates, Similar photos, iPhone edits, Small pictures (CC-101), **Damaged files** (photos and videos copied as they are with part of the file damaged, each with Keep it as it is or Move to Trash, CC-103) and location review. A Spot-check list in the sidebar is **Open**: it was designed but is not in the app (see Open items).
+- **Small picture (CC-101):** the Issues box says "This is a small picture", why ("It was imported because it may be a real photo. Pictures this small are often thumbnails or copies sent by a messaging app."), the question with the picture's size, and two buttons: **Keep it** (the question goes; it cannot be undone there, a Red X deletes it later) and **Delete it** (Red X and the delete vault, with Undo).
 
 ![Camera clock wrong](screens/ReviewProblems.jpg)
 
@@ -372,7 +373,7 @@ Replaces today's seven tabs with four views down the left: Start an import, Runn
 
 ### Start an import
 
-- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Wait for my approval** tick box.
+- A list of sources (camera card, folder, phone), each with when it was last imported, how many new photos it has, and a **Wait for my approval** tick box. A file its last import could not import, or that the photo filter skipped, is never a new photo: the row says "1 file not imported last time" or "49 skipped last time; checked again with your current settings" instead, and the Import count leaves them out (the skipped ones are checked again with the current settings and come in if they pass). When the source's last import had problems, a red line says "Last time: 5 problems · Show them", which opens that import in Import history on its Problems list (CC-103).
 - **What to skip,** in one box that folds away: folder names, the smallest file size, sub-folders, and **Skip videos** (unticked by default). A fixed line says files that are not photos or videos are always skipped and listed in Import history. RAW files are in that line until RAW support arrives.
 - **Originals: Copy or Move.** Copy is the default.
   - Copy: originals stay where they are; the operator deletes them when ready.
@@ -407,7 +408,7 @@ Shown when Wait for my approval is on. Tabs at the top switch between imports wa
 
 ![Import history](screens/ImportHistory.jpg)
 
-Past imports, each with a green "Safe to delete the originals" line when every file has a checked copy. Totals link to the photos. The file list can be searched and filtered (including Copies), with **Try again** on failed files and **Import anyway** on skipped ones. An exported copy that came back reads **Your exported copy**; one changed in another program since reads **Edited elsewhere**, with **Keep as a new version of this photo** (the check-in path: it becomes the photo's picture, the one before kept in its revisions), and afterwards **Kept as a new version** (CC-080).
+Past imports, each with a green "Safe to delete the originals" line when every file has a checked copy. Totals link to the photos. The file list can be searched and filtered (including Copies), with **Try again** on failed files and **Import anyway** on skipped ones. An exported copy that came back reads **Your exported copy**; one changed in another program since reads **Edited elsewhere**, with **Keep as a new version of this photo** (the check-in path: it becomes the photo's picture, the one before kept in its revisions), and afterwards **Kept as a new version** (CC-080). A problem's words are shown in full in the Why column (they wrap), never cut off behind a tooltip; an iPhone edited copy the import kept as its photo's edited version is said to be kept, never "not kept" (CC-103).
 
 ### Export
 

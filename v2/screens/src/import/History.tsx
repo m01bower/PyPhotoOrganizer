@@ -142,17 +142,19 @@ const PASSED_FOLDER_HOW =
 
 interface Props {
   pick: string | null;
+  /** The list the picked import opens on (CC-103: Problems, from New import's "Last time: … · Show them"). */
+  pickShow?: Show;
   onWaiting: () => void;
   onShowPhotos: (filter: Filter, title: string) => void;
   onStarted: (job: JobStatus) => void;
 }
 
-export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
+export function History({ pick, pickShow = "all", onWaiting, onShowPhotos, onStarted }: Props) {
   const { notify, fail } = useNotices();
   const [sessions, setSessions] = useState<ImportSession[] | null>(null);
   const [moreSessions, setMoreSessions] = useState("");
   const [chosen, setChosen] = useState<string | null>(pick);
-  const [show, setShow] = useState<Show>("all");
+  const [show, setShow] = useState<Show>(pick ? pickShow : "all");
   const [text, setText] = useState("");
   const [files, setFiles] = useState<ImportFile[] | null>(null);
   const [moreFiles, setMoreFiles] = useState("");
@@ -426,7 +428,8 @@ export function History({ pick, onWaiting, onShowPhotos, onStarted }: Props) {
                           {wentWords(f)}
                         </td>
                         <td className={f.problem ? "red" : f.status === "Archived" ? "green" : ""}>{result}</td>
-                        <td className="iw-cut" title={whyWords(f)}>
+                        {/* A problem is read in full, never cut off behind a tooltip (CC-103). */}
+                        <td className={f.problem ? "iw-why-full" : "iw-cut"} title={f.problem ? undefined : whyWords(f)}>
                           {whyWords(f)}
                         </td>
                         <td>

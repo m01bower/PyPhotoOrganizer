@@ -350,6 +350,8 @@ def read_batch(files: list[FileToRead]) -> list[ReadResult]:
         own = tags.get(str(f.path), {})
         if "Error" in own:
             r.read_error = damage.CANNOT_SHOW if suffix_is_photo(f.path) else damage.CUT_OFF_VIDEO
+        elif suffix_is_photo(f.path) and damage.details_damage(own):
+            r.read_error = damage.DETAILS_UNREAD     # CC-103; the picture step says so instead if it is cut off too
         file_lines = tag_evidence(own, f.path, "file", SKIP_GROUPS, hashes=hashes.get(str(f.path)))
         r.evidence += file_lines
         r.evidence += [Evidence("filename", None, "FileName", f.path.name),

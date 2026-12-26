@@ -191,6 +191,7 @@
 .iw-find svg { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
 .iw-find .input { padding-left: 26px; min-width: 200px; }
 .iw-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iw-why-full { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }  /* a problem, in full (CC-103) */
 
 @media (max-width: 1100px) {
   .iw-split { grid-template-columns: minmax(0, 1fr) 280px; }

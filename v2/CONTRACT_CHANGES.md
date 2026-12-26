@@ -2877,4 +2877,60 @@ the engine-only `run_set_review_status`. Owners to build:
   keep, camera override on/off, under 20 KB, old settings); tests/db/test_upgrade_v12.py (2); updated
   test_storage, test_steps, test_counts_and_smallest_size, contracts test_copies/test_filters, test_upgrade_v11;
   screens smallPictures.test.tsx (6).
+
+### CC-103 · Damaged files on the photo itself; New import names last time's problems; edited copies kept are never "not kept"
+- Asked by: the owner, 2026-12-25/26, importing the made-up test files (`2026-12-25-test-files/files/damaged`): a
+  cut-off video or photo looked whole in the archive (damage was only on the import record), "06 damaged details,
+  good picture" was copied with no warning, and the source row said "1 new photo" for the empty file. Built by r18
+  builder C, release-candidate bug fix.
+- Damage on the photo (core/shared/damage.py): new `DETAILS_UNREAD` ("This photo's details (date, camera) could not
+  be read; the picture itself is fine. It was copied as it is."), `FILE_DAMAGE` (CANNOT_SHOW, CUT_OFF_PHOTO,
+  CUT_OFF_VIDEO, DETAILS_UNREAD), `file_damage_sql(pid)` (the kept ImportStaging row's read_error, so photos
+  imported before show it too) and `details_damage(tags)`: ExifTool's own Warning/Error about the file with words
+  such as malformed, bad, corrupt, truncated, invalid (never a "[minor]" one). imports/_read sets DETAILS_UNREAD
+  for a photo with such a warning; copies/_hash lets a damaged-picture message replace it (the worse news).
+- Shapes: `IssueKind` gains `damaged_file` (PhotoIssues CHECK too); `PhotoSummary.damaged?: bool` (thumbnail and
+  strip mark, stays after Keep); `PhotoDetail.damage?: str | None` (Details' "Damaged file" line).
+- New `imports.set_damaged_files_kept(photo_ids, kept=True) -> BatchResult`: Keep it as it is removes the
+  'damaged_file' question (ChangeLog photo field `damaged_file`, old = the words); kept=false asks again (Undo).
+  NOT_FOUND per photo whose file is not damaged. core/imports/_damaged.py `sync()` adds the question for every kept
+  damaged file: after each import session (before it is marked finished) and once at every engine start
+  (core/imports/jobs.register), which brings in photos imported before; a photo with any `damaged_file` ChangeLog
+  row (the owner answered) is never asked again. New system filter "Damaged files" (`issue` = damaged_file),
+  ADDED_LATER.
+- No schema version: core/db/issue_kinds.py `widen()` runs in open_database after the version steps, every open,
+  and rebuilds PhotoIssues (rows and index kept, one transaction, foreign keys checked) only when the database's
+  CHECK lacks a kind schema.sql lists. A read-only database opens as it is. (Another builder adding a kind only
+  adds it to schema.sql's CHECK; this step lets it in too.)
+- New import (core/imports/_sources.py): `seen_places` tells "in" (brought in: NotKept, Queued, Approved, Archived,
+  Rejected) from "not_imported" (no import brought it in and its last failed: step failed, or Filtered as not a
+  picture) and "skipped" (its last was Filtered by the photo filter's rules). `ImportSource` gains
+  `not_imported_count?`, `skipped_last_time_count?` (int | None, None when not reachable) and
+  `last_problems?: LastProblems | None` (new `LastProblems` {session_id, count}: the newest ended session of the
+  source, counted as its totals.failed, None when it had none). `SourcePreview` and `ImportPreview` gain
+  `not_imported_before?` and `skipped_before?: int`; neither is in photos, videos, to_import or already_imported
+  (Filtered files were counted as "already in the archive"). The job: _scan.write_plan passes a failed file by
+  while its size is unchanged (`_sources.left_as_before`); a changed one is looked at as new; Try again brings
+  one in. A skipped (filtered) file is scanned and checked against the current filter settings on every import
+  and imported when it passes (coordinator's change, 26 Dec: Builder A's new size rules must bring in the owner's
+  49 pictures filtered last time). Screens: "N files not imported last time" and "N skipped last time; checked
+  again with your current settings".
+- Edited copies (C5): `ImportTotals.iphone_edited_kept?: int` (IMG_E copies whose SHA-256 is a UniquePhotos file,
+  and a .myb's edited picture when its photo has an edited_version revision); `SidecarInfo.kept_as_version?: bool`,
+  and `not_kept` is None for an IMG_E copy kept as the version. Import history never listed them as left out
+  (CC-093); Running's words now say "1 iPhone edited copy, kept as its photo's edited version." and keep "used
+  for the edits" for copies not kept.
+- Screens: DetailsPanel "Damaged file" line (and in Information); PhotoCell `DamagedBadge`; LargeView strip
+  `strip-damaged`; IssuesBox `damaged_file` (DamagedIssue.tsx: Keep it as it is with Undo, Move to Trash… which
+  sends `pyphoto:trash` and PhotoReview opens Trash at Marked to delete offering the photo); StartImport
+  `notImportedWords` and the red "Last time: N problems · Show them" (ImportWindow opens History with
+  `pickShow="problems"`); History's Why column shows a problem in full (`iw-why-full`, wraps, no tooltip);
+  result.ts `iphoneWords`.
+- Tests: tests/modules/imports/test_damaged_files.py (9: the owner's damaged folder end to end incl. Keep/Undo and
+  start-up, backfill of older imports, New import counts and last problems, a clean source, the next import
+  passes unchanged failed ones by, takes a changed one and a skipped one
+  the new filter settings let through, edited copy kept and not kept, the minor-warning rule, an older
+  library's PhotoIssues widened without a version change); tests/contracts/test_filters.py counts
+  len(SYSTEM_FILTERS); screens
+  import/__tests__/damaged.test.tsx (5).
 - Status: built, waiting for review.

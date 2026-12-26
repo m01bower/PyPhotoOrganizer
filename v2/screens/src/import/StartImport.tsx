@@ -21,6 +21,18 @@ import { dayWords, plural, sizeWords } from "./words";
 import { windowOver } from "../state/keyScope";
 import { useSetupScreen } from "../setup/SetupGate";
 
+/** Files the last import could not import, never counted as new (CC-103): "1 file not imported last time". */
+export function notImportedWords(n: number | null | undefined): string {
+  if (!n) return "";
+  return `${n.toLocaleString()} ${n === 1 ? "file" : "files"} not imported last time`;
+}
+
+/** Files the photo filter left out last time, checked again with today's settings (CC-103). */
+export function skippedBeforeWords(n: number | null | undefined): string {
+  if (!n) return "";
+  return `${n.toLocaleString()} skipped last time; checked again with your current settings`;
+}
+
 export const ALBUM_HELP =
   "Its folders become one album that opens as the tree it was, and their names become searchable tags. On disk, every photo still goes into the date folders.";
 
@@ -55,9 +67,11 @@ interface Props {
   onShowRunning: () => void;
   /** Open Settings › Archive and disks, offered when there is no archive disk to import into. */
   onOpenDisks?: () => void;
+  /** Open an import's record in Import history on its Problems list ("Last time: 5 problems · Show them", CC-103). */
+  onShowProblems?: (sessionId: string) => void;
 }
 
-export function StartImport({ archive, noArchive = false, running, onStarted, onShowRunning, onOpenDisks }: Props) {
+export function StartImport({ archive, noArchive = false, running, onStarted, onShowRunning, onOpenDisks, onShowProblems }: Props) {
   const setup = useSetupScreen();
   const { notify, fail } = useNotices();
   const [sources, setSources] = useState<ImportSource[] | null>(null);
@@ -519,6 +533,20 @@ export function StartImport({ archive, noArchive = false, running, onStarted, on
                           <strong>{plural(s.new_photo_count, "new photo")}</strong>
                         )}
                         {pv && pv.already_imported > 0 && <div className="muted small">{pv.already_imported.toLocaleString()} already in the archive</div>}
+                        {notImportedWords(pv?.not_imported_before ?? s.not_imported_count) && (
+                          <div className="muted small">{notImportedWords(pv?.not_imported_before ?? s.not_imported_count)}</div>
+                        )}
+                        {skippedBeforeWords(pv?.skipped_before ?? s.skipped_last_time_count) && (
+                          <div className="muted small">{skippedBeforeWords(pv?.skipped_before ?? s.skipped_last_time_count)}</div>
+                        )}
+                        {s.last_problems && s.last_problems.count > 0 && (
+                          <div className="small red">
+                            Last time: {plural(s.last_problems.count, "problem")} ·{" "}
+                            <button className="link small red" onClick={() => s.last_problems && onShowProblems?.(s.last_problems.session_id)}>
+                              Show them
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td data-label="Whose photos">
                         <select

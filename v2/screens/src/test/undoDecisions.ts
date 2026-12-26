@@ -34,6 +34,7 @@ export const UNDO_DECISIONS: Record<string, Partial<Record<Decision, string>>> =
   "albums/putIn.ts": { undo: "albums/add_to_album x2 albums/remove_from_album albums/set_album_folder", undoes: "albums/undo_album_change ratings/undo_last_apply" },
   "albums/takeOut.ts": { undo: "albums/add_to_album albums/remove_from_album", undoes: "albums/undo_album_change" },
   "components/CorrectDates.tsx": { undo: "review/set_date_unknown review/set_taken_date", undoes: "review/undo_last_decision x2" },
+  "components/DamagedIssue.tsx": { undo: "imports/set_damaged_files_kept x2" },
   "components/DetailsPanel.tsx": { undo: "edits/add_edit edits/update_orientation ratings/add_tags x2 ratings/remove_tags review/set_taken_date x2", undoes: "ratings/undo_last_apply x3 review/undo_last_decision x2" },
   "components/FilterBar.tsx": { setting: "filters/set_filter_bar_shortcuts" },
   "components/FilterBuilder.tsx": { setting: "filters/set_filter_bar_shortcuts" },

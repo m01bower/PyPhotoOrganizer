@@ -6,6 +6,7 @@ import pytest
 from core.contracts.errors import ErrorCode, ServiceError
 from core.filters import service as filters
 from core.shared import runtime
+from core.filters._system import SYSTEM_FILTERS
 
 # The sample library: photos 1-18 Tuscany (14-16 June 2019; favourites 4 and 10), 19-32 Venice
 # (May 2022; red X on 24 and 25), 33-38 scans dated only August 1987 and 39-42 only 1987 (both still
@@ -153,7 +154,7 @@ def test_saved_filters_system_locked_and_in_use(impl, ctx):
     from core.albums import service as albums
     listed = filters.list_saved_filters(ctx)["items"]
     system = [s["is_system"] for s in listed]
-    assert system == sorted(system, reverse=True) and system.count(True) == 14    # the shipped system filters first
+    assert system == sorted(system, reverse=True) and system.count(True) == len(SYSTEM_FILTERS)    # the shipped system filters first
     assert all(s["is_system"] for s in listed)                     # the sample has no operator filters (CC-020)
     venice = filters.create_saved_filter(ctx, "Venice", flt(group(VENICE)))
     albums.update_album(ctx, 2, {"suggest_filter_id": venice["filter_id"]})

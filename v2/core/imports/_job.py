@@ -198,6 +198,8 @@ class _Run:
                     done = self.step(session_id, stage)
             if not done:
                 return False
+        from core.imports import _damaged
+        _damaged.sync_session(session_id)           # damaged files asked about in Needs review (CC-103)
         _query.set_session_status(session_id, "finished")
         return True
 

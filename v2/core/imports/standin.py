@@ -17,7 +17,7 @@ from typing import Any, Literal
 from core.contracts.context import RequestContext
 from core.contracts.errors import ErrorCode, ServiceError, feature_off, invalid, not_found
 from core.contracts.paging import check_page_size, decode_cursor, encode_cursor
-from core.contracts.shapes import Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId, StepProgress
+from core.contracts.shapes import BatchResult, Failure, JobId, Page, PersonId, PhotoId, RootId, SessionId, StepProgress
 from core.db.connection import utc_now
 from core.imports.service import (DEFAULT_SKIPPED_FOLDERS, ClueType, EventClue, EvidenceLine, EvidenceOrigin, FileId, FileStatus,
                                   ImportFile, ImportPreview, ImportRequest, ImportSession, ImportSettings,
@@ -522,6 +522,16 @@ def set_source_owner(ctx: RequestContext, root_id: RootId, person_id: PersonId) 
         fakes.get_person(person_id)
         src["owner_id"] = person_id
         return _source_shape(src)
+
+
+def set_damaged_files_kept(ctx: RequestContext, photo_ids: list[PhotoId], kept: bool = True) -> BatchResult:
+    if not isinstance(photo_ids, list) or not photo_ids or \
+            any(not isinstance(i, int) or isinstance(i, bool) for i in photo_ids):
+        raise invalid("photo_ids", "a list of photo IDs is needed")
+    if not isinstance(kept, bool):
+        raise invalid("kept", "must be true or false")
+    return {"changed": 0, "failed": [Failure(id=i, code="NOT_FOUND", reason="this photo's file is not damaged")
+                                     for i in dict.fromkeys(photo_ids)]}
 
 
 def start_watched_folders(ctx: RequestContext, scheduled: bool = False) -> JobId:

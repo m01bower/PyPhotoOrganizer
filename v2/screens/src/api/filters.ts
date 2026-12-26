@@ -91,6 +91,7 @@ export const ISSUE_WORDS: Record<IssueKind, string> = {
   underwater_check: "Underwater colours to check",
   iphone_edits: "iPhone edits to check",
   small_picture: "Small picture",
+  damaged_file: "Damaged file",
 };
 
 /** Worst first: red, then orange, then yellow (Spec 7, Issues box). */
@@ -99,6 +100,7 @@ export const ISSUE_SERIOUSNESS: Record<string, "red" | "orange" | "yellow"> = {
   dates_disagree: "red",
   sidecar_conflict: "red",
   metadata_conflict: "red",
+  damaged_file: "red",
   no_date: "orange",
   places_disagree: "orange",
   likely_duplicate: "orange",

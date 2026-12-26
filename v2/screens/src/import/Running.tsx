@@ -32,9 +32,9 @@ export function sumTotals(sessions: ImportSession[]): ImportTotals {
   const zero: ImportTotals = {
     found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
     filtered: 0, skipped: 0, unpaired: 0, failed: 0, live_clips: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, dates_to_check_waiting: 0,
-  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0,
+  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0, iphone_edited_kept: 0,
   };
-  for (const s of sessions) for (const k of Object.keys(zero) as (keyof ImportTotals)[]) zero[k] += s.totals[k];
+  for (const s of sessions) for (const k of Object.keys(zero) as (keyof ImportTotals)[]) zero[k] = (zero[k] ?? 0) + (s.totals[k] ?? 0);
   return zero;
 }
 

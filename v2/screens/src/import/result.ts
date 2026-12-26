@@ -20,7 +20,7 @@ export interface ImportOutcome {
 const ZERO: ImportTotals = {
   found: 0, added: 0, waiting: 0, already_in_archive: 0, copies_in_import: 0, similar_shots: 0, looks_like_archived: 0,
   filtered: 0, skipped: 0, unpaired: 0, failed: 0, live_clips: 0, rejected: 0, favourites_found: 0, dates_to_check: 0, dates_to_check_waiting: 0,
-  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0,
+  iphone_edited_copies: 0, iphone_edits_updated: 0, iphone_edits_to_check: 0, iphone_edited_kept: 0,
 };
 
 /** The photos and videos an import found: a Live Photo is one, not two (CC-089). */
@@ -31,7 +31,7 @@ export const allEnded = (sessions: ImportSession[]) => sessions.length > 0 && se
 
 function sum(sessions: ImportSession[]): ImportTotals {
   const t = { ...ZERO };
-  for (const s of sessions) for (const k of Object.keys(t) as (keyof ImportTotals)[]) t[k] += s.totals[k];
+  for (const s of sessions) for (const k of Object.keys(t) as (keyof ImportTotals)[]) t[k] = (t[k] ?? 0) + (s.totals[k] ?? 0);
   return t;
 }
 
@@ -152,7 +152,12 @@ export function iphoneWords(t: ImportTotals): string {
     parts.push(`${plural(t.iphone_edits_to_check, "photo")} edited both on the iPhone and here: ${t.iphone_edits_to_check === 1 ? "it waits" : "they wait"} for your choice in Needs review.`);
   }
   if (t.iphone_edited_copies) {
-    parts.push(`${t.iphone_edited_copies.toLocaleString()} iPhone edited ${t.iphone_edited_copies === 1 ? "copy" : "copies"}, used for the edits.`);
+    // After the import's last step (Keeping edited versions) an edited copy is the photo's newest version (CC-103).
+    const kept = Math.min(t.iphone_edited_kept ?? 0, t.iphone_edited_copies);
+    const rest = t.iphone_edited_copies - kept;
+    const copies = (n: number) => `${n.toLocaleString()} iPhone edited ${n === 1 ? "copy" : "copies"}`;
+    if (kept) parts.push(`${copies(kept)}, kept as ${kept === 1 ? "its photo's" : "their photos'"} edited ${kept === 1 ? "version" : "versions"}.`);
+    if (rest) parts.push(`${copies(rest)}, used for the edits.`);
   }
   return parts.join(" ");
 }
